@@ -71,12 +71,16 @@ reads or writes. No error or zero-output report becomes negative entailment.
 
 ## Measured scope and remaining procedure
 
-The original eighteen-case authored fixture harness uses the same fixed schedule
+The twenty-case authored fixture harness from `rdf-reasoning` 2.17.2, revision 3,
+uses the same fixed schedule
 for every case: ordered source/context preparation, whole-target matching, and
 up to two construction/core cycles with matching after each. Expected verdicts
-never select phases or substitutions. Twelve cases have positive proofs and six
-remain explicitly unsupported; none of those six is reported as a negative RDFS
+never select phases or substitutions. Thirteen cases have positive proofs and seven
+remain explicitly unsupported; none of those seven is reported as a negative RDFS
 decision. These are authored regressions, separate from official W3C conformance.
+The added established-source-term case has a positive proof. The added
+unestablished-target-term case is explicitly unsupported: the harness establishes
+no self-supporting proof and does not claim to have proved non-entailment.
 
 Two passes are a measured positive-witness schedule, not a fixpoint or a complete
 entailment algorithm. An unmatched target can cause deeper terms to be generated
