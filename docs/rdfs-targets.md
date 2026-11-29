@@ -71,7 +71,7 @@ reads or writes. No error or zero-output report becomes negative entailment.
 
 ## Measured scope and remaining procedure
 
-The twenty-case authored fixture harness from `rdf-reasoning` 2.17.2, revision 3,
+The twenty-case authored fixture harness from `rdf-reasoning` 2.17.4, revision 3,
 uses the same fixed schedule
 for every case: ordered source/context preparation, whole-target matching, and
 up to two construction/core cycles with matching after each. Expected verdicts

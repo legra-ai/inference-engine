@@ -79,7 +79,7 @@ semantic tests are not counted as passing by that harness. This is measured
 partial coverage, not full RDF 1.2 or RDFS conformance.
 
 A separate harness executes the twenty authored RDF 1.2 regression cases
-published in `rdf-reasoning` 2.17.2 (fixture revision 3). It parses every source and target with
+published in `rdf-reasoning` 2.17.4 (fixture revision 3). It parses every source and target with
 independent blank-node scopes, then uses the native ordered source/context and
 simple-matching APIs, with an explicit two-pass construction/core witness schedule.
 Thirteen cases have positive proofs; seven remain unsupported pending a complete

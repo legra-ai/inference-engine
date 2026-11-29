@@ -1,7 +1,7 @@
-Authored RDF 1.2 regression fixtures, copied unmodified from rdf-reasoning 2.17.2.
+Authored RDF 1.2 regression fixtures, copied unmodified from rdf-reasoning 2.17.4.
 Upstream: https://github.com/legra-ai/rdf-reasoning
-Source revision: 761bb1815af9d5639565da0bde424c59f6a29747
-Crate SHA-256: 39b8b082334df97901e3b147fb518803f407d9a04c7ba15afe271d151435e02b
+Source revision: acdc85306455784c391b0141eb8ca6fa53e97873
+Crate SHA-256: 594dd1ac4679ce48cedabceee01afc37f6bad074ac49741a87f88615a1b2c063
 Manifest SHA-256: 9ee8200b7cab4799aca5803b1c8b1206817a687ecb2753178b35a049e09148d5
 Format 1, revision 3, twenty cases. MIT OR Apache-2.0; original license files included.
 These are authored regression cases, distinct from the pinned W3C test suite.
