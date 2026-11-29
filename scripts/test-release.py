@@ -50,7 +50,7 @@ class ReleaseTests(unittest.TestCase):
             ['cargo', 'package', '--list', '--locked'], cwd=ROOT, text=True)
         included = set(listing.splitlines())
         required = {'docs/rdfs-targets.md', 'docs/shacl12.md', 'docs/rdfs-ground.md',
-                    'src/entailment/schema_free/mod.rs',
+                    'src/entailment/fragment/mod.rs',
                     'src/reasoning/target/grounding.rs', 'src/shacl12/controller.rs'}
         self.assertFalse(required - included, required - included)
 

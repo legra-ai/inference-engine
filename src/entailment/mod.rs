@@ -5,17 +5,17 @@
 //! detection and target-relevant vocabulary seeding are separate prerequisites
 //! for the stronger entailment regimes. A simple match is not full RDFS support.
 
+mod fragment;
 mod iri;
 mod matcher;
 mod partial;
-mod schema_free;
+pub use fragment::{
+    Rdfs12FragmentEntailment, Rdfs12FragmentError, Rdfs12FragmentLimits, Rdfs12FragmentOutcome,
+    Rdfs12FragmentRefutation, Rdfs12FragmentReport, Rdfs12FragmentRestriction,
+};
 pub use iri::IriTermAccess;
 pub use matcher::SimpleEntailment;
 pub(crate) use partial::PartialMatches;
-pub use schema_free::{
-    SchemaFreeEntailment, SchemaFreeError, SchemaFreeLimits, SchemaFreeOutcome,
-    SchemaFreeRefutation, SchemaFreeReport, SchemaFreeRestriction,
-};
 
 use serde::{Deserialize, Serialize};
 use std::{

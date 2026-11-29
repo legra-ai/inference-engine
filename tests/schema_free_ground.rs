@@ -3,10 +3,9 @@
 mod source_support;
 use inference_engine::{
     entailment::{
-        EntailmentLimits, SchemaFreeEntailment, SchemaFreeLimits, SchemaFreeOutcome,
-        SchemaFreeRestriction,
+        EntailmentLimits, Rdfs12FragmentEntailment, Rdfs12FragmentLimits, Rdfs12FragmentOutcome,
     },
-    reasoning::{LiteralRole, OccurrenceLimits, ReasoningStore, TermPosition as P},
+    reasoning::{OccurrenceLimits, ReasoningStore},
 };
 use source_support::{Fixture, MemoryStore};
 use std::num::{NonZeroU32, NonZeroU64};
@@ -16,8 +15,8 @@ fn n(value: u64) -> NonZeroU64 {
 fn u(value: u32) -> NonZeroU32 {
     NonZeroU32::new(value).unwrap()
 }
-fn limits() -> SchemaFreeLimits {
-    SchemaFreeLimits::new(
+fn limits() -> Rdfs12FragmentLimits {
+    Rdfs12FragmentLimits::new(
         OccurrenceLimits::new(u(16), n(1000), n(10000)),
         EntailmentLimits::new(u(16), u(16), u(64), n(10000)),
         u(4096),
@@ -39,12 +38,12 @@ async fn quoted_contents_have_a_negative_rdfs_decision_but_the_asserted_quote_is
     let quote = f.quoted([a, p, b]).await;
     f.store.inner.asserted.insert([s, claims, quote]);
     let source = f.store.snapshot().await.unwrap();
-    let checker = SchemaFreeEntailment::new(limits());
+    let checker = Rdfs12FragmentEntailment::new(limits());
     let result = checker
         .check(&source, &target([[a, p, b]]).await, &f.access)
         .await
         .unwrap();
-    let SchemaFreeOutcome::NotEntailed { report, .. } = result else {
+    let Rdfs12FragmentOutcome::NotEntailed { report, .. } = result else {
         panic!("missing countermodel decision");
     };
     assert_eq!(report.source_occurrences, 6);
@@ -55,7 +54,7 @@ async fn quoted_contents_have_a_negative_rdfs_decision_but_the_asserted_quote_is
             .check(&source, &target([[s, claims, quote]]).await, &f.access)
             .await
             .unwrap(),
-        SchemaFreeOutcome::Entailed(_)
+        Rdfs12FragmentOutcome::Entailed(_)
     ));
     assert!(f.store.inner.inferred.is_empty());
 }
@@ -69,27 +68,27 @@ async fn a_source_existential_does_not_force_a_fixed_target_name() {
     let b = f.iri("urn:ordinary:b");
     f.store.inner.asserted.insert([blank, p, b]);
     let source = f.store.snapshot().await.unwrap();
-    let checker = SchemaFreeEntailment::new(limits());
+    let checker = Rdfs12FragmentEntailment::new(limits());
     assert!(matches!(
         checker
             .check(&source, &target([[a, p, b]]).await, &f.access)
             .await
             .unwrap(),
-        SchemaFreeOutcome::NotEntailed { .. }
+        Rdfs12FragmentOutcome::NotEntailed { .. }
     ));
     assert!(matches!(
         checker
             .check(&source, &target([[target_blank, p, b]]).await, &f.access)
             .await
             .unwrap(),
-        SchemaFreeOutcome::Entailed(_)
+        Rdfs12FragmentOutcome::Entailed(_)
     ));
     assert!(matches!(
         checker
             .check(&source, &target([]).await, &f.access)
             .await
             .unwrap(),
-        SchemaFreeOutcome::Entailed(_)
+        Rdfs12FragmentOutcome::Entailed(_)
     ));
 }
 #[tokio::test]
@@ -106,14 +105,14 @@ async fn a_nested_target_blank_matches_an_asserted_ground_quote() {
     let source_outer = f.quoted([s, p, source_inner]).await;
     f.store.inner.asserted.insert([s, p, source_outer]);
     let source = f.store.snapshot().await.unwrap();
-    let result = SchemaFreeEntailment::new(limits())
+    let result = Rdfs12FragmentEntailment::new(limits())
         .check(&source, &target([root]).await, &f.access)
         .await
         .unwrap();
-    assert!(matches!(result, SchemaFreeOutcome::Entailed(_)));
+    assert!(matches!(result, Rdfs12FragmentOutcome::Entailed(_)));
 }
 #[tokio::test]
-async fn nested_reserved_source_vocabulary_is_rejected_and_missing_target_quotes_are_negative() {
+async fn nested_reserved_components_are_data_and_missing_target_quotes_are_negative() {
     for reserved in [
         "http://www.w3.org/1999/02/22-rdf-syntax-ns#Property",
         "http://www.w3.org/2000/01/rdf-schema#Resource",
@@ -132,30 +131,15 @@ async fn nested_reserved_source_vocabulary_is_rejected_and_missing_target_quotes
             }
             let source = f.store.snapshot().await.unwrap();
             let goal = target(if in_source { Vec::new() } else { vec![root] }).await;
-            let result = SchemaFreeEntailment::new(limits())
+            let result = Rdfs12FragmentEntailment::new(limits())
                 .check(&source, &goal, &f.access)
                 .await
                 .unwrap();
             if !in_source {
-                assert!(matches!(result, SchemaFreeOutcome::NotEntailed { .. }));
+                assert!(matches!(result, Rdfs12FragmentOutcome::NotEntailed { .. }));
                 continue;
             }
-            let SchemaFreeOutcome::Unsupported {
-                restriction,
-                occurrence,
-            } = result
-            else {
-                panic!("recursive standard vocabulary must fail admission");
-            };
-            assert_eq!(restriction, SchemaFreeRestriction::ReservedSourceVocabulary);
-            assert_eq!(occurrence.role, LiteralRole::Source);
-            assert_eq!(occurrence.root, root);
-            assert_eq!(occurrence.parent, [a, p, term]);
-            assert_eq!(occurrence.term, term);
-            assert_eq!(
-                occurrence.path.positions().copied().collect::<Vec<_>>(),
-                [P::Object, P::Object, P::Object]
-            );
+            assert!(matches!(result, Rdfs12FragmentOutcome::Entailed(_)));
         }
     }
 }
@@ -177,14 +161,14 @@ async fn a_nested_source_existential_does_not_force_the_ground_target_quote() {
         let target_inner = f.quoted([a, p, b]).await;
         let target_outer = f.quoted([a, p, target_inner]).await;
         let source = f.store.snapshot().await.unwrap();
-        let result = SchemaFreeEntailment::new(limits())
+        let result = Rdfs12FragmentEntailment::new(limits())
             .check(&source, &target([[a, p, target_outer]]).await, &f.access)
             .await
             .unwrap();
         if source_blank {
-            assert!(matches!(result, SchemaFreeOutcome::NotEntailed { .. }));
+            assert!(matches!(result, Rdfs12FragmentOutcome::NotEntailed { .. }));
         } else {
-            assert!(matches!(result, SchemaFreeOutcome::Entailed(_)));
+            assert!(matches!(result, Rdfs12FragmentOutcome::Entailed(_)));
         }
     }
 }
@@ -207,11 +191,11 @@ async fn schema_literals_and_generalized_positions_never_receive_negative_certif
         f.store.inner.asserted.insert(source_row);
         let source = f.store.snapshot().await.unwrap();
         assert!(matches!(
-            SchemaFreeEntailment::new(limits())
+            Rdfs12FragmentEntailment::new(limits())
                 .check(&source, &target([[a, p, b]]).await, &f.access)
                 .await
                 .unwrap(),
-            SchemaFreeOutcome::Unsupported { .. }
+            Rdfs12FragmentOutcome::Unsupported { .. }
         ));
     }
 }
@@ -229,7 +213,7 @@ async fn late_source_or_target_cursor_failure_cannot_become_a_negative_decision(
         target_store.fail_cursor = !source_failure;
         let goal = target_store.snapshot().await.unwrap();
         assert!(
-            SchemaFreeEntailment::new(limits())
+            Rdfs12FragmentEntailment::new(limits())
                 .check(&source, &goal, &f.access)
                 .await
                 .is_err()
@@ -249,24 +233,24 @@ async fn cancellation_and_traversal_iri_or_matching_limits_are_errors() {
                 f.cancel();
                 limits()
             }
-            1 => SchemaFreeLimits::new(
+            1 => Rdfs12FragmentLimits::new(
                 OccurrenceLimits::new(u(16), n(2), n(10000)),
                 EntailmentLimits::new(u(16), u(16), u(64), n(10000)),
                 u(4096),
             ),
-            2 => SchemaFreeLimits::new(
+            2 => Rdfs12FragmentLimits::new(
                 OccurrenceLimits::new(u(16), n(1000), n(10000)),
                 EntailmentLimits::new(u(16), u(16), u(64), n(10000)),
                 u(1),
             ),
-            _ => SchemaFreeLimits::new(
+            _ => Rdfs12FragmentLimits::new(
                 OccurrenceLimits::new(u(16), n(1000), n(10000)),
                 EntailmentLimits::new(u(16), u(16), u(64), n(1)),
                 u(4096),
             ),
         };
         assert!(
-            SchemaFreeEntailment::new(config)
+            Rdfs12FragmentEntailment::new(config)
                 .check(&source, &target([[a, p, b]]).await, &f.access)
                 .await
                 .is_err()

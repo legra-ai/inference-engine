@@ -7,17 +7,17 @@ mod projection_support;
 mod source_support;
 use inference_engine::{
     entailment::{
-        EntailmentError, EntailmentLimits, SchemaFreeEntailment, SchemaFreeError, SchemaFreeLimits,
-        SchemaFreeOutcome, SchemaFreeRefutation,
+        EntailmentError, EntailmentLimits, Rdfs12FragmentEntailment, Rdfs12FragmentError,
+        Rdfs12FragmentLimits, Rdfs12FragmentOutcome, Rdfs12FragmentRefutation,
     },
     reasoning::{LiteralRole, OccurrenceLimits, ReasoningStore, TermPosition},
 };
 use source_support::{Fixture, MemoryStore};
 use std::num::{NonZeroU32, NonZeroU64};
-fn checker(steps: u64) -> SchemaFreeEntailment {
+fn checker(steps: u64) -> Rdfs12FragmentEntailment {
     let u = |v| NonZeroU32::new(v).unwrap();
     let n = |v| NonZeroU64::new(v).unwrap();
-    SchemaFreeEntailment::new(SchemaFreeLimits::new(
+    Rdfs12FragmentEntailment::new(Rdfs12FragmentLimits::new(
         OccurrenceLimits::new(u(16), n(10000), n(100000)),
         EntailmentLimits::new(u(16), u(16), u(64), n(steps)),
         u(4096),
@@ -49,12 +49,12 @@ async fn every_candidate_is_considered_even_after_an_earlier_required_property()
             .check(&source, &target, &f.access)
             .await
             .unwrap();
-        let SchemaFreeOutcome::NotEntailed { report, refutation } = &result else {
+        let Rdfs12FragmentOutcome::NotEntailed { report, refutation } = &result else {
             panic!("candidate order {reverse}: {result:?}")
         };
         assert!(report.search_steps > 0);
         assert_eq!(report.projected_target_triples, 0);
-        let SchemaFreeRefutation::NamedPropertyMembership { occurrence } = refutation else {
+        let Rdfs12FragmentRefutation::NamedPropertyMembership { occurrence } = refutation else {
             panic!("wrong source model")
         };
         assert_eq!(occurrence.term, fresh);
@@ -65,14 +65,14 @@ async fn every_candidate_is_considered_even_after_an_earlier_required_property()
             [TermPosition::Subject]
         );
         assert_eq!(
-            serde_json::from_str::<SchemaFreeOutcome<u64>>(
+            serde_json::from_str::<Rdfs12FragmentOutcome<u64>>(
                 &serde_json::to_string(&result).unwrap()
             )
             .unwrap(),
             result
         );
         assert_eq!(
-            postcard::from_bytes::<SchemaFreeOutcome<u64>>(
+            postcard::from_bytes::<Rdfs12FragmentOutcome<u64>>(
                 &postcard::to_allocvec(&result).unwrap()
             )
             .unwrap(),
@@ -108,10 +108,10 @@ async fn root_and_nested_predicates_block_refutation_but_subjects_and_objects_do
             .await
             .unwrap();
         if position == 1 || position == 4 {
-            assert!(matches!(result, SchemaFreeOutcome::Unsupported { .. }));
+            assert!(matches!(result, Rdfs12FragmentOutcome::Unsupported { .. }));
         } else {
             assert!(
-                matches!(result, SchemaFreeOutcome::NotEntailed { .. }),
+                matches!(result, Rdfs12FragmentOutcome::NotEntailed { .. }),
                 "position {position}: {result:?}"
             );
         }
@@ -142,7 +142,7 @@ async fn the_search_budget_is_global_across_candidates() {
             .check(&source, &target, &f.access)
             .await
             .unwrap(),
-        SchemaFreeOutcome::Unsupported { .. }
+        Rdfs12FragmentOutcome::Unsupported { .. }
     ));
 }
 #[tokio::test]
@@ -196,14 +196,14 @@ async fn matching_consumes_the_budget_remaining_after_property_probes() {
         .unwrap();
     assert!(matches!(
         checker(25).check(&source, &target, &f.access).await,
-        Err(SchemaFreeError::Search(EntailmentError::StepLimit))
+        Err(Rdfs12FragmentError::Search(EntailmentError::StepLimit))
     ));
     assert!(matches!(
         checker(10000)
             .check(&source, &target, &f.access)
             .await
             .unwrap(),
-        SchemaFreeOutcome::Unsupported { .. }
+        Rdfs12FragmentOutcome::Unsupported { .. }
     ));
 }
 
@@ -223,7 +223,7 @@ async fn existential_subjects_and_quoted_claims_are_not_property_candidates() {
                 .check(&source, &target, &f.access)
                 .await
                 .unwrap(),
-            SchemaFreeOutcome::Unsupported { .. }
+            Rdfs12FragmentOutcome::Unsupported { .. }
         ));
     }
 }

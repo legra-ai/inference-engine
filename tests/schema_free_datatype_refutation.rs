@@ -4,18 +4,18 @@ mod datatype_refutation_support;
 mod source_support;
 use inference_engine::{
     entailment::{
-        EntailmentLimits, SchemaFreeEntailment, SchemaFreeError, SchemaFreeLimits,
-        SchemaFreeOutcome, SchemaFreeRefutation, SchemaFreeRestriction,
+        EntailmentLimits, Rdfs12FragmentEntailment, Rdfs12FragmentError, Rdfs12FragmentLimits,
+        Rdfs12FragmentOutcome, Rdfs12FragmentRefutation, Rdfs12FragmentRestriction,
     },
     reasoning::{LiteralRole, OccurrenceError, OccurrenceLimits, ReasoningStore, TermPosition},
 };
 use rdf_reasoning::Rdf12Datatype;
 use source_support::{Fixture, MemoryStore};
 use std::num::{NonZeroU32, NonZeroU64};
-fn checker() -> SchemaFreeEntailment {
+fn checker() -> Rdfs12FragmentEntailment {
     let u = |v| NonZeroU32::new(v).unwrap();
     let n = |v| NonZeroU64::new(v).unwrap();
-    SchemaFreeEntailment::new(SchemaFreeLimits::new(
+    Rdfs12FragmentEntailment::new(Rdfs12FragmentLimits::new(
         OccurrenceLimits::new(u(8), n(1000), n(10000)),
         EntailmentLimits::new(u(16), u(16), u(64), n(10000)),
         u(4096),
@@ -43,13 +43,13 @@ async fn fixed_ordinary_names_are_not_forced_into_any_default_datatype_value_spa
                 .await
                 .unwrap();
             let result = checker().check(&source, &target, &f.access).await.unwrap();
-            let SchemaFreeOutcome::NotEntailed { report, refutation } = &result else {
+            let Rdfs12FragmentOutcome::NotEntailed { report, refutation } = &result else {
                 panic!("{datatype:?}, source position {position}: {result:?}")
             };
             assert_eq!(report.target_occurrences, 3);
             assert_eq!(report.search_steps, 0);
             assert_eq!(report.projected_target_triples, 0);
-            let SchemaFreeRefutation::DefaultDatatypeMembership {
+            let Rdfs12FragmentRefutation::DefaultDatatypeMembership {
                 datatype: observed,
                 occurrence,
             } = refutation
@@ -66,14 +66,14 @@ async fn fixed_ordinary_names_are_not_forced_into_any_default_datatype_value_spa
                 [TermPosition::Subject]
             );
             assert_eq!(
-                serde_json::from_str::<SchemaFreeOutcome<u64>>(
+                serde_json::from_str::<Rdfs12FragmentOutcome<u64>>(
                     &serde_json::to_string(&result).unwrap()
                 )
                 .unwrap(),
                 result
             );
             assert_eq!(
-                postcard::from_bytes::<SchemaFreeOutcome<u64>>(
+                postcard::from_bytes::<Rdfs12FragmentOutcome<u64>>(
                     &postcard::to_allocvec(&result).unwrap()
                 )
                 .unwrap(),
@@ -106,8 +106,8 @@ async fn existential_subjects_unknown_maps_and_quoted_memberships_do_not_receive
         let target = MemoryStore::new([row]).snapshot().await.unwrap();
         assert!(matches!(
             checker().check(&source, &target, &f.access).await.unwrap(),
-            SchemaFreeOutcome::Unsupported {
-                restriction: SchemaFreeRestriction::UnresolvedStandardConstraint,
+            Rdfs12FragmentOutcome::Unsupported {
+                restriction: Rdfs12FragmentRestriction::UnresolvedStandardConstraint,
                 ..
             }
         ));
@@ -121,7 +121,7 @@ async fn existential_subjects_unknown_maps_and_quoted_memberships_do_not_receive
         .unwrap();
     assert!(matches!(
         checker().check(&source, &target, &f.access).await.unwrap(),
-        SchemaFreeOutcome::Unsupported { .. }
+        Rdfs12FragmentOutcome::Unsupported { .. }
     ));
 }
 #[tokio::test]
@@ -151,7 +151,10 @@ async fn a_candidate_cannot_bypass_full_source_or_target_admission() {
         if fault == 0 || fault == 3 {
             assert!(result.is_err());
         } else {
-            assert!(matches!(result, Ok(SchemaFreeOutcome::Unsupported { .. })));
+            assert!(matches!(
+                result,
+                Ok(Rdfs12FragmentOutcome::Unsupported { .. })
+            ));
         }
     }
 }
@@ -168,14 +171,14 @@ async fn the_eof_work_cap_after_a_candidate_is_an_error_not_a_verdict() {
         .unwrap();
     let u = |v| NonZeroU32::new(v).unwrap();
     let n = |v| NonZeroU64::new(v).unwrap();
-    let limited = SchemaFreeEntailment::new(SchemaFreeLimits::new(
+    let limited = Rdfs12FragmentEntailment::new(Rdfs12FragmentLimits::new(
         OccurrenceLimits::new(u(8), n(1000), n(4)),
         EntailmentLimits::new(u(16), u(16), u(64), n(10000)),
         u(4096),
     ));
     assert!(matches!(
         limited.check(&source, &target, &f.access).await,
-        Err(SchemaFreeError::Traversal(OccurrenceError::StepLimit))
+        Err(Rdfs12FragmentError::Traversal(OccurrenceError::StepLimit))
     ));
 }
 
@@ -203,6 +206,6 @@ async fn cancellation_after_a_candidate_and_before_target_eof_is_not_a_verdict()
     };
     assert!(matches!(
         checker().check(&source, &target, &access).await,
-        Err(SchemaFreeError::Traversal(OccurrenceError::Cancelled))
+        Err(Rdfs12FragmentError::Traversal(OccurrenceError::Cancelled))
     ));
 }

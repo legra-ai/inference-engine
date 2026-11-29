@@ -42,13 +42,17 @@ until construction establishes their denotation.
 The [target-selected constructor](docs/rdfs-targets.md) now streams consistent
 partial bindings to construct substituted target triple terms in finite passes,
 interleaved with shared core closure by the caller.
-A [checked schema-free-source decider](docs/rdfs-ground.md) supports consistent
+A [checked RDFS source-fragment decider](docs/rdfs-ground.md) supports consistent
 target blank substitution and proves negative decisions from conflicting ordinary
 constraints. A matching projection with unresolved standard constraints remains
 explicitly unsupported. Explicit countermodel certificates also refute a fixed
 ordinary name's membership in any mandatory default datatype class.
 Another checked countermodel excludes an ordinary name from the property set
-when it never occurs as a selected source predicate, including inside triple terms.
+when it is neither a selected source predicate (including inside triple terms)
+nor an asserted property declaration. The admitted source also permits the two
+fixed Resource/Class and Proposition/Property subclass statements. A target
+triple term with an unforced ordinary predicate receives a separate denotation
+countermodel certificate.
 
 **Full RDFS 1.2 entailment is in development.** Complete consistency checking,
 adequate target-relevant construction and the integrated entailment procedure
@@ -100,8 +104,9 @@ A separate harness executes the twenty authored RDF 1.2 regression cases
 published in `rdf-reasoning` 2.17.4 (fixture revision 3). It parses every source and target with
 independent blank-node scopes, then uses the native ordered source/context and
 simple-matching APIs, with an explicit two-pass construction/core witness schedule.
-Thirteen cases have positive proofs and five have negative countermodel decisions;
-two remain unsupported pending the complete RDFS decision procedure. Unsupported cases are reported separately from failures
+Thirteen cases have positive proofs and seven have negative countermodel decisions.
+All twenty authored cases now have decisions; the general RDFS procedure remains
+in development. Unsupported cases are reported separately from failures
 and execution errors, and are never counted as negative entailment proofs.
 The original manifest, hashes and both licenses are included in the crate.
 

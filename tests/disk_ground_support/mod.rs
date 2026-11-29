@@ -1,20 +1,64 @@
 mod source;
 mod vocabulary;
-use inference_engine::entailment::{SchemaFreeEntailment, SchemaFreeOutcome};
+use inference_engine::entailment::{Rdfs12FragmentEntailment, Rdfs12FragmentOutcome};
 use oxigraph::store::Store;
 use source::Graph;
 use std::{io, path::PathBuf, sync::Arc};
 use tokio::{fs, task};
 use vocabulary::{
-    DATATYPES, FOREIGN, NEGATIVE, ORDINARY, POSITIVE, PROJECTION, PROPERTY, SOURCE, Vocabulary,
+    DATATYPES, FOREIGN, NEGATIVE, ORDINARY, POSITIVE, PROJECTION, PROPERTY, SOURCE, TRIPLE_TERM,
+    Vocabulary,
 };
 
 pub struct DiskFixture {
     path: PathBuf,
 }
-type Decisions = (SchemaFreeOutcome<u64>, SchemaFreeOutcome<u64>, usize);
-type BatchDecisions<const N: usize> = ([SchemaFreeOutcome<u64>; N], usize);
+type Decisions = (
+    Rdfs12FragmentOutcome<u64>,
+    Rdfs12FragmentOutcome<u64>,
+    usize,
+);
+type BatchDecisions<const N: usize> = ([Rdfs12FragmentOutcome<u64>; N], usize);
 impl DiskFixture {
+    pub async fn try_new_triple_term(path: PathBuf) -> io::Result<Self> {
+        fs::create_dir(&path).await?;
+        let fixture = Self { path };
+        fixture
+            .write(|store, vocabulary| {
+                // bounded: selected data, one target quote and a foreign declaration.
+                for (row, graph) in [
+                    ([4, 2, 3], SOURCE),
+                    ([1, 18, 17], TRIPLE_TERM),
+                    ([4, 10, 16], FOREIGN),
+                ] {
+                    store
+                        .insert(&vocabulary.quad(row, graph)?)
+                        .map_err(io::Error::other)?;
+                }
+                Ok(())
+            })
+            .await?;
+        Ok(fixture)
+    }
+    pub async fn assert_property_declaration(&self, present: bool) -> io::Result<()> {
+        self.write(move |store, vocabulary| {
+            let quad = vocabulary.quad([4, 10, 16], SOURCE)?;
+            if present {
+                store.insert(&quad)
+            } else {
+                store.remove(&quad)
+            }
+            .map_err(io::Error::other)
+        })
+        .await
+    }
+    pub async fn check_triple_term(
+        &self,
+        checker: &Rdfs12FragmentEntailment,
+    ) -> io::Result<BatchDecisions<1>> {
+        self.check_graphs(checker, [TRIPLE_TERM]).await
+    }
+
     pub async fn try_new_property(path: PathBuf) -> io::Result<Self> {
         fs::create_dir(&path).await?;
         let fixture = Self { path };
@@ -170,29 +214,32 @@ impl DiskFixture {
         })
         .await
     }
-    pub async fn check(&self, checker: &SchemaFreeEntailment) -> io::Result<Decisions> {
+    pub async fn check(&self, checker: &Rdfs12FragmentEntailment) -> io::Result<Decisions> {
         let ([a, b], count) = self.check_graphs(checker, [NEGATIVE, POSITIVE]).await?;
         Ok((a, b, count))
     }
-    pub async fn check_projection(&self, checker: &SchemaFreeEntailment) -> io::Result<Decisions> {
+    pub async fn check_projection(
+        &self,
+        checker: &Rdfs12FragmentEntailment,
+    ) -> io::Result<Decisions> {
         let ([a, b], count) = self.check_graphs(checker, [PROJECTION, ORDINARY]).await?;
         Ok((a, b, count))
     }
     pub async fn check_datatypes(
         &self,
-        checker: &SchemaFreeEntailment,
+        checker: &Rdfs12FragmentEntailment,
     ) -> io::Result<BatchDecisions<3>> {
         self.check_graphs(checker, DATATYPES).await
     }
     pub async fn check_property(
         &self,
-        checker: &SchemaFreeEntailment,
+        checker: &Rdfs12FragmentEntailment,
     ) -> io::Result<BatchDecisions<1>> {
         self.check_graphs(checker, [PROPERTY]).await
     }
     async fn check_graphs<const N: usize>(
         &self,
-        checker: &SchemaFreeEntailment,
+        checker: &Rdfs12FragmentEntailment,
         targets: [&str; N],
     ) -> io::Result<BatchDecisions<N>> {
         let path = self.path.clone();
@@ -216,7 +263,7 @@ impl DiskFixture {
                         .map_err(io::Error::other)?,
                 );
             }
-            let decisions: [SchemaFreeOutcome<u64>; N] = decisions
+            let decisions: [Rdfs12FragmentOutcome<u64>; N] = decisions
                 .try_into()
                 .map_err(|_| io::Error::other("fixed fixture target inventory mismatch"))?;
             let count_store = store.clone();

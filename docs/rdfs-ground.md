@@ -5,12 +5,21 @@ nav_order: 6
 grapharch:
   subject: urn:inference-engine:docs:rdfs-ground
 ---
-# Checked decisions over a schema-free source
+# Checked decisions over an explicit RDFS source fragment
 
-`entailment::SchemaFreeEntailment` returns positive and negative RDFS 1.2
+`entailment::Rdfs12FragmentEntailment` returns positive and negative RDFS 1.2
 decisions within a checked source fragment. Both selected graphs must be
-literal-free normative RDF. Every appearing source IRI lies outside the RDF,
-RDFS and XSD namespaces. Scoped blanks and nested object triple terms are
+literal-free normative RDF. Asserted source roots may be:
+
+- A triple whose predicate lies outside the RDF/RDFS/XSD namespaces.
+- `p rdf:type rdf:Property`, with an ordinary named IRI `p`.
+- Exactly `rdfs:Resource rdfs:subClassOf rdfs:Class`.
+- Exactly `rdfs:Proposition rdfs:subClassOf rdf:Property`.
+
+Other asserted standard-predicate triples remain unsupported. Standard names
+in subjects/objects and nested triple terms are data components, not asserted
+schema; nested property declarations and subclass statements never activate root
+constraints. Scoped blanks and nested object triple terms are
 supported in both graphs. Full RDFS decision support remains in development.
 
 The complete decision fragment permits only ordinary predicates in target roots.
@@ -56,8 +65,9 @@ Choose class extensions as follows:
 | Proposition | The image of IT |
 
 Define `rdf:type` from these extensions. Choose `rdfs:subClassOf` as the transitive
-closure of identity, every class-to-Resource pair, the stipulated subclass axioms
-and each recognized datatype-to-Literal pair. These pairs preserve class-extension
+closure of identity, every class-to-Resource pair, the stipulated subclass axioms, the admitted source subclass pairs
+(Resource-to-Class and/or Proposition-to-Property), and each recognized
+datatype-to-Literal pair. These pairs preserve class-extension
 inclusion: the exceptional sets lie in IR, and datatype values lie in LV.
 
 Choose `rdfs:subPropertyOf` as identity together with `_n → member` and
@@ -78,8 +88,10 @@ value spaces and constructor image provide the required nonempty classes.
 Every remaining reserved property is empty. Give each ordinary predicate exactly
 its asserted source endpoint pairs under the fresh source assignment. Class and
 binary property extensions are independent: choosing `ICEXT(c) = IR` does not
-make `IEXT(c)` universal. No source schema or incoming nonidentity subproperty
-edge requires additional ordinary pairs.
+make `IEXT(c)` universal. The three admitted schema forms hold in this completion: every named resource
+is a property, every resource is a class, and the constructor image is a subset
+of the property set. No incoming nonidentity subproperty edge requires additional
+ordinary pairs.
 
 This is an RDFS interpretation satisfying the source. Fresh source blank atoms
 cannot accidentally equal any target name, including fixed standard names and
@@ -109,7 +121,7 @@ success proves the full target only when no roots were discarded; ordinary
 simple entailment then supplies the positive proof. Success with a standard
 tail is inconclusive: this controller does not evaluate that tail.
 
-Source schema, literals and generalized positions remain outside admission. The
+Other source schema, literals and generalized positions remain outside admission. The
 projection theorem gives no complete procedure for arbitrary schema-bearing
 sources or standard-predicate targets. No broader consistency claim follows.
 
@@ -149,29 +161,41 @@ into a negative verdict.
 
 For the same admitted source, let `B` contain all required standard property
 denotations, including every canonical `rdf:_n`, plus all named predicates
-appearing in source roots or nested triple terms. Retain separate fresh atoms for
-other names and source blanks. Generate finite constructor trees whose middle
-branches belong to `B`; this gives an injective total `IT` on `IR × B × IR`.
-Choose `IP = B`, `IC = IR` and `ICEXT(Property) = B`. Keep the other class sets
+appearing in source roots or nested triple terms, plus the subjects of asserted
+named-property declarations. Retain separate fresh atoms for
+other names and source blanks. Generate finite constructor trees whose middle branches are properties. If the
+source asserts Proposition-to-Property, constructor outputs are also properties;
+otherwise only `B` are properties. This is a mutual finite-tree construction:
+an atom is a property exactly when in `B`, while a constructor node is a property
+exactly when that flag is present. It defines `IR` and `IP` without folding trees,
+and gives an injective total `IT` on `IR × IP × IR`.
+Choose `IC = IR` and `ICEXT(Property) = IP`. Keep the other class sets
 from the first completion, with Proposition now the image of this constructor.
 
+Include the admitted source subclass pairs in the generators of the transitive
+subclass relation here too. Resource-to-Class preserves `IR ⊆ IR`;
+Proposition-to-Property preserves `image(IT) ⊆ IP` by the constructor-property
+choice above. These pairs must actually belong to the subclass relation:
+class-extension inclusion alone does not assert a subclass triple.
+
 Source triple terms are defined because each of their predicates belongs to `B`.
-The standard subproperty relation has identity only on `B`, plus the same
-container and isDefinedBy edges. All endpoints are in `B`, and the nonidentity
+The standard subproperty relation has identity only on `IP`, plus the same
+container and isDefinedBy edges. All endpoints are in `IP`, and the nonidentity
 binary extensions are empty. Its domain/range constraints therefore hold.
 ContainerMembershipProperty remains a subset of Property; Property is a subset
 of Resource. The remaining standard conditions and exact ordinary source pairs
 continue to hold. This is a source model without making every resource a property.
 
-An ordinary named `q` absent from all source predicate occurrences is outside
-`B` in this completion. Consequently the fixed target conjunct
+An ordinary named `q` absent from all source predicate occurrences and root
+property declarations is outside `IP` in this completion. Consequently the fixed target conjunct
 `q rdf:type rdf:Property` is false. Merely using `q` as a source subject/object
 does not invalidate this certificate, while using it as a predicate inside an
 unasserted quoted triple does. This does not assert the quoted contents.
 Existential target subjects and claims appearing only inside quotes do not qualify.
 
 The controller streams every eligible target candidate. For each it streams
-original source occurrences through EOF, including recursive predicate positions.
+original source occurrences through EOF, including recursive predicate positions
+and asserted root property declarations.
 It retains one current candidate/cursor and the first certificate, without a
 predicate set or target list. Required early candidates cannot hide a later
 unforced name. After a certificate, the remaining target rows are still read
@@ -206,7 +230,7 @@ an implicit assumption. Keep the graph/dictionary immutable across admission and
 matching scans. Use the original selected snapshot: an augmented RDFS scratch
 graph normally contains standard vocabulary outside this fragment.
 
-`SchemaFreeLimits` supplies admission depth/occurrence/work caps, matching
+`Rdfs12FragmentLimits` supplies admission depth/occurrence/work caps, matching
 caps and a per-IRI byte cap. Admission reuses the traversal's triple-term
 classification. Admission performs at most one IRI read and blank check per
 relevant appearance. Matching additionally charges every raw target row and
@@ -217,36 +241,52 @@ provided. No source graph or dictionary is collected. Late failures, contradicto
 post-admission metadata and exhausted limits remain errors. Unfiltered simple
 matching keeps its existing work-budget behavior.
 
+## Triple-term denotation certificates
+
+A true target triple must have resource-valued endpoints. Recursively evaluating
+`<<(s q o)>>` requires a tuple in the graph of `IT`, whose domain is
+`IR × IP × IR`. In the selective completion above, a fixed ordinary named `q`
+not forced into `B` has a resource denotation but is outside `IP`. No assignment
+to target blanks can supply the missing constructor tuple. Structural induction
+on nested triple terms equates this relational evaluation with the compositional
+semantics: failure at that predicate prevents a value for every enclosing triple
+term and therefore prevents truth of the root. No out-of-domain constructor value
+is invented. Total IRI interpretation alone does not make every name a property.
+
+`TripleTermPredicate { occurrence }` records the exact nested predicate, parent,
+root and path. Every eligible target predicate is considered; a required earlier
+candidate cannot hide a later refutable one. Source root/nested predicate uses
+and asserted declarations disable a candidate. Quoted declarations do not.
+Proposition-to-Property only adds constructor outputs to `IP`, leaving unforced
+named atoms outside it. Resource-to-Class holds because `IC = IR`.
+
+This scan uses the same cumulative budget as property probes and matching.
+It retains one candidate and the first certificate, then traverses the remaining
+target through EOF without more probes. Any late cursor/metadata/cancellation or
+limit failure discards pending evidence. The symbolic countermodel is never built
+as a graph, and no finite-pass absence is converted to a negative verdict.
+
 ## API migration
 
-The alpha API replaces `SchemaFreeGround*` types with `SchemaFree*` because targets
-no longer need to be ground. `SchemaFreeReport::projected_target_triples` counts
-retained ordinary-predicate patterns. `ReservedSourceVocabulary` identifies
-excluded source terms; `UnresolvedStandardConstraint` identifies a discarded
-target predicate after successful projection. Target blanks are now consistently
-substituted, rather than excluded. There are no compatibility aliases or a second
-matcher.
-
-Replace `NotEntailed(report)` with the named-field variant
-`NotEntailed { report, refutation }`; `SchemaFreeRefutation` describes the condition.
-
-The shared candidate/probe/matching budget is now named `search` in serialized
-`SchemaFreeLimits`, with `SchemaFreeReport::search_steps` and
-`SchemaFreeError::Search`. These replace `matching`, `matching_steps` and
-`Matching`, respectively. Constructor argument order is unchanged. Unfiltered
-`SimpleEntailment` still begins at zero and preserves its own work semantics.
+`SchemaFree*` becomes `Rdfs12Fragment*`, including `Rdfs12FragmentEntailment`,
+because the admitted source now includes three explicit schema forms. There are
+no compatibility aliases or second evaluator. `UnsupportedSourceSchema` replaces
+`ReservedSourceVocabulary`: standard names in data components are now admitted,
+while unsupported asserted schema is still rejected. `TripleTermPredicate` is a
+new observational refutation variant. Retain graph/snapshot identities with every
+result. The cumulative `search`/`search_steps` budget includes property probes,
+triple-term predicate probes and consistent matching.
 
 ## Measured authored evidence
 
-The revision-3 harness invokes the checked fragment uniformly on original source
-snapshots. Unsupported scope continues to the existing positive-proof phases;
-actual errors abort that case. Expected verdicts only grade observed results.
-The twenty authored cases now have thirteen positive proofs, five negative
-countermodel decisions (quoted contents, both shared-blank conflicts and the fixed
-IRI/string-class claim, plus unforced property membership), two unsupported
-cases, zero failures and zero execution errors. These are separate from official
-W3C conformance. The remaining two general negative cases still require further
-justified decision procedures.
+The revision-3 harness invokes this fragment uniformly on original source
+snapshots. Unsupported scope continues to existing positive-proof phases;
+actual errors abort a case. Expected verdicts only grade observed results.
+All twenty authored cases now have decisions: thirteen positive proofs and seven
+negative countermodel decisions, zero unsupported cases, failures or execution
+errors. This includes both previously unsupported unestablished/untyped target
+triple-term cases. The original manifest is unchanged. These authored cases are
+separate from official W3C conformance and do not establish full RDFS compliance.
 
 ## Disk-backed acceptance
 
@@ -293,7 +333,14 @@ the property set.
 
 All native open/write/flush/close operations, snapshot construction and one-quad
 reads use explicit blocking-task boundaries. The selected input remains immutable
-through admission and matching. The fixture adapter has exactly seventeen declared
+through admission and matching. The fixture adapter has exactly eighteen declared
 terms and at most nine quads; production Oxigraph adapter qualification remains a
 separate task. It neither hydrates an arbitrary graph/dictionary nor substitutes
 an in-memory store when a disk operation fails.
+
+A fifth persisted fixture isolates target triple-term denotation. A property
+declaration in the unselected graph cannot establish the target predicate.
+Inserting that declaration in the selected source disables the negative
+certificate; deleting it and reopening restores it. Quad counts stay 3 → 4 → 3,
+with no controller writes. This tests authoritative declaration scope as well as
+the constructor predicate certificate against actual persisted storage.

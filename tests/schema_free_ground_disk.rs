@@ -3,15 +3,17 @@
 mod disk_ground_support;
 use disk_ground_support::DiskFixture;
 use inference_engine::{
-    entailment::{EntailmentLimits, SchemaFreeEntailment, SchemaFreeLimits, SchemaFreeOutcome},
+    entailment::{
+        EntailmentLimits, Rdfs12FragmentEntailment, Rdfs12FragmentLimits, Rdfs12FragmentOutcome,
+    },
     reasoning::OccurrenceLimits,
 };
 use std::{
     num::{NonZeroU32, NonZeroU64},
     time::{SystemTime, UNIX_EPOCH},
 };
-fn checker() -> SchemaFreeEntailment {
-    SchemaFreeEntailment::new(SchemaFreeLimits::new(
+fn checker() -> Rdfs12FragmentEntailment {
+    Rdfs12FragmentEntailment::new(Rdfs12FragmentLimits::new(
         OccurrenceLimits::new(
             NonZeroU32::new(8).unwrap(),
             NonZeroU64::new(1000).unwrap(),
@@ -38,18 +40,18 @@ async fn persisted_named_graphs_reopen_with_the_same_ground_decisions_after_inse
     ));
     let fixture = DiskFixture::try_new(path).await.unwrap();
     let (content, quote, count) = fixture.check(&checker()).await.unwrap();
-    assert!(matches!(content, SchemaFreeOutcome::NotEntailed { .. }));
-    assert!(matches!(quote, SchemaFreeOutcome::Entailed(_)));
+    assert!(matches!(content, Rdfs12FragmentOutcome::NotEntailed { .. }));
+    assert!(matches!(quote, Rdfs12FragmentOutcome::Entailed(_)));
     assert_eq!(count, 5); // Includes the unselected assertion and unselected RDFS schema.
     fixture.assert_content(true).await.unwrap();
     let (content, quote, count) = fixture.check(&checker()).await.unwrap();
-    assert!(matches!(content, SchemaFreeOutcome::Entailed(_)));
-    assert!(matches!(quote, SchemaFreeOutcome::Entailed(_)));
+    assert!(matches!(content, Rdfs12FragmentOutcome::Entailed(_)));
+    assert!(matches!(quote, Rdfs12FragmentOutcome::Entailed(_)));
     assert_eq!(count, 6);
     fixture.assert_content(false).await.unwrap();
     let (content, quote, count) = fixture.check(&checker()).await.unwrap();
-    assert!(matches!(content, SchemaFreeOutcome::NotEntailed { .. }));
-    assert!(matches!(quote, SchemaFreeOutcome::Entailed(_)));
+    assert!(matches!(content, Rdfs12FragmentOutcome::NotEntailed { .. }));
+    assert!(matches!(quote, Rdfs12FragmentOutcome::Entailed(_)));
     assert_eq!(count, 5);
     fixture.remove().await.unwrap();
 }
@@ -66,25 +68,31 @@ async fn persisted_projection_keeps_shared_blank_conflicts_and_standard_tail_unc
     ));
     let fixture = DiskFixture::try_new_projection(path).await.unwrap();
     let (full, ordinary, count) = fixture.check_projection(&checker()).await.unwrap();
-    assert!(matches!(full, SchemaFreeOutcome::NotEntailed { .. }));
-    assert!(matches!(ordinary, SchemaFreeOutcome::NotEntailed { .. }));
+    assert!(matches!(full, Rdfs12FragmentOutcome::NotEntailed { .. }));
+    assert!(matches!(
+        ordinary,
+        Rdfs12FragmentOutcome::NotEntailed { .. }
+    ));
     assert_eq!(count, 9);
     fixture.align_quotes(true).await.unwrap();
     let (full, ordinary, count) = fixture.check_projection(&checker()).await.unwrap();
-    assert!(matches!(full, SchemaFreeOutcome::Unsupported { .. }));
-    assert!(matches!(ordinary, SchemaFreeOutcome::Entailed(_)));
+    assert!(matches!(full, Rdfs12FragmentOutcome::Unsupported { .. }));
+    assert!(matches!(ordinary, Rdfs12FragmentOutcome::Entailed(_)));
     assert_eq!(count, 9);
     fixture.align_quotes(false).await.unwrap();
     let (full, ordinary, count) = fixture.check_projection(&checker()).await.unwrap();
-    assert!(matches!(full, SchemaFreeOutcome::NotEntailed { .. }));
-    assert!(matches!(ordinary, SchemaFreeOutcome::NotEntailed { .. }));
+    assert!(matches!(full, Rdfs12FragmentOutcome::NotEntailed { .. }));
+    assert!(matches!(
+        ordinary,
+        Rdfs12FragmentOutcome::NotEntailed { .. }
+    ));
     assert_eq!(count, 9);
     fixture.remove().await.unwrap();
 }
 
 #[tokio::test]
 async fn persisted_default_datatype_certificates_invalidate_when_source_admission_changes() {
-    use inference_engine::entailment::{SchemaFreeRefutation, SchemaFreeRestriction};
+    use inference_engine::entailment::{Rdfs12FragmentRefutation, Rdfs12FragmentRestriction};
     let path = std::env::temp_dir().join(format!(
         "inference-datatype-{}-{}",
         std::process::id(),
@@ -99,8 +107,8 @@ async fn persisted_default_datatype_certificates_invalidate_when_source_admissio
     for result in results {
         assert!(matches!(
             result,
-            SchemaFreeOutcome::NotEntailed {
-                refutation: SchemaFreeRefutation::DefaultDatatypeMembership { .. },
+            Rdfs12FragmentOutcome::NotEntailed {
+                refutation: Rdfs12FragmentRefutation::DefaultDatatypeMembership { .. },
                 ..
             }
         ));
@@ -111,8 +119,8 @@ async fn persisted_default_datatype_certificates_invalidate_when_source_admissio
     for result in results {
         assert!(matches!(
             result,
-            SchemaFreeOutcome::Unsupported {
-                restriction: SchemaFreeRestriction::ReservedSourceVocabulary,
+            Rdfs12FragmentOutcome::Unsupported {
+                restriction: Rdfs12FragmentRestriction::UnsupportedSourceSchema,
                 ..
             }
         ));
@@ -123,8 +131,8 @@ async fn persisted_default_datatype_certificates_invalidate_when_source_admissio
     for result in results {
         assert!(matches!(
             result,
-            SchemaFreeOutcome::NotEntailed {
-                refutation: SchemaFreeRefutation::DefaultDatatypeMembership { .. },
+            Rdfs12FragmentOutcome::NotEntailed {
+                refutation: Rdfs12FragmentRefutation::DefaultDatatypeMembership { .. },
                 ..
             }
         ));
@@ -134,7 +142,7 @@ async fn persisted_default_datatype_certificates_invalidate_when_source_admissio
 
 #[tokio::test]
 async fn persisted_property_search_uses_selected_root_and_nested_occurrence_scope() {
-    use inference_engine::entailment::SchemaFreeRefutation;
+    use inference_engine::entailment::Rdfs12FragmentRefutation;
     let path = std::env::temp_dir().join(format!(
         "inference-property-{}-{}",
         std::process::id(),
@@ -148,22 +156,60 @@ async fn persisted_property_search_uses_selected_root_and_nested_occurrence_scop
     assert_eq!(count, 4);
     assert!(matches!(
         result,
-        SchemaFreeOutcome::NotEntailed {
-            refutation: SchemaFreeRefutation::NamedPropertyMembership { .. },
+        Rdfs12FragmentOutcome::NotEntailed {
+            refutation: Rdfs12FragmentRefutation::NamedPropertyMembership { .. },
             ..
         }
     ));
     fixture.assert_property_predicate(true).await.unwrap();
     let ([result], count) = fixture.check_property(&checker()).await.unwrap();
     assert_eq!(count, 5);
-    assert!(matches!(result, SchemaFreeOutcome::Unsupported { .. }));
+    assert!(matches!(result, Rdfs12FragmentOutcome::Unsupported { .. }));
     fixture.assert_property_predicate(false).await.unwrap();
     let ([result], count) = fixture.check_property(&checker()).await.unwrap();
     assert_eq!(count, 4);
     assert!(matches!(
         result,
-        SchemaFreeOutcome::NotEntailed {
-            refutation: SchemaFreeRefutation::NamedPropertyMembership { .. },
+        Rdfs12FragmentOutcome::NotEntailed {
+            refutation: Rdfs12FragmentRefutation::NamedPropertyMembership { .. },
+            ..
+        }
+    ));
+    fixture.remove().await.unwrap();
+}
+
+#[tokio::test]
+async fn persisted_target_denotation_changes_only_with_a_selected_property_declaration() {
+    use inference_engine::entailment::Rdfs12FragmentRefutation;
+    let path = std::env::temp_dir().join(format!(
+        "inference-denotation-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let fixture = DiskFixture::try_new_triple_term(path).await.unwrap();
+    let ([result], count) = fixture.check_triple_term(&checker()).await.unwrap();
+    assert_eq!(count, 3);
+    assert!(matches!(
+        result,
+        Rdfs12FragmentOutcome::NotEntailed {
+            refutation: Rdfs12FragmentRefutation::TripleTermPredicate { .. },
+            ..
+        }
+    ));
+    fixture.assert_property_declaration(true).await.unwrap();
+    let ([result], count) = fixture.check_triple_term(&checker()).await.unwrap();
+    assert_eq!(count, 4);
+    assert!(matches!(result, Rdfs12FragmentOutcome::Unsupported { .. }));
+    fixture.assert_property_declaration(false).await.unwrap();
+    let ([result], count) = fixture.check_triple_term(&checker()).await.unwrap();
+    assert_eq!(count, 3);
+    assert!(matches!(
+        result,
+        Rdfs12FragmentOutcome::NotEntailed {
+            refutation: Rdfs12FragmentRefutation::TripleTermPredicate { .. },
             ..
         }
     ));

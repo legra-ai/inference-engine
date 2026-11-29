@@ -4,8 +4,8 @@ mod projection_support;
 mod source_support;
 use inference_engine::{
     entailment::{
-        EntailmentError, EntailmentLimits, SchemaFreeEntailment, SchemaFreeError, SchemaFreeLimits,
-        SchemaFreeOutcome, SchemaFreeRestriction,
+        EntailmentError, EntailmentLimits, Rdfs12FragmentEntailment, Rdfs12FragmentError,
+        Rdfs12FragmentLimits, Rdfs12FragmentOutcome, Rdfs12FragmentRestriction,
     },
     reasoning::{LiteralRole, OccurrenceLimits, ReasoningStore, TermPosition},
 };
@@ -17,8 +17,8 @@ fn u(v: u32) -> NonZeroU32 {
 fn n(v: u64) -> NonZeroU64 {
     NonZeroU64::new(v).unwrap()
 }
-fn limits(steps: u64, patterns: u32) -> SchemaFreeLimits {
-    SchemaFreeLimits::new(
+fn limits(steps: u64, patterns: u32) -> Rdfs12FragmentLimits {
+    Rdfs12FragmentLimits::new(
         OccurrenceLimits::new(u(16), n(10000), n(100000)),
         EntailmentLimits::new(u(patterns), u(32), u(128), n(steps)),
         u(4096),
@@ -51,17 +51,17 @@ async fn shared_blank_conflicts_decide_negative_but_a_matching_projection_is_inc
             .snapshot()
             .await
             .unwrap();
-        let result = SchemaFreeEntailment::new(limits(10000, 16))
+        let result = Rdfs12FragmentEntailment::new(limits(10000, 16))
             .check(&source, &goal, &f.access)
             .await
             .unwrap();
         if conflict {
-            let SchemaFreeOutcome::NotEntailed { report, .. } = result else {
+            let Rdfs12FragmentOutcome::NotEntailed { report, .. } = result else {
                 panic!("shared blank must retain its conflicting assignment")
             };
             assert_eq!(report.projected_target_triples, 2);
         } else {
-            let SchemaFreeOutcome::Unsupported {
+            let Rdfs12FragmentOutcome::Unsupported {
                 restriction,
                 occurrence,
             } = result
@@ -70,7 +70,7 @@ async fn shared_blank_conflicts_decide_negative_but_a_matching_projection_is_inc
             };
             assert_eq!(
                 restriction,
-                SchemaFreeRestriction::UnresolvedStandardConstraint
+                Rdfs12FragmentRestriction::UnresolvedStandardConstraint
             );
             assert_eq!(occurrence.role, LiteralRole::TargetContext);
             assert_eq!(occurrence.root, [blank, rdf_type, proposition]);
@@ -83,11 +83,11 @@ async fn shared_blank_conflicts_decide_negative_but_a_matching_projection_is_inc
                 .await
                 .unwrap();
             assert!(matches!(
-                SchemaFreeEntailment::new(limits(10000, 16))
+                Rdfs12FragmentEntailment::new(limits(10000, 16))
                     .check(&source, &ordinary, &f.access)
                     .await
                     .unwrap(),
-                SchemaFreeOutcome::Entailed(_)
+                Rdfs12FragmentOutcome::Entailed(_)
             ));
         }
     }
@@ -119,17 +119,17 @@ async fn an_inner_and_outer_blank_use_one_binding_across_all_projected_patterns(
         .snapshot()
         .await
         .unwrap();
-        let result = SchemaFreeEntailment::new(limits(10000, 16))
+        let result = Rdfs12FragmentEntailment::new(limits(10000, 16))
             .check(&source, &target, &f.access)
             .await
             .unwrap();
         if conflict {
-            assert!(matches!(result, SchemaFreeOutcome::NotEntailed { .. }));
+            assert!(matches!(result, Rdfs12FragmentOutcome::NotEntailed { .. }));
         } else {
             assert!(matches!(
                 result,
-                SchemaFreeOutcome::Unsupported {
-                    restriction: SchemaFreeRestriction::UnresolvedStandardConstraint,
+                Rdfs12FragmentOutcome::Unsupported {
+                    restriction: Rdfs12FragmentRestriction::UnresolvedStandardConstraint,
                     ..
                 }
             ));
@@ -152,11 +152,11 @@ async fn different_target_blanks_may_share_a_source_value_inside_a_quote() {
         .await
         .unwrap();
     assert!(matches!(
-        SchemaFreeEntailment::new(limits(10000, 16))
+        Rdfs12FragmentEntailment::new(limits(10000, 16))
             .check(&source, &target, &f.access)
             .await
             .unwrap(),
-        SchemaFreeOutcome::Entailed(_)
+        Rdfs12FragmentOutcome::Entailed(_)
     ));
 }
 #[tokio::test]
@@ -175,16 +175,16 @@ async fn skipped_standard_constraints_are_metered_and_do_not_consume_retained_pa
     let source = f.store.snapshot().await.unwrap();
     let target = MemoryStore::new(rows).snapshot().await.unwrap();
     assert!(matches!(
-        SchemaFreeEntailment::new(limits(8, 1))
+        Rdfs12FragmentEntailment::new(limits(8, 1))
             .check(&source, &target, &f.access)
             .await,
-        Err(SchemaFreeError::Search(EntailmentError::StepLimit))
+        Err(Rdfs12FragmentError::Search(EntailmentError::StepLimit))
     ));
-    let result = SchemaFreeEntailment::new(limits(10000, 1))
+    let result = Rdfs12FragmentEntailment::new(limits(10000, 1))
         .check(&source, &target, &f.access)
         .await
         .unwrap();
-    let SchemaFreeOutcome::NotEntailed { report, .. } = result else {
+    let Rdfs12FragmentOutcome::NotEntailed { report, .. } = result else {
         panic!("ordinary missing assertion has a countermodel")
     };
     assert_eq!(report.projected_target_triples, 1);
@@ -201,10 +201,10 @@ async fn projection_eof_errors_after_successful_admission_never_become_negative(
         MemoryStore::new([[a, p, b]]).snapshot().await.unwrap(),
     );
     assert!(matches!(
-        SchemaFreeEntailment::new(limits(10000, 16))
+        Rdfs12FragmentEntailment::new(limits(10000, 16))
             .check(&source, &target, &f.access)
             .await,
-        Err(SchemaFreeError::Search(EntailmentError::Storage(_)))
+        Err(Rdfs12FragmentError::Search(EntailmentError::Storage(_)))
     ));
 }
 
@@ -221,12 +221,12 @@ async fn target_literal_admission_completes_before_a_missing_ordinary_pattern_ca
         .await
         .unwrap();
     assert!(matches!(
-        SchemaFreeEntailment::new(limits(10000, 16))
+        Rdfs12FragmentEntailment::new(limits(10000, 16))
             .check(&source, &target, &f.access)
             .await
             .unwrap(),
-        SchemaFreeOutcome::Unsupported {
-            restriction: SchemaFreeRestriction::Literal,
+        Rdfs12FragmentOutcome::Unsupported {
+            restriction: Rdfs12FragmentRestriction::Literal,
             ..
         }
     ));
@@ -253,18 +253,18 @@ async fn generalized_target_positions_are_rejected_before_projected_matching() {
         };
         let source = f.store.snapshot().await.unwrap();
         let target = MemoryStore::new([root]).snapshot().await.unwrap();
-        let result = SchemaFreeEntailment::new(limits(10000, 16))
+        let result = Rdfs12FragmentEntailment::new(limits(10000, 16))
             .check(&source, &target, &f.access)
             .await
             .unwrap();
-        let SchemaFreeOutcome::Unsupported {
+        let Rdfs12FragmentOutcome::Unsupported {
             restriction,
             occurrence,
         } = result
         else {
             panic!("generalized target has no normative countermodel certificate")
         };
-        assert_eq!(restriction, SchemaFreeRestriction::GeneralizedPosition);
+        assert_eq!(restriction, Rdfs12FragmentRestriction::GeneralizedPosition);
         assert_eq!(occurrence.role, LiteralRole::TargetContext);
         assert_eq!(occurrence.root, root);
         assert_eq!(
@@ -285,12 +285,12 @@ async fn an_empty_ordinary_projection_does_not_prove_a_standard_only_target() {
         .await
         .unwrap();
     assert!(matches!(
-        SchemaFreeEntailment::new(limits(10000, 16))
+        Rdfs12FragmentEntailment::new(limits(10000, 16))
             .check(&source, &target, &f.access)
             .await
             .unwrap(),
-        SchemaFreeOutcome::Unsupported {
-            restriction: SchemaFreeRestriction::UnresolvedStandardConstraint,
+        Rdfs12FragmentOutcome::Unsupported {
+            restriction: Rdfs12FragmentRestriction::UnresolvedStandardConstraint,
             ..
         }
     ));
@@ -319,12 +319,12 @@ async fn post_admission_predicate_metadata_failures_never_become_negative() {
             MemoryStore::new([[a, p, b]]).snapshot().await.unwrap(),
             active,
         );
-        let result = SchemaFreeEntailment::new(limits(10000, 16))
+        let result = Rdfs12FragmentEntailment::new(limits(10000, 16))
             .check(&source, &target, &access)
             .await;
         assert!(matches!(
             result,
-            Err(SchemaFreeError::Search(
+            Err(Rdfs12FragmentError::Search(
                 EntailmentError::Storage(_) | EntailmentError::TargetSelectionMetadata
             ))
         ));
