@@ -13,8 +13,8 @@ pub use iri::IriTermAccess;
 pub use matcher::SimpleEntailment;
 pub(crate) use partial::PartialMatches;
 pub use schema_free::{
-    SchemaFreeEntailment, SchemaFreeError, SchemaFreeLimits, SchemaFreeOutcome, SchemaFreeReport,
-    SchemaFreeRestriction,
+    SchemaFreeEntailment, SchemaFreeError, SchemaFreeLimits, SchemaFreeOutcome,
+    SchemaFreeRefutation, SchemaFreeReport, SchemaFreeRestriction,
 };
 
 use serde::{Deserialize, Serialize};

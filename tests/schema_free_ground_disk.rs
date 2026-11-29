@@ -38,7 +38,7 @@ async fn persisted_named_graphs_reopen_with_the_same_ground_decisions_after_inse
     ));
     let fixture = DiskFixture::try_new(path).await.unwrap();
     let (content, quote, count) = fixture.check(&checker()).await.unwrap();
-    assert!(matches!(content, SchemaFreeOutcome::NotEntailed(_)));
+    assert!(matches!(content, SchemaFreeOutcome::NotEntailed { .. }));
     assert!(matches!(quote, SchemaFreeOutcome::Entailed(_)));
     assert_eq!(count, 5); // Includes the unselected assertion and unselected RDFS schema.
     fixture.assert_content(true).await.unwrap();
@@ -48,7 +48,7 @@ async fn persisted_named_graphs_reopen_with_the_same_ground_decisions_after_inse
     assert_eq!(count, 6);
     fixture.assert_content(false).await.unwrap();
     let (content, quote, count) = fixture.check(&checker()).await.unwrap();
-    assert!(matches!(content, SchemaFreeOutcome::NotEntailed(_)));
+    assert!(matches!(content, SchemaFreeOutcome::NotEntailed { .. }));
     assert!(matches!(quote, SchemaFreeOutcome::Entailed(_)));
     assert_eq!(count, 5);
     fixture.remove().await.unwrap();
@@ -66,8 +66,8 @@ async fn persisted_projection_keeps_shared_blank_conflicts_and_standard_tail_unc
     ));
     let fixture = DiskFixture::try_new_projection(path).await.unwrap();
     let (full, ordinary, count) = fixture.check_projection(&checker()).await.unwrap();
-    assert!(matches!(full, SchemaFreeOutcome::NotEntailed(_)));
-    assert!(matches!(ordinary, SchemaFreeOutcome::NotEntailed(_)));
+    assert!(matches!(full, SchemaFreeOutcome::NotEntailed { .. }));
+    assert!(matches!(ordinary, SchemaFreeOutcome::NotEntailed { .. }));
     assert_eq!(count, 9);
     fixture.align_quotes(true).await.unwrap();
     let (full, ordinary, count) = fixture.check_projection(&checker()).await.unwrap();
@@ -76,8 +76,8 @@ async fn persisted_projection_keeps_shared_blank_conflicts_and_standard_tail_unc
     assert_eq!(count, 9);
     fixture.align_quotes(false).await.unwrap();
     let (full, ordinary, count) = fixture.check_projection(&checker()).await.unwrap();
-    assert!(matches!(full, SchemaFreeOutcome::NotEntailed(_)));
-    assert!(matches!(ordinary, SchemaFreeOutcome::NotEntailed(_)));
+    assert!(matches!(full, SchemaFreeOutcome::NotEntailed { .. }));
+    assert!(matches!(ordinary, SchemaFreeOutcome::NotEntailed { .. }));
     assert_eq!(count, 9);
     fixture.remove().await.unwrap();
 }

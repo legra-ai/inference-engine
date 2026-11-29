@@ -44,7 +44,7 @@ async fn quoted_contents_have_a_negative_rdfs_decision_but_the_asserted_quote_is
         .check(&source, &target([[a, p, b]]).await, &f.access)
         .await
         .unwrap();
-    let SchemaFreeOutcome::NotEntailed(report) = result else {
+    let SchemaFreeOutcome::NotEntailed { report, .. } = result else {
         panic!("missing countermodel decision");
     };
     assert_eq!(report.source_occurrences, 6);
@@ -75,7 +75,7 @@ async fn a_source_existential_does_not_force_a_fixed_target_name() {
             .check(&source, &target([[a, p, b]]).await, &f.access)
             .await
             .unwrap(),
-        SchemaFreeOutcome::NotEntailed(_)
+        SchemaFreeOutcome::NotEntailed { .. }
     ));
     assert!(matches!(
         checker
@@ -137,7 +137,7 @@ async fn nested_reserved_source_vocabulary_is_rejected_and_missing_target_quotes
                 .await
                 .unwrap();
             if !in_source {
-                assert!(matches!(result, SchemaFreeOutcome::NotEntailed(_)));
+                assert!(matches!(result, SchemaFreeOutcome::NotEntailed { .. }));
                 continue;
             }
             let SchemaFreeOutcome::Unsupported {
@@ -182,7 +182,7 @@ async fn a_nested_source_existential_does_not_force_the_ground_target_quote() {
             .await
             .unwrap();
         if source_blank {
-            assert!(matches!(result, SchemaFreeOutcome::NotEntailed(_)));
+            assert!(matches!(result, SchemaFreeOutcome::NotEntailed { .. }));
         } else {
             assert!(matches!(result, SchemaFreeOutcome::Entailed(_)));
         }
