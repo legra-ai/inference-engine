@@ -7,7 +7,7 @@ use std::{
     num::NonZeroU32,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
 
@@ -42,12 +42,25 @@ impl<A: IriTermAccess<Term = u64, Error = io::Error>> IriTermAccess for Cancella
     }
 }
 pub struct CancelAtEof<S> {
-    pub inner: S,
-    pub cancelled: Arc<AtomicBool>,
+    inner: S,
+    cancelled: Arc<AtomicBool>,
+    scan_to_cancel: usize,
+    scans: AtomicUsize,
+}
+impl<S> CancelAtEof<S> {
+    pub fn new(inner: S, cancelled: Arc<AtomicBool>, scan_to_cancel: usize) -> Self {
+        Self {
+            inner,
+            cancelled,
+            scan_to_cancel,
+            scans: AtomicUsize::new(0),
+        }
+    }
 }
 pub struct Cursor<C> {
     inner: C,
     cancelled: Arc<AtomicBool>,
+    cancel_at_eof: bool,
 }
 impl<S: TripleSource<Term = u64, Error = io::Error>> TripleSource for CancelAtEof<S> {
     type Term = u64;
@@ -57,6 +70,7 @@ impl<S: TripleSource<Term = u64, Error = io::Error>> TripleSource for CancelAtEo
         Ok(Cursor {
             inner: self.inner.scan(pattern).await?,
             cancelled: self.cancelled.clone(),
+            cancel_at_eof: self.scans.fetch_add(1, Ordering::SeqCst) == self.scan_to_cancel,
         })
     }
 }
@@ -65,7 +79,7 @@ impl<C: TripleCursor<Term = u64, Error = io::Error>> TripleCursor for Cursor<C> 
     type Error = io::Error;
     async fn next(&mut self) -> io::Result<Option<[u64; 3]>> {
         let row = self.inner.next().await?;
-        if row.is_none() {
+        if row.is_none() && self.cancel_at_eof {
             self.cancelled.store(true, Ordering::SeqCst);
         }
         Ok(row)

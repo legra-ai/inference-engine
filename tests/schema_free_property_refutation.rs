@@ -1,5 +1,7 @@
 //! Property certificates require scoped root and nested predicate occurrence checks.
 #[allow(dead_code)]
+mod datatype_refutation_support;
+#[allow(dead_code)]
 mod projection_support;
 #[allow(dead_code)]
 mod source_support;
@@ -203,4 +205,94 @@ async fn matching_consumes_the_budget_remaining_after_property_probes() {
             .unwrap(),
         SchemaFreeOutcome::Unsupported { .. }
     ));
+}
+
+#[tokio::test]
+async fn existential_subjects_and_quoted_claims_are_not_property_candidates() {
+    let mut f = Fixture::new();
+    let q = f.iri("urn:q");
+    let blank = f.blank(1, "property").unwrap();
+    let rdf_type = f.iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#type");
+    let property = f.iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#Property");
+    let quoted = f.quoted([q, rdf_type, property]).await;
+    let source = f.store.snapshot().await.unwrap();
+    for row in [[blank, rdf_type, property], [q, rdf_type, quoted]] {
+        let target = MemoryStore::new([row]).snapshot().await.unwrap();
+        assert!(matches!(
+            checker(10000)
+                .check(&source, &target, &f.access)
+                .await
+                .unwrap(),
+            SchemaFreeOutcome::Unsupported { .. }
+        ));
+    }
+}
+#[tokio::test]
+async fn cancellation_at_source_probe_or_second_target_eof_discards_property_evidence() {
+    use datatype_refutation_support::{CancelAtEof, Cancellable};
+    use std::sync::{Arc, atomic::AtomicBool};
+    for source_cancel in [true, false] {
+        let mut f = Fixture::new();
+        let q = f.iri("urn:q");
+        let p = f.iri("urn:p");
+        let a = f.iri("urn:a");
+        f.store.inner.asserted.insert([q, p, a]);
+        let rdf_type = f.iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#type");
+        let property = f.iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#Property");
+        let source = f.store.snapshot().await.unwrap();
+        let target = MemoryStore::new([[q, rdf_type, property]])
+            .snapshot()
+            .await
+            .unwrap();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let access = Cancellable {
+            inner: &f.access,
+            cancelled: cancelled.clone(),
+        };
+        let result = if source_cancel {
+            checker(10000)
+                .check(&CancelAtEof::new(source, cancelled, 1), &target, &access)
+                .await
+        } else {
+            checker(10000)
+                .check(&source, &CancelAtEof::new(target, cancelled, 1), &access)
+                .await
+        };
+        assert!(result.is_err());
+    }
+}
+#[tokio::test]
+async fn post_admission_candidate_metadata_failures_cannot_become_property_certificates() {
+    use projection_support::{FaultAccess, MetadataFault, SignalSource};
+    use std::sync::{Arc, atomic::AtomicBool};
+    for fault in [
+        MetadataFault::Storage,
+        MetadataFault::Missing,
+        MetadataFault::OverCap,
+    ] {
+        let mut f = Fixture::new();
+        let q = f.iri("urn:q");
+        let rdf_type = f.iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#type");
+        let property = f.iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#Property");
+        let source = f.store.snapshot().await.unwrap();
+        let active = Arc::new(AtomicBool::new(false));
+        let access = FaultAccess {
+            inner: &f.access,
+            active: active.clone(),
+            fault,
+        };
+        let target = SignalSource::new(
+            MemoryStore::new([[q, rdf_type, property]])
+                .snapshot()
+                .await
+                .unwrap(),
+            active,
+        );
+        assert!(
+            checker(10000)
+                .check(&source, &target, &access)
+                .await
+                .is_err()
+        );
+    }
 }

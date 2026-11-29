@@ -6,7 +6,7 @@ use source::Graph;
 use std::{io, path::PathBuf, sync::Arc};
 use tokio::{fs, task};
 use vocabulary::{
-    DATATYPES, FOREIGN, NEGATIVE, ORDINARY, POSITIVE, PROJECTION, SOURCE, Vocabulary,
+    DATATYPES, FOREIGN, NEGATIVE, ORDINARY, POSITIVE, PROJECTION, PROPERTY, SOURCE, Vocabulary,
 };
 
 pub struct DiskFixture {
@@ -15,6 +15,27 @@ pub struct DiskFixture {
 type Decisions = (SchemaFreeOutcome<u64>, SchemaFreeOutcome<u64>, usize);
 type BatchDecisions<const N: usize> = ([SchemaFreeOutcome<u64>; N], usize);
 impl DiskFixture {
+    pub async fn try_new_property(path: PathBuf) -> io::Result<Self> {
+        fs::create_dir(&path).await?;
+        let fixture = Self { path };
+        fixture
+            .write(|store, vocabulary| {
+                // bounded: two candidate claims, selected data and a foreign predicate occurrence.
+                for (row, graph) in [
+                    ([4, 2, 3], SOURCE),
+                    ([2, 10, 16], PROPERTY),
+                    ([4, 10, 16], PROPERTY),
+                    ([1, 4, 3], FOREIGN),
+                ] {
+                    store
+                        .insert(&vocabulary.quad(row, graph)?)
+                        .map_err(io::Error::other)?;
+                }
+                Ok(())
+            })
+            .await?;
+        Ok(fixture)
+    }
     pub async fn try_new_datatype(path: PathBuf) -> io::Result<Self> {
         fs::create_dir(&path).await?;
         let fixture = Self { path };
@@ -124,6 +145,19 @@ impl DiskFixture {
         })
         .await
     }
+    pub async fn assert_property_predicate(&self, present: bool) -> io::Result<()> {
+        self.write(move |store, vocabulary| {
+            // The second candidate is a predicate only INSIDE the selected triple term.
+            let quad = vocabulary.quad([1, 2, 17], SOURCE)?;
+            if present {
+                store.insert(&quad)
+            } else {
+                store.remove(&quad)
+            }
+            .map_err(io::Error::other)
+        })
+        .await
+    }
     pub async fn align_quotes(&self, aligned: bool) -> io::Result<()> {
         self.write(move |store, vocabulary| {
             let (remove, insert) = if aligned { (12, 6) } else { (6, 12) };
@@ -150,6 +184,12 @@ impl DiskFixture {
     ) -> io::Result<BatchDecisions<3>> {
         self.check_graphs(checker, DATATYPES).await
     }
+    pub async fn check_property(
+        &self,
+        checker: &SchemaFreeEntailment,
+    ) -> io::Result<BatchDecisions<1>> {
+        self.check_graphs(checker, [PROPERTY]).await
+    }
     async fn check_graphs<const N: usize>(
         &self,
         checker: &SchemaFreeEntailment,
@@ -165,7 +205,7 @@ impl DiskFixture {
         let vocabulary = Arc::new(Vocabulary::new());
         let result = async {
             let source = Graph::new(&store, &vocabulary, SOURCE)?;
-            // bounded: private calls instantiate N=2 or N=3; this retains verdicts only.
+            // bounded: private calls instantiate N=1, N=2 or N=3; verdicts only.
             let mut decisions = Vec::with_capacity(N);
             for target in targets {
                 let target = Graph::new(&store, &vocabulary, target)?;
