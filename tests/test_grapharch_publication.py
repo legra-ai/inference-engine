@@ -1,8 +1,10 @@
 """Check the actual GraphArch site before it can be deployed to GitHub Pages."""
 
 import json
+from html.parser import HTMLParser
 from pathlib import Path
 import unittest
+from urllib.parse import unquote, urlsplit
 
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -77,6 +79,32 @@ class GraphArchPublicationTests(unittest.TestCase):
         self.assertIn("<https://ekgf.org/ontology/grapharch#SourceCheckout>", graph)
         for private_input in ("AGENTS.md", "AGENT-RDF12", "tests/fixtures/"):
             self.assertNotIn(private_input, graph)
+
+    def test_generated_local_links_resolve(self) -> None:
+        class Links(HTMLParser):
+            def __init__(self, page):
+                super().__init__()
+                self.page = page
+                self.broken = []
+
+            def handle_starttag(self, tag, attrs):
+                for name, value in attrs:
+                    if name not in ("href", "src") or not value:
+                        continue
+                    url = urlsplit(value)
+                    if url.scheme or url.netloc or not url.path:
+                        continue
+                    destination = (self.page.parent / unquote(url.path)).resolve()
+                    if not destination.exists():
+                        self.broken.append(value)
+
+        pages = list(SITE.rglob("*.html"))
+        self.assertTrue(pages, "GraphArch did not produce any HTML pages")
+        for page in pages:
+            with self.subTest(page=page.relative_to(SITE)):
+                parser = Links(page)
+                parser.feed(page.read_text(encoding="utf-8"))
+                self.assertFalse(parser.broken)
 
 
 if __name__ == "__main__":

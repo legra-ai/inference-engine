@@ -93,6 +93,6 @@ metadata isolation, late errors, budgets, identity checks and serialized reports
 They also include a counterexample with a source making every resource a class
 and a target-only triple term whose predicate is not established as a property.
 That term must not generate its own reflexive subclass proof.
-The authored eighteen-case harness now has twelve positive proofs and six explicit
-unsupported decisions under its fixed two-pass construction/core witness schedule.
-These measured results do not claim full RDFS conformance.
+The authored harness reports positive proofs, negative countermodel decisions and
+unsupported cases separately. See the [current measured results](../README.md#conformance-evidence).
+These results do not claim full RDFS conformance.
