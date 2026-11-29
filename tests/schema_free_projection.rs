@@ -231,6 +231,48 @@ async fn target_literal_admission_completes_before_a_missing_ordinary_pattern_ca
         }
     ));
 }
+
+#[tokio::test]
+async fn generalized_target_positions_are_rejected_before_projected_matching() {
+    for position in 0..3 {
+        let mut f = Fixture::new();
+        let a = f.iri("urn:a");
+        let p = f.iri("urn:p");
+        let b = f.iri("urn:b");
+        let blank = f.blank(1, "predicate").unwrap();
+        let (root, path) = match position {
+            0 => ([a, blank, b], vec![TermPosition::Predicate]),
+            1 => (
+                [a, p, f.quoted([a, blank, b]).await],
+                vec![TermPosition::Object, TermPosition::Predicate],
+            ),
+            _ => (
+                [f.quoted([a, p, b]).await, p, b],
+                vec![TermPosition::Subject],
+            ),
+        };
+        let source = f.store.snapshot().await.unwrap();
+        let target = MemoryStore::new([root]).snapshot().await.unwrap();
+        let result = SchemaFreeEntailment::new(limits(10000, 16))
+            .check(&source, &target, &f.access)
+            .await
+            .unwrap();
+        let SchemaFreeOutcome::Unsupported {
+            restriction,
+            occurrence,
+        } = result
+        else {
+            panic!("generalized target has no normative countermodel certificate")
+        };
+        assert_eq!(restriction, SchemaFreeRestriction::GeneralizedPosition);
+        assert_eq!(occurrence.role, LiteralRole::TargetContext);
+        assert_eq!(occurrence.root, root);
+        assert_eq!(
+            occurrence.path.positions().copied().collect::<Vec<_>>(),
+            path
+        );
+    }
+}
 #[tokio::test]
 async fn an_empty_ordinary_projection_does_not_prove_a_standard_only_target() {
     let mut f = Fixture::new();
