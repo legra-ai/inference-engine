@@ -1,7 +1,7 @@
 ---
 title: Conformance and testing
 permalink: /conformance/
-nav_order: 3
+nav_order: 4
 grapharch:
   subject: urn:inference-engine:docs:conformance
 ---

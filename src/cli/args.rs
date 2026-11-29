@@ -92,7 +92,7 @@ pub(super) struct Args {
     /// Total bytes read across all inputs.
     #[arg(long, default_value = "1073741824")]
     pub max_input_bytes: NonZeroU64,
-    /// Per-document cap, including parser prefix metadata and incomplete tokens.
+    /// Maximum bytes read per document; this is not a process memory limit.
     #[arg(long, default_value = "67108864")]
     pub max_document_bytes: NonZeroU64,
     #[arg(long, default_value = "1048576")]

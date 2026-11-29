@@ -1,7 +1,7 @@
 ---
 title: Alpha publication
 permalink: /publication/
-nav_order: 10
+nav_order: 11
 grapharch:
   subject: urn:inference-engine:docs:publication
 ---

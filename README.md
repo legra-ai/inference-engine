@@ -9,7 +9,8 @@
 
 A native Rust library that derives new facts from RDF graph data. For example,
 if every Dog is an Animal, the engine can infer that a known Dog is also an Animal.
-Applications connect their graph database through Rust storage adapters.
+Applications connect their graph database through Rust storage adapters, or use
+the [command-line tool](docs/cli.md) to infer facts from RDF files.
 
 ## Current status
 
@@ -23,6 +24,7 @@ their limits and the work still needed for complete standards support.
 
 ## Guides
 
+- [Command line](docs/cli.md)
 - [Alpha capabilities](docs/alpha-scope.md)
 - [Conformance and testing](docs/conformance.md)
 - [RDF/RDFS profiles](docs/rdfs-subclass.md)

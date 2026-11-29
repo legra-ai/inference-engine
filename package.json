@@ -1,7 +1,7 @@
 {
   "name": "inference-engine",
   "version": "0.1.0-alpha.12",
-  "description": "Native Rust inference foundation with checked RDF rule-profile compilation",
+  "description": "Native Rust RDF inference engine with a shared command-line interface",
   "main": "index.cjs",
   "types": "index.d.ts",
   "files": [

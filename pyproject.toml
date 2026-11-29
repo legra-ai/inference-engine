@@ -5,7 +5,7 @@ build-backend = "maturin"
 [project]
 name = "inference-engine"
 dynamic = ["version"]
-description = "Native Rust inference foundation with checked RDF rule-profile compilation"
+description = "Native Rust RDF inference engine with a shared command-line interface"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT OR Apache-2.0"

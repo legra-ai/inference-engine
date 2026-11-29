@@ -1,7 +1,7 @@
 ---
 title: Contributing to inference-engine
 permalink: /CONTRIBUTING/
-nav_order: 11
+nav_order: 12
 grapharch:
   subject: urn:inference-engine:docs:contributing
 ---
