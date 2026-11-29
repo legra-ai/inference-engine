@@ -78,11 +78,11 @@ comparison as unsupported. Stronger RDF/RDFS regimes and inherited RDF 1.1
 semantic tests are not counted as passing by that harness. This is measured
 partial coverage, not full RDF 1.2 or RDFS conformance.
 
-A separate harness executes the eighteen authored RDF 1.2 regression cases
-published in `rdf-reasoning` 2.17.0. It parses every source and target with
+A separate harness executes the twenty authored RDF 1.2 regression cases
+published in `rdf-reasoning` 2.17.4 (fixture revision 3). It parses every source and target with
 independent blank-node scopes, then uses the native ordered source/context and
 simple-matching APIs, with an explicit two-pass construction/core witness schedule.
-Twelve cases have positive proofs; six remain unsupported pending a complete
+Thirteen cases have positive proofs; seven remain unsupported pending a complete
 RDFS decision procedure. Unsupported cases are reported separately from failures
 and execution errors, and are never counted as negative entailment proofs.
 The original manifest, hashes and both licenses are included in the crate.

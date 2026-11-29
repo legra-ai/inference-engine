@@ -88,6 +88,16 @@ pub struct Report {
     pub cases: Vec<ResultRow>,
 }
 impl Report {
+    pub fn proved(&self, id: &str) -> bool {
+        self.cases
+            .iter()
+            .any(|r| r.id == id && matches!(r.status, Status::Pass))
+    }
+    pub fn unsupported_case(&self, id: &str) -> bool {
+        self.cases
+            .iter()
+            .any(|r| r.id == id && matches!(r.status, Status::Unsupported { .. }))
+    }
     pub fn passed(&self) -> usize {
         self.cases
             .iter()
@@ -135,12 +145,12 @@ async fn manifest() -> Manifest {
     }
     assert_eq!(
         checksum,
-        "d415b4cc6fbae9129a431805df2ccd4c4472a49ae8a18af5d071b43efa363ecd"
+        "9ee8200b7cab4799aca5803b1c8b1206817a687ecb2753178b35a049e09148d5"
     );
     let manifest: Manifest =
         serde_json::from_slice(&bytes).expect("strict published manifest schema");
-    assert_eq!((manifest.format, manifest.revision), (1, 2));
-    assert_eq!(manifest.cases.len(), 18);
+    assert_eq!((manifest.format, manifest.revision), (1, 3));
+    assert_eq!(manifest.cases.len(), 20);
     assert_eq!(manifest.license, "MIT OR Apache-2.0");
     assert_eq!(manifest.provenance, "authored-regression");
     assert_eq!(
@@ -153,7 +163,7 @@ async fn manifest() -> Manifest {
     );
     assert_eq!(manifest.entailment, "rdfs12-default");
     assert_eq!(manifest.blank_node_scopes, "independent-source-target");
-    // bounded: exactly eighteen unique IDs in this pinned fixture revision.
+    // bounded: exactly twenty unique IDs in this pinned fixture revision.
     let mut ids = BTreeSet::new();
     for case in &manifest.cases {
         assert!(case.id.len() <= 128);
@@ -164,9 +174,9 @@ async fn manifest() -> Manifest {
 }
 pub async fn run() -> Report {
     let manifest = manifest().await;
-    // bounded: one status per eighteen immutable cases; graph state is discarded per case.
+    // bounded: one status per twenty immutable cases; graph state is discarded per case.
     let mut report = Report {
-        cases: Vec::with_capacity(18),
+        cases: Vec::with_capacity(20),
     };
     for case in manifest.cases {
         let status = execute(&case).await;

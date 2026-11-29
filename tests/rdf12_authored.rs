@@ -4,9 +4,11 @@ mod authored_support;
 async fn published_rdf12_authored_context_proofs() {
     let report = authored_support::run().await;
     println!("{}", serde_json::to_string(&report).unwrap());
-    assert_eq!(report.cases.len(), 18);
-    assert_eq!(report.passed(), 12);
-    assert_eq!(report.unsupported(), 6);
+    assert_eq!(report.cases.len(), 20);
+    assert_eq!(report.passed(), 13);
+    assert_eq!(report.unsupported(), 7);
     assert_eq!(report.failed(), 0);
     assert_eq!(report.errors(), 0);
+    assert!(report.proved("rdf12-established-source-term-preserves-resource-proof"));
+    assert!(report.unsupported_case("rdf12-unestablished-target-term-not-self-supporting"));
 }
