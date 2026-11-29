@@ -3,6 +3,9 @@ import unittest
 import subprocess
 import sys
 import tempfile
+import os
+import signal
+import time
 from pathlib import Path
 from importlib.metadata import distribution
 import inference_engine as engine
@@ -22,6 +25,27 @@ class NativeTests(unittest.TestCase):
             path.write_text('<urn:Dog> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:Animal> .\\n<urn:Fido> a <urn:Dog> .'.replace('\\n', '\n'))
             result = subprocess.run([sys.executable, '-m', 'inference_engine', '--profile', 'rdfs-subclass', str(path)], capture_output=True, text=True, check=True, cwd=directory)
             self.assertIn('<urn:Fido> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:Animal> .', result.stdout)
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX SIGINT delivery; Windows console signals differ')
+    def test_console_interrupt_does_not_wait_for_native_stdin_eof(self):
+        with tempfile.TemporaryDirectory() as directory:
+            process = subprocess.Popen([sys.executable, '-m', 'inference_engine', '--profile', 'rdfs-subclass', '--input-format', 'nt', '--scratch-dir', directory, '-'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=directory)
+            try:
+                deadline = time.monotonic() + 5
+                while not list(Path(directory).glob('*/reasoning.redb')):
+                    self.assertIsNone(process.poll(), 'native command exited before reading stdin')
+                    self.assertLess(time.monotonic(), deadline, 'native scratch did not open')
+                    time.sleep(0.02)
+                process.send_signal(signal.SIGINT)
+                process.wait(timeout=3)
+                self.assertNotEqual(process.returncode, 0)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=3)
+                process.stdin.close()
+                process.stdout.close()
+                process.stderr.close()
 
     def test_full_unsupported_profile_fails(self):
         with self.assertRaises(ValueError):

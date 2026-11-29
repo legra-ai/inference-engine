@@ -278,3 +278,40 @@ fn reasoning_limits_preserve_existing_output_and_apply_across_graphs() {
     }
     fs::remove_dir_all(p).unwrap();
 }
+
+#[test]
+fn rdf12_terms_round_trip_without_asserting_quoted_contents_or_normalizing_values() {
+    let p = directory();
+    let input = p.join("rdf12.ttl");
+    fs::write(&input,"_:x <urn:claims> <<( _:x <urn:rel> \"مرحبا\"@ar--rtl )>> .\n<urn:s> <urn:p> \"+01\"^^<http://www.w3.org/2001/XMLSchema#integer> .").unwrap();
+    let o = run(&["--profile", "rdfs-subclass", input.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let rows = oxttl::NQuadsParser::new()
+        .for_slice(&o.stdout)
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    let quoted = rows
+        .iter()
+        .find(|q| q.predicate.as_str() == "urn:claims")
+        .unwrap();
+    let oxrdf::Term::Triple(inner) = &quoted.object else {
+        panic!("triple term lost")
+    };
+    assert_eq!(quoted.subject, inner.subject);
+    let oxrdf::Term::Literal(literal) = &inner.object else {
+        panic!("directional literal lost")
+    };
+    assert_eq!(literal.value(), "مرحبا");
+    assert_eq!(literal.language(), Some("ar"));
+    assert!(literal.to_string().ends_with("@ar--rtl"));
+    let numeric = rows
+        .iter()
+        .find(|q| q.predicate.as_str() == "urn:p")
+        .unwrap();
+    let oxrdf::Term::Literal(literal) = &numeric.object else {
+        panic!("typed literal lost")
+    };
+    assert_eq!(literal.value(), "+01");
+    fs::remove_dir_all(p).unwrap();
+}
