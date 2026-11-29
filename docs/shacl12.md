@@ -1,3 +1,10 @@
+---
+title: SHACL 1.2 controller
+permalink: /shacl12/
+nav_order: 7
+grapharch:
+  subject: urn:inference-engine:docs:shacl12
+---
 # SHACL 1.2 scheduling controller
 
 `shacl12::Controller` implements the scheduling loop of the

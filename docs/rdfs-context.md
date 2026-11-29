@@ -1,3 +1,10 @@
+---
+title: Target context
+permalink: /rdfs-context/
+nav_order: 4
+grapharch:
+  subject: urn:inference-engine:docs:rdfs-context
+---
 # Target-relative context
 
 `reasoning::Rdfs12Context` runs selected source preparation and diagnostics before

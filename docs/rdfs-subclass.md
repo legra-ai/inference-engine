@@ -1,3 +1,10 @@
+---
+title: RDF/RDFS profiles
+permalink: /rdfs-subclass/
+nav_order: 2
+grapharch:
+  subject: urn:inference-engine:docs:rdfs-subclass
+---
 # Executable RDF/RDFS structural profiles
 
 `reasoning::ExecutionProfile::RdfsSubclass` selects exactly `rdfs9` and `rdfs11`

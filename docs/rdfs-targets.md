@@ -1,3 +1,10 @@
+---
+title: Proposition construction
+permalink: /rdfs-targets/
+nav_order: 5
+grapharch:
+  subject: urn:inference-engine:docs:rdfs-targets
+---
 # Target-selected proposition construction
 
 `reasoning::Rdf12TargetConstructor` selects substituted original-target triple

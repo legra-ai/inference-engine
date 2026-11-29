@@ -1,3 +1,10 @@
+---
+title: Alpha publication
+permalink: /publication/
+nav_order: 8
+grapharch:
+  subject: urn:inference-engine:docs:publication
+---
 # Alpha publication
 
 The first release provided native checked rule-profile compilation and inspection.
