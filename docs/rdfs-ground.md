@@ -108,3 +108,30 @@ countermodel decision (`rdf12-quoted-content-not-asserted`), six unsupported
 cases, zero failures and zero execution errors. These are separate from official
 W3C conformance. The remaining six general negative cases still require further
 justified decision procedures.
+
+## Disk-backed acceptance
+
+Run the native storage test with:
+
+```sh
+cargo test --locked --features oxigraph-disk-tests --test schema_free_ground_disk
+```
+
+It uses Oxigraph's RocksDB store and requires a C++ toolchain and libclang.
+Linux CI installs those prerequisites and runs this test before the aggregate
+publication gate. The storage feature is opt-in for tests; language binding
+artifacts keep their normal feature set.
+
+The fixture persists data, closes the writer and reopens read-only for each
+check. An unselected named graph contains both the queried assertion and an RDFS
+domain statement. Neither changes the selected source's decision. Adding the
+assertion to the selected source changes the result to entailed; deleting it and
+reopening restores the negative decision. The asserted quote remains entailed.
+The database's quad count also proves the checker added no facts.
+
+All native open/write/flush/close operations, snapshot construction and one-quad
+reads use explicit blocking-task boundaries. The selected input remains immutable
+through admission and matching. The fixture adapter has exactly seven declared
+terms and at most six quads; production Oxigraph adapter qualification remains a
+separate task. It neither hydrates an arbitrary graph/dictionary nor substitutes
+an in-memory store when a disk operation fails.

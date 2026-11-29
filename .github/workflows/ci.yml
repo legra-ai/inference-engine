@@ -124,7 +124,13 @@ jobs:
       - run: python3 scripts/test-workflow.py
       - run: python3 scripts/release-version.py
       - run: ./scripts/fmt.sh --check
+      - name: Install native storage test prerequisites
+        run: |
+          sudo apt-get update || exit 1
+          sudo apt-get install -y clang libclang-dev || exit 1
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Test the disk-backed Oxigraph decision path
+        run: cargo test --locked --features oxigraph-disk-tests --test schema_free_ground_disk
       - run: cargo test --locked --doc
       - run: cargo doc --locked --no-deps
       - uses: legra-ai/github-actions/.github/actions/test-cargo-package@e810aeb5bb44fcc25473901a4797035876eb2b66

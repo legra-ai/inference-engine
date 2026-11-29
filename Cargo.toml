@@ -48,6 +48,9 @@ sha2 = "0.11"
 toml = "1.2.1"
 oxigraph = { version = "=0.5.13", default-features = false, features = ["rdf-12"] }
 
+[features]
+oxigraph-disk-tests = ["oxigraph/rocksdb"]
+
 [package.metadata.version-info]
 pre_bump_hooks = ["python3 scripts/sync-version.py {{version}}"]
 additional_files = ["package.json", "package-lock.json"]
