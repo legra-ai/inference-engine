@@ -23,6 +23,8 @@ pub use types::{
 /// disproves the whole target; success with excluded constraints is inconclusive.
 /// A fixed ordinary IRI's membership in a default datatype class also has a
 /// fresh-atom countermodel, recorded only after complete source/target admission.
+/// A selective-property model additionally refutes a fixed ordinary name's
+/// property membership when no selected root/nested source predicate uses it.
 /// This does not enable the full `rdfs` execution selector.
 pub struct SchemaFreeEntailment {
     limits: SchemaFreeLimits,

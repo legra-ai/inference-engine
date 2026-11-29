@@ -13,6 +13,8 @@ constraints unresolved and returns `Unsupported`, including an exact original
 predicate occurrence. An empty projection cannot prove a nonempty standard tail.
 A completed fixed-name/default-datatype certificate can also refute a standard
 type constraint before matching is invoked, as described below.
+A selective-property completion can also refute a fixed ordinary name's
+property membership after checking every selected source predicate occurrence.
 
 Admission streams the complete original source and then the complete target.
 An excluded occurrence returns `Unsupported` with its term, original root,
@@ -136,6 +138,52 @@ trusted proof objects. Matching counters are zero when the completed datatype
 certificate makes matching unnecessary; no exhausted matching search is turned
 into a negative verdict.
 
+## Fixed property names and a selective-property completion
+
+For the same admitted source, let `B` contain all required standard property
+denotations, including every canonical `rdf:_n`, plus all named predicates
+appearing in source roots or nested triple terms. Retain separate fresh atoms for
+other names and source blanks. Generate finite constructor trees whose middle
+branches belong to `B`; this gives an injective total `IT` on `IR × B × IR`.
+Choose `IP = B`, `IC = IR` and `ICEXT(Property) = B`. Keep the other class sets
+from the first completion, with Proposition now the image of this constructor.
+
+Source triple terms are defined because each of their predicates belongs to `B`.
+The standard subproperty relation has identity only on `B`, plus the same
+container and isDefinedBy edges. All endpoints are in `B`, and the nonidentity
+binary extensions are empty. Its domain/range constraints therefore hold.
+ContainerMembershipProperty remains a subset of Property; Property is a subset
+of Resource. The remaining standard conditions and exact ordinary source pairs
+continue to hold. This is a source model without making every resource a property.
+
+An ordinary named `q` absent from all source predicate occurrences is outside
+`B` in this completion. Consequently the fixed target conjunct
+`q rdf:type rdf:Property` is false. Merely using `q` as a source subject/object
+does not invalidate this certificate, while using it as a predicate inside an
+unasserted quoted triple does. This does not assert the quoted contents.
+Existential target subjects and claims appearing only inside quotes do not qualify.
+
+The controller streams every eligible target candidate. For each it streams
+original source occurrences through EOF, including recursive predicate positions.
+It retains one current candidate/cursor and the first certificate, without a
+predicate set or target list. Required early candidates cannot hide a later
+unforced name. After a certificate, the remaining target rows are still read
+through EOF, with charged skips and no more source probes. Errors or cancellation
+discard pending evidence. A required name leaves this standard constraint
+inconclusive; it is never treated as a failed membership claim.
+
+Work is `O(C × S)` for `C` eligible candidates and `S` source occurrences.
+Every graph scan, target read and candidate IRI read is charged. Before each
+source occurrence read, two steps cover at most one root read and one authoritative
+structural lookup; traversal also enforces its depth/occurrence/work caps. The
+same cumulative search budget spans all candidates and the existing matcher.
+Exhaustion is an error, never a negative answer. Backend indexing can optimize
+these probes later; it is not needed for this bounded correctness contract.
+
+`NamedPropertyMembership { occurrence }` retains the exact original target
+subject/root/path. It describes this selective-property model, separately from
+the full-property completion used for the other refutation conditions.
+
 ## Storage and resource contract
 
 Implement `TripleSource`, `EntailmentTerms` and `IriTermAccess` over immutable
@@ -175,16 +223,22 @@ matcher.
 Replace `NotEntailed(report)` with the named-field variant
 `NotEntailed { report, refutation }`; `SchemaFreeRefutation` describes the condition.
 
+The shared candidate/probe/matching budget is now named `search` in serialized
+`SchemaFreeLimits`, with `SchemaFreeReport::search_steps` and
+`SchemaFreeError::Search`. These replace `matching`, `matching_steps` and
+`Matching`, respectively. Constructor argument order is unchanged. Unfiltered
+`SimpleEntailment` still begins at zero and preserves its own work semantics.
+
 ## Measured authored evidence
 
 The revision-3 harness invokes the checked fragment uniformly on original source
 snapshots. Unsupported scope continues to the existing positive-proof phases;
 actual errors abort that case. Expected verdicts only grade observed results.
-The twenty authored cases now have thirteen positive proofs, four negative
+The twenty authored cases now have thirteen positive proofs, five negative
 countermodel decisions (quoted contents, both shared-blank conflicts and the fixed
-IRI/string-class claim), three unsupported
+IRI/string-class claim, plus unforced property membership), two unsupported
 cases, zero failures and zero execution errors. These are separate from official
-W3C conformance. The remaining three general negative cases still require further
+W3C conformance. The remaining two general negative cases still require further
 justified decision procedures.
 
 ## Disk-backed acceptance
@@ -222,9 +276,17 @@ admission and returns `Unsupported`; deleting it and reopening restores the
 negative certificates. Quad counts stay 5 → 6 → 5. Existing projection and ground
 acceptance tests continue to run alongside it.
 
+A fourth persisted fixture checks two property candidates. An unselected graph
+uses the otherwise unforced name as a predicate and does not affect the result.
+Adding a selected triple term with that nested predicate invalidates the negative
+certificate and returns an inconclusive result; deleting it and reopening restores
+the certificate. Quad counts stay 4 → 5 → 4. Thus selected root and nested
+predicate occurrences, rather than a global dictionary or foreign graph, control
+the property set.
+
 All native open/write/flush/close operations, snapshot construction and one-quad
 reads use explicit blocking-task boundaries. The selected input remains immutable
-through admission and matching. The fixture adapter has exactly fifteen declared
+through admission and matching. The fixture adapter has exactly seventeen declared
 terms and at most nine quads; production Oxigraph adapter qualification remains a
 separate task. It neither hydrates an arbitrary graph/dictionary nor substitutes
 an in-memory store when a disk operation fails.
