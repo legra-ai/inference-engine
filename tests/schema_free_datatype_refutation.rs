@@ -1,4 +1,5 @@
 //! A chosen fresh-atom model can refute a fixed name without a unique-name assumption.
+mod datatype_refutation_support;
 #[allow(dead_code)]
 mod source_support;
 use inference_engine::{
@@ -175,5 +176,32 @@ async fn the_eof_work_cap_after_a_candidate_is_an_error_not_a_verdict() {
     assert!(matches!(
         limited.check(&source, &target, &f.access).await,
         Err(SchemaFreeError::Traversal(OccurrenceError::StepLimit))
+    ));
+}
+
+#[tokio::test]
+async fn cancellation_after_a_candidate_and_before_target_eof_is_not_a_verdict() {
+    use datatype_refutation_support::{CancelAtEof, Cancellable};
+    use std::sync::{Arc, atomic::AtomicBool};
+    let mut f = Fixture::new();
+    let name = f.iri("urn:name");
+    let rdf_type = f.iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#type");
+    let string = f.iri(Rdf12Datatype::String.iri());
+    let source = f.store.snapshot().await.unwrap();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let target = CancelAtEof {
+        inner: MemoryStore::new([[name, rdf_type, string]])
+            .snapshot()
+            .await
+            .unwrap(),
+        cancelled: cancelled.clone(),
+    };
+    let access = Cancellable {
+        inner: &f.access,
+        cancelled,
+    };
+    assert!(matches!(
+        checker().check(&source, &target, &access).await,
+        Err(SchemaFreeError::Traversal(OccurrenceError::Cancelled))
     ));
 }
