@@ -1,7 +1,7 @@
 ---
 title: Target context
 permalink: /rdfs-context/
-nav_order: 4
+nav_order: 6
 grapharch:
   subject: urn:inference-engine:docs:rdfs-context
 ---
@@ -94,5 +94,5 @@ They also include a counterexample with a source making every resource a class
 and a target-only triple term whose predicate is not established as a property.
 That term must not generate its own reflexive subclass proof.
 The authored harness reports positive proofs, negative countermodel decisions and
-unsupported cases separately. See the [current measured results](../README.md#conformance-evidence).
+unsupported cases separately. See the [current measured results](conformance.md#current-evidence).
 These results do not claim full RDFS conformance.
