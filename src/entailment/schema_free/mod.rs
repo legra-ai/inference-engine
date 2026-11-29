@@ -20,6 +20,8 @@ pub use types::{
 /// Standard vocabulary and datatype conditions are completed independently.
 /// Standard-predicate target roots are excluded from matching. A failed projection
 /// disproves the whole target; success with excluded constraints is inconclusive.
+/// A fixed ordinary IRI's membership in a default datatype class also has a
+/// fresh-atom countermodel, recorded only after complete source/target admission.
 /// This does not enable the full `rdfs` execution selector.
 pub struct SchemaFreeEntailment {
     limits: SchemaFreeLimits,

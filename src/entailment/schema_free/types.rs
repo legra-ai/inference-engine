@@ -38,9 +38,9 @@ pub struct SchemaFreeReport {
     pub source_occurrences: u64,
     /// Fully examined target appearances, including recursive/repeated paths.
     pub target_occurrences: u64,
-    /// Ordinary-predicate target patterns retained by the shared matcher.
+    /// Ordinary-predicate patterns retained; zero when matching was not invoked.
     pub projected_target_triples: u32,
-    /// Shared matcher's bounded scan/probe/unification work.
+    /// Shared matcher's bounded work; zero when a completed certificate avoids it.
     pub matching_steps: u64,
 }
 
