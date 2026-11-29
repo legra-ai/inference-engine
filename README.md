@@ -4,9 +4,20 @@
 [![PyPI](https://img.shields.io/pypi/v/inference-engine.svg)](https://pypi.org/project/inference-engine/)
 [![npm](https://img.shields.io/npm/v/inference-engine/alpha.svg)](https://www.npmjs.com/package/inference-engine)
 [![CI](https://github.com/legra-ai/inference-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/legra-ai/inference-engine/actions/workflows/ci.yml)
+[![Documentation](https://img.shields.io/badge/docs-GraphArch-blue)](https://legra-ai.github.io/inference-engine/)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](LICENSE-MIT)
 
 Native Rust inference foundation for RDF and Datalog, with Python and Node.js bindings.
+
+## Guides
+
+- [RDF/RDFS profiles](docs/rdfs-subclass.md)
+- [Source preparation](docs/rdfs-source.md)
+- [Target context](docs/rdfs-context.md)
+- [Proposition construction](docs/rdfs-targets.md)
+- [Checked entailment decisions](docs/rdfs-ground.md)
+- [SHACL 1.2 controller](docs/shacl12.md)
+- [Alpha publication](docs/publication.md)
 
 ## Alpha scope
 
@@ -99,6 +110,7 @@ The original manifest, hashes and both licenses are included in the crate.
 Rust is pinned in `rust-toolchain.toml`; formatting has an independent nightly
 pin. `cargo test --locked` runs public API tests. Commit hooks run formatting and
 Clippy. `python3 scripts/test-release.py` checks the release contract.
+See [Contributing](CONTRIBUTING.md) for the development and documentation workflow.
 
 Cargo is the version authority: `0.1.0-alpha.1` maps to Python `0.1.0a1` and npm
 `0.1.0-alpha.1`. All three publish from one tested revision. npm uses the `alpha`

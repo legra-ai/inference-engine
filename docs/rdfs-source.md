@@ -1,3 +1,10 @@
+---
+title: Source preparation
+permalink: /rdfs-source/
+nav_order: 3
+grapharch:
+  subject: urn:inference-engine:docs:rdfs-source
+---
 # Source preparation
 
 `reasoning::Rdfs12Source` composes the available default-map source phases in one

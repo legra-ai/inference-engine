@@ -1,3 +1,10 @@
+---
+title: Checked entailment decisions
+permalink: /rdfs-ground/
+nav_order: 6
+grapharch:
+  subject: urn:inference-engine:docs:rdfs-ground
+---
 # Checked decisions over a schema-free source
 
 `entailment::SchemaFreeEntailment` returns positive and negative RDFS 1.2

@@ -19,6 +19,32 @@ def load(name):
     return module
 
 class ReleaseTests(unittest.TestCase):
+    def test_generated_documentation_and_python_caches_stay_out_of_crates(self):
+        include = tomllib.loads((ROOT / 'Cargo.toml').read_text())['package']['include']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'src').mkdir()
+            (root / 'src/lib.rs').write_text('')
+            (root / 'Cargo.toml').write_text(
+                '[package]\nname = "publication-probe"\nversion = "0.0.0"\n'
+                'description = "archive selection probe"\nlicense = "MIT OR Apache-2.0"\n'
+                'include = ' + json.dumps(include) + '\n')
+            files = ('LICENSE-MIT', 'LICENSE-APACHE', 'README.md',
+                     'output/grapharch/site/licenses/LICENSE-MIT/index.html',
+                     'output/grapharch/site/README.md',
+                     'tests/public_api.rs', 'tests/__pycache__/publication.pyc')
+            for name in files:
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('archive selection fixture')
+            included = set(subprocess.check_output(
+                ['cargo', 'package', '--list', '--locked'], cwd=root, text=True
+            ).splitlines())
+            self.assertLessEqual({'LICENSE-MIT', 'LICENSE-APACHE',
+                                  'README.md', 'tests/public_api.rs'}, included)
+            self.assertFalse(any(name.startswith('output/') for name in included), included)
+            self.assertFalse(any('__pycache__' in name for name in included), included)
+
     def test_cargo_archive_keeps_both_rdfs_and_shacl_contracts(self):
         listing = subprocess.check_output(
             ['cargo', 'package', '--list', '--locked'], cwd=ROOT, text=True)
