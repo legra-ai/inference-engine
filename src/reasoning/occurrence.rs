@@ -186,7 +186,7 @@ where
 
     // The structural lookup performed by next() classifies its last emitted term.
     // This reuses authoritative metadata without another read or unmetered lookup.
-    pub(super) const fn current_is_triple_term(&self) -> bool {
+    pub(crate) const fn current_is_triple_term(&self) -> bool {
         self.current_triple_term
     }
 
