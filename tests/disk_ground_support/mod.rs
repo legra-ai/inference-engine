@@ -1,6 +1,6 @@
 mod source;
 mod vocabulary;
-use inference_engine::entailment::{SchemaFreeGroundEntailment, SchemaFreeGroundOutcome};
+use inference_engine::entailment::{SchemaFreeEntailment, SchemaFreeOutcome};
 use oxigraph::store::Store;
 use source::Graph;
 use std::{io, path::PathBuf, sync::Arc};
@@ -10,11 +10,7 @@ use vocabulary::{FOREIGN, NEGATIVE, POSITIVE, SOURCE, Vocabulary};
 pub struct DiskFixture {
     path: PathBuf,
 }
-type Decisions = (
-    SchemaFreeGroundOutcome<u64>,
-    SchemaFreeGroundOutcome<u64>,
-    usize,
-);
+type Decisions = (SchemaFreeOutcome<u64>, SchemaFreeOutcome<u64>, usize);
 impl DiskFixture {
     pub async fn try_new(path: PathBuf) -> io::Result<Self> {
         fs::create_dir(&path).await?;
@@ -66,7 +62,7 @@ impl DiskFixture {
         })
         .await
     }
-    pub async fn check(&self, checker: &SchemaFreeGroundEntailment) -> io::Result<Decisions> {
+    pub async fn check(&self, checker: &SchemaFreeEntailment) -> io::Result<Decisions> {
         let path = self.path.clone();
         // No writer remains open. Selected graphs stay immutable across all scans.
         let store = task::spawn_blocking(move || Store::open_read_only(path))

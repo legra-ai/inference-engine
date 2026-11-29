@@ -3,8 +3,8 @@
 mod source_support;
 use inference_engine::{
     entailment::{
-        EntailmentLimits, SchemaFreeGroundEntailment, SchemaFreeGroundLimits,
-        SchemaFreeGroundOutcome, SchemaFreeGroundRestriction,
+        EntailmentLimits, SchemaFreeEntailment, SchemaFreeLimits, SchemaFreeOutcome,
+        SchemaFreeRestriction,
     },
     reasoning::{LiteralRole, OccurrenceLimits, ReasoningStore, TermPosition as P},
 };
@@ -16,8 +16,8 @@ fn n(value: u64) -> NonZeroU64 {
 fn u(value: u32) -> NonZeroU32 {
     NonZeroU32::new(value).unwrap()
 }
-fn limits() -> SchemaFreeGroundLimits {
-    SchemaFreeGroundLimits::new(
+fn limits() -> SchemaFreeLimits {
+    SchemaFreeLimits::new(
         OccurrenceLimits::new(u(16), n(1000), n(10000)),
         EntailmentLimits::new(u(16), u(16), u(64), n(10000)),
         u(4096),
@@ -39,23 +39,23 @@ async fn quoted_contents_have_a_negative_rdfs_decision_but_the_asserted_quote_is
     let quote = f.quoted([a, p, b]).await;
     f.store.inner.asserted.insert([s, claims, quote]);
     let source = f.store.snapshot().await.unwrap();
-    let checker = SchemaFreeGroundEntailment::new(limits());
+    let checker = SchemaFreeEntailment::new(limits());
     let result = checker
         .check(&source, &target([[a, p, b]]).await, &f.access)
         .await
         .unwrap();
-    let SchemaFreeGroundOutcome::NotEntailed(report) = result else {
+    let SchemaFreeOutcome::NotEntailed(report) = result else {
         panic!("missing countermodel decision");
     };
     assert_eq!(report.source_occurrences, 6);
     assert_eq!(report.target_occurrences, 3);
-    assert_eq!(report.target_triples, 1);
+    assert_eq!(report.projected_target_triples, 1);
     assert!(matches!(
         checker
             .check(&source, &target([[s, claims, quote]]).await, &f.access)
             .await
             .unwrap(),
-        SchemaFreeGroundOutcome::Entailed(_)
+        SchemaFreeOutcome::Entailed(_)
     ));
     assert!(f.store.inner.inferred.is_empty());
 }
@@ -63,36 +63,37 @@ async fn quoted_contents_have_a_negative_rdfs_decision_but_the_asserted_quote_is
 async fn a_source_existential_does_not_force_a_fixed_target_name() {
     let mut f = Fixture::new();
     let blank = f.blank(0, "source").unwrap();
+    let target_blank = f.blank(1, "target").unwrap();
     let a = f.iri("urn:ordinary:a");
     let p = f.iri("urn:ordinary:p");
     let b = f.iri("urn:ordinary:b");
     f.store.inner.asserted.insert([blank, p, b]);
     let source = f.store.snapshot().await.unwrap();
-    let checker = SchemaFreeGroundEntailment::new(limits());
+    let checker = SchemaFreeEntailment::new(limits());
     assert!(matches!(
         checker
             .check(&source, &target([[a, p, b]]).await, &f.access)
             .await
             .unwrap(),
-        SchemaFreeGroundOutcome::NotEntailed(_)
+        SchemaFreeOutcome::NotEntailed(_)
     ));
     assert!(matches!(
         checker
-            .check(&source, &target([[blank, p, b]]).await, &f.access)
+            .check(&source, &target([[target_blank, p, b]]).await, &f.access)
             .await
             .unwrap(),
-        SchemaFreeGroundOutcome::Unsupported { .. }
+        SchemaFreeOutcome::Entailed(_)
     ));
     assert!(matches!(
         checker
             .check(&source, &target([]).await, &f.access)
             .await
             .unwrap(),
-        SchemaFreeGroundOutcome::Entailed(_)
+        SchemaFreeOutcome::Entailed(_)
     ));
 }
 #[tokio::test]
-async fn a_nested_target_blank_is_unsupported_with_its_exact_target_path() {
+async fn a_nested_target_blank_matches_an_asserted_ground_quote() {
     let mut f = Fixture::new();
     let s = f.iri("urn:ordinary:s");
     let p = f.iri("urn:ordinary:p");
@@ -101,30 +102,18 @@ async fn a_nested_target_blank_is_unsupported_with_its_exact_target_path() {
     let inner = f.quoted([blank, p, b]).await;
     let outer = f.quoted([s, p, inner]).await;
     let root = [s, p, outer];
+    let source_inner = f.quoted([s, p, b]).await;
+    let source_outer = f.quoted([s, p, source_inner]).await;
+    f.store.inner.asserted.insert([s, p, source_outer]);
     let source = f.store.snapshot().await.unwrap();
-    let result = SchemaFreeGroundEntailment::new(limits())
+    let result = SchemaFreeEntailment::new(limits())
         .check(&source, &target([root]).await, &f.access)
         .await
         .unwrap();
-    let SchemaFreeGroundOutcome::Unsupported {
-        restriction,
-        occurrence,
-    } = result
-    else {
-        panic!("a nested target existential must remain outside this fragment");
-    };
-    assert_eq!(restriction, SchemaFreeGroundRestriction::TargetBlank);
-    assert_eq!(occurrence.role, LiteralRole::TargetContext);
-    assert_eq!(occurrence.root, root);
-    assert_eq!(occurrence.parent, [blank, p, b]);
-    assert_eq!(occurrence.term, blank);
-    assert_eq!(
-        occurrence.path.positions().copied().collect::<Vec<_>>(),
-        [P::Object, P::Object, P::Subject]
-    );
+    assert!(matches!(result, SchemaFreeOutcome::Entailed(_)));
 }
 #[tokio::test]
-async fn reserved_vocabulary_inside_nested_quotes_is_rejected_in_either_graph() {
+async fn nested_reserved_source_vocabulary_is_rejected_and_missing_target_quotes_are_negative() {
     for reserved in [
         "http://www.w3.org/1999/02/22-rdf-syntax-ns#Property",
         "http://www.w3.org/2000/01/rdf-schema#Resource",
@@ -143,26 +132,23 @@ async fn reserved_vocabulary_inside_nested_quotes_is_rejected_in_either_graph() 
             }
             let source = f.store.snapshot().await.unwrap();
             let goal = target(if in_source { Vec::new() } else { vec![root] }).await;
-            let result = SchemaFreeGroundEntailment::new(limits())
+            let result = SchemaFreeEntailment::new(limits())
                 .check(&source, &goal, &f.access)
                 .await
                 .unwrap();
-            let SchemaFreeGroundOutcome::Unsupported {
+            if !in_source {
+                assert!(matches!(result, SchemaFreeOutcome::NotEntailed(_)));
+                continue;
+            }
+            let SchemaFreeOutcome::Unsupported {
                 restriction,
                 occurrence,
             } = result
             else {
                 panic!("recursive standard vocabulary must fail admission");
             };
-            assert_eq!(restriction, SchemaFreeGroundRestriction::ReservedVocabulary);
-            assert_eq!(
-                occurrence.role,
-                if in_source {
-                    LiteralRole::Source
-                } else {
-                    LiteralRole::TargetContext
-                }
-            );
+            assert_eq!(restriction, SchemaFreeRestriction::ReservedSourceVocabulary);
+            assert_eq!(occurrence.role, LiteralRole::Source);
             assert_eq!(occurrence.root, root);
             assert_eq!(occurrence.parent, [a, p, term]);
             assert_eq!(occurrence.term, term);
@@ -191,14 +177,14 @@ async fn a_nested_source_existential_does_not_force_the_ground_target_quote() {
         let target_inner = f.quoted([a, p, b]).await;
         let target_outer = f.quoted([a, p, target_inner]).await;
         let source = f.store.snapshot().await.unwrap();
-        let result = SchemaFreeGroundEntailment::new(limits())
+        let result = SchemaFreeEntailment::new(limits())
             .check(&source, &target([[a, p, target_outer]]).await, &f.access)
             .await
             .unwrap();
         if source_blank {
-            assert!(matches!(result, SchemaFreeGroundOutcome::NotEntailed(_)));
+            assert!(matches!(result, SchemaFreeOutcome::NotEntailed(_)));
         } else {
-            assert!(matches!(result, SchemaFreeGroundOutcome::Entailed(_)));
+            assert!(matches!(result, SchemaFreeOutcome::Entailed(_)));
         }
     }
 }
@@ -221,11 +207,11 @@ async fn schema_literals_and_generalized_positions_never_receive_negative_certif
         f.store.inner.asserted.insert(source_row);
         let source = f.store.snapshot().await.unwrap();
         assert!(matches!(
-            SchemaFreeGroundEntailment::new(limits())
+            SchemaFreeEntailment::new(limits())
                 .check(&source, &target([[a, p, b]]).await, &f.access)
                 .await
                 .unwrap(),
-            SchemaFreeGroundOutcome::Unsupported { .. }
+            SchemaFreeOutcome::Unsupported { .. }
         ));
     }
 }
@@ -243,7 +229,7 @@ async fn late_source_or_target_cursor_failure_cannot_become_a_negative_decision(
         target_store.fail_cursor = !source_failure;
         let goal = target_store.snapshot().await.unwrap();
         assert!(
-            SchemaFreeGroundEntailment::new(limits())
+            SchemaFreeEntailment::new(limits())
                 .check(&source, &goal, &f.access)
                 .await
                 .is_err()
@@ -263,24 +249,24 @@ async fn cancellation_and_traversal_iri_or_matching_limits_are_errors() {
                 f.cancel();
                 limits()
             }
-            1 => SchemaFreeGroundLimits::new(
+            1 => SchemaFreeLimits::new(
                 OccurrenceLimits::new(u(16), n(2), n(10000)),
                 EntailmentLimits::new(u(16), u(16), u(64), n(10000)),
                 u(4096),
             ),
-            2 => SchemaFreeGroundLimits::new(
+            2 => SchemaFreeLimits::new(
                 OccurrenceLimits::new(u(16), n(1000), n(10000)),
                 EntailmentLimits::new(u(16), u(16), u(64), n(10000)),
                 u(1),
             ),
-            _ => SchemaFreeGroundLimits::new(
+            _ => SchemaFreeLimits::new(
                 OccurrenceLimits::new(u(16), n(1000), n(10000)),
                 EntailmentLimits::new(u(16), u(16), u(64), n(1)),
                 u(4096),
             ),
         };
         assert!(
-            SchemaFreeGroundEntailment::new(config)
+            SchemaFreeEntailment::new(config)
                 .check(&source, &target([[a, p, b]]).await, &f.access)
                 .await
                 .is_err()

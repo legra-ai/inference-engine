@@ -3,18 +3,15 @@
 mod disk_ground_support;
 use disk_ground_support::DiskFixture;
 use inference_engine::{
-    entailment::{
-        EntailmentLimits, SchemaFreeGroundEntailment, SchemaFreeGroundLimits,
-        SchemaFreeGroundOutcome,
-    },
+    entailment::{EntailmentLimits, SchemaFreeEntailment, SchemaFreeLimits, SchemaFreeOutcome},
     reasoning::OccurrenceLimits,
 };
 use std::{
     num::{NonZeroU32, NonZeroU64},
     time::{SystemTime, UNIX_EPOCH},
 };
-fn checker() -> SchemaFreeGroundEntailment {
-    SchemaFreeGroundEntailment::new(SchemaFreeGroundLimits::new(
+fn checker() -> SchemaFreeEntailment {
+    SchemaFreeEntailment::new(SchemaFreeLimits::new(
         OccurrenceLimits::new(
             NonZeroU32::new(8).unwrap(),
             NonZeroU64::new(1000).unwrap(),
@@ -41,18 +38,18 @@ async fn persisted_named_graphs_reopen_with_the_same_ground_decisions_after_inse
     ));
     let fixture = DiskFixture::try_new(path).await.unwrap();
     let (content, quote, count) = fixture.check(&checker()).await.unwrap();
-    assert!(matches!(content, SchemaFreeGroundOutcome::NotEntailed(_)));
-    assert!(matches!(quote, SchemaFreeGroundOutcome::Entailed(_)));
+    assert!(matches!(content, SchemaFreeOutcome::NotEntailed(_)));
+    assert!(matches!(quote, SchemaFreeOutcome::Entailed(_)));
     assert_eq!(count, 5); // Includes the unselected assertion and unselected RDFS schema.
     fixture.assert_content(true).await.unwrap();
     let (content, quote, count) = fixture.check(&checker()).await.unwrap();
-    assert!(matches!(content, SchemaFreeGroundOutcome::Entailed(_)));
-    assert!(matches!(quote, SchemaFreeGroundOutcome::Entailed(_)));
+    assert!(matches!(content, SchemaFreeOutcome::Entailed(_)));
+    assert!(matches!(quote, SchemaFreeOutcome::Entailed(_)));
     assert_eq!(count, 6);
     fixture.assert_content(false).await.unwrap();
     let (content, quote, count) = fixture.check(&checker()).await.unwrap();
-    assert!(matches!(content, SchemaFreeGroundOutcome::NotEntailed(_)));
-    assert!(matches!(quote, SchemaFreeGroundOutcome::Entailed(_)));
+    assert!(matches!(content, SchemaFreeOutcome::NotEntailed(_)));
+    assert!(matches!(quote, SchemaFreeOutcome::Entailed(_)));
     assert_eq!(count, 5);
     fixture.remove().await.unwrap();
 }

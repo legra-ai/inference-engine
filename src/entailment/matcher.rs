@@ -1,5 +1,8 @@
 use super::{EntailmentError, EntailmentLimits, EntailmentReport, EntailmentTerms};
 use crate::reasoning::{TripleCursor, TripleSource};
+use std::future::{Future, Ready};
+
+type Unfiltered<T, E> = fn([T; 3]) -> Ready<Result<bool, EntailmentError<E>>>;
 
 /// Source-to-target simple entailment by consistent existential graph matching.
 pub struct SimpleEntailment {
@@ -42,6 +45,26 @@ impl SimpleEntailment {
         Q: TripleSource<Term = S::Term, Error = S::Error>,
         A: EntailmentTerms<Term = S::Term, Error = S::Error>,
     {
+        self.check_selected(source, target, terms, None::<Unfiltered<S::Term, S::Error>>)
+            .await
+    }
+
+    // Selection is internal to checked controllers. Meter every raw row and each
+    // metadata selection, even when no pattern will be retained. No second matcher.
+    pub(crate) async fn check_selected<S, Q, A, F, Fut>(
+        &self,
+        source: &S,
+        target: &Q,
+        terms: &A,
+        mut select: Option<F>,
+    ) -> Result<EntailmentReport, EntailmentError<S::Error>>
+    where
+        S: TripleSource,
+        Q: TripleSource<Term = S::Term, Error = S::Error>,
+        A: EntailmentTerms<Term = S::Term, Error = S::Error>,
+        F: FnMut([S::Term; 3]) -> Fut,
+        Fut: Future<Output = Result<bool, EntailmentError<S::Error>>>,
+    {
         let mut state = State {
             limits: self.limits,
             steps: 0,
@@ -60,6 +83,14 @@ impl SimpleEntailment {
             let Some(tuple) = tuple else {
                 break;
             };
+            if let Some(select) = &mut select {
+                state.step(terms).await?;
+                let keep = select(tuple.clone()).await?;
+                state.cancel(terms)?;
+                if !keep {
+                    continue;
+                }
+            }
             if patterns.len() == self.limits.patterns.get() as usize {
                 return Err(EntailmentError::TargetLimit);
             }

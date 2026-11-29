@@ -5,17 +5,17 @@
 //! detection and target-relevant vocabulary seeding are separate prerequisites
 //! for the stronger entailment regimes. A simple match is not full RDFS support.
 
-mod ground;
 mod iri;
 mod matcher;
 mod partial;
-pub use ground::{
-    SchemaFreeGroundEntailment, SchemaFreeGroundError, SchemaFreeGroundLimits,
-    SchemaFreeGroundOutcome, SchemaFreeGroundReport, SchemaFreeGroundRestriction,
-};
+mod schema_free;
 pub use iri::IriTermAccess;
 pub use matcher::SimpleEntailment;
 pub(crate) use partial::PartialMatches;
+pub use schema_free::{
+    SchemaFreeEntailment, SchemaFreeError, SchemaFreeLimits, SchemaFreeOutcome, SchemaFreeReport,
+    SchemaFreeRestriction,
+};
 
 use serde::{Deserialize, Serialize};
 use std::{
@@ -105,6 +105,8 @@ pub enum EntailmentError<E> {
     TermLimit,
     /// The explicit total work-step budget was exhausted.
     StepLimit,
+    /// Selected target metadata contradicts the immutable admitted term contract.
+    TargetSelectionMetadata,
 }
 impl<E: fmt::Display> fmt::Display for EntailmentError<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -115,6 +117,9 @@ impl<E: fmt::Display> fmt::Display for EntailmentError<E> {
             Self::BindingLimit => f.write_str("entailment bindings limit exceeded"),
             Self::TermLimit => f.write_str("entailment term worklist limit exceeded"),
             Self::StepLimit => f.write_str("entailment steps limit exceeded"),
+            Self::TargetSelectionMetadata => {
+                f.write_str("target selection metadata violates the admitted term contract")
+            }
         }
     }
 }
