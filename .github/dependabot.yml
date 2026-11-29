@@ -3,7 +3,9 @@ updates:
   - package-ecosystem: cargo
     directory: /
     schedule:
-      interval: daily
+      interval: cron
+      cronjob: "42 13 * * *"
+      timezone: Etc/UTC
     commit-message:
       prefix: build(deps)
     groups:
@@ -12,18 +14,24 @@ updates:
   - package-ecosystem: pip
     directory: /
     schedule:
-      interval: daily
+      interval: cron
+      cronjob: "42 13 * * *"
+      timezone: Etc/UTC
     commit-message:
       prefix: build(deps)
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: daily
+      interval: cron
+      cronjob: "42 13 * * *"
+      timezone: Etc/UTC
     commit-message:
       prefix: build(deps)
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: daily
+      interval: cron
+      cronjob: "42 13 * * *"
+      timezone: Etc/UTC
     commit-message:
       prefix: ci(deps)
