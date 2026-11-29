@@ -1,14 +1,16 @@
 use inference_engine::entailment::{EntailmentTerms, IriTermAccess};
-use oxrdf::{GraphName, NamedNode, Quad, Term, Triple};
+use oxrdf::{BlankNode, GraphName, NamedNode, Quad, Term, Triple};
 use std::{io, num::NonZeroU32};
 
 pub const SOURCE: &str = "urn:ground:source";
 pub const POSITIVE: &str = "urn:ground:positive-target";
 pub const NEGATIVE: &str = "urn:ground:negative-target";
 pub const FOREIGN: &str = "urn:ground:unselected";
+pub const PROJECTION: &str = "urn:projection:full-target";
+pub const ORDINARY: &str = "urn:projection:ordinary-target";
 
 pub struct Vocabulary {
-    // bounded: exactly seven declared fixture terms, one triple-term level;
+    // bounded: exactly twelve declared fixture terms, one triple-term level;
     // this is not a graph/dictionary hydration or a production adapter.
     terms: Vec<Term>,
 }
@@ -25,6 +27,15 @@ impl Vocabulary {
             NamedNode::new("http://www.w3.org/2000/01/rdf-schema#domain")
                 .unwrap()
                 .into(),
+            node("t").into(),
+            BlankNode::new("target-shared").unwrap().into(),
+            NamedNode::new("http://www.w3.org/1999/02/22-rdf-syntax-ns#type")
+                .unwrap()
+                .into(),
+            NamedNode::new("http://www.w3.org/2000/01/rdf-schema#Proposition")
+                .unwrap()
+                .into(),
+            Triple::new(node("b"), node("p"), node("a")).into(),
         ];
         Self { terms }
     }
@@ -63,7 +74,11 @@ impl EntailmentTerms for Vocabulary {
     }
     async fn triple_term(&self, term: &u64) -> io::Result<Option<[u64; 3]>> {
         self.term(*term)?;
-        Ok((*term == 6).then_some([1, 2, 3]))
+        Ok(match *term {
+            6 => Some([1, 2, 3]),
+            12 => Some([3, 2, 1]),
+            _ => None,
+        })
     }
     fn is_cancelled(&self) -> bool {
         false

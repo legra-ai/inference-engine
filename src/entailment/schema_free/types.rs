@@ -8,12 +8,12 @@ use std::{error::Error, fmt, num::NonZeroU32};
 /// Explicit admission, matching and per-IRI metadata budgets; no defaults.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct SchemaFreeGroundLimits {
+pub struct SchemaFreeLimits {
     pub(super) traversal: OccurrenceLimits,
     pub(super) matching: EntailmentLimits,
     pub(super) iri_bytes: NonZeroU32,
 }
-impl SchemaFreeGroundLimits {
+impl SchemaFreeLimits {
     /// Bound each source/target admission traversal and the complete matcher.
     /// IRI reads and blank checks occur at most once per admitted appearance.
     pub const fn new(
@@ -29,29 +29,29 @@ impl SchemaFreeGroundLimits {
     }
 }
 
-/// Completed work for a decision within the checked schema-free ground fragment.
+/// Completed work for a decision within the checked schema-free-source fragment.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct SchemaFreeGroundReport {
+pub struct SchemaFreeReport {
     /// Fully examined source appearances, including recursive/repeated paths.
     pub source_occurrences: u64,
     /// Fully examined target appearances, including recursive/repeated paths.
     pub target_occurrences: u64,
-    /// Ground target triples examined by the shared matcher.
-    pub target_triples: u32,
+    /// Ordinary-predicate target patterns retained by the shared matcher.
+    pub projected_target_triples: u32,
     /// Shared matcher's bounded scan/probe/unification work.
     pub matching_steps: u64,
 }
 
 /// A condition outside this proven fragment, not a non-entailment witness.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub enum SchemaFreeGroundRestriction {
-    /// An IRI in the RDF, RDFS or XSD namespace appears in either graph.
-    ReservedVocabulary,
+pub enum SchemaFreeRestriction {
+    /// An IRI in the RDF, RDFS or XSD namespace appears in the source.
+    ReservedSourceVocabulary,
     /// A literal appears in either graph; no lexical payload was inspected.
     Literal,
-    /// A target blank occurs, including within a triple term.
-    TargetBlank,
+    /// Ordinary constraints matched, but a standard-predicate constraint remains unproved.
+    UnresolvedStandardConstraint,
     /// A generalized position occurs: blank predicate or non-object triple term.
     GeneralizedPosition,
 }
@@ -59,16 +59,16 @@ pub enum SchemaFreeGroundRestriction {
 /// A complete decision only after both graphs satisfy all admission conditions.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub enum SchemaFreeGroundOutcome<T> {
-    /// Exact ground matching proves entailment under default-map RDFS 1.2.
-    Entailed(SchemaFreeGroundReport),
+pub enum SchemaFreeOutcome<T> {
+    /// One consistent instance of the entire target proves RDFS 1.2 entailment.
+    Entailed(SchemaFreeReport),
     /// The free-constructor standard completion supplies a countermodel.
     /// This is not failure to find a proof within a construction/pass budget.
-    NotEntailed(SchemaFreeGroundReport),
+    NotEntailed(SchemaFreeReport),
     /// This fragment has no decision for the rejected source/target appearance.
     Unsupported {
         /// Specific failed admission condition.
-        restriction: SchemaFreeGroundRestriction,
+        restriction: SchemaFreeRestriction,
         /// Exact original root, term, phase and recursive path.
         occurrence: TermOccurrence<T>,
     },
@@ -76,7 +76,7 @@ pub enum SchemaFreeGroundOutcome<T> {
 
 /// Incomplete admission/matching; never convert these failures into `NotEntailed`.
 #[derive(Debug)]
-pub enum SchemaFreeGroundError<T, E> {
+pub enum SchemaFreeError<T, E> {
     /// Opening the selected immutable graph failed.
     Graph {
         /// Owning semantic phase.
@@ -105,20 +105,20 @@ pub enum SchemaFreeGroundError<T, E> {
     /// Work counters cannot represent a completed traversal.
     CounterOverflow,
 }
-impl<T, E: fmt::Display> fmt::Display for SchemaFreeGroundError<T, E> {
+impl<T, E: fmt::Display> fmt::Display for SchemaFreeError<T, E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Graph { error, .. } => write!(f, "ground-fragment graph access failed: {error}"),
+            Self::Graph { error, .. } => write!(f, "schema-free graph access failed: {error}"),
             Self::Traversal(error) => error.fmt(f),
-            Self::Metadata { error, .. } => write!(f, "ground-fragment metadata failed: {error}"),
-            Self::IriLimit { .. } => f.write_str("ground-fragment IRI metadata limit exceeded"),
+            Self::Metadata { error, .. } => write!(f, "schema-free metadata failed: {error}"),
+            Self::IriLimit { .. } => f.write_str("schema-free IRI metadata limit exceeded"),
             Self::Matching(error) => error.fmt(f),
-            Self::Cancelled => f.write_str("ground-fragment decision cancelled"),
-            Self::CounterOverflow => f.write_str("ground-fragment work counter overflow"),
+            Self::Cancelled => f.write_str("schema-free decision cancelled"),
+            Self::CounterOverflow => f.write_str("schema-free work counter overflow"),
         }
     }
 }
-impl<T: fmt::Debug, E: Error + 'static> Error for SchemaFreeGroundError<T, E> {
+impl<T: fmt::Debug, E: Error + 'static> Error for SchemaFreeError<T, E> {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Graph { error, .. } | Self::Metadata { error, .. } => Some(error),

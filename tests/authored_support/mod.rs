@@ -4,8 +4,8 @@ mod source_support;
 mod syntax;
 use inference_engine::{
     entailment::{
-        EntailmentLimits, SchemaFreeGroundEntailment, SchemaFreeGroundLimits,
-        SchemaFreeGroundOutcome, SimpleEntailment,
+        EntailmentLimits, SchemaFreeEntailment, SchemaFreeLimits, SchemaFreeOutcome,
+        SimpleEntailment,
     },
     reasoning::{
         ExecutionProfile, PropositionLimits, Rdf12TargetConstructor, Rdfs12Context,
@@ -59,7 +59,7 @@ struct Case {
 #[derive(Serialize)]
 #[serde(rename_all = "kebab-case")]
 enum Stage {
-    GroundFragment,
+    SchemaFreeFragment,
     Syntax,
     Source,
     Context,
@@ -234,7 +234,7 @@ async fn execute(case: &Case) -> Status {
         NonZeroU64::new(2_000_000).unwrap(),
     );
     let config = source_support::context_config();
-    match SchemaFreeGroundEntailment::new(SchemaFreeGroundLimits::new(
+    match SchemaFreeEntailment::new(SchemaFreeLimits::new(
         config.source.traversal,
         matching,
         config.source.iri_bytes,
@@ -242,12 +242,12 @@ async fn execute(case: &Case) -> Status {
     .check(&asserted, &target, &parser.fixture.access)
     .await
     {
-        Ok(SchemaFreeGroundOutcome::Entailed(_)) => return case.observed(true),
-        Ok(SchemaFreeGroundOutcome::NotEntailed(_)) => return case.observed(false),
-        Ok(SchemaFreeGroundOutcome::Unsupported { .. }) => {}
+        Ok(SchemaFreeOutcome::Entailed(_)) => return case.observed(true),
+        Ok(SchemaFreeOutcome::NotEntailed(_)) => return case.observed(false),
+        Ok(SchemaFreeOutcome::Unsupported { .. }) => {}
         Err(error) => {
             return Status::Error {
-                stage: Stage::GroundFragment,
+                stage: Stage::SchemaFreeFragment,
                 message: error.to_string(),
             };
         }

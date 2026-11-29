@@ -1,21 +1,43 @@
 mod source;
 mod vocabulary;
-use inference_engine::entailment::{SchemaFreeGroundEntailment, SchemaFreeGroundOutcome};
+use inference_engine::entailment::{SchemaFreeEntailment, SchemaFreeOutcome};
 use oxigraph::store::Store;
 use source::Graph;
 use std::{io, path::PathBuf, sync::Arc};
 use tokio::{fs, task};
-use vocabulary::{FOREIGN, NEGATIVE, POSITIVE, SOURCE, Vocabulary};
+use vocabulary::{FOREIGN, NEGATIVE, ORDINARY, POSITIVE, PROJECTION, SOURCE, Vocabulary};
 
 pub struct DiskFixture {
     path: PathBuf,
 }
-type Decisions = (
-    SchemaFreeGroundOutcome<u64>,
-    SchemaFreeGroundOutcome<u64>,
-    usize,
-);
+type Decisions = (SchemaFreeOutcome<u64>, SchemaFreeOutcome<u64>, usize);
 impl DiskFixture {
+    pub async fn try_new_projection(path: PathBuf) -> io::Result<Self> {
+        fs::create_dir(&path).await?;
+        let fixture = Self { path };
+        fixture
+            .write(|store, vocabulary| {
+                // bounded: nine quads, including the nonselected aligned assertion and schema.
+                for (triple, graph) in [
+                    ([4, 5, 6], SOURCE),
+                    ([8, 5, 12], SOURCE),
+                    ([4, 5, 9], PROJECTION),
+                    ([8, 5, 9], PROJECTION),
+                    ([9, 10, 11], PROJECTION),
+                    ([4, 5, 9], ORDINARY),
+                    ([8, 5, 9], ORDINARY),
+                    ([8, 5, 6], FOREIGN),
+                    ([2, 7, 1], FOREIGN),
+                ] {
+                    store
+                        .insert(&vocabulary.quad(triple, graph)?)
+                        .map_err(io::Error::other)?;
+                }
+                Ok(())
+            })
+            .await?;
+        Ok(fixture)
+    }
     pub async fn try_new(path: PathBuf) -> io::Result<Self> {
         fs::create_dir(&path).await?;
         let fixture = Self { path };
@@ -66,7 +88,30 @@ impl DiskFixture {
         })
         .await
     }
-    pub async fn check(&self, checker: &SchemaFreeGroundEntailment) -> io::Result<Decisions> {
+    pub async fn align_quotes(&self, aligned: bool) -> io::Result<()> {
+        self.write(move |store, vocabulary| {
+            let (remove, insert) = if aligned { (12, 6) } else { (6, 12) };
+            store
+                .remove(&vocabulary.quad([8, 5, remove], SOURCE)?)
+                .map_err(io::Error::other)?;
+            store
+                .insert(&vocabulary.quad([8, 5, insert], SOURCE)?)
+                .map_err(io::Error::other)
+        })
+        .await
+    }
+    pub async fn check(&self, checker: &SchemaFreeEntailment) -> io::Result<Decisions> {
+        self.check_graphs(checker, NEGATIVE, POSITIVE).await
+    }
+    pub async fn check_projection(&self, checker: &SchemaFreeEntailment) -> io::Result<Decisions> {
+        self.check_graphs(checker, PROJECTION, ORDINARY).await
+    }
+    async fn check_graphs(
+        &self,
+        checker: &SchemaFreeEntailment,
+        first: &str,
+        second: &str,
+    ) -> io::Result<Decisions> {
         let path = self.path.clone();
         // No writer remains open. Selected graphs stay immutable across all scans.
         let store = task::spawn_blocking(move || Store::open_read_only(path))
@@ -77,8 +122,8 @@ impl DiskFixture {
         let vocabulary = Arc::new(Vocabulary::new());
         let result = async {
             let source = Graph::new(&store, &vocabulary, SOURCE)?;
-            let negative = Graph::new(&store, &vocabulary, NEGATIVE)?;
-            let positive = Graph::new(&store, &vocabulary, POSITIVE)?;
+            let negative = Graph::new(&store, &vocabulary, first)?;
+            let positive = Graph::new(&store, &vocabulary, second)?;
             let a = checker
                 .check(&source, &negative, vocabulary.as_ref())
                 .await

@@ -3,18 +3,15 @@
 mod disk_ground_support;
 use disk_ground_support::DiskFixture;
 use inference_engine::{
-    entailment::{
-        EntailmentLimits, SchemaFreeGroundEntailment, SchemaFreeGroundLimits,
-        SchemaFreeGroundOutcome,
-    },
+    entailment::{EntailmentLimits, SchemaFreeEntailment, SchemaFreeLimits, SchemaFreeOutcome},
     reasoning::OccurrenceLimits,
 };
 use std::{
     num::{NonZeroU32, NonZeroU64},
     time::{SystemTime, UNIX_EPOCH},
 };
-fn checker() -> SchemaFreeGroundEntailment {
-    SchemaFreeGroundEntailment::new(SchemaFreeGroundLimits::new(
+fn checker() -> SchemaFreeEntailment {
+    SchemaFreeEntailment::new(SchemaFreeLimits::new(
         OccurrenceLimits::new(
             NonZeroU32::new(8).unwrap(),
             NonZeroU64::new(1000).unwrap(),
@@ -41,18 +38,46 @@ async fn persisted_named_graphs_reopen_with_the_same_ground_decisions_after_inse
     ));
     let fixture = DiskFixture::try_new(path).await.unwrap();
     let (content, quote, count) = fixture.check(&checker()).await.unwrap();
-    assert!(matches!(content, SchemaFreeGroundOutcome::NotEntailed(_)));
-    assert!(matches!(quote, SchemaFreeGroundOutcome::Entailed(_)));
+    assert!(matches!(content, SchemaFreeOutcome::NotEntailed(_)));
+    assert!(matches!(quote, SchemaFreeOutcome::Entailed(_)));
     assert_eq!(count, 5); // Includes the unselected assertion and unselected RDFS schema.
     fixture.assert_content(true).await.unwrap();
     let (content, quote, count) = fixture.check(&checker()).await.unwrap();
-    assert!(matches!(content, SchemaFreeGroundOutcome::Entailed(_)));
-    assert!(matches!(quote, SchemaFreeGroundOutcome::Entailed(_)));
+    assert!(matches!(content, SchemaFreeOutcome::Entailed(_)));
+    assert!(matches!(quote, SchemaFreeOutcome::Entailed(_)));
     assert_eq!(count, 6);
     fixture.assert_content(false).await.unwrap();
     let (content, quote, count) = fixture.check(&checker()).await.unwrap();
-    assert!(matches!(content, SchemaFreeGroundOutcome::NotEntailed(_)));
-    assert!(matches!(quote, SchemaFreeGroundOutcome::Entailed(_)));
+    assert!(matches!(content, SchemaFreeOutcome::NotEntailed(_)));
+    assert!(matches!(quote, SchemaFreeOutcome::Entailed(_)));
     assert_eq!(count, 5);
+    fixture.remove().await.unwrap();
+}
+
+#[tokio::test]
+async fn persisted_projection_keeps_shared_blank_conflicts_and_standard_tail_uncertainty() {
+    let path = std::env::temp_dir().join(format!(
+        "inference-projection-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let fixture = DiskFixture::try_new_projection(path).await.unwrap();
+    let (full, ordinary, count) = fixture.check_projection(&checker()).await.unwrap();
+    assert!(matches!(full, SchemaFreeOutcome::NotEntailed(_)));
+    assert!(matches!(ordinary, SchemaFreeOutcome::NotEntailed(_)));
+    assert_eq!(count, 9);
+    fixture.align_quotes(true).await.unwrap();
+    let (full, ordinary, count) = fixture.check_projection(&checker()).await.unwrap();
+    assert!(matches!(full, SchemaFreeOutcome::Unsupported { .. }));
+    assert!(matches!(ordinary, SchemaFreeOutcome::Entailed(_)));
+    assert_eq!(count, 9);
+    fixture.align_quotes(false).await.unwrap();
+    let (full, ordinary, count) = fixture.check_projection(&checker()).await.unwrap();
+    assert!(matches!(full, SchemaFreeOutcome::NotEntailed(_)));
+    assert!(matches!(ordinary, SchemaFreeOutcome::NotEntailed(_)));
+    assert_eq!(count, 9);
     fixture.remove().await.unwrap();
 }

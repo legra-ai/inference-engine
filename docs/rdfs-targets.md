@@ -72,14 +72,14 @@ reads or writes. No error or zero-output report becomes negative entailment.
 ## Measured scope and remaining procedure
 
 The twenty-case authored fixture harness from `rdf-reasoning` 2.17.4, revision 3,
-first runs the [checked ordinary ground fragment](rdfs-ground.md) on each original
+first runs the [checked schema-free-source decider](rdfs-ground.md) on each original
 source snapshot. A completed decision is graded. For inputs outside that fragment,
 the harness runs ordered source/context preparation, whole-target matching and up
 to two construction/core cycles with matching after each. Actual errors abort the
 case. Expected verdicts never select phases or substitutions.
 
-Thirteen cases have positive proofs and one has a negative countermodel decision;
-six remain explicitly unsupported. None of those six is reported as a negative
+Thirteen cases have positive proofs and three have negative countermodel decisions;
+four remain explicitly unsupported. None of those four is reported as a negative
 RDFS decision. These are authored regressions, separate from official W3C conformance.
 The added established-source-term case has a positive proof. The added
 unestablished-target-term case is explicitly unsupported: the harness establishes
