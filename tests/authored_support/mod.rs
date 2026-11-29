@@ -59,7 +59,7 @@ struct Case {
 #[derive(Serialize)]
 #[serde(rename_all = "kebab-case")]
 enum Stage {
-    Rdfs12FragmentFragment,
+    Rdfs12Fragment,
     Syntax,
     Source,
     Context,
@@ -242,7 +242,7 @@ async fn execute(case: &Case) -> Status {
         Ok(Rdfs12FragmentOutcome::Unsupported { .. }) => {}
         Err(error) => {
             return Status::Error {
-                stage: Stage::Rdfs12FragmentFragment,
+                stage: Stage::Rdfs12Fragment,
                 message: error.to_string(),
             };
         }
