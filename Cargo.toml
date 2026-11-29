@@ -29,9 +29,9 @@ include = ["Cargo.toml", "Cargo.lock", "build.rs", "build_support.rs", "README.m
 [dependencies]
 datalog-structural-model = "=3.2.2"
 rdf-reasoning = "=2.17.5"
-rdf-structural-model = "=0.7.0"
+rdf-structural-model = "=0.7.1"
 serde = { version = "1", features = ["derive"] }
-shacl-structural-model = "=6.5.1"
+shacl-structural-model = "=6.5.3"
 
 [build-dependencies]
 rhusky = "=2.0.12"
