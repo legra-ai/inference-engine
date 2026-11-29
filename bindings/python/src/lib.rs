@@ -16,10 +16,16 @@ fn profiles() -> Vec<&'static str> {
     inference_engine::profiles().collect()
 }
 
+#[pyfunction]
+fn run_cli(py: Python<'_>, args: Vec<String>) -> u8 {
+    py.detach(move || inference_engine::cli::run(args.into_iter().map(Into::into).collect()))
+}
+
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("__version__", env!("CARGO_PKG_VERSION"))?;
     module.add_function(wrap_pyfunction!(compile_profile, module)?)?;
     module.add_function(wrap_pyfunction!(profiles, module)?)?;
+    module.add_function(wrap_pyfunction!(run_cli, module)?)?;
     Ok(())
 }

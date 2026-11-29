@@ -17,3 +17,10 @@ pub fn profiles() -> Vec<String> {
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
+
+#[napi]
+pub fn run_cli(args: Vec<String>) -> u32 {
+    u32::from(inference_engine::cli::run(
+        args.into_iter().map(Into::into).collect(),
+    ))
+}

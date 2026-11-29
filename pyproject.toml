@@ -13,6 +13,9 @@ license-files = ["LICENSE-APACHE", "LICENSE-MIT"]
 authors = [{name = "DataRoad Inc, Delaware, USA, trading as Legra"}]
 classifiers = ["Development Status :: 3 - Alpha", "Programming Language :: Rust", "Programming Language :: Python :: 3"]
 
+[project.scripts]
+inference-engine = "inference_engine.__main__:main"
+
 [project.urls]
 Repository = "https://github.com/legra-ai/inference-engine"
 Issues = "https://github.com/legra-ai/inference-engine/issues"

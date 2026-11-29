@@ -6,3 +6,6 @@ export interface CompiledProfile {
 export function profiles(): string[];
 export function compileProfile(selector: string): CompiledProfile;
 export function version(): string;
+
+/** Run the native file-to-RDF command using OS stdio; returns its exit code. */
+export function runCli(args: string[]): number;

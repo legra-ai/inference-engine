@@ -1,4 +1,4 @@
-"""Alpha native rule-profile compilation; graph evaluation is not implemented yet."""
+"""Native profile inspection and a shared Rust file-to-RDF command."""
 import json
 from . import _native
 

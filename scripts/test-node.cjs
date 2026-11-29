@@ -11,3 +11,21 @@ test('native rules and explicit exclusions', () => {
 test('unsupported full profile fails', () => {
   assert.throws(() => engine.compileProfile('owl2-rl'));
 });
+
+test('installed native CLI infers RDF through its bin entry', () => {
+  const {mkdtempSync, writeFileSync, rmSync} = require('node:fs');
+  const {tmpdir} = require('node:os');
+  const {join, dirname} = require('node:path');
+  const {spawnSync} = require('node:child_process');
+  const directory = mkdtempSync(join(tmpdir(), 'inference-cli-'));
+  try {
+    const input = join(directory, 'input.ttl');
+    writeFileSync(input, '<urn:Dog> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:Animal> .\n<urn:Fido> a <urn:Dog> .');
+    const modulePath = require.resolve(process.env.INFERENCE_ENGINE_PACKAGE || '..');
+    const metadata = require(join(dirname(modulePath), 'package.json'));
+    assert.equal(metadata.bin['inference-engine'], 'cli.cjs');
+    const result = spawnSync(process.execPath, [join(dirname(modulePath), 'cli.cjs'), '--profile', 'rdfs-subclass', input], {encoding: 'utf8', cwd: directory});
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stdout.includes('<urn:Fido> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:Animal> .'));
+  } finally { rmSync(directory, {recursive: true, force: true}); }
+});

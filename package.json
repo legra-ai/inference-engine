@@ -5,6 +5,7 @@
   "main": "index.cjs",
   "types": "index.d.ts",
   "files": [
+    "cli.cjs",
     "index.cjs",
     "index.d.ts",
     "*.node",
@@ -27,5 +28,8 @@
   "scripts": {
     "build": "python3 scripts/build-node.py",
     "test": "node --test scripts/test-node.cjs"
+  },
+  "bin": {
+    "inference-engine": "cli.cjs"
   }
 }
