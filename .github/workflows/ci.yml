@@ -298,7 +298,7 @@ jobs:
           node-version: '24'
           registry-url: https://registry.npmjs.org
       - run: python3 scripts/release-version.py
-      - uses: legra-ai/github-actions/.github/actions/tag-tested-release@49efdb43fdabe6f5be5ac9bac23e126e4f5aca97
+      - uses: legra-ai/github-actions/.github/actions/tag-tested-release@730dcab11d448cf4382e39794e36b4e5bdf32597
         with:
           version: ${{ needs.prepare.outputs.version }}
           revision: ${{ needs.prepare.outputs.revision }}
@@ -319,7 +319,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.writer.outputs.token }}
         run: python3 scripts/release-packages.py stage
-      - uses: legra-ai/github-actions/.github/actions/publish-tested-crate@e810aeb5bb44fcc25473901a4797035876eb2b66
+      - uses: legra-ai/github-actions/.github/actions/publish-tested-crate@730dcab11d448cf4382e39794e36b4e5bdf32597
         with:
           crate: inference-engine
           version: ${{ needs.prepare.outputs.version }}
@@ -333,7 +333,7 @@ jobs:
         env:
           NPM_ARCHIVE: ${{ steps.npm.outputs.npm_archive }}
         run: npm publish "$GITHUB_WORKSPACE/$NPM_ARCHIVE" --tag alpha --access public --provenance --ignore-scripts
-      - uses: legra-ai/github-actions/.github/actions/verify-registry-publication@49efdb43fdabe6f5be5ac9bac23e126e4f5aca97
+      - uses: legra-ai/github-actions/.github/actions/verify-registry-publication@730dcab11d448cf4382e39794e36b4e5bdf32597
         with:
           registry: npm
           package: inference-engine
@@ -346,7 +346,7 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: pending-packages/
-      - uses: legra-ai/github-actions/.github/actions/verify-registry-publication@49efdb43fdabe6f5be5ac9bac23e126e4f5aca97
+      - uses: legra-ai/github-actions/.github/actions/verify-registry-publication@730dcab11d448cf4382e39794e36b4e5bdf32597
         with:
           registry: pypi
           package: inference-engine
