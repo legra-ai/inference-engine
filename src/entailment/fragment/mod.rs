@@ -1,37 +1,36 @@
-//! Checked RDFS decisions over a literal-free, ordinary-vocabulary source.
+//! Checked RDFS decisions over an explicitly limited literal-free source fragment.
 mod admission;
 mod evidence;
 mod property;
+mod triple_term;
 mod types;
 use super::{EntailmentError, IriTermAccess, SimpleEntailment};
 use crate::reasoning::{LiteralRole, TripleSource};
 use admission::Admission;
 use evidence::is_reserved_iri;
 pub use types::{
-    SchemaFreeError, SchemaFreeLimits, SchemaFreeOutcome, SchemaFreeRefutation, SchemaFreeReport,
-    SchemaFreeRestriction,
+    Rdfs12FragmentError, Rdfs12FragmentLimits, Rdfs12FragmentOutcome, Rdfs12FragmentRefutation,
+    Rdfs12FragmentReport, Rdfs12FragmentRestriction,
 };
 
-/// Decide ordinary-predicate targets against a checked schema-free RDFS 1.2 source.
+/// Decide targets against a checked, literal-free RDFS 1.2 source fragment.
 ///
-/// Both graphs must be literal-free normative RDF. Source IRIs must be outside
-/// the RDF/RDFS/XSD namespaces. Scoped source and target blanks are supported.
-/// A free injective constructor model with separate names/source blank atoms and
-/// exact asserted ordinary-property extensions supplies every negative witness.
-/// Standard vocabulary and datatype conditions are completed independently.
-/// Standard-predicate target roots are excluded from matching. A failed projection
-/// disproves the whole target; success with excluded constraints is inconclusive.
-/// A fixed ordinary IRI's membership in a default datatype class also has a
-/// fresh-atom countermodel, recorded only after complete source/target admission.
-/// A selective-property model additionally refutes a fixed ordinary name's
-/// property membership when no selected root/nested source predicate uses it.
+/// Source roots may use ordinary predicates, declare an ordinary named property,
+/// or assert `Resource subClassOf Class` / `Proposition subClassOf Property`.
+/// Standard names in data components and quoted contents do not assert schema.
+/// Both graphs must be normative RDF; scoped blanks/nested object terms are supported.
+/// Free injective-constructor standard completions provide explicit countermodels:
+/// failed ordinary projection, fixed-name datatype/property membership, or a target
+/// triple term whose named predicate is unforced by the source. All candidate
+/// scans and consistent matching share one cumulative work budget. A matching
+/// projection with unresolved standard constraints remains inconclusive.
 /// This does not enable the full `rdfs` execution selector.
-pub struct SchemaFreeEntailment {
-    limits: SchemaFreeLimits,
+pub struct Rdfs12FragmentEntailment {
+    limits: Rdfs12FragmentLimits,
 }
-impl SchemaFreeEntailment {
+impl Rdfs12FragmentEntailment {
     /// Set every admission/cumulative-search budget explicitly.
-    pub const fn new(limits: SchemaFreeLimits) -> Self {
+    pub const fn new(limits: Rdfs12FragmentLimits) -> Self {
         Self { limits }
     }
 
@@ -49,7 +48,7 @@ impl SchemaFreeEntailment {
         source: &S,
         target: &E,
         access: &A,
-    ) -> Result<SchemaFreeOutcome<S::Term>, SchemaFreeError<S::Term, S::Error>>
+    ) -> Result<Rdfs12FragmentOutcome<S::Term>, Rdfs12FragmentError<S::Term, S::Error>>
     where
         S: TripleSource,
         E: TripleSource<Term = S::Term, Error = S::Error>,
@@ -61,7 +60,7 @@ impl SchemaFreeEntailment {
                 restriction,
                 occurrence,
             } => {
-                return Ok(SchemaFreeOutcome::Unsupported {
+                return Ok(Rdfs12FragmentOutcome::Unsupported {
                     restriction,
                     occurrence,
                 });
@@ -80,27 +79,38 @@ impl SchemaFreeEntailment {
                 restriction,
                 occurrence,
             } => {
-                return Ok(SchemaFreeOutcome::Unsupported {
+                return Ok(Rdfs12FragmentOutcome::Unsupported {
                     restriction,
                     occurrence,
                 });
             }
         };
         Self::cancelled(access)?;
-        let mut report = SchemaFreeReport {
+        let mut report = Rdfs12FragmentReport {
             source_occurrences,
             target_occurrences,
             projected_target_triples: 0,
             search_steps: 0,
         };
         if let Some(refutation) = evidence.refutation {
-            return Ok(SchemaFreeOutcome::NotEntailed { report, refutation });
+            return Ok(Rdfs12FragmentOutcome::NotEntailed { report, refutation });
         }
         if evidence.has_property_candidate {
-            let (refutation, steps) = self.property_refutation(source, target, access).await?;
+            let (refutation, steps) = self
+                .property_refutation(source, target, access, report.search_steps)
+                .await?;
             report.search_steps = steps;
             if let Some(refutation) = refutation {
-                return Ok(SchemaFreeOutcome::NotEntailed { report, refutation });
+                return Ok(Rdfs12FragmentOutcome::NotEntailed { report, refutation });
+            }
+        }
+        if evidence.has_triple_term_candidate {
+            let (refutation, steps) = self
+                .triple_term_refutation(source, target, access, report.search_steps)
+                .await?;
+            report.search_steps = steps;
+            if let Some(refutation) = refutation {
+                return Ok(Rdfs12FragmentOutcome::NotEntailed { report, refutation });
             }
         }
         let iri_bytes = self.limits.iri_bytes;
@@ -120,27 +130,29 @@ impl SchemaFreeEntailment {
         let matching = SimpleEntailment::new(self.limits.search)
             .check_selected(source, target, access, Some(select), report.search_steps)
             .await
-            .map_err(SchemaFreeError::Search)?;
+            .map_err(Rdfs12FragmentError::Search)?;
         Self::cancelled(access)?;
         report.projected_target_triples = matching.target_triples;
         report.search_steps = matching.steps;
         Ok(if !matching.entailed {
-            SchemaFreeOutcome::NotEntailed {
+            Rdfs12FragmentOutcome::NotEntailed {
                 report,
-                refutation: SchemaFreeRefutation::OrdinaryProjection,
+                refutation: Rdfs12FragmentRefutation::OrdinaryProjection,
             }
         } else if let Some(occurrence) = standard_constraint {
-            SchemaFreeOutcome::Unsupported {
-                restriction: SchemaFreeRestriction::UnresolvedStandardConstraint,
+            Rdfs12FragmentOutcome::Unsupported {
+                restriction: Rdfs12FragmentRestriction::UnresolvedStandardConstraint,
                 occurrence,
             }
         } else {
-            SchemaFreeOutcome::Entailed(report)
+            Rdfs12FragmentOutcome::Entailed(report)
         })
     }
-    fn cancelled<A: IriTermAccess>(access: &A) -> Result<(), SchemaFreeError<A::Term, A::Error>> {
+    fn cancelled<A: IriTermAccess>(
+        access: &A,
+    ) -> Result<(), Rdfs12FragmentError<A::Term, A::Error>> {
         if access.is_cancelled() {
-            Err(SchemaFreeError::Cancelled)
+            Err(Rdfs12FragmentError::Cancelled)
         } else {
             Ok(())
         }

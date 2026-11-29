@@ -4,7 +4,7 @@ mod source_support;
 mod syntax;
 use inference_engine::{
     entailment::{
-        EntailmentLimits, SchemaFreeEntailment, SchemaFreeLimits, SchemaFreeOutcome,
+        EntailmentLimits, Rdfs12FragmentEntailment, Rdfs12FragmentLimits, Rdfs12FragmentOutcome,
         SimpleEntailment,
     },
     reasoning::{
@@ -59,7 +59,7 @@ struct Case {
 #[derive(Serialize)]
 #[serde(rename_all = "kebab-case")]
 enum Stage {
-    SchemaFreeFragment,
+    Rdfs12FragmentFragment,
     Syntax,
     Source,
     Context,
@@ -113,11 +113,6 @@ impl Report {
             .iter()
             .filter(|r| matches!(r.status, Status::Pass { entailed: false }))
             .count()
-    }
-    pub fn unsupported_case(&self, id: &str) -> bool {
-        self.cases
-            .iter()
-            .any(|r| r.id == id && matches!(r.status, Status::Unsupported { .. }))
     }
     pub fn passed(&self) -> usize {
         self.cases
@@ -234,7 +229,7 @@ async fn execute(case: &Case) -> Status {
         NonZeroU64::new(2_000_000).unwrap(),
     );
     let config = source_support::context_config();
-    match SchemaFreeEntailment::new(SchemaFreeLimits::new(
+    match Rdfs12FragmentEntailment::new(Rdfs12FragmentLimits::new(
         config.source.traversal,
         matching,
         config.source.iri_bytes,
@@ -242,12 +237,12 @@ async fn execute(case: &Case) -> Status {
     .check(&asserted, &target, &parser.fixture.access)
     .await
     {
-        Ok(SchemaFreeOutcome::Entailed(_)) => return case.observed(true),
-        Ok(SchemaFreeOutcome::NotEntailed { .. }) => return case.observed(false),
-        Ok(SchemaFreeOutcome::Unsupported { .. }) => {}
+        Ok(Rdfs12FragmentOutcome::Entailed(_)) => return case.observed(true),
+        Ok(Rdfs12FragmentOutcome::NotEntailed { .. }) => return case.observed(false),
+        Ok(Rdfs12FragmentOutcome::Unsupported { .. }) => {}
         Err(error) => {
             return Status::Error {
-                stage: Stage::SchemaFreeFragment,
+                stage: Stage::Rdfs12FragmentFragment,
                 message: error.to_string(),
             };
         }

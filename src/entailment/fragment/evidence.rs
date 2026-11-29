@@ -1,4 +1,4 @@
-use super::{SchemaFreeRefutation, SchemaFreeRestriction};
+use super::{Rdfs12FragmentRefutation, Rdfs12FragmentRestriction};
 use crate::reasoning::{LiteralRole, TermOccurrence, TermPosition};
 use rdf_reasoning::Rdf12Datatype;
 
@@ -8,6 +8,10 @@ pub(super) enum IriKind {
     Type,
     Property,
     Datatype(Rdf12Datatype),
+    Resource,
+    Class,
+    Proposition,
+    SubClass,
     Reserved,
 }
 impl IriKind {
@@ -16,6 +20,14 @@ impl IriKind {
             Self::Type
         } else if iri == "http://www.w3.org/1999/02/22-rdf-syntax-ns#Property" {
             Self::Property
+        } else if iri == "http://www.w3.org/2000/01/rdf-schema#Resource" {
+            Self::Resource
+        } else if iri == "http://www.w3.org/2000/01/rdf-schema#Class" {
+            Self::Class
+        } else if iri == "http://www.w3.org/2000/01/rdf-schema#Proposition" {
+            Self::Proposition
+        } else if iri == "http://www.w3.org/2000/01/rdf-schema#subClassOf" {
+            Self::SubClass
         } else if let Some(datatype) = Rdf12Datatype::recognize_iri(iri) {
             Self::Datatype(datatype)
         } else if is_reserved_iri(iri) {
@@ -26,11 +38,11 @@ impl IriKind {
     }
 }
 pub(super) struct Inspection {
-    pub restriction: Option<SchemaFreeRestriction>,
+    pub restriction: Option<Rdfs12FragmentRestriction>,
     pub iri: Option<IriKind>,
 }
 impl Inspection {
-    pub(super) fn non_iri(restriction: Option<SchemaFreeRestriction>) -> Self {
+    pub(super) fn non_iri(restriction: Option<Rdfs12FragmentRestriction>) -> Self {
         Self {
             restriction,
             iri: None,
@@ -42,8 +54,9 @@ pub(super) struct TargetEvidence<T> {
     // bounded: the current root subject and first refutation, two fixed-size records.
     subject: Option<TermOccurrence<T>>,
     type_predicate: bool,
-    pub refutation: Option<SchemaFreeRefutation<T>>,
+    pub refutation: Option<Rdfs12FragmentRefutation<T>>,
     pub has_property_candidate: bool,
+    pub has_triple_term_candidate: bool,
 }
 impl<T: Clone> TargetEvidence<T> {
     pub(super) const fn new() -> Self {
@@ -52,6 +65,7 @@ impl<T: Clone> TargetEvidence<T> {
             type_predicate: false,
             refutation: None,
             has_property_candidate: false,
+            has_triple_term_candidate: false,
         }
     }
     pub(super) fn observe(&mut self, occurrence: &TermOccurrence<T>, iri: Option<IriKind>) {
@@ -61,6 +75,9 @@ impl<T: Clone> TargetEvidence<T> {
         let mut path = occurrence.path.positions();
         let root = *path.next().expect("occurrence paths are nonempty");
         if path.next().is_some() {
+            if occurrence.is_predicate() && iri == Some(IriKind::Ordinary) {
+                self.has_triple_term_candidate = true;
+            }
             return;
         } // Quoted contents are not asserted constraints.
         match root {
@@ -78,7 +95,7 @@ impl<T: Clone> TargetEvidence<T> {
                     && let Some(subject) = &self.subject
                     && let Some(IriKind::Datatype(datatype)) = iri
                 {
-                    self.refutation = Some(SchemaFreeRefutation::DefaultDatatypeMembership {
+                    self.refutation = Some(Rdfs12FragmentRefutation::DefaultDatatypeMembership {
                         datatype,
                         occurrence: subject.clone(),
                     });
