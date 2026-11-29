@@ -65,8 +65,9 @@ Choose class extensions as follows:
 | Proposition | The image of IT |
 
 Define `rdf:type` from these extensions. Choose `rdfs:subClassOf` as the transitive
-closure of identity, every class-to-Resource pair, the stipulated subclass axioms
-and each recognized datatype-to-Literal pair. These pairs preserve class-extension
+closure of identity, every class-to-Resource pair, the stipulated subclass axioms, the admitted source subclass pairs
+(Resource-to-Class and/or Proposition-to-Property), and each recognized
+datatype-to-Literal pair. These pairs preserve class-extension
 inclusion: the exceptional sets lie in IR, and datatype values lie in LV.
 
 Choose `rdfs:subPropertyOf` as identity together with `_n → member` and
@@ -170,6 +171,12 @@ exactly when that flag is present. It defines `IR` and `IP` without folding tree
 and gives an injective total `IT` on `IR × IP × IR`.
 Choose `IC = IR` and `ICEXT(Property) = IP`. Keep the other class sets
 from the first completion, with Proposition now the image of this constructor.
+
+Include the admitted source subclass pairs in the generators of the transitive
+subclass relation here too. Resource-to-Class preserves `IR ⊆ IR`;
+Proposition-to-Property preserves `image(IT) ⊆ IP` by the constructor-property
+choice above. These pairs must actually belong to the subclass relation:
+class-extension inclusion alone does not assert a subclass triple.
 
 Source triple terms are defined because each of their predicates belongs to `B`.
 The standard subproperty relation has identity only on `IP`, plus the same
