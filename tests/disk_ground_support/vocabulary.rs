@@ -1,5 +1,6 @@
 use inference_engine::entailment::{EntailmentTerms, IriTermAccess};
 use oxrdf::{BlankNode, GraphName, NamedNode, Quad, Term, Triple};
+use rdf_reasoning::Rdf12Datatype;
 use std::{io, num::NonZeroU32};
 
 pub const SOURCE: &str = "urn:ground:source";
@@ -8,16 +9,21 @@ pub const NEGATIVE: &str = "urn:ground:negative-target";
 pub const FOREIGN: &str = "urn:ground:unselected";
 pub const PROJECTION: &str = "urn:projection:full-target";
 pub const ORDINARY: &str = "urn:projection:ordinary-target";
+pub const DATATYPES: [&str; 3] = [
+    "urn:datatype:string",
+    "urn:datatype:lang",
+    "urn:datatype:dir",
+];
 
 pub struct Vocabulary {
-    // bounded: exactly twelve declared fixture terms, one triple-term level;
+    // bounded: exactly fifteen declared fixture terms, one triple-term level;
     // this is not a graph/dictionary hydration or a production adapter.
     terms: Vec<Term>,
 }
 impl Vocabulary {
     pub fn new() -> Self {
         let node = |name: &str| NamedNode::new(format!("urn:disk:{name}")).unwrap();
-        let terms = vec![
+        let mut terms: Vec<Term> = vec![
             node("a").into(),
             node("p").into(),
             node("b").into(),
@@ -37,6 +43,12 @@ impl Vocabulary {
                 .into(),
             Triple::new(node("b"), node("p"), node("a")).into(),
         ];
+        // bounded: exactly the shared map's three default class IRIs, keys 13..=15.
+        terms.extend(
+            Rdf12Datatype::ALL
+                .iter()
+                .map(|d| NamedNode::new(d.iri()).unwrap().into()),
+        );
         Self { terms }
     }
     pub fn term(&self, key: u64) -> io::Result<&Term> {

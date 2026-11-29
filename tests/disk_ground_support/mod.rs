@@ -5,13 +5,37 @@ use oxigraph::store::Store;
 use source::Graph;
 use std::{io, path::PathBuf, sync::Arc};
 use tokio::{fs, task};
-use vocabulary::{FOREIGN, NEGATIVE, ORDINARY, POSITIVE, PROJECTION, SOURCE, Vocabulary};
+use vocabulary::{
+    DATATYPES, FOREIGN, NEGATIVE, ORDINARY, POSITIVE, PROJECTION, SOURCE, Vocabulary,
+};
 
 pub struct DiskFixture {
     path: PathBuf,
 }
 type Decisions = (SchemaFreeOutcome<u64>, SchemaFreeOutcome<u64>, usize);
+type BatchDecisions<const N: usize> = ([SchemaFreeOutcome<u64>; N], usize);
 impl DiskFixture {
+    pub async fn try_new_datatype(path: PathBuf) -> io::Result<Self> {
+        fs::create_dir(&path).await?;
+        let fixture = Self { path };
+        fixture
+            .write(|store, vocabulary| {
+                // bounded: two fixed data quads plus three default class target graphs.
+                for (row, graph) in [([1, 2, 3], SOURCE), ([1, 10, 13], FOREIGN)] {
+                    store
+                        .insert(&vocabulary.quad(row, graph)?)
+                        .map_err(io::Error::other)?;
+                }
+                for (i, graph) in DATATYPES.iter().enumerate() {
+                    store
+                        .insert(&vocabulary.quad([1, 10, 13 + i as u64], graph)?)
+                        .map_err(io::Error::other)?;
+                }
+                Ok(())
+            })
+            .await?;
+        Ok(fixture)
+    }
     pub async fn try_new_projection(path: PathBuf) -> io::Result<Self> {
         fs::create_dir(&path).await?;
         let fixture = Self { path };
@@ -88,6 +112,18 @@ impl DiskFixture {
         })
         .await
     }
+    pub async fn assert_datatype_membership(&self, present: bool) -> io::Result<()> {
+        self.write(move |store, vocabulary| {
+            let quad = vocabulary.quad([1, 10, 13], SOURCE)?;
+            if present {
+                store.insert(&quad)
+            } else {
+                store.remove(&quad)
+            }
+            .map_err(io::Error::other)
+        })
+        .await
+    }
     pub async fn align_quotes(&self, aligned: bool) -> io::Result<()> {
         self.write(move |store, vocabulary| {
             let (remove, insert) = if aligned { (12, 6) } else { (6, 12) };
@@ -101,17 +137,24 @@ impl DiskFixture {
         .await
     }
     pub async fn check(&self, checker: &SchemaFreeEntailment) -> io::Result<Decisions> {
-        self.check_graphs(checker, NEGATIVE, POSITIVE).await
+        let ([a, b], count) = self.check_graphs(checker, [NEGATIVE, POSITIVE]).await?;
+        Ok((a, b, count))
     }
     pub async fn check_projection(&self, checker: &SchemaFreeEntailment) -> io::Result<Decisions> {
-        self.check_graphs(checker, PROJECTION, ORDINARY).await
+        let ([a, b], count) = self.check_graphs(checker, [PROJECTION, ORDINARY]).await?;
+        Ok((a, b, count))
     }
-    async fn check_graphs(
+    pub async fn check_datatypes(
         &self,
         checker: &SchemaFreeEntailment,
-        first: &str,
-        second: &str,
-    ) -> io::Result<Decisions> {
+    ) -> io::Result<BatchDecisions<3>> {
+        self.check_graphs(checker, DATATYPES).await
+    }
+    async fn check_graphs<const N: usize>(
+        &self,
+        checker: &SchemaFreeEntailment,
+        targets: [&str; N],
+    ) -> io::Result<BatchDecisions<N>> {
         let path = self.path.clone();
         // No writer remains open. Selected graphs stay immutable across all scans.
         let store = task::spawn_blocking(move || Store::open_read_only(path))
@@ -122,22 +165,26 @@ impl DiskFixture {
         let vocabulary = Arc::new(Vocabulary::new());
         let result = async {
             let source = Graph::new(&store, &vocabulary, SOURCE)?;
-            let negative = Graph::new(&store, &vocabulary, first)?;
-            let positive = Graph::new(&store, &vocabulary, second)?;
-            let a = checker
-                .check(&source, &negative, vocabulary.as_ref())
-                .await
-                .map_err(io::Error::other)?;
-            let b = checker
-                .check(&source, &positive, vocabulary.as_ref())
-                .await
-                .map_err(io::Error::other)?;
+            // bounded: private calls instantiate N=2 or N=3; this retains verdicts only.
+            let mut decisions = Vec::with_capacity(N);
+            for target in targets {
+                let target = Graph::new(&store, &vocabulary, target)?;
+                decisions.push(
+                    checker
+                        .check(&source, &target, vocabulary.as_ref())
+                        .await
+                        .map_err(io::Error::other)?,
+                );
+            }
+            let decisions: [SchemaFreeOutcome<u64>; N] = decisions
+                .try_into()
+                .map_err(|_| io::Error::other("fixed fixture target inventory mismatch"))?;
             let count_store = store.clone();
             let count = task::spawn_blocking(move || count_store.len())
                 .await
                 .map_err(io::Error::other)?
                 .map_err(io::Error::other)?;
-            Ok((a, b, count))
+            Ok((decisions, count))
         }
         .await;
         // Close even on a failed check, after all graph/cursor handles have dropped.

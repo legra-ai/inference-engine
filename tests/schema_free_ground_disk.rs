@@ -81,3 +81,53 @@ async fn persisted_projection_keeps_shared_blank_conflicts_and_standard_tail_unc
     assert_eq!(count, 9);
     fixture.remove().await.unwrap();
 }
+
+#[tokio::test]
+async fn persisted_default_datatype_certificates_invalidate_when_source_admission_changes() {
+    use inference_engine::entailment::{SchemaFreeRefutation, SchemaFreeRestriction};
+    let path = std::env::temp_dir().join(format!(
+        "inference-datatype-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let fixture = DiskFixture::try_new_datatype(path).await.unwrap();
+    let (results, count) = fixture.check_datatypes(&checker()).await.unwrap();
+    assert_eq!(count, 5);
+    for result in results {
+        assert!(matches!(
+            result,
+            SchemaFreeOutcome::NotEntailed {
+                refutation: SchemaFreeRefutation::DefaultDatatypeMembership { .. },
+                ..
+            }
+        ));
+    }
+    fixture.assert_datatype_membership(true).await.unwrap();
+    let (results, count) = fixture.check_datatypes(&checker()).await.unwrap();
+    assert_eq!(count, 6);
+    for result in results {
+        assert!(matches!(
+            result,
+            SchemaFreeOutcome::Unsupported {
+                restriction: SchemaFreeRestriction::ReservedSourceVocabulary,
+                ..
+            }
+        ));
+    }
+    fixture.assert_datatype_membership(false).await.unwrap();
+    let (results, count) = fixture.check_datatypes(&checker()).await.unwrap();
+    assert_eq!(count, 5);
+    for result in results {
+        assert!(matches!(
+            result,
+            SchemaFreeOutcome::NotEntailed {
+                refutation: SchemaFreeRefutation::DefaultDatatypeMembership { .. },
+                ..
+            }
+        ));
+    }
+    fixture.remove().await.unwrap();
+}
