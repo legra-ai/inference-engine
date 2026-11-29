@@ -9,6 +9,7 @@ pub const NEGATIVE: &str = "urn:ground:negative-target";
 pub const FOREIGN: &str = "urn:ground:unselected";
 pub const PROJECTION: &str = "urn:projection:full-target";
 pub const ORDINARY: &str = "urn:projection:ordinary-target";
+pub const PROPERTY: &str = "urn:property:target";
 pub const DATATYPES: [&str; 3] = [
     "urn:datatype:string",
     "urn:datatype:lang",
@@ -16,7 +17,7 @@ pub const DATATYPES: [&str; 3] = [
 ];
 
 pub struct Vocabulary {
-    // bounded: exactly fifteen declared fixture terms, one triple-term level;
+    // bounded: exactly seventeen declared fixture terms, one triple-term level;
     // this is not a graph/dictionary hydration or a production adapter.
     terms: Vec<Term>,
 }
@@ -49,6 +50,12 @@ impl Vocabulary {
                 .iter()
                 .map(|d| NamedNode::new(d.iri()).unwrap().into()),
         );
+        terms.push(
+            NamedNode::new("http://www.w3.org/1999/02/22-rdf-syntax-ns#Property")
+                .unwrap()
+                .into(),
+        );
+        terms.push(Triple::new(node("a"), node("s"), node("b")).into());
         Self { terms }
     }
     pub fn term(&self, key: u64) -> io::Result<&Term> {
@@ -89,6 +96,7 @@ impl EntailmentTerms for Vocabulary {
         Ok(match *term {
             6 => Some([1, 2, 3]),
             12 => Some([3, 2, 1]),
+            17 => Some([1, 4, 3]),
             _ => None,
         })
     }

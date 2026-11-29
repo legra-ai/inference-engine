@@ -45,8 +45,14 @@ impl SimpleEntailment {
         Q: TripleSource<Term = S::Term, Error = S::Error>,
         A: EntailmentTerms<Term = S::Term, Error = S::Error>,
     {
-        self.check_selected(source, target, terms, None::<Unfiltered<S::Term, S::Error>>)
-            .await
+        self.check_selected(
+            source,
+            target,
+            terms,
+            None::<Unfiltered<S::Term, S::Error>>,
+            0,
+        )
+        .await
     }
 
     // Selection is internal to checked controllers. Meter every raw row and each
@@ -57,6 +63,7 @@ impl SimpleEntailment {
         target: &Q,
         terms: &A,
         mut select: Option<F>,
+        initial_steps: u64,
     ) -> Result<EntailmentReport, EntailmentError<S::Error>>
     where
         S: TripleSource,
@@ -65,9 +72,12 @@ impl SimpleEntailment {
         F: FnMut([S::Term; 3]) -> Fut,
         Fut: Future<Output = Result<bool, EntailmentError<S::Error>>>,
     {
+        if initial_steps > self.limits.steps.get() {
+            return Err(EntailmentError::StepLimit);
+        }
         let mut state = State {
             limits: self.limits,
-            steps: 0,
+            steps: initial_steps,
         };
         state.step(terms).await?;
         let mut cursor = target

@@ -131,3 +131,41 @@ async fn persisted_default_datatype_certificates_invalidate_when_source_admissio
     }
     fixture.remove().await.unwrap();
 }
+
+#[tokio::test]
+async fn persisted_property_search_uses_selected_root_and_nested_occurrence_scope() {
+    use inference_engine::entailment::SchemaFreeRefutation;
+    let path = std::env::temp_dir().join(format!(
+        "inference-property-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let fixture = DiskFixture::try_new_property(path).await.unwrap();
+    let ([result], count) = fixture.check_property(&checker()).await.unwrap();
+    assert_eq!(count, 4);
+    assert!(matches!(
+        result,
+        SchemaFreeOutcome::NotEntailed {
+            refutation: SchemaFreeRefutation::NamedPropertyMembership { .. },
+            ..
+        }
+    ));
+    fixture.assert_property_predicate(true).await.unwrap();
+    let ([result], count) = fixture.check_property(&checker()).await.unwrap();
+    assert_eq!(count, 5);
+    assert!(matches!(result, SchemaFreeOutcome::Unsupported { .. }));
+    fixture.assert_property_predicate(false).await.unwrap();
+    let ([result], count) = fixture.check_property(&checker()).await.unwrap();
+    assert_eq!(count, 4);
+    assert!(matches!(
+        result,
+        SchemaFreeOutcome::NotEntailed {
+            refutation: SchemaFreeRefutation::NamedPropertyMembership { .. },
+            ..
+        }
+    ));
+    fixture.remove().await.unwrap();
+}

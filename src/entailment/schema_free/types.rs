@@ -6,25 +6,25 @@ use rdf_reasoning::Rdf12Datatype;
 use serde::{Deserialize, Serialize};
 use std::{error::Error, fmt, num::NonZeroU32};
 
-/// Explicit admission, matching and per-IRI metadata budgets; no defaults.
+/// Explicit admission, cumulative search and per-IRI metadata budgets; no defaults.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SchemaFreeLimits {
     pub(super) traversal: OccurrenceLimits,
-    pub(super) matching: EntailmentLimits,
+    pub(super) search: EntailmentLimits,
     pub(super) iri_bytes: NonZeroU32,
 }
 impl SchemaFreeLimits {
-    /// Bound each source/target admission traversal and the complete matcher.
+    /// Bound admission/probe traversals and total property-probe plus matching work.
     /// IRI reads and blank checks occur at most once per admitted appearance.
     pub const fn new(
         traversal: OccurrenceLimits,
-        matching: EntailmentLimits,
+        search: EntailmentLimits,
         iri_bytes: NonZeroU32,
     ) -> Self {
         Self {
             traversal,
-            matching,
+            search,
             iri_bytes,
         }
     }
@@ -40,8 +40,8 @@ pub struct SchemaFreeReport {
     pub target_occurrences: u64,
     /// Ordinary-predicate patterns retained; zero when matching was not invoked.
     pub projected_target_triples: u32,
-    /// Shared matcher's bounded work; zero when a completed certificate avoids it.
-    pub matching_steps: u64,
+    /// Cumulative charged property-probe and matching work; zero before search.
+    pub search_steps: u64,
 }
 
 /// A condition outside this proven fragment, not a non-entailment witness.
@@ -66,7 +66,7 @@ pub enum SchemaFreeOutcome<T> {
     /// The free-constructor standard completion supplies a countermodel.
     /// This is not failure to find a proof within a construction/pass budget.
     NotEntailed {
-        /// Completed admission/matching work; matching counters are zero if not invoked.
+        /// Completed admission/search work; search counters are zero if not invoked.
         report: SchemaFreeReport,
         /// The explicit countermodel condition used for this negative decision.
         refutation: SchemaFreeRefutation<T>,
@@ -89,6 +89,12 @@ pub enum SchemaFreeOutcome<T> {
 pub enum SchemaFreeRefutation<T> {
     /// No consistent substitution satisfies the ordinary-predicate projection.
     OrdinaryProjection,
+    /// In a selective-property completion, this fixed ordinary name is not a property.
+    /// All scoped source predicate occurrences, including nested ones, were inspected.
+    NamedPropertyMembership {
+        /// Exact original root-subject appearance of the unforced property claim.
+        occurrence: TermOccurrence<T>,
+    },
     /// A fixed ordinary named subject can denote a fresh atom outside this value space.
     /// This is one chosen model, not a rule that IRIs cannot denote literal values.
     DefaultDatatypeMembership {
@@ -99,7 +105,7 @@ pub enum SchemaFreeRefutation<T> {
     },
 }
 
-/// Incomplete admission/matching; never convert these failures into `NotEntailed`.
+/// Incomplete admission/search; never convert these failures into `NotEntailed`.
 #[derive(Debug)]
 pub enum SchemaFreeError<T, E> {
     /// Opening the selected immutable graph failed.
@@ -123,8 +129,8 @@ pub enum SchemaFreeError<T, E> {
         /// Exact over-budget appearance.
         occurrence: TermOccurrence<T>,
     },
-    /// The shared matcher did not complete.
-    Matching(EntailmentError<E>),
+    /// Property candidate search or shared matching did not complete.
+    Search(EntailmentError<E>),
     /// The attempt was cancelled/superseded.
     Cancelled,
     /// Work counters cannot represent a completed traversal.
@@ -137,7 +143,7 @@ impl<T, E: fmt::Display> fmt::Display for SchemaFreeError<T, E> {
             Self::Traversal(error) => error.fmt(f),
             Self::Metadata { error, .. } => write!(f, "schema-free metadata failed: {error}"),
             Self::IriLimit { .. } => f.write_str("schema-free IRI metadata limit exceeded"),
-            Self::Matching(error) => error.fmt(f),
+            Self::Search(error) => error.fmt(f),
             Self::Cancelled => f.write_str("schema-free decision cancelled"),
             Self::CounterOverflow => f.write_str("schema-free work counter overflow"),
         }
@@ -148,7 +154,7 @@ impl<T: fmt::Debug, E: Error + 'static> Error for SchemaFreeError<T, E> {
         match self {
             Self::Graph { error, .. } | Self::Metadata { error, .. } => Some(error),
             Self::Traversal(error) => Some(error),
-            Self::Matching(error) => Some(error),
+            Self::Search(error) => Some(error),
             _ => None,
         }
     }

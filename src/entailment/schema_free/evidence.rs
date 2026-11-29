@@ -6,6 +6,7 @@ use rdf_reasoning::Rdf12Datatype;
 pub(super) enum IriKind {
     Ordinary,
     Type,
+    Property,
     Datatype(Rdf12Datatype),
     Reserved,
 }
@@ -13,6 +14,8 @@ impl IriKind {
     pub(super) fn inspect(iri: &str) -> Self {
         if iri == "http://www.w3.org/1999/02/22-rdf-syntax-ns#type" {
             Self::Type
+        } else if iri == "http://www.w3.org/1999/02/22-rdf-syntax-ns#Property" {
+            Self::Property
         } else if let Some(datatype) = Rdf12Datatype::recognize_iri(iri) {
             Self::Datatype(datatype)
         } else if is_reserved_iri(iri) {
@@ -40,6 +43,7 @@ pub(super) struct TargetEvidence<T> {
     subject: Option<TermOccurrence<T>>,
     type_predicate: bool,
     pub refutation: Option<SchemaFreeRefutation<T>>,
+    pub has_property_candidate: bool,
 }
 impl<T: Clone> TargetEvidence<T> {
     pub(super) const fn new() -> Self {
@@ -47,6 +51,7 @@ impl<T: Clone> TargetEvidence<T> {
             subject: None,
             type_predicate: false,
             refutation: None,
+            has_property_candidate: false,
         }
     }
     pub(super) fn observe(&mut self, occurrence: &TermOccurrence<T>, iri: Option<IriKind>) {
@@ -65,6 +70,9 @@ impl<T: Clone> TargetEvidence<T> {
             }
             TermPosition::Predicate => self.type_predicate = iri == Some(IriKind::Type),
             TermPosition::Object => {
+                if self.type_predicate && self.subject.is_some() && iri == Some(IriKind::Property) {
+                    self.has_property_candidate = true;
+                }
                 if self.type_predicate
                     && self.refutation.is_none()
                     && let Some(subject) = &self.subject
