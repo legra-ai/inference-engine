@@ -319,7 +319,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.writer.outputs.token }}
         run: python3 scripts/release-packages.py stage
-      - uses: legra-ai/github-actions/.github/actions/publish-tested-crate@e810aeb5bb44fcc25473901a4797035876eb2b66
+      - uses: legra-ai/github-actions/.github/actions/publish-tested-crate@730dcab11d448cf4382e39794e36b4e5bdf32597
         with:
           crate: inference-engine
           version: ${{ needs.prepare.outputs.version }}
