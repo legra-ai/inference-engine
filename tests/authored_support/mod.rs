@@ -3,7 +3,10 @@
 mod source_support;
 mod syntax;
 use inference_engine::{
-    entailment::{EntailmentLimits, SimpleEntailment},
+    entailment::{
+        EntailmentLimits, SchemaFreeGroundEntailment, SchemaFreeGroundLimits,
+        SchemaFreeGroundOutcome, SimpleEntailment,
+    },
     reasoning::{
         ExecutionProfile, PropositionLimits, Rdf12TargetConstructor, Rdfs12Context,
         Rdfs12ContextOutcome, Reasoner, ReasoningStore, TargetConstructionLimits,
@@ -56,6 +59,7 @@ struct Case {
 #[derive(Serialize)]
 #[serde(rename_all = "kebab-case")]
 enum Stage {
+    GroundFragment,
     Syntax,
     Source,
     Context,
@@ -73,7 +77,7 @@ enum Missing {
 #[derive(Serialize)]
 #[serde(rename_all = "kebab-case")]
 enum Status {
-    Pass,
+    Pass { entailed: bool },
     Fail { expected: bool, observed: bool },
     Unsupported { missing: Missing },
     Error { stage: Stage, message: String },
@@ -91,7 +95,24 @@ impl Report {
     pub fn proved(&self, id: &str) -> bool {
         self.cases
             .iter()
-            .any(|r| r.id == id && matches!(r.status, Status::Pass))
+            .any(|r| r.id == id && matches!(r.status, Status::Pass { entailed: true }))
+    }
+    pub fn refuted(&self, id: &str) -> bool {
+        self.cases
+            .iter()
+            .any(|r| r.id == id && matches!(r.status, Status::Pass { entailed: false }))
+    }
+    pub fn positive_proofs(&self) -> usize {
+        self.cases
+            .iter()
+            .filter(|r| matches!(r.status, Status::Pass { entailed: true }))
+            .count()
+    }
+    pub fn negative_proofs(&self) -> usize {
+        self.cases
+            .iter()
+            .filter(|r| matches!(r.status, Status::Pass { entailed: false }))
+            .count()
     }
     pub fn unsupported_case(&self, id: &str) -> bool {
         self.cases
@@ -101,7 +122,7 @@ impl Report {
     pub fn passed(&self) -> usize {
         self.cases
             .iter()
-            .filter(|r| matches!(r.status, Status::Pass))
+            .filter(|r| matches!(r.status, Status::Pass { .. }))
             .count()
     }
     pub fn unsupported(&self) -> usize {
@@ -202,8 +223,37 @@ async fn execute(case: &Case) -> Status {
         Err(error) => return failure(Stage::Matching, error),
     };
     parser.fixture.store.inner.asserted.extend(source);
+    let asserted = match parser.fixture.store.snapshot().await {
+        Ok(view) => view,
+        Err(error) => return failure(Stage::Source, error),
+    };
+    let matching = EntailmentLimits::new(
+        NonZeroU32::new(128).unwrap(),
+        NonZeroU32::new(128).unwrap(),
+        NonZeroU32::new(256).unwrap(),
+        NonZeroU64::new(2_000_000).unwrap(),
+    );
+    let config = source_support::context_config();
+    match SchemaFreeGroundEntailment::new(SchemaFreeGroundLimits::new(
+        config.source.traversal,
+        matching,
+        config.source.iri_bytes,
+    ))
+    .check(&asserted, &target, &parser.fixture.access)
+    .await
+    {
+        Ok(SchemaFreeGroundOutcome::Entailed(_)) => return case.observed(true),
+        Ok(SchemaFreeGroundOutcome::NotEntailed(_)) => return case.observed(false),
+        Ok(SchemaFreeGroundOutcome::Unsupported { .. }) => {}
+        Err(error) => {
+            return Status::Error {
+                stage: Stage::GroundFragment,
+                message: error.to_string(),
+            };
+        }
+    }
     let mut diagnostics = source_support::Diagnostics::default();
-    let prepared = Rdfs12Context::new(source_support::context_config())
+    let prepared = Rdfs12Context::new(config)
         .run(
             &mut parser.fixture.store,
             &parser.fixture.access,
@@ -225,12 +275,6 @@ async fn execute(case: &Case) -> Status {
         }
         Ok(Rdfs12ContextOutcome::Prepared { .. }) => {}
     }
-    let matching = EntailmentLimits::new(
-        NonZeroU32::new(128).unwrap(),
-        NonZeroU32::new(128).unwrap(),
-        NonZeroU32::new(256).unwrap(),
-        NonZeroU64::new(2_000_000).unwrap(),
-    );
     let matcher = SimpleEntailment::new(matching);
     let constructor = Rdf12TargetConstructor::new(TargetConstructionLimits::new(
         matching,
@@ -260,13 +304,7 @@ async fn execute(case: &Case) -> Status {
                     message: error.to_string(),
                 };
             }
-            Ok(result) if result.entailed && case.expected => return Status::Pass,
-            Ok(result) if result.entailed => {
-                return Status::Fail {
-                    expected: case.expected,
-                    observed: true,
-                };
-            }
+            Ok(result) if result.entailed => return case.observed(true),
             Ok(_) => {}
         }
         if round == 2 {
@@ -310,5 +348,18 @@ fn failure(stage: Stage, error: io::Error) -> Status {
     Status::Error {
         stage,
         message: error.to_string(),
+    }
+}
+
+impl Case {
+    fn observed(&self, entailed: bool) -> Status {
+        if self.expected == entailed {
+            Status::Pass { entailed }
+        } else {
+            Status::Fail {
+                expected: self.expected,
+                observed: entailed,
+            }
+        }
     }
 }

@@ -3,7 +3,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 use inference_engine::{
-    entailment::EntailmentTerms,
+    entailment::{EntailmentTerms, IriTermAccess},
     reasoning::{
         DatatypeConflictLimits, Inference, LiteralReader, LiteralTermAccess, LiteralTypingLimits,
         OccurrenceLimits, PropositionLimits, Rdf12ContainerAccess, Rdf12SourceDiagnostic,
@@ -306,5 +306,37 @@ pub fn context_config() -> Rdfs12ContextConfig {
             structural: source.structural,
             iri_bytes: source.iri_bytes,
         },
+    }
+}
+
+impl IriTermAccess for Access {
+    type Iri<'a> = Arc<str>;
+    async fn iri<'a>(
+        &'a self,
+        key: &'a u64,
+        maximum: NonZeroU32,
+    ) -> io::Result<Option<Self::Iri<'a>>> {
+        let dictionary = self.0.lock().unwrap();
+        if !dictionary.known(key) {
+            return Err(io::Error::other("unknown fixture dictionary term"));
+        }
+        let Some(iri) = dictionary.iris.get(key) else {
+            return Ok(None);
+        };
+        if iri.len() > maximum.get() as usize {
+            return Err(io::Error::other("fixture IRI metadata limit exceeded"));
+        }
+        Ok(Some(iri.clone())) // bounded: one shared handle; fixture IRI bytes capped at 4096 on insertion.
+    }
+}
+impl Fixture {
+    #[allow(dead_code)] // Shared cancellation control for ground-fragment fixtures.
+    pub fn cancel(&self) {
+        self.store
+            .dictionary
+            .lock()
+            .unwrap()
+            .cancel
+            .store(true, Ordering::Relaxed);
     }
 }

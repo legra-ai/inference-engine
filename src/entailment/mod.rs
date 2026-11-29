@@ -5,8 +5,15 @@
 //! detection and target-relevant vocabulary seeding are separate prerequisites
 //! for the stronger entailment regimes. A simple match is not full RDFS support.
 
+mod ground;
+mod iri;
 mod matcher;
 mod partial;
+pub use ground::{
+    SchemaFreeGroundEntailment, SchemaFreeGroundError, SchemaFreeGroundLimits,
+    SchemaFreeGroundOutcome, SchemaFreeGroundReport, SchemaFreeGroundRestriction,
+};
+pub use iri::IriTermAccess;
 pub use matcher::SimpleEntailment;
 pub(crate) use partial::PartialMatches;
 

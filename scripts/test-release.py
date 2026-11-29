@@ -23,7 +23,8 @@ class ReleaseTests(unittest.TestCase):
         listing = subprocess.check_output(
             ['cargo', 'package', '--list', '--locked'], cwd=ROOT, text=True)
         included = set(listing.splitlines())
-        required = {'docs/rdfs-targets.md', 'docs/shacl12.md',
+        required = {'docs/rdfs-targets.md', 'docs/shacl12.md', 'docs/rdfs-ground.md',
+                    'src/entailment/ground/mod.rs',
                     'src/reasoning/target/grounding.rs', 'src/shacl12/controller.rs'}
         self.assertFalse(required - included, required - included)
 
