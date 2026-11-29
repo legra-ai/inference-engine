@@ -31,9 +31,10 @@ until construction establishes their denotation.
 The [target-selected constructor](docs/rdfs-targets.md) now streams consistent
 partial bindings to construct substituted target triple terms in finite passes,
 interleaved with shared core closure by the caller.
-A [checked ground-fragment decider](docs/rdfs-ground.md) proves both directions
-for literal-free ordinary-vocabulary graphs with ground targets; excluded inputs
-remain explicitly unsupported.
+A [checked schema-free-source decider](docs/rdfs-ground.md) supports consistent
+target blank substitution and proves negative decisions from conflicting ordinary
+constraints. A matching projection with unresolved standard constraints remains
+explicitly unsupported.
 
 **Full RDFS 1.2 entailment is in development.** Complete consistency checking,
 adequate target-relevant construction and the integrated entailment procedure
@@ -85,8 +86,8 @@ A separate harness executes the twenty authored RDF 1.2 regression cases
 published in `rdf-reasoning` 2.17.4 (fixture revision 3). It parses every source and target with
 independent blank-node scopes, then uses the native ordered source/context and
 simple-matching APIs, with an explicit two-pass construction/core witness schedule.
-Thirteen cases have positive proofs and one has a negative countermodel decision;
-six remain unsupported pending the complete RDFS decision procedure. Unsupported cases are reported separately from failures
+Thirteen cases have positive proofs and three have negative countermodel decisions;
+four remain unsupported pending the complete RDFS decision procedure. Unsupported cases are reported separately from failures
 and execution errors, and are never counted as negative entailment proofs.
 The original manifest, hashes and both licenses are included in the crate.
 

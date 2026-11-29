@@ -1,10 +1,16 @@
-# Checked ground decisions over ordinary vocabulary
+# Checked decisions over a schema-free source
 
-`entailment::SchemaFreeGroundEntailment` returns complete positive and negative
-RDFS 1.2 decisions within a checked fragment. Both selected graphs are literal-free
-normative RDF; every appearing IRI lies outside the RDF, RDFS and XSD namespaces;
-the target is ground, recursively including triple terms. Source blanks are
-permitted. Full RDFS decision support remains in development.
+`entailment::SchemaFreeEntailment` returns positive and negative RDFS 1.2
+decisions within a checked source fragment. Both selected graphs must be
+literal-free normative RDF. Every appearing source IRI lies outside the RDF,
+RDFS and XSD namespaces. Scoped blanks and nested object triple terms are
+supported in both graphs. Full RDFS decision support remains in development.
+
+The complete decision fragment permits only ordinary predicates in target roots.
+For a target with standard predicates, failure of its ordinary-predicate
+projection disproves the whole target. Projection success leaves those standard
+constraints unresolved and returns `Unsupported`, including an exact original
+predicate occurrence. An empty projection cannot prove a nonempty standard tail.
 
 Admission streams the complete original source and then the complete target.
 An excluded occurrence returns `Unsupported` with its term, original root,
@@ -12,7 +18,7 @@ source/target role and recursive path. A storage, metadata, cancellation or budg
 failure returns an error. Neither is `NotEntailed`. The full `rdfs` execution
 selector remains unavailable.
 
-## Why an absent ground triple has a countermodel
+## The countermodel
 
 This construction applies the conditions in
 [RDF 1.2 Semantics §§5, 7, 8 and 9](https://www.w3.org/TR/2026/CRD-rdf12-semantics-20260924/).
@@ -65,16 +71,36 @@ make `IEXT(c)` universal. No source schema or incoming nonidentity subproperty
 edge requires additional ordinary pairs.
 
 This is an RDFS interpretation satisfying the source. Fresh source blank atoms
-cannot accidentally equal target names, and injective free constructors cannot
-make distinct nested ground terms equal. A ground target triple absent from the
-source is therefore false in this interpretation. A source instance of the whole
-ground target proves entailment by simple entailment. The shared matcher can
-thus decide both directions after admission. The symbolic model need not be
-materialized or enumerated.
+cannot accidentally equal any target name, including fixed standard names and
+datatype objects. Injective free constructors keep distinct nested source terms
+separate. The symbolic model need not be materialized or enumerated.
 
-The construction gives no decision for schema-bearing graphs, literals, target
-existentials or generalized positions. Those restrictions are essential to this
-proof. No broader consistency or negative-completeness claim follows.
+## Existential targets and ordinary-predicate projection
+
+Let `P` retain exactly the target roots with ordinary fixed predicates, preserving
+all term identities, recursive structure and shared target blank scopes. It is a
+conjunction of constraints from the original target, without asserting any quoted
+contents. Ordinary property extensions in the constructed model are exactly the
+assigned source endpoint pairs.
+
+If a model assignment satisfied `P`, each root would equal a source pair. Fresh
+atoms and injective recursive constructors let each occurring target blank's
+denotation be represented by a source appearing term. One assignment across the
+whole projection yields one consistent syntactic substitution across all its
+patterns, including nested and outer appearances of the same blank. Different
+target blanks may choose the same source representative. Distinct fixed names
+cannot replace one another or a fresh source blank atom.
+
+Complete failure of consistent simple matching therefore falsifies `P` in this
+source model, and so falsifies the full target. This is a countermodel proof,
+not failure to find a witness within a bounded construction schedule. Matching
+success proves the full target only when no roots were discarded; ordinary
+simple entailment then supplies the positive proof. Success with a standard
+tail is inconclusive: this controller does not evaluate that tail.
+
+Source schema, literals and generalized positions remain outside admission. The
+projection theorem gives no complete procedure for arbitrary schema-bearing
+sources or standard-predicate targets. No broader consistency claim follows.
 
 ## Storage and resource contract
 
@@ -91,22 +117,36 @@ an implicit assumption. Keep the graph/dictionary immutable across admission and
 matching scans. Use the original selected snapshot: an augmented RDFS scratch
 graph normally contains standard vocabulary outside this fragment.
 
-`SchemaFreeGroundLimits` supplies admission depth/occurrence/work caps, matching
+`SchemaFreeLimits` supplies admission depth/occurrence/work caps, matching
 caps and a per-IRI byte cap. Admission reuses the traversal's triple-term
-classification. IRI reads and blank checks each occur at most once per relevant
-appearance; the shared matcher retains only its explicitly capped target state.
-No graph or dictionary is collected. Late failures and exhausted limits remain
-errors even when useful rows were already inspected.
+classification. Admission performs at most one IRI read and blank check per
+relevant appearance. Matching additionally charges every raw target row and
+predicate metadata read, including rows discarded by projection. Only kept
+patterns consume retained target slots. The shared matcher retains its explicitly
+capped patterns, bindings and term worklist; arbitrary target spilling is not
+provided. No source graph or dictionary is collected. Late failures, contradictory
+post-admission metadata and exhausted limits remain errors. Unfiltered simple
+matching keeps its existing work-budget behavior.
+
+## API migration
+
+The alpha API replaces `SchemaFreeGround*` types with `SchemaFree*` because targets
+no longer need to be ground. `SchemaFreeReport::projected_target_triples` counts
+retained ordinary-predicate patterns. `ReservedSourceVocabulary` identifies
+excluded source terms; `UnresolvedStandardConstraint` identifies a discarded
+target predicate after successful projection. Target blanks are now consistently
+substituted, rather than excluded. There are no compatibility aliases or a second
+matcher.
 
 ## Measured authored evidence
 
 The revision-3 harness invokes the checked fragment uniformly on original source
 snapshots. Unsupported scope continues to the existing positive-proof phases;
 actual errors abort that case. Expected verdicts only grade observed results.
-The twenty authored cases now have thirteen positive proofs, one negative
-countermodel decision (`rdf12-quoted-content-not-asserted`), six unsupported
+The twenty authored cases now have thirteen positive proofs, three negative
+countermodel decisions (quoted contents and both shared-blank conflicts), four unsupported
 cases, zero failures and zero execution errors. These are separate from official
-W3C conformance. The remaining six general negative cases still require further
+W3C conformance. The remaining four general negative cases still require further
 justified decision procedures.
 
 ## Disk-backed acceptance
@@ -129,9 +169,17 @@ assertion to the selected source changes the result to entailed; deleting it and
 reopening restores the negative decision. The asserted quote remains entailed.
 The database's quad count also proves the checker added no facts.
 
+A second persisted fixture couples one blank across two quote assertions and a
+standard type constraint. Conflicting source quotes disprove both full and
+ordinary-only targets. Aligning the quotes makes the ordinary-only target
+entailed, while the full target stays unsupported. Restoring the conflict after
+another native write/reopen restores both negative results. An unselected graph
+contains an aligned assertion and schema; neither affects the selected source.
+All three checks retain exactly nine quads, proving the controller wrote no facts.
+
 All native open/write/flush/close operations, snapshot construction and one-quad
 reads use explicit blocking-task boundaries. The selected input remains immutable
-through admission and matching. The fixture adapter has exactly seven declared
-terms and at most six quads; production Oxigraph adapter qualification remains a
+through admission and matching. The fixture adapter has exactly twelve declared
+terms and at most nine quads; production Oxigraph adapter qualification remains a
 separate task. It neither hydrates an arbitrary graph/dictionary nor substitutes
 an in-memory store when a disk operation fails.
