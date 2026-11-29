@@ -177,3 +177,41 @@ async fn persisted_property_search_uses_selected_root_and_nested_occurrence_scop
     ));
     fixture.remove().await.unwrap();
 }
+
+#[tokio::test]
+async fn persisted_target_denotation_changes_only_with_a_selected_property_declaration() {
+    use inference_engine::entailment::Rdfs12FragmentRefutation;
+    let path = std::env::temp_dir().join(format!(
+        "inference-denotation-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let fixture = DiskFixture::try_new_triple_term(path).await.unwrap();
+    let ([result], count) = fixture.check_triple_term(&checker()).await.unwrap();
+    assert_eq!(count, 3);
+    assert!(matches!(
+        result,
+        Rdfs12FragmentOutcome::NotEntailed {
+            refutation: Rdfs12FragmentRefutation::TripleTermPredicate { .. },
+            ..
+        }
+    ));
+    fixture.assert_property_declaration(true).await.unwrap();
+    let ([result], count) = fixture.check_triple_term(&checker()).await.unwrap();
+    assert_eq!(count, 4);
+    assert!(matches!(result, Rdfs12FragmentOutcome::Unsupported { .. }));
+    fixture.assert_property_declaration(false).await.unwrap();
+    let ([result], count) = fixture.check_triple_term(&checker()).await.unwrap();
+    assert_eq!(count, 3);
+    assert!(matches!(
+        result,
+        Rdfs12FragmentOutcome::NotEntailed {
+            refutation: Rdfs12FragmentRefutation::TripleTermPredicate { .. },
+            ..
+        }
+    ));
+    fixture.remove().await.unwrap();
+}

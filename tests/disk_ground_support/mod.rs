@@ -6,7 +6,8 @@ use source::Graph;
 use std::{io, path::PathBuf, sync::Arc};
 use tokio::{fs, task};
 use vocabulary::{
-    DATATYPES, FOREIGN, NEGATIVE, ORDINARY, POSITIVE, PROJECTION, PROPERTY, SOURCE, Vocabulary,
+    DATATYPES, FOREIGN, NEGATIVE, ORDINARY, POSITIVE, PROJECTION, PROPERTY, SOURCE, TRIPLE_TERM,
+    Vocabulary,
 };
 
 pub struct DiskFixture {
@@ -19,6 +20,45 @@ type Decisions = (
 );
 type BatchDecisions<const N: usize> = ([Rdfs12FragmentOutcome<u64>; N], usize);
 impl DiskFixture {
+    pub async fn try_new_triple_term(path: PathBuf) -> io::Result<Self> {
+        fs::create_dir(&path).await?;
+        let fixture = Self { path };
+        fixture
+            .write(|store, vocabulary| {
+                // bounded: selected data, one target quote and a foreign declaration.
+                for (row, graph) in [
+                    ([4, 2, 3], SOURCE),
+                    ([1, 18, 17], TRIPLE_TERM),
+                    ([4, 10, 16], FOREIGN),
+                ] {
+                    store
+                        .insert(&vocabulary.quad(row, graph)?)
+                        .map_err(io::Error::other)?;
+                }
+                Ok(())
+            })
+            .await?;
+        Ok(fixture)
+    }
+    pub async fn assert_property_declaration(&self, present: bool) -> io::Result<()> {
+        self.write(move |store, vocabulary| {
+            let quad = vocabulary.quad([4, 10, 16], SOURCE)?;
+            if present {
+                store.insert(&quad)
+            } else {
+                store.remove(&quad)
+            }
+            .map_err(io::Error::other)
+        })
+        .await
+    }
+    pub async fn check_triple_term(
+        &self,
+        checker: &Rdfs12FragmentEntailment,
+    ) -> io::Result<BatchDecisions<1>> {
+        self.check_graphs(checker, [TRIPLE_TERM]).await
+    }
+
     pub async fn try_new_property(path: PathBuf) -> io::Result<Self> {
         fs::create_dir(&path).await?;
         let fixture = Self { path };

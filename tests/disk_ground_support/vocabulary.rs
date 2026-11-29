@@ -9,6 +9,7 @@ pub const NEGATIVE: &str = "urn:ground:negative-target";
 pub const FOREIGN: &str = "urn:ground:unselected";
 pub const PROJECTION: &str = "urn:projection:full-target";
 pub const ORDINARY: &str = "urn:projection:ordinary-target";
+pub const TRIPLE_TERM: &str = "urn:denotation:target";
 pub const PROPERTY: &str = "urn:property:target";
 pub const DATATYPES: [&str; 3] = [
     "urn:datatype:string",
@@ -17,7 +18,7 @@ pub const DATATYPES: [&str; 3] = [
 ];
 
 pub struct Vocabulary {
-    // bounded: exactly seventeen declared fixture terms, one triple-term level;
+    // bounded: exactly eighteen declared fixture terms, one triple-term level;
     // this is not a graph/dictionary hydration or a production adapter.
     terms: Vec<Term>,
 }
@@ -56,6 +57,11 @@ impl Vocabulary {
                 .into(),
         );
         terms.push(Triple::new(node("a"), node("s"), node("b")).into());
+        terms.push(
+            NamedNode::new("http://www.w3.org/2000/01/rdf-schema#subClassOf")
+                .unwrap()
+                .into(),
+        );
         Self { terms }
     }
     pub fn term(&self, key: u64) -> io::Result<&Term> {

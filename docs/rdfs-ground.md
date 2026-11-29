@@ -326,7 +326,14 @@ the property set.
 
 All native open/write/flush/close operations, snapshot construction and one-quad
 reads use explicit blocking-task boundaries. The selected input remains immutable
-through admission and matching. The fixture adapter has exactly seventeen declared
+through admission and matching. The fixture adapter has exactly eighteen declared
 terms and at most nine quads; production Oxigraph adapter qualification remains a
 separate task. It neither hydrates an arbitrary graph/dictionary nor substitutes
 an in-memory store when a disk operation fails.
+
+A fifth persisted fixture isolates target triple-term denotation. A property
+declaration in the unselected graph cannot establish the target predicate.
+Inserting that declaration in the selected source disables the negative
+certificate; deleting it and reopening restores it. Quad counts stay 3 → 4 → 3,
+with no controller writes. This tests authoritative declaration scope as well as
+the constructor predicate certificate against actual persisted storage.
