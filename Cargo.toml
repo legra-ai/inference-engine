@@ -17,16 +17,25 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Native Rust inference foundation with checked RDF rule-profile compilation"
+description = "Native Rust RDF inference engine with a shared command-line interface"
 authors = ["Jacobus Geluk <jacobus.geluk@dataroad.com>"]
 readme = "README.md"
 documentation = "https://docs.rs/inference-engine"
 keywords = ["rdf", "rdfs", "owl", "datalog", "reasoning"]
 categories = ["science", "data-structures"]
 build = "build.rs"
-include = ["/Cargo.toml", "/Cargo.lock", "/build.rs", "/build_support.rs", "/README.md", "/LICENSE-APACHE", "/LICENSE-MIT", "/src/**/*.rs", "/tests/**", "/docs/alpha-scope.md", "/docs/conformance.md", "/docs/rdfs-subclass.md", "/docs/rdfs-source.md", "/docs/rdfs-context.md", "/docs/shacl12.md", "/docs/rdfs-targets.md", "/docs/rdfs-ground.md", "!**/__pycache__/**", "!**/*.pyc"]
+include = ["/Cargo.toml", "/Cargo.lock", "/build.rs", "/build_support.rs", "/README.md", "/LICENSE-APACHE", "/LICENSE-MIT", "/src/**/*.rs", "/tests/**", "/docs/cli.md", "/docs/alpha-scope.md", "/docs/conformance.md", "/docs/rdfs-subclass.md", "/docs/rdfs-source.md", "/docs/rdfs-context.md", "/docs/shacl12.md", "/docs/rdfs-targets.md", "/docs/rdfs-ground.md", "!**/__pycache__/**", "!**/*.pyc"]
 
 [dependencies]
+anyhow = { version = "1", optional = true }
+clap = { version = "4.6", features = ["derive"], optional = true }
+redb = { version = "=5.0.0", optional = true }
+oxrdf = { version = "=0.3.5", features = ["rdf-12"], optional = true }
+oxrdfio = { version = "=0.2.7", features = ["rdf-12"], optional = true }
+postcard = { version = "1", features = ["alloc"], optional = true }
+tempfile = { version = "3", optional = true }
+tokio = { version = "1.54.1", features = ["rt"], optional = true }
+url = { version = "2.5", optional = true }
 datalog-structural-model = "=3.2.2"
 rdf-reasoning = "=2.17.5"
 rdf-structural-model = "=0.7.1"
@@ -48,7 +57,14 @@ sha2 = "0.11"
 toml = "1.2.1"
 oxigraph = { version = "=0.5.13", default-features = false, features = ["rdf-12"] }
 
+[[bin]]
+name = "inference-engine"
+path = "src/main.rs"
+required-features = ["cli"]
+
 [features]
+default = ["cli"]
+cli = ["dep:anyhow", "dep:clap", "dep:redb", "dep:oxrdf", "dep:oxrdfio", "dep:postcard", "dep:tempfile", "dep:tokio", "dep:url"]
 oxigraph-disk-tests = ["oxigraph/rocksdb"]
 
 [package.metadata.version-info]

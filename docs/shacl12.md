@@ -1,7 +1,7 @@
 ---
 title: SHACL 1.2 controller
 permalink: /shacl12/
-nav_order: 9
+nav_order: 10
 grapharch:
   subject: urn:inference-engine:docs:shacl12
 ---

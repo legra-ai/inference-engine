@@ -55,6 +55,9 @@ contracts matter when integrating a database adapter.
 
 ## Rust, Python and Node.js
 
+All three packages provide the same native [command-line tool](cli.md) for
+file-to-RDF inference. The library interfaces below remain separate.
+
 Rust provides execution and profile inspection. Python and Node.js currently
 provide profile inspection: they can show the rules and exclusions in a named
 profile, but do not yet expose the storage-adapter execution APIs. All three use

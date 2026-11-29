@@ -6,3 +6,6 @@ export interface CompiledProfile {
 export function profiles(): string[];
 export function compileProfile(selector: string): CompiledProfile;
 export function version(): string;
+
+/** Run the native command using OS stdio; args exclude the executable name. Returns its exit code. */
+export function runCli(args: string[]): number;
