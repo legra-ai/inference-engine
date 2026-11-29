@@ -4,9 +4,9 @@ mod source_support;
 use inference_engine::{
     entailment::{
         EntailmentLimits, SchemaFreeGroundEntailment, SchemaFreeGroundLimits,
-        SchemaFreeGroundOutcome,
+        SchemaFreeGroundOutcome, SchemaFreeGroundRestriction,
     },
-    reasoning::{OccurrenceLimits, ReasoningStore},
+    reasoning::{LiteralRole, OccurrenceLimits, ReasoningStore, TermPosition as P},
 };
 use source_support::{Fixture, MemoryStore};
 use std::num::{NonZeroU32, NonZeroU64};
@@ -90,6 +90,117 @@ async fn a_source_existential_does_not_force_a_fixed_target_name() {
             .unwrap(),
         SchemaFreeGroundOutcome::Entailed(_)
     ));
+}
+#[tokio::test]
+async fn a_nested_target_blank_is_unsupported_with_its_exact_target_path() {
+    let mut f = Fixture::new();
+    let s = f.iri("urn:ordinary:s");
+    let p = f.iri("urn:ordinary:p");
+    let b = f.iri("urn:ordinary:b");
+    let blank = f.blank(1, "nested-target").unwrap();
+    let inner = f.quoted([blank, p, b]).await;
+    let outer = f.quoted([s, p, inner]).await;
+    let root = [s, p, outer];
+    let source = f.store.snapshot().await.unwrap();
+    let result = SchemaFreeGroundEntailment::new(limits())
+        .check(&source, &target([root]).await, &f.access)
+        .await
+        .unwrap();
+    let SchemaFreeGroundOutcome::Unsupported {
+        restriction,
+        occurrence,
+    } = result
+    else {
+        panic!("a nested target existential must remain outside this fragment");
+    };
+    assert_eq!(restriction, SchemaFreeGroundRestriction::TargetBlank);
+    assert_eq!(occurrence.role, LiteralRole::TargetContext);
+    assert_eq!(occurrence.root, root);
+    assert_eq!(occurrence.parent, [blank, p, b]);
+    assert_eq!(occurrence.term, blank);
+    assert_eq!(
+        occurrence.path.positions().copied().collect::<Vec<_>>(),
+        [P::Object, P::Object, P::Subject]
+    );
+}
+#[tokio::test]
+async fn reserved_vocabulary_inside_nested_quotes_is_rejected_in_either_graph() {
+    for reserved in [
+        "http://www.w3.org/1999/02/22-rdf-syntax-ns#Property",
+        "http://www.w3.org/2000/01/rdf-schema#Resource",
+        "http://www.w3.org/2001/XMLSchema#string",
+    ] {
+        for in_source in [true, false] {
+            let mut f = Fixture::new();
+            let a = f.iri("urn:ordinary:a");
+            let p = f.iri("urn:ordinary:p");
+            let term = f.iri(reserved);
+            let inner = f.quoted([a, p, term]).await;
+            let outer = f.quoted([a, p, inner]).await;
+            let root = [a, p, outer];
+            if in_source {
+                f.store.inner.asserted.insert(root);
+            }
+            let source = f.store.snapshot().await.unwrap();
+            let goal = target(if in_source { Vec::new() } else { vec![root] }).await;
+            let result = SchemaFreeGroundEntailment::new(limits())
+                .check(&source, &goal, &f.access)
+                .await
+                .unwrap();
+            let SchemaFreeGroundOutcome::Unsupported {
+                restriction,
+                occurrence,
+            } = result
+            else {
+                panic!("recursive standard vocabulary must fail admission");
+            };
+            assert_eq!(restriction, SchemaFreeGroundRestriction::ReservedVocabulary);
+            assert_eq!(
+                occurrence.role,
+                if in_source {
+                    LiteralRole::Source
+                } else {
+                    LiteralRole::TargetContext
+                }
+            );
+            assert_eq!(occurrence.root, root);
+            assert_eq!(occurrence.parent, [a, p, term]);
+            assert_eq!(occurrence.term, term);
+            assert_eq!(
+                occurrence.path.positions().copied().collect::<Vec<_>>(),
+                [P::Object, P::Object, P::Object]
+            );
+        }
+    }
+}
+#[tokio::test]
+async fn a_nested_source_existential_does_not_force_the_ground_target_quote() {
+    for source_blank in [true, false] {
+        let mut f = Fixture::new();
+        let a = f.iri("urn:ordinary:a");
+        let p = f.iri("urn:ordinary:p");
+        let b = f.iri("urn:ordinary:b");
+        let source_term = if source_blank {
+            f.blank(0, "nested-source").unwrap()
+        } else {
+            a
+        };
+        let source_inner = f.quoted([source_term, p, b]).await;
+        let source_outer = f.quoted([a, p, source_inner]).await;
+        f.store.inner.asserted.insert([a, p, source_outer]);
+        let target_inner = f.quoted([a, p, b]).await;
+        let target_outer = f.quoted([a, p, target_inner]).await;
+        let source = f.store.snapshot().await.unwrap();
+        let result = SchemaFreeGroundEntailment::new(limits())
+            .check(&source, &target([[a, p, target_outer]]).await, &f.access)
+            .await
+            .unwrap();
+        if source_blank {
+            assert!(matches!(result, SchemaFreeGroundOutcome::NotEntailed(_)));
+        } else {
+            assert!(matches!(result, SchemaFreeGroundOutcome::Entailed(_)));
+        }
+    }
 }
 #[tokio::test]
 async fn schema_literals_and_generalized_positions_never_receive_negative_certificates() {
