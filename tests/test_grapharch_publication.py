@@ -11,6 +11,8 @@ REPOSITORY = Path(__file__).resolve().parents[1]
 ROOT = REPOSITORY / "output" / "grapharch"
 SITE = ROOT / "site"
 GUIDES = {
+    "alpha-scope/": "alpha-scope",
+    "conformance/": "conformance",
     "rdfs-subclass/": "rdfs-subclass",
     "rdfs-source/": "rdfs-source",
     "rdfs-context/": "rdfs-context",
@@ -54,7 +56,21 @@ class GraphArchPublicationTests(unittest.TestCase):
         article = home.split("<article>", 1)[1].split("</article>", 1)[0]
         for route in GUIDES:
             with self.subTest(route=route):
-                self.assertIn(f'href="{route}"', article)
+                self.assertTrue(f'href="{route}"' in article, f"Missing home link: {route}")
+
+    def test_home_is_a_summary_with_details_in_guides(self) -> None:
+        home = (SITE / "index.html").read_text(encoding="utf-8")
+        article = home.split("<article>", 1)[1].split("</article>", 1)[0]
+        class Text(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.words = []
+            def handle_data(self, data):
+                self.words.extend(data.split())
+        text = Text()
+        text.feed(article)
+        self.assertLessEqual(len(text.words), 350, "Keep detailed explanations in the guides")
+        self.assertNotIn("<pre", article, "Code examples belong in the relevant guide")
 
     def test_same_repository_layout_as_dotenvage(self) -> None:
         home = (SITE / "index.html").read_text(encoding="utf-8")
@@ -75,7 +91,7 @@ class GraphArchPublicationTests(unittest.TestCase):
         graph = (ROOT / "documentation.nq").read_text(encoding="utf-8")
         for identity in (*GUIDES.values(), "contributing"):
             with self.subTest(identity=identity):
-                self.assertIn(f"<urn:inference-engine:docs:{identity}>", graph)
+                self.assertTrue(f"<urn:inference-engine:docs:{identity}>" in graph, f"Missing guide: {identity}")
         self.assertIn("<https://ekgf.org/ontology/grapharch#SourceCheckout>", graph)
         for private_input in ("AGENTS.md", "AGENT-RDF12", "tests/fixtures/"):
             self.assertNotIn(private_input, graph)

@@ -1,7 +1,7 @@
 ---
 title: Checked entailment decisions
 permalink: /rdfs-ground/
-nav_order: 6
+nav_order: 8
 grapharch:
   subject: urn:inference-engine:docs:rdfs-ground
 ---
