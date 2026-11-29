@@ -53,3 +53,31 @@ async fn persisted_named_graphs_reopen_with_the_same_ground_decisions_after_inse
     assert_eq!(count, 5);
     fixture.remove().await.unwrap();
 }
+
+#[tokio::test]
+async fn persisted_projection_keeps_shared_blank_conflicts_and_standard_tail_uncertainty() {
+    let path = std::env::temp_dir().join(format!(
+        "inference-projection-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let fixture = DiskFixture::try_new_projection(path).await.unwrap();
+    let (full, ordinary, count) = fixture.check_projection(&checker()).await.unwrap();
+    assert!(matches!(full, SchemaFreeOutcome::NotEntailed(_)));
+    assert!(matches!(ordinary, SchemaFreeOutcome::NotEntailed(_)));
+    assert_eq!(count, 9);
+    fixture.align_quotes(true).await.unwrap();
+    let (full, ordinary, count) = fixture.check_projection(&checker()).await.unwrap();
+    assert!(matches!(full, SchemaFreeOutcome::Unsupported { .. }));
+    assert!(matches!(ordinary, SchemaFreeOutcome::Entailed(_)));
+    assert_eq!(count, 9);
+    fixture.align_quotes(false).await.unwrap();
+    let (full, ordinary, count) = fixture.check_projection(&checker()).await.unwrap();
+    assert!(matches!(full, SchemaFreeOutcome::NotEntailed(_)));
+    assert!(matches!(ordinary, SchemaFreeOutcome::NotEntailed(_)));
+    assert_eq!(count, 9);
+    fixture.remove().await.unwrap();
+}

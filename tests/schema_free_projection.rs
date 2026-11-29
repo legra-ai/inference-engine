@@ -207,3 +207,84 @@ async fn projection_eof_errors_after_successful_admission_never_become_negative(
         Err(SchemaFreeError::Matching(EntailmentError::Storage(_)))
     ));
 }
+
+#[tokio::test]
+async fn target_literal_admission_completes_before_a_missing_ordinary_pattern_can_be_negative() {
+    let mut f = Fixture::new();
+    let a = f.iri("urn:a");
+    let p = f.iri("urn:p");
+    let b = f.iri("urn:b");
+    let literal = f.literal("excluded\0literal");
+    let source = f.store.snapshot().await.unwrap();
+    let target = MemoryStore::new([[a, p, b], [b, p, literal]])
+        .snapshot()
+        .await
+        .unwrap();
+    assert!(matches!(
+        SchemaFreeEntailment::new(limits(10000, 16))
+            .check(&source, &target, &f.access)
+            .await
+            .unwrap(),
+        SchemaFreeOutcome::Unsupported {
+            restriction: SchemaFreeRestriction::Literal,
+            ..
+        }
+    ));
+}
+#[tokio::test]
+async fn an_empty_ordinary_projection_does_not_prove_a_standard_only_target() {
+    let mut f = Fixture::new();
+    let a = f.iri("urn:a");
+    let rdf_type = f.iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#type");
+    let class = f.iri("http://www.w3.org/2000/01/rdf-schema#Class");
+    let source = f.store.snapshot().await.unwrap();
+    let target = MemoryStore::new([[a, rdf_type, class]])
+        .snapshot()
+        .await
+        .unwrap();
+    assert!(matches!(
+        SchemaFreeEntailment::new(limits(10000, 16))
+            .check(&source, &target, &f.access)
+            .await
+            .unwrap(),
+        SchemaFreeOutcome::Unsupported {
+            restriction: SchemaFreeRestriction::UnresolvedStandardConstraint,
+            ..
+        }
+    ));
+}
+#[tokio::test]
+async fn post_admission_predicate_metadata_failures_never_become_negative() {
+    use projection_support::{FaultAccess, MetadataFault, SignalSource};
+    use std::sync::{Arc, atomic::AtomicBool};
+    for fault in [
+        MetadataFault::Storage,
+        MetadataFault::Missing,
+        MetadataFault::OverCap,
+    ] {
+        let mut f = Fixture::new();
+        let a = f.iri("urn:a");
+        let p = f.iri("urn:p");
+        let b = f.iri("urn:b");
+        let active = Arc::new(AtomicBool::new(false));
+        let access = FaultAccess {
+            inner: &f.access,
+            active: active.clone(),
+            fault,
+        };
+        let source = f.store.snapshot().await.unwrap();
+        let target = SignalSource::new(
+            MemoryStore::new([[a, p, b]]).snapshot().await.unwrap(),
+            active,
+        );
+        let result = SchemaFreeEntailment::new(limits(10000, 16))
+            .check(&source, &target, &access)
+            .await;
+        assert!(matches!(
+            result,
+            Err(SchemaFreeError::Matching(
+                EntailmentError::Storage(_) | EntailmentError::TargetSelectionMetadata
+            ))
+        ));
+    }
+}
