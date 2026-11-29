@@ -11,6 +11,8 @@ For a target with standard predicates, failure of its ordinary-predicate
 projection disproves the whole target. Projection success leaves those standard
 constraints unresolved and returns `Unsupported`, including an exact original
 predicate occurrence. An empty projection cannot prove a nonempty standard tail.
+A completed fixed-name/default-datatype certificate can also refute a standard
+type constraint before matching is invoked, as described below.
 
 Admission streams the complete original source and then the complete target.
 An excluded occurrence returns `Unsupported` with its term, original root,
@@ -102,6 +104,38 @@ Source schema, literals and generalized positions remain outside admission. The
 projection theorem gives no complete procedure for arbitrary schema-bearing
 sources or standard-predicate targets. No broader consistency claim follows.
 
+## Fixed names and default datatype classes
+
+In the same completion, each ordinary named atom is separate from all three
+fixed default datatype value spaces. A ground target conjunct
+`u rdf:type D`, where `u` is an ordinary IRI and `D` is a shared mandatory default
+datatype, is therefore false in this source model. Other existential conjuncts
+cannot repair that false ground conjunct. The subject may occur as a source
+subject, predicate or object, or may be absent from the source.
+
+This is one chosen countermodel. It does not assert that ordinary IRIs can never
+denote literal values, and it adds no unique-name rule. A blank subject cannot
+receive this certificate: the nonempty value spaces provide existential
+witnesses. Unrecognized datatype classes and memberships appearing only inside
+quoted terms are also outside this certificate.
+
+The controller classifies the root's subject, predicate and object using IRI
+metadata already read during admission. It reuses `Rdf12Datatype::recognize_iri`
+from the shared semantic crate; it does not maintain another datatype spelling
+table or inspect a literal payload. Only root positions are observed. The current
+root subject and first certificate are bounded records; no target graph is
+collected. Full source and target admission, including final EOF, cancellation
+and work limits, must succeed before returning the negative result. A later
+excluded literal or read failure prevents promotion of an earlier candidate.
+
+`NotEntailed { report, refutation }` distinguishes an `OrdinaryProjection`
+refutation from `DefaultDatatypeMembership { datatype, occurrence }`. The latter
+retains the exact original target subject, root, parent and path. Reports are
+observations tied to caller-retained graph/snapshot identities, not independently
+trusted proof objects. Matching counters are zero when the completed datatype
+certificate makes matching unnecessary; no exhausted matching search is turned
+into a negative verdict.
+
 ## Storage and resource contract
 
 Implement `TripleSource`, `EntailmentTerms` and `IriTermAccess` over immutable
@@ -138,15 +172,19 @@ target predicate after successful projection. Target blanks are now consistently
 substituted, rather than excluded. There are no compatibility aliases or a second
 matcher.
 
+Replace `NotEntailed(report)` with the named-field variant
+`NotEntailed { report, refutation }`; `SchemaFreeRefutation` describes the condition.
+
 ## Measured authored evidence
 
 The revision-3 harness invokes the checked fragment uniformly on original source
 snapshots. Unsupported scope continues to the existing positive-proof phases;
 actual errors abort that case. Expected verdicts only grade observed results.
-The twenty authored cases now have thirteen positive proofs, three negative
-countermodel decisions (quoted contents and both shared-blank conflicts), four unsupported
+The twenty authored cases now have thirteen positive proofs, four negative
+countermodel decisions (quoted contents, both shared-blank conflicts and the fixed
+IRI/string-class claim), three unsupported
 cases, zero failures and zero execution errors. These are separate from official
-W3C conformance. The remaining four general negative cases still require further
+W3C conformance. The remaining three general negative cases still require further
 justified decision procedures.
 
 ## Disk-backed acceptance
@@ -177,9 +215,16 @@ another native write/reopen restores both negative results. An unselected graph
 contains an aligned assertion and schema; neither affects the selected source.
 All three checks retain exactly nine quads, proving the controller wrote no facts.
 
+A third persisted fixture checks all three mandatory default classes. A matching
+membership in an unselected graph does not affect the negative certificates.
+Adding that membership to the selected source breaks this controller's source
+admission and returns `Unsupported`; deleting it and reopening restores the
+negative certificates. Quad counts stay 5 → 6 → 5. Existing projection and ground
+acceptance tests continue to run alongside it.
+
 All native open/write/flush/close operations, snapshot construction and one-quad
 reads use explicit blocking-task boundaries. The selected input remains immutable
-through admission and matching. The fixture adapter has exactly twelve declared
+through admission and matching. The fixture adapter has exactly fifteen declared
 terms and at most nine quads; production Oxigraph adapter qualification remains a
 separate task. It neither hydrates an arbitrary graph/dictionary nor substitutes
 an in-memory store when a disk operation fails.

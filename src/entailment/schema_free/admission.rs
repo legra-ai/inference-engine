@@ -1,3 +1,4 @@
+use super::evidence::{Inspection, IriKind, TargetEvidence, is_reserved_iri};
 use super::{SchemaFreeEntailment, SchemaFreeError, SchemaFreeRestriction};
 use crate::{
     entailment::IriTermAccess,
@@ -8,6 +9,7 @@ pub(super) enum Admission<T> {
     Accepted {
         count: u64,
         standard_constraint: Option<TermOccurrence<T>>,
+        evidence: TargetEvidence<T>,
     },
     Unsupported {
         restriction: SchemaFreeRestriction,
@@ -35,15 +37,17 @@ impl SchemaFreeEntailment {
         let mut count = 0_u64;
         // bounded: retain only the first unresolved standard predicate appearance.
         let mut standard_constraint = None;
+        let mut evidence = TargetEvidence::new();
         while let Some(occurrence) = cursor.next().await.map_err(SchemaFreeError::Traversal)? {
             count = count
                 .checked_add(1)
                 .ok_or(SchemaFreeError::CounterOverflow)?;
-            let restriction = self
-                .restriction(access, &occurrence, cursor.current_is_triple_term())
+            let inspected = self
+                .inspect_term(access, &occurrence, cursor.current_is_triple_term())
                 .await?;
             Self::cancelled(access)?;
-            if let Some(restriction) = restriction {
+            evidence.observe(&occurrence, inspected.iri);
+            if let Some(restriction) = inspected.restriction {
                 if restriction == SchemaFreeRestriction::UnresolvedStandardConstraint {
                     if standard_constraint.is_none() {
                         standard_constraint = Some(occurrence);
@@ -60,19 +64,20 @@ impl SchemaFreeEntailment {
         Ok(Admission::Accepted {
             count,
             standard_constraint,
+            evidence,
         })
     }
-    async fn restriction<A: IriTermAccess>(
+    async fn inspect_term<A: IriTermAccess>(
         &self,
         access: &A,
         occurrence: &TermOccurrence<A::Term>,
         is_triple_term: bool,
-    ) -> Result<Option<SchemaFreeRestriction>, SchemaFreeError<A::Term, A::Error>> {
+    ) -> Result<Inspection, SchemaFreeError<A::Term, A::Error>> {
         if is_triple_term {
-            return Ok(
+            return Ok(Inspection::non_iri(
                 (occurrence.path.positions().last() != Some(&TermPosition::Object))
                     .then_some(SchemaFreeRestriction::GeneralizedPosition),
-            );
+            ));
         }
         let iri = access
             .iri(&occurrence.term, self.limits.iri_bytes)
@@ -89,7 +94,7 @@ impl SchemaFreeEntailment {
                     occurrence: occurrence.clone(),
                 });
             }
-            return Ok(if !is_reserved_iri(iri) {
+            let restriction = if !is_reserved_iri(iri) {
                 None
             } else if occurrence.role == LiteralRole::Source {
                 Some(SchemaFreeRestriction::ReservedSourceVocabulary)
@@ -97,6 +102,10 @@ impl SchemaFreeEntailment {
                 Some(SchemaFreeRestriction::UnresolvedStandardConstraint)
             } else {
                 None
+            };
+            return Ok(Inspection {
+                restriction,
+                iri: Some(IriKind::inspect(iri)),
             });
         }
         let blank =
@@ -108,23 +117,12 @@ impl SchemaFreeEntailment {
                     error,
                 })?;
         Self::cancelled(access)?;
-        Ok(if !blank {
+        Ok(Inspection::non_iri(if !blank {
             Some(SchemaFreeRestriction::Literal)
         } else if occurrence.is_predicate() {
             Some(SchemaFreeRestriction::GeneralizedPosition)
         } else {
             None
-        })
+        }))
     }
-}
-
-pub(super) fn is_reserved_iri(iri: &str) -> bool {
-    // bounded: exactly the three reserved namespace prefixes in the admission proof.
-    [
-        "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
-        "http://www.w3.org/2000/01/rdf-schema#",
-        "http://www.w3.org/2001/XMLSchema#",
-    ]
-    .iter()
-    .any(|prefix| iri.starts_with(prefix))
 }

@@ -34,7 +34,8 @@ interleaved with shared core closure by the caller.
 A [checked schema-free-source decider](docs/rdfs-ground.md) supports consistent
 target blank substitution and proves negative decisions from conflicting ordinary
 constraints. A matching projection with unresolved standard constraints remains
-explicitly unsupported.
+explicitly unsupported. Explicit countermodel certificates also refute a fixed
+ordinary name's membership in any mandatory default datatype class.
 
 **Full RDFS 1.2 entailment is in development.** Complete consistency checking,
 adequate target-relevant construction and the integrated entailment procedure
@@ -86,8 +87,8 @@ A separate harness executes the twenty authored RDF 1.2 regression cases
 published in `rdf-reasoning` 2.17.4 (fixture revision 3). It parses every source and target with
 independent blank-node scopes, then uses the native ordered source/context and
 simple-matching APIs, with an explicit two-pass construction/core witness schedule.
-Thirteen cases have positive proofs and three have negative countermodel decisions;
-four remain unsupported pending the complete RDFS decision procedure. Unsupported cases are reported separately from failures
+Thirteen cases have positive proofs and four have negative countermodel decisions;
+three remain unsupported pending the complete RDFS decision procedure. Unsupported cases are reported separately from failures
 and execution errors, and are never counted as negative entailment proofs.
 The original manifest, hashes and both licenses are included in the crate.
 

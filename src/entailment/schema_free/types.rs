@@ -2,6 +2,7 @@ use crate::{
     entailment::{EntailmentError, EntailmentLimits},
     reasoning::{LiteralRole, OccurrenceError, OccurrenceLimits, TermOccurrence},
 };
+use rdf_reasoning::Rdf12Datatype;
 use serde::{Deserialize, Serialize};
 use std::{error::Error, fmt, num::NonZeroU32};
 
@@ -37,9 +38,9 @@ pub struct SchemaFreeReport {
     pub source_occurrences: u64,
     /// Fully examined target appearances, including recursive/repeated paths.
     pub target_occurrences: u64,
-    /// Ordinary-predicate target patterns retained by the shared matcher.
+    /// Ordinary-predicate patterns retained; zero when matching was not invoked.
     pub projected_target_triples: u32,
-    /// Shared matcher's bounded scan/probe/unification work.
+    /// Shared matcher's bounded work; zero when a completed certificate avoids it.
     pub matching_steps: u64,
 }
 
@@ -64,12 +65,36 @@ pub enum SchemaFreeOutcome<T> {
     Entailed(SchemaFreeReport),
     /// The free-constructor standard completion supplies a countermodel.
     /// This is not failure to find a proof within a construction/pass budget.
-    NotEntailed(SchemaFreeReport),
+    NotEntailed {
+        /// Completed admission/matching work; matching counters are zero if not invoked.
+        report: SchemaFreeReport,
+        /// The explicit countermodel condition used for this negative decision.
+        refutation: SchemaFreeRefutation<T>,
+    },
     /// This fragment has no decision for the rejected source/target appearance.
     Unsupported {
         /// Specific failed admission condition.
         restriction: SchemaFreeRestriction,
         /// Exact original root, term, phase and recursive path.
+        occurrence: TermOccurrence<T>,
+    },
+}
+
+/// A refutation condition in the checked source's fresh-atom standard completion.
+///
+/// This records an observation about a pinned input, not an independently trusted
+/// proof object. Keep source/target graph and snapshot identities with the report.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum SchemaFreeRefutation<T> {
+    /// No consistent substitution satisfies the ordinary-predicate projection.
+    OrdinaryProjection,
+    /// A fixed ordinary named subject can denote a fresh atom outside this value space.
+    /// This is one chosen model, not a rule that IRIs cannot denote literal values.
+    DefaultDatatypeMembership {
+        /// Exact shared mandatory default-map datatype.
+        datatype: Rdf12Datatype,
+        /// Exact original root-subject appearance with target role and path.
         occurrence: TermOccurrence<T>,
     },
 }

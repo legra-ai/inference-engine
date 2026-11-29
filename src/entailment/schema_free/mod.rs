@@ -1,11 +1,14 @@
 //! Checked RDFS decisions over a literal-free, ordinary-vocabulary source.
 mod admission;
+mod evidence;
 mod types;
 use super::{EntailmentError, IriTermAccess, SimpleEntailment};
 use crate::reasoning::{LiteralRole, TripleSource};
-use admission::{Admission, is_reserved_iri};
+use admission::Admission;
+use evidence::is_reserved_iri;
 pub use types::{
-    SchemaFreeError, SchemaFreeLimits, SchemaFreeOutcome, SchemaFreeReport, SchemaFreeRestriction,
+    SchemaFreeError, SchemaFreeLimits, SchemaFreeOutcome, SchemaFreeRefutation, SchemaFreeReport,
+    SchemaFreeRestriction,
 };
 
 /// Decide ordinary-predicate targets against a checked schema-free RDFS 1.2 source.
@@ -17,6 +20,8 @@ pub use types::{
 /// Standard vocabulary and datatype conditions are completed independently.
 /// Standard-predicate target roots are excluded from matching. A failed projection
 /// disproves the whole target; success with excluded constraints is inconclusive.
+/// A fixed ordinary IRI's membership in a default datatype class also has a
+/// fresh-atom countermodel, recorded only after complete source/target admission.
 /// This does not enable the full `rdfs` execution selector.
 pub struct SchemaFreeEntailment {
     limits: SchemaFreeLimits,
@@ -59,14 +64,15 @@ impl SchemaFreeEntailment {
                 });
             }
         };
-        let (target_occurrences, standard_constraint) = match self
+        let (target_occurrences, standard_constraint, evidence) = match self
             .admit(target, access, LiteralRole::TargetContext)
             .await?
         {
             Admission::Accepted {
                 count,
                 standard_constraint,
-            } => (count, standard_constraint),
+                evidence,
+            } => (count, standard_constraint, evidence),
             Admission::Unsupported {
                 restriction,
                 occurrence,
@@ -77,6 +83,16 @@ impl SchemaFreeEntailment {
                 });
             }
         };
+        Self::cancelled(access)?;
+        let mut report = SchemaFreeReport {
+            source_occurrences,
+            target_occurrences,
+            projected_target_triples: 0,
+            matching_steps: 0,
+        };
+        if let Some(refutation) = evidence.refutation {
+            return Ok(SchemaFreeOutcome::NotEntailed { report, refutation });
+        }
         let iri_bytes = self.limits.iri_bytes;
         let select = |tuple: [S::Term; 3]| async move {
             let Some(iri) = access
@@ -96,14 +112,13 @@ impl SchemaFreeEntailment {
             .await
             .map_err(SchemaFreeError::Matching)?;
         Self::cancelled(access)?;
-        let report = SchemaFreeReport {
-            source_occurrences,
-            target_occurrences,
-            projected_target_triples: matching.target_triples,
-            matching_steps: matching.steps,
-        };
+        report.projected_target_triples = matching.target_triples;
+        report.matching_steps = matching.steps;
         Ok(if !matching.entailed {
-            SchemaFreeOutcome::NotEntailed(report)
+            SchemaFreeOutcome::NotEntailed {
+                report,
+                refutation: SchemaFreeRefutation::OrdinaryProjection,
+            }
         } else if let Some(occurrence) = standard_constraint {
             SchemaFreeOutcome::Unsupported {
                 restriction: SchemaFreeRestriction::UnresolvedStandardConstraint,

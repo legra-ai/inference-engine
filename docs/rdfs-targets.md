@@ -78,8 +78,8 @@ the harness runs ordered source/context preparation, whole-target matching and u
 to two construction/core cycles with matching after each. Actual errors abort the
 case. Expected verdicts never select phases or substitutions.
 
-Thirteen cases have positive proofs and three have negative countermodel decisions;
-four remain explicitly unsupported. None of those four is reported as a negative
+Thirteen cases have positive proofs and four have negative countermodel decisions;
+three remain explicitly unsupported. None of those three is reported as a negative
 RDFS decision. These are authored regressions, separate from official W3C conformance.
 The added established-source-term case has a positive proof. The added
 unestablished-target-term case is explicitly unsupported: the harness establishes

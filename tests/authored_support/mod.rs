@@ -243,7 +243,7 @@ async fn execute(case: &Case) -> Status {
     .await
     {
         Ok(SchemaFreeOutcome::Entailed(_)) => return case.observed(true),
-        Ok(SchemaFreeOutcome::NotEntailed(_)) => return case.observed(false),
+        Ok(SchemaFreeOutcome::NotEntailed { .. }) => return case.observed(false),
         Ok(SchemaFreeOutcome::Unsupported { .. }) => {}
         Err(error) => {
             return Status::Error {

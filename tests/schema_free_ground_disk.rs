@@ -38,7 +38,7 @@ async fn persisted_named_graphs_reopen_with_the_same_ground_decisions_after_inse
     ));
     let fixture = DiskFixture::try_new(path).await.unwrap();
     let (content, quote, count) = fixture.check(&checker()).await.unwrap();
-    assert!(matches!(content, SchemaFreeOutcome::NotEntailed(_)));
+    assert!(matches!(content, SchemaFreeOutcome::NotEntailed { .. }));
     assert!(matches!(quote, SchemaFreeOutcome::Entailed(_)));
     assert_eq!(count, 5); // Includes the unselected assertion and unselected RDFS schema.
     fixture.assert_content(true).await.unwrap();
@@ -48,7 +48,7 @@ async fn persisted_named_graphs_reopen_with_the_same_ground_decisions_after_inse
     assert_eq!(count, 6);
     fixture.assert_content(false).await.unwrap();
     let (content, quote, count) = fixture.check(&checker()).await.unwrap();
-    assert!(matches!(content, SchemaFreeOutcome::NotEntailed(_)));
+    assert!(matches!(content, SchemaFreeOutcome::NotEntailed { .. }));
     assert!(matches!(quote, SchemaFreeOutcome::Entailed(_)));
     assert_eq!(count, 5);
     fixture.remove().await.unwrap();
@@ -66,8 +66,8 @@ async fn persisted_projection_keeps_shared_blank_conflicts_and_standard_tail_unc
     ));
     let fixture = DiskFixture::try_new_projection(path).await.unwrap();
     let (full, ordinary, count) = fixture.check_projection(&checker()).await.unwrap();
-    assert!(matches!(full, SchemaFreeOutcome::NotEntailed(_)));
-    assert!(matches!(ordinary, SchemaFreeOutcome::NotEntailed(_)));
+    assert!(matches!(full, SchemaFreeOutcome::NotEntailed { .. }));
+    assert!(matches!(ordinary, SchemaFreeOutcome::NotEntailed { .. }));
     assert_eq!(count, 9);
     fixture.align_quotes(true).await.unwrap();
     let (full, ordinary, count) = fixture.check_projection(&checker()).await.unwrap();
@@ -76,8 +76,58 @@ async fn persisted_projection_keeps_shared_blank_conflicts_and_standard_tail_unc
     assert_eq!(count, 9);
     fixture.align_quotes(false).await.unwrap();
     let (full, ordinary, count) = fixture.check_projection(&checker()).await.unwrap();
-    assert!(matches!(full, SchemaFreeOutcome::NotEntailed(_)));
-    assert!(matches!(ordinary, SchemaFreeOutcome::NotEntailed(_)));
+    assert!(matches!(full, SchemaFreeOutcome::NotEntailed { .. }));
+    assert!(matches!(ordinary, SchemaFreeOutcome::NotEntailed { .. }));
     assert_eq!(count, 9);
+    fixture.remove().await.unwrap();
+}
+
+#[tokio::test]
+async fn persisted_default_datatype_certificates_invalidate_when_source_admission_changes() {
+    use inference_engine::entailment::{SchemaFreeRefutation, SchemaFreeRestriction};
+    let path = std::env::temp_dir().join(format!(
+        "inference-datatype-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let fixture = DiskFixture::try_new_datatype(path).await.unwrap();
+    let (results, count) = fixture.check_datatypes(&checker()).await.unwrap();
+    assert_eq!(count, 5);
+    for result in results {
+        assert!(matches!(
+            result,
+            SchemaFreeOutcome::NotEntailed {
+                refutation: SchemaFreeRefutation::DefaultDatatypeMembership { .. },
+                ..
+            }
+        ));
+    }
+    fixture.assert_datatype_membership(true).await.unwrap();
+    let (results, count) = fixture.check_datatypes(&checker()).await.unwrap();
+    assert_eq!(count, 6);
+    for result in results {
+        assert!(matches!(
+            result,
+            SchemaFreeOutcome::Unsupported {
+                restriction: SchemaFreeRestriction::ReservedSourceVocabulary,
+                ..
+            }
+        ));
+    }
+    fixture.assert_datatype_membership(false).await.unwrap();
+    let (results, count) = fixture.check_datatypes(&checker()).await.unwrap();
+    assert_eq!(count, 5);
+    for result in results {
+        assert!(matches!(
+            result,
+            SchemaFreeOutcome::NotEntailed {
+                refutation: SchemaFreeRefutation::DefaultDatatypeMembership { .. },
+                ..
+            }
+        ));
+    }
     fixture.remove().await.unwrap();
 }

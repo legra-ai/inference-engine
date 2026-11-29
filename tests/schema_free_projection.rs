@@ -56,7 +56,7 @@ async fn shared_blank_conflicts_decide_negative_but_a_matching_projection_is_inc
             .await
             .unwrap();
         if conflict {
-            let SchemaFreeOutcome::NotEntailed(report) = result else {
+            let SchemaFreeOutcome::NotEntailed { report, .. } = result else {
                 panic!("shared blank must retain its conflicting assignment")
             };
             assert_eq!(report.projected_target_triples, 2);
@@ -124,7 +124,7 @@ async fn an_inner_and_outer_blank_use_one_binding_across_all_projected_patterns(
             .await
             .unwrap();
         if conflict {
-            assert!(matches!(result, SchemaFreeOutcome::NotEntailed(_)));
+            assert!(matches!(result, SchemaFreeOutcome::NotEntailed { .. }));
         } else {
             assert!(matches!(
                 result,
@@ -184,7 +184,7 @@ async fn skipped_standard_constraints_are_metered_and_do_not_consume_retained_pa
         .check(&source, &target, &f.access)
         .await
         .unwrap();
-    let SchemaFreeOutcome::NotEntailed(report) = result else {
+    let SchemaFreeOutcome::NotEntailed { report, .. } = result else {
         panic!("ordinary missing assertion has a countermodel")
     };
     assert_eq!(report.projected_target_triples, 1);
