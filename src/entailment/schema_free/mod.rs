@@ -1,6 +1,7 @@
 //! Checked RDFS decisions over a literal-free, ordinary-vocabulary source.
 mod admission;
 mod evidence;
+mod property;
 mod types;
 use super::{EntailmentError, IriTermAccess, SimpleEntailment};
 use crate::reasoning::{LiteralRole, TripleSource};
@@ -27,7 +28,7 @@ pub struct SchemaFreeEntailment {
     limits: SchemaFreeLimits,
 }
 impl SchemaFreeEntailment {
-    /// Set every admission/matching budget explicitly.
+    /// Set every admission/cumulative-search budget explicitly.
     pub const fn new(limits: SchemaFreeLimits) -> Self {
         Self { limits }
     }
@@ -88,10 +89,17 @@ impl SchemaFreeEntailment {
             source_occurrences,
             target_occurrences,
             projected_target_triples: 0,
-            matching_steps: 0,
+            search_steps: 0,
         };
         if let Some(refutation) = evidence.refutation {
             return Ok(SchemaFreeOutcome::NotEntailed { report, refutation });
+        }
+        if evidence.has_property_candidate {
+            let (refutation, steps) = self.property_refutation(source, target, access).await?;
+            report.search_steps = steps;
+            if let Some(refutation) = refutation {
+                return Ok(SchemaFreeOutcome::NotEntailed { report, refutation });
+            }
         }
         let iri_bytes = self.limits.iri_bytes;
         let select = |tuple: [S::Term; 3]| async move {
@@ -107,13 +115,13 @@ impl SchemaFreeEntailment {
             }
             Ok(!is_reserved_iri(iri.as_ref()))
         };
-        let matching = SimpleEntailment::new(self.limits.matching)
-            .check_selected(source, target, access, Some(select))
+        let matching = SimpleEntailment::new(self.limits.search)
+            .check_selected(source, target, access, Some(select), report.search_steps)
             .await
-            .map_err(SchemaFreeError::Matching)?;
+            .map_err(SchemaFreeError::Search)?;
         Self::cancelled(access)?;
         report.projected_target_triples = matching.target_triples;
-        report.matching_steps = matching.steps;
+        report.search_steps = matching.steps;
         Ok(if !matching.entailed {
             SchemaFreeOutcome::NotEntailed {
                 report,

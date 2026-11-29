@@ -178,7 +178,7 @@ async fn skipped_standard_constraints_are_metered_and_do_not_consume_retained_pa
         SchemaFreeEntailment::new(limits(8, 1))
             .check(&source, &target, &f.access)
             .await,
-        Err(SchemaFreeError::Matching(EntailmentError::StepLimit))
+        Err(SchemaFreeError::Search(EntailmentError::StepLimit))
     ));
     let result = SchemaFreeEntailment::new(limits(10000, 1))
         .check(&source, &target, &f.access)
@@ -188,7 +188,7 @@ async fn skipped_standard_constraints_are_metered_and_do_not_consume_retained_pa
         panic!("ordinary missing assertion has a countermodel")
     };
     assert_eq!(report.projected_target_triples, 1);
-    assert!(report.matching_steps >= 66);
+    assert!(report.search_steps >= 66);
 }
 #[tokio::test]
 async fn projection_eof_errors_after_successful_admission_never_become_negative() {
@@ -204,7 +204,7 @@ async fn projection_eof_errors_after_successful_admission_never_become_negative(
         SchemaFreeEntailment::new(limits(10000, 16))
             .check(&source, &target, &f.access)
             .await,
-        Err(SchemaFreeError::Matching(EntailmentError::Storage(_)))
+        Err(SchemaFreeError::Search(EntailmentError::Storage(_)))
     ));
 }
 
@@ -324,7 +324,7 @@ async fn post_admission_predicate_metadata_failures_never_become_negative() {
             .await;
         assert!(matches!(
             result,
-            Err(SchemaFreeError::Matching(
+            Err(SchemaFreeError::Search(
                 EntailmentError::Storage(_) | EntailmentError::TargetSelectionMetadata
             ))
         ));

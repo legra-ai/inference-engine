@@ -47,7 +47,7 @@ async fn fixed_ordinary_names_are_not_forced_into_any_default_datatype_value_spa
                 panic!("{datatype:?}, source position {position}: {result:?}")
             };
             assert_eq!(report.target_occurrences, 3);
-            assert_eq!(report.matching_steps, 0);
+            assert_eq!(report.search_steps, 0);
             assert_eq!(report.projected_target_triples, 0);
             let SchemaFreeRefutation::DefaultDatatypeMembership {
                 datatype: observed,
