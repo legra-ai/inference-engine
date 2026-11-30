@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
-      - uses: legra-ai/github-actions/.github/actions/prepare-cargo-release@e810aeb5bb44fcc25473901a4797035876eb2b66
+      - uses: legra-ai/github-actions/.github/actions/prepare-cargo-release@0054afde4fb39ced6436eeaed9ed0898514bad61
         id: release
         with:
           release-bump: patch
@@ -85,7 +85,7 @@ jobs:
           private-key: ${{ secrets.RELEASE_WRITER_APP_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
-      - uses: legra-ai/github-actions/.github/actions/prepare-cargo-release@e810aeb5bb44fcc25473901a4797035876eb2b66
+      - uses: legra-ai/github-actions/.github/actions/prepare-cargo-release@0054afde4fb39ced6436eeaed9ed0898514bad61
         id: release
         with:
           release-bump: patch
@@ -356,14 +356,14 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: pending-packages/
-      - uses: legra-ai/github-actions/.github/actions/verify-registry-publication@730dcab11d448cf4382e39794e36b4e5bdf32597
+      - uses: legra-ai/github-actions/.github/actions/verify-registry-publication@0054afde4fb39ced6436eeaed9ed0898514bad61
         with:
           registry: npm
           package: inference-engine
           version: ${{ needs.prepare.outputs.version }}
           revision: ${{ needs.prepare.outputs.revision }}
           archive: release-packages.zip
-      - uses: legra-ai/github-actions/.github/actions/verify-registry-publication@730dcab11d448cf4382e39794e36b4e5bdf32597
+      - uses: legra-ai/github-actions/.github/actions/verify-registry-publication@0054afde4fb39ced6436eeaed9ed0898514bad61
         with:
           registry: pypi
           package: inference-engine
