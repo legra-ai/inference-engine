@@ -149,6 +149,29 @@ class ReleaseTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'identity'):
                     packages.npm_exists('0.1.0-alpha.1', archive)
 
+    def test_final_python_visibility_check_waits_for_the_whole_original_inventory(self):
+        packages = load('release-packages')
+        original = Path('inference_engine-0.1.0a13.tar.gz')
+        with patch.object(packages, 'missing_python', side_effect=[[original], []]) as check, patch.object(packages.time, 'sleep') as sleep:
+            packages.await_python('0.1.0-alpha.13', [original])
+        self.assertEqual(check.call_count, 2)
+        sleep.assert_called_once_with(5)
+
+    def test_python_identity_errors_are_never_treated_as_visibility_delays(self):
+        packages = load('release-packages')
+        with patch.object(packages, 'missing_python', side_effect=ValueError('identity differs')), patch.object(packages.time, 'sleep') as sleep:
+            with self.assertRaisesRegex(ValueError, 'identity'):
+                packages.await_python('0.1.0-alpha.13', [])
+        sleep.assert_not_called()
+
+    def test_python_visibility_budget_is_a_hard_error(self):
+        packages = load('release-packages')
+        original = Path('inference_engine-0.1.0a13.tar.gz')
+        with patch.object(packages, 'missing_python', return_value=[original]), patch.object(packages.time, 'monotonic', side_effect=[0, 301]), patch.object(packages.time, 'sleep') as sleep:
+            with self.assertRaisesRegex(TimeoutError, 'Missing Python release archives'):
+                packages.await_python('0.1.0-alpha.13', [original])
+        sleep.assert_not_called()
+
     def test_python_candidate_spelling_and_sdist_are_checked_on_retry(self):
         packages = load('release-packages')
         with tempfile.TemporaryDirectory() as directory:

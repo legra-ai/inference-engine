@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
 from urllib.error import HTTPError
 from urllib.request import urlopen
 import zipfile
@@ -54,6 +55,18 @@ def missing_python(version, wheels):
         elif published[wheel.name] != digest(wheel).hex():
             raise ValueError(f"PyPI wheel identity differs: {wheel.name}")
     return missing
+
+
+def await_python(version, packages, timeout=300):
+    """Allow bounded registry visibility delay; identity/authentication errors are fatal."""
+    if not 0 < timeout <= 600:
+        raise ValueError("Python visibility timeout must be in (0, 600]")
+    deadline = time.monotonic() + timeout
+    while missing := missing_python(version, packages):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError(f"Missing Python release archives after {timeout}s: {missing}")
+        time.sleep(min(5, remaining))
 
 
 def write_bundle(bundle, version, revision, packages):
@@ -159,9 +172,7 @@ def main():
             shutil.copyfile(wheel, pending / wheel.name)
         output("python_missing", str(bool(missing)).lower())
     elif command == "verify-python":
-        missing = missing_python(version, inventory(directory, version))
-        if missing:
-            raise ValueError(f"Missing Python release archives: {missing}")
+        await_python(version, inventory(directory, version))
     elif command == "check-build":
         inventory(Path("dist"), version)
         standalone["inventory"](Path("dist"), version, os.environ["RELEASE_REVISION"])
