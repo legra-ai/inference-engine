@@ -62,6 +62,29 @@ class StandaloneTests(unittest.TestCase):
             self.assertIn('sha256 "' + "c" * 64 + '"', formula)
             self.assertNotIn("x86_64-apple-darwin", formula)
 
+    def test_preexisting_checksum_cannot_be_overwritten(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            binary = root / "binary"
+            binary.write_bytes(b"\xcf\xfa\xed\xfe\x0c\x00\x00\x01")
+            checksum = root / "inference-engine-aarch64-apple-darwin.zip.sha256"
+            checksum.write_text("preserved original")
+            with self.assertRaises(FileExistsError):
+                standalone.pack(binary, "aarch64-apple-darwin", root, "0.1.0-alpha.14", "a" * 40)
+            self.assertEqual(checksum.read_text(), "preserved original")
+
+    def test_existing_formula_is_verified_never_repaired_in_place(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            formula = root / "inference-engine.rb"
+            formula.write_text("preserved different formula")
+            def verified(directory, target, version, revision):
+                return {"archive": "inference-engine-" + target + ".zip", "archive_sha256": "c" * 64}
+            with patch.object(standalone, "verify", side_effect=verified):
+                with self.assertRaisesRegex(ValueError, "differs"):
+                    standalone.homebrew(root, "0.1.0-alpha.14", "a" * 40)
+            self.assertEqual(formula.read_text(), "preserved different formula")
+
     def test_binstall_resolves_only_our_exact_versioned_release_archive(self):
         import tomllib
         metadata = tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["metadata"]["binstall"]

@@ -64,6 +64,10 @@ def pack(binary, target, output, version, revision):
         machine(source.read(4096), target)
     output.mkdir(parents=True, exist_ok=True)
     archive = output / f"inference-engine-{target}.zip"
+    for path in (archive, output / (archive.name + ".sha256"),
+                 output / f"inference-engine-{target}.json"):
+        if path.exists():
+            raise FileExistsError(f"Native release file already exists: {path}")
     # The enclosing release tag fixes the version; never replace an archive.
     with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_DEFLATED) as packed:
         info = zipfile.ZipInfo.from_file(binary, arcname=name)
