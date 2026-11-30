@@ -12,10 +12,7 @@ if every Dog is an Animal, the engine can infer that a known Dog is also an Anim
 Applications connect their graph database through Rust storage adapters, or use
 the [command-line tool](docs/cli.md) to infer facts from RDF files.
 
-```sh
-cat facts.nt | inference-engine > expanded.nt
-```
-
+The command accepts piped input and streams RDF output by default.
 Use `--buffer-output` to withhold output until the run succeeds.
 See the [command-line guide](docs/cli.md) for formats and failure behavior.
 
