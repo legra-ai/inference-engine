@@ -35,3 +35,10 @@ updates:
       timezone: Etc/UTC
     commit-message:
       prefix: ci(deps)
+    groups:
+      shared-policy:
+        applies-to: version-updates
+        patterns: ["legra-ai/github-actions*"]
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
