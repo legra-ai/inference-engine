@@ -1,4 +1,8 @@
-use super::{args::Args, quota::QuotaBackend};
+use super::{
+    args::Args,
+    output::{Output, Record, Term},
+    quota::QuotaBackend,
+};
 use crate::reasoning::Inference;
 use redb::{Database, ReadableTable, TableDefinition, WriteTransaction};
 use serde::{Deserialize, Serialize};
@@ -29,6 +33,7 @@ pub(super) struct State {
     pub writer: Option<WriteTransaction>,
     pub asserted: u64,
     pub inferred: u64,
+    pub output: Option<Output>,
     next_id: u64,
     pending: usize,
     pending_bytes: usize,
@@ -101,6 +106,7 @@ impl State {
             writer: None,
             asserted: 0,
             inferred: 0,
+            output: None,
             next_id: 1,
             pending: 0,
             pending_bytes: 0,
@@ -197,11 +203,36 @@ impl State {
                 .map_err(io::Error::other)?;
             self.asserted += 1;
         }
+        if self
+            .output
+            .as_ref()
+            .is_some_and(|output| output.accepts(proof.is_some()))
+        {
+            let record = Record {
+                subject: self.term(t[0].0)?,
+                predicate: self.term(t[1].0)?,
+                object: self.term(t[2].0)?,
+                graph: if g == 0 { None } else { Some(self.term(g)?) },
+            };
+            self.output
+                .as_mut()
+                .expect("output selected")
+                .record(record)?;
+        }
         self.pending += 1;
         if self.pending >= 128 || self.pending_bytes >= 4 * 1024 * 1024 {
             self.flush()?;
         }
         Ok(true)
+    }
+    fn term(&mut self, id: u64) -> io::Result<Term> {
+        let table = self.write()?.open_table(TERMS).map_err(io::Error::other)?;
+        let value = table
+            .get(id)
+            .map_err(io::Error::other)?
+            .ok_or_else(|| io::Error::other("unknown scratch term ID"))?;
+        let (kind, text) = value.value();
+        Ok((kind, text.to_owned()))
     }
     pub fn add_bytes(&mut self, n: usize) -> io::Result<()> {
         if self.pending > 0 && self.pending_bytes.saturating_add(n) > 4 * 1024 * 1024 {

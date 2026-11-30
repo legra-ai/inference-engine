@@ -1,142 +1,153 @@
-use super::{
-    args::{Args, Emit, Format},
-    db::{ASSERTED, INDEX, PROOFS, State, TERMS, Work},
-};
-use redb::{ReadTransaction, ReadableDatabase, ReadableTable};
+use super::args::{Args, Emit, Format};
 use std::{
+    fs::File,
     io::{self, BufWriter, Seek, SeekFrom, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 use tempfile::NamedTempFile;
-struct LimitedWriter<W> {
-    inner: W,
-    remaining: u64,
+
+pub(super) type Term = (u8, String);
+/// One tuple only; strings are bounded by the CLI term-size limit.
+pub(super) struct Record {
+    pub subject: Term,
+    pub predicate: Term,
+    pub object: Term,
+    pub graph: Option<Term>,
 }
-impl<W: Write> Write for LimitedWriter<W> {
-    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        if data.len() as u64 > self.remaining {
-            return Err(io::Error::other("output byte limit exceeded"));
+enum Destination {
+    Stdout(io::Stdout),
+    File(File),
+    Buffered {
+        file: NamedTempFile,
+        path: Option<PathBuf>,
+    },
+}
+impl Destination {
+    fn writer(&mut self) -> &mut dyn Write {
+        match self {
+            Self::Stdout(w) => w,
+            Self::File(w) => w,
+            Self::Buffered { file, .. } => file.as_file_mut(),
         }
-        let n = self.inner.write(data)?;
-        self.remaining -= n as u64;
-        Ok(n)
+    }
+}
+impl Write for Destination {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.writer().write(data)
     }
     fn flush(&mut self) -> io::Result<()> {
-        self.inner.flush()
+        self.writer().flush()
     }
 }
-fn term(read: &ReadTransaction, id: u64) -> io::Result<(u8, String)> {
-    let table = read.open_table(TERMS).map_err(io::Error::other)?;
-    let value = table
-        .get(id)
-        .map_err(io::Error::other)?
-        .ok_or_else(|| io::Error::other("unknown scratch term ID"))?;
-    let (kind, text) = value.value();
-    Ok((kind, text.to_owned()))
-}
-fn serialize(
-    state: &State,
-    args: &Args,
-    work: &Work,
+pub(super) struct Output {
+    writer: BufWriter<Destination>,
     format: Format,
-    output: &mut dyn Write,
-) -> anyhow::Result<(u64, u64)> {
-    let read = state.db.begin_read()?;
-    let union = read.open_table(INDEX[0])?;
-    let asserted = read.open_table(ASSERTED)?;
-    let proofs = read.open_table(PROOFS)?;
-    let (mut emitted, mut omitted) = (0_u64, 0_u64);
-    for row in union.iter()? {
-        work.step()?;
-        let (key, _) = row?;
-        let k = key.value();
-        if args.emit == Emit::Asserted && asserted.get(k)?.is_none()
-            || args.emit == Emit::Inferred && proofs.get(k)?.is_none()
-        {
-            continue;
-        }
-        let (g, s, p, o) = k;
-        let (sk, s) = term(&read, s)?;
-        let (pk, p) = term(&read, p)?;
-        let (_, o) = term(&read, o)?;
-        if !matches!(sk, 1 | 2) || pk != 1 {
-            if !args.rdf_only {
-                anyhow::bail!(
-                    "profile derived a generalized tuple that standard RDF cannot serialize; --rdf-only explicitly emits its RDF projection"
-                );
+    emit: Emit,
+    buffered: bool,
+    remaining: u64,
+    emitted: u64,
+    omitted: u64,
+}
+impl Output {
+    pub fn create(args: &Args, scratch: &Path) -> io::Result<Self> {
+        let path = args.output.as_deref().filter(|p| *p != Path::new("-"));
+        let format = match args.output_format {
+            Some(f) => f,
+            None => path
+                .map_or(Ok(Format::Nq), Format::from_path)
+                .map_err(io::Error::other)?,
+        };
+        let destination = if args.buffer_output {
+            let parent = path.map_or(scratch, |p| {
+                p.parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .unwrap_or(Path::new("."))
+            });
+            Destination::Buffered {
+                file: NamedTempFile::new_in(parent)?,
+                path: path.map(Path::to_owned),
             }
-            omitted += 1;
-            continue;
-        }
-        if g != 0 && matches!(format, Format::Nt | Format::Ttl) {
-            anyhow::bail!("triple output cannot preserve named graphs; use nq or trig");
-        }
-        if g == 0 {
-            writeln!(output, "{s} {p} {o} .")?;
         } else {
-            let (kind, g) = term(&read, g)?;
-            if !matches!(kind, 1 | 2) {
-                anyhow::bail!("invalid graph label in scratch");
+            match path {
+                Some(path) => Destination::File(File::create(path)?),
+                None => Destination::Stdout(io::stdout()),
             }
-            if format == Format::Trig {
-                writeln!(output, "{g} {{ {s} {p} {o} . }}")?;
-            } else {
-                writeln!(output, "{s} {p} {o} {g} .")?;
-            }
+        };
+        Ok(Self {
+            // bounded: fixed output buffer, independent of graph size.
+            writer: BufWriter::with_capacity(64 * 1024, destination),
+            format,
+            emit: args.emit,
+            buffered: args.buffer_output,
+            remaining: args.max_output_bytes.get(),
+            emitted: 0,
+            omitted: 0,
+        })
+    }
+    pub fn accepts(&self, inferred: bool) -> bool {
+        self.emit == Emit::All || (self.emit == Emit::Inferred) == inferred
+    }
+    pub fn record(&mut self, record: Record) -> io::Result<()> {
+        let Record {
+            subject: (sk, s),
+            predicate: (pk, p),
+            object: (_, o),
+            graph,
+        } = record;
+        if !matches!(sk, 1 | 2) || pk != 1 {
+            self.omitted = self
+                .omitted
+                .checked_add(1)
+                .ok_or_else(|| io::Error::other("omission count overflow"))?;
+            return Ok(());
         }
-        emitted = emitted
+        if graph.is_some() && matches!(self.format, Format::Nt | Format::Ttl) {
+            return Err(io::Error::other(
+                "triple output cannot preserve named graphs; use nq or trig",
+            ));
+        }
+        // bounded: one record with at most four capped serialized terms.
+        let line = match graph {
+            None => format!("{s} {p} {o} .\n"),
+            Some((kind, g)) => {
+                if !matches!(kind, 1 | 2) {
+                    return Err(io::Error::other("invalid graph label in scratch"));
+                }
+                if self.format == Format::Trig {
+                    format!("{g} {{ {s} {p} {o} . }}\n")
+                } else {
+                    format!("{s} {p} {o} {g} .\n")
+                }
+            }
+        };
+        if line.len() as u64 > self.remaining {
+            return Err(io::Error::other("output byte limit exceeded"));
+        }
+        self.writer.write_all(line.as_bytes())?;
+        self.remaining -= line.len() as u64;
+        if !self.buffered {
+            self.writer.flush()?;
+        }
+        self.emitted = self
+            .emitted
             .checked_add(1)
             .ok_or_else(|| io::Error::other("output count overflow"))?;
+        Ok(())
     }
-    Ok((emitted, omitted))
-}
-pub(super) fn publish(
-    state: &mut State,
-    args: &Args,
-    work: &Work,
-    scratch: &Path,
-) -> anyhow::Result<(u64, u64)> {
-    state.flush()?;
-    let destination = args.output.as_deref().filter(|p| *p != Path::new("-"));
-    let format = match args.output_format {
-        Some(f) => f,
-        None => destination.map_or(Ok(Format::Nq), Format::from_path)?,
-    };
-    if let Some(path) = destination
-        && path.exists()
-    {
-        let target = path.canonicalize()?;
-        for input in &args.inputs {
-            if input.as_os_str() != "-" && input.canonicalize()? == target {
-                anyhow::bail!("output must not replace an input file");
+    pub fn finish(mut self) -> io::Result<(u64, u64)> {
+        self.writer.flush()?;
+        let destination = self.writer.into_inner().map_err(|e| e.into_error())?;
+        if let Destination::Buffered { mut file, path } = destination {
+            file.as_file().sync_all()?;
+            if let Some(path) = path {
+                file.persist(path).map_err(|e| e.error)?;
+            } else {
+                file.as_file_mut().seek(SeekFrom::Start(0))?;
+                let mut stdout = io::stdout().lock();
+                io::copy(file.as_file_mut(), &mut stdout)?;
+                stdout.flush()?;
             }
         }
+        Ok((self.emitted, self.omitted))
     }
-    let mut file = match destination {
-        Some(path) => NamedTempFile::new_in(
-            path.parent()
-                .filter(|p| !p.as_os_str().is_empty())
-                .unwrap_or(Path::new(".")),
-        )?,
-        None => NamedTempFile::new_in(scratch)?,
-    };
-    let counts = {
-        let mut writer = LimitedWriter {
-            inner: BufWriter::with_capacity(64 * 1024, file.as_file_mut()),
-            remaining: args.max_output_bytes.get(),
-        };
-        let result = serialize(state, args, work, format, &mut writer)?;
-        writer.flush()?;
-        result
-    };
-    file.as_file().sync_all()?;
-    if let Some(path) = destination {
-        file.persist(path).map_err(|e| e.error)?;
-    } else {
-        file.as_file_mut().seek(SeekFrom::Start(0))?;
-        let mut stdout = io::stdout().lock();
-        io::copy(file.as_file_mut(), &mut stdout)?;
-        stdout.flush()?;
-    }
-    Ok(counts)
 }

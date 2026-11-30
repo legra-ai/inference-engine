@@ -18,7 +18,8 @@ use std::{
 ///
 /// Data uses OS stdout and diagnostics use OS stderr. Execution is isolated on a
 /// dedicated thread, so an embedding caller's async runtime is never nested.
-/// No dataset is published before parsing, inference and serialization succeed.
+/// Direct output can contain a valid prefix on failure. Buffered mode withholds
+/// data until parsing, inference and serialization succeed.
 pub fn run(args: Vec<OsString>) -> u8 {
     let cli =
         match Args::try_parse_from(std::iter::once(OsString::from("inference-engine")).chain(args))
@@ -59,6 +60,7 @@ async fn execute(args: Args) -> anyhow::Result<()> {
             None => tempfile::tempdir()?,
         };
         let mut state = db::State::create(&directory.path().join("reasoning.redb"), &args)?;
+        state.output = Some(output::Output::create(&args, directory.path())?);
         input::load(&mut state, &args, &work_for_load)?;
         Ok((directory, Arc::new(Mutex::new(state)), args))
     })
@@ -81,7 +83,8 @@ async fn execute(args: Args) -> anyhow::Result<()> {
     }
     tokio::task::spawn_blocking(move||->anyhow::Result<()> {
         let mut state=Arc::try_unwrap(state).map_err(|_|io::Error::other("scratch readers outlived reasoning"))?.into_inner().map_err(|_|io::Error::other("scratch state poisoned"))?;
-        let(emitted,omitted)=output::publish(&mut state,&args,&work,directory.path())?;
+        state.flush()?;
+        let(emitted,omitted)=state.output.take().expect("CLI output initialized").finish()?;
         if !args.quiet {eprintln!("profile={}; asserted={}; inferred={}; emitted={}; restricted profile, not full RDFS",args.profile.name(),state.asserted,state.inferred,emitted);eprintln!("profile exclusions: {:?}",args.profile.exclusions());}
         if omitted>0 {eprintln!("RDF projection omitted {omitted} generalized tuples after reasoning");}
         drop(state);directory.close()?;Ok(())

@@ -105,7 +105,7 @@ fn load_one(
     let stdin = path == Path::new("-");
     let format = match args.input_format {
         Some(f) => f,
-        None if stdin => anyhow::bail!("stdin requires --input-format"),
+        None if stdin => Format::Nq,
         None => Format::from_path(path)?,
     };
     let reader: Box<dyn Read> = if stdin {
