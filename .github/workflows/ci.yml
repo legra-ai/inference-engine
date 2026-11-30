@@ -134,7 +134,7 @@ jobs:
         run: cargo test --locked --features oxigraph-disk-tests --test schema_free_ground_disk
       - run: cargo test --locked --doc
       - run: cargo doc --locked --no-deps
-      - uses: legra-ai/github-actions/.github/actions/test-cargo-package@e810aeb5bb44fcc25473901a4797035876eb2b66
+      - uses: legra-ai/github-actions/.github/actions/test-cargo-package@0054afde4fb39ced6436eeaed9ed0898514bad61
 
   sdist:
     needs: prepare
