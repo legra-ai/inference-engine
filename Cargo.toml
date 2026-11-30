@@ -67,6 +67,12 @@ default = ["cli"]
 cli = ["dep:anyhow", "dep:clap", "dep:redb", "dep:oxrdf", "dep:oxrdfio", "dep:postcard", "dep:tempfile", "dep:tokio", "dep:url"]
 oxigraph-disk-tests = ["oxigraph/rocksdb"]
 
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ target }.zip"
+bin-dir = "{ bin }{ binary-ext }"
+pkg-fmt = "zip"
+disabled-strategies = ["quick-install", "compile"]
+
 [package.metadata.version-info]
 pre_bump_hooks = ["python3 scripts/sync-version.py {{version}}"]
 additional_files = ["package.json", "package-lock.json"]

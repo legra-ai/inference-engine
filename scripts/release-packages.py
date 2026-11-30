@@ -14,7 +14,8 @@ import zipfile
 import runpy
 
 python_version = runpy.run_path(str(Path(__file__).with_name("release-version.py")))["python_version"]
-TARGETS = ("x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "aarch64-apple-darwin", "x86_64-pc-windows-msvc")
+standalone = runpy.run_path(str(Path(__file__).with_name("standalone.py")))
+TARGETS = standalone["TARGETS"]
 
 
 def digest(path, algorithm="sha256"):
@@ -120,13 +121,15 @@ def stage(version, revision):
         ))
         if len(result) != 1:
             raise ValueError("Expected one npm archive")
-        packages = [Path(result[0]["filename"]), *inventory(Path("dist"), version)]
+        packages = [Path(result[0]["filename"]), *inventory(Path("dist"), version),
+                    *standalone["inventory"](Path("dist"), version, revision)]
         write_bundle(bundle, version, revision, packages)
         subprocess.run(["gh", "release", "upload", tag, str(bundle)], check=True)
     else:
         subprocess.run(["gh", "release", "download", tag, "--pattern", bundle.name], check=True)
     read_bundle(bundle, version, revision, Path("release-packages"))
     inventory(Path("release-packages"), version)
+    standalone["inventory"](Path("release-packages"), version, revision)
 
 
 def output(name, value):
@@ -161,6 +164,7 @@ def main():
             raise ValueError(f"Missing Python release archives: {missing}")
     elif command == "check-build":
         inventory(Path("dist"), version)
+        standalone["inventory"](Path("dist"), version, os.environ["RELEASE_REVISION"])
     else:
         raise ValueError(f"Unknown release operation: {command}")
 
