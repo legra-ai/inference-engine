@@ -12,12 +12,13 @@ profile and writes the asserted and inferred facts together. It uses the same
 Rust executor as the library, including when installed through Python or npm.
 
 ```sh
-inference-engine --profile rdfs-subclass schema.ttl facts.ttl > expanded.nq
+cat facts.nt | inference-engine > expanded.nt
 ```
 
-For example, `schema.ttl` might say every Dog is an Animal, while `facts.ttl`
-says Fido is a Dog. The output includes those assertions and the inferred fact
-that Fido is an Animal.
+For example, if the input says every Dog is an Animal and Fido is a Dog, the
+output includes those assertions and the inferred fact that Fido is an Animal.
+With no file arguments, the command reads stdin. It writes RDF to stdout and
+diagnostics to stderr.
 
 ## Install or run from source
 
@@ -36,7 +37,7 @@ default features to omit the command's parsing and storage dependencies.
 
 ## Select a profile
 
-The profile is mandatory:
+`rdfs-core` is the default. Use `--profile` to select a different rule set:
 
 | Profile | Execution |
 | --- | --- |
@@ -57,10 +58,14 @@ Relative IRIs in files resolve against that file's absolute file IRI, unless its
 own RDF declarations set a base. Stdin has no implicit base IRI.
 
 ```sh
-cat facts.ttl | inference-engine --profile rdfs-subclass --input-format ttl -
+cat facts.nt | inference-engine
+cat facts.ttl | inference-engine --input-format ttl
+inference-engine schema.ttl - < facts.nt
 ```
 
-Use `-` at most once. Directories, gzip and other RDF syntaxes are not accepted
+Stdin defaults to N-Quads, which also accepts N-Triples. Turtle and TriG on
+stdin require `--input-format ttl` or `--input-format trig`; there is no format
+guessing. Use `-` at most once. Directories, gzip and other RDF syntaxes are not accepted
 by this first command-line slice.
 
 Blank-node labels are scoped separately for each input document. The same label
@@ -101,26 +106,52 @@ Some rules can derive tuples outside standard RDF syntax. For example,
 `rdfs-core` can give a literal a type, producing a tuple with a literal subject.
 Such tuples are retained during inference because later rules may need them.
 
-By default, the command fails before emitting RDF if the requested output
-contains a tuple that standard RDF cannot represent. To explicitly request
-only the standard-RDF projection of the completed closure:
+The CLI always emits their standard-RDF projection and reports how many
+generalized tuples were omitted. This affects serialization only; it does not
+discard premises while rules are running. There is no need for an `--rdf-only`
+switch. This output is RDF, rather than a serialization of every internal tuple.
+
+## Direct or buffered output
+
+Direct output is the default. Each unique assertion is written and flushed as it
+is parsed. After all input has arrived, the existing engine runs to a fixpoint
+and writes each new inferred fact as it is derived. A slow downstream reader
+provides backpressure; no output-sized memory queue is used.
 
 ```sh
-inference-engine --profile rdfs-core --rdf-only schema.ttl facts.ttl -o expanded.nq
+cat facts.nt | inference-engine | another-rdf-tool
+cat facts.nt | inference-engine > expanded.nt
 ```
 
-The command reports how many generalized tuples were omitted. This projection
-happens after reasoning; it does not discard premises while rules are running.
+A late parse, inference or write error returns a nonzero exit status. In direct
+mode, stdout or the destination file can already contain a partial result; direct
+file output truncates the previous file when opened. Shell pipelines normally
+report the last command's status; enable your shell's pipeline error checking
+when the inference command is upstream of another tool.
 
-## Failure and resource limits
+Use `--buffer-output` when you want data withheld until parsing, inference and
+serialization succeed:
 
-Parsing, inference and serialization finish in isolated disk scratch before
-stdout receives data. A file destination is staged in the same directory and
-atomically replaced only after those phases succeed. A malformed late input,
-unsupported profile, storage failure or exhausted reasoning/serialization budget
-therefore cannot publish a partial closure or truncate an existing result.
-Output must not replace an input file. Errors while writing to stdout still
-return a nonzero status; an interrupted output stream cannot be rolled back.
+```sh
+cat facts.nt | inference-engine --buffer-output > expanded.nt
+inference-engine --buffer-output schema.ttl facts.ttl -o expanded.nq
+```
+
+Buffered output is staged on disk. With `-o`, the staging file is in the
+destination directory and replaces the previous file atomically on success.
+For stdout, successful staging is copied to the pipe; a failure during that copy
+can still leave partial output. Shell redirection (`>`) opens or truncates its
+file before the command starts, so use `-o` with buffering to preserve an existing
+result on failure. Output must not replace an input file.
+
+Both modes produce the same set of facts, with duplicates emitted once.
+Assertions win identical inferences because inference starts after input EOF.
+`--emit inferred` consequently produces no data during parsing. This is streamed
+I/O around a disk-backed batch reasoner; inference before stdin EOF is a separate
+capability. Buffering changes publication behavior, not completeness or the chosen
+rule profile.
+
+## Working storage and limits
 
 The command uses indexed, disk-backed scratch with immutable round snapshots.
 It does not collect the graph or closure in memory. Its database cache is capped

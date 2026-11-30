@@ -29,3 +29,17 @@ test('installed native CLI infers RDF through its bin entry', () => {
     assert.ok(result.stdout.includes('<urn:Fido> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:Animal> .'));
   } finally { rmSync(directory, {recursive: true, force: true}); }
 });
+
+test('installed native CLI accepts bare Unix pipes with optional buffering', () => {
+  const {join, dirname} = require('node:path');
+  const {spawnSync} = require('node:child_process');
+  const modulePath = require.resolve(process.env.INFERENCE_ENGINE_PACKAGE || '..');
+  for (const args of [[], ['--buffer-output']]) {
+    const result = spawnSync(process.execPath, [join(dirname(modulePath), 'cli.cjs'), ...args], {
+      encoding: 'utf8', input: '<urn:s> <urn:p> "literal" .\n', timeout: 10000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stdout.includes('<urn:s> <urn:p> "literal" .'));
+    assert.ok(result.stderr.includes('profile=rdfs-core'));
+  }
+});

@@ -121,3 +121,75 @@ fn direct_and_buffered_modes_emit_the_same_unique_quads() {
         assert!(lines.windows(2).all(|pair| pair[0] != pair[1]));
     }
 }
+
+#[test]
+fn inferred_records_stream_before_a_later_reasoning_failure() {
+    let input = b"<urn:A> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:B> .\n<urn:B> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:C> .\n";
+    let direct = piped(&["--profile", "rdfs-subclass", "--max-rounds", "1"], input);
+    assert!(!direct.status.success());
+    assert!(
+        String::from_utf8_lossy(&direct.stdout)
+            .contains("<urn:A> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:C> .")
+    );
+    let buffered = piped(
+        &[
+            "--buffer-output",
+            "--profile",
+            "rdfs-subclass",
+            "--max-rounds",
+            "1",
+        ],
+        input,
+    );
+    assert!(!buffered.status.success());
+    assert!(buffered.stdout.is_empty());
+}
+
+#[test]
+fn direct_file_failure_keeps_a_prefix_and_buffered_failure_preserves_old_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let output = directory.path().join("out.nt");
+    for buffered in [false, true] {
+        std::fs::write(&output, "previous result").unwrap();
+        let mut args = vec!["--output", output.to_str().unwrap()];
+        if buffered {
+            args.push("--buffer-output");
+        }
+        let result = piped(&args, b"<urn:a> <urn:p> <urn:b> .\nnot RDF\n");
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+        assert_eq!(
+            std::fs::read_to_string(&output).unwrap(),
+            if buffered {
+                "previous result"
+            } else {
+                "<urn:a> <urn:p> <urn:b> .\n"
+            }
+        );
+    }
+}
+
+#[test]
+fn a_closed_downstream_pipe_fails_without_panicking_or_waiting_for_more_input() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(b"<urn:a> <urn:p> <urn:b> .\n").unwrap();
+    input.flush().unwrap();
+    let (sender, receiver) = mpsc::sync_channel(1);
+    let waiter = std::thread::spawn(move || {
+        sender.send(child.wait_with_output().unwrap()).unwrap();
+    });
+    let result = receiver.recv_timeout(Duration::from_secs(3));
+    // Release stdin even on a regression so the child and waiter can terminate.
+    drop(input);
+    waiter.join().unwrap();
+    let output = result.unwrap();
+    assert!(!output.status.success());
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("panicked"));
+}
