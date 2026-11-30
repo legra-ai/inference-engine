@@ -24,6 +24,15 @@ class WorkflowTests(unittest.TestCase):
         for target in ['ubuntu-24.04-arm', 'macos-15', 'windows-latest']:
             self.assertIn(target, workflow)
 
+    def test_registries_upload_before_visibility_wait_and_native_archives_gate_release(self):
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text()
+        self.assertLess(workflow.index('uses: pypa/gh-action-pypi-publish@'), workflow.index('registry: npm'))
+        self.assertIn('scripts/test-standalone.py', workflow)
+        self.assertIn('before-script-linux:', workflow)
+        self.assertIn('scripts/standalone.py build', workflow)
+        self.assertIn('release-formula', workflow)
+        self.assertIn('scripts/standalone.py upload', workflow)
+
     def test_intel_macos_is_not_built(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text()
         for removed in ['macos-15-intel', 'x86_64-apple-darwin']:

@@ -1,15 +1,15 @@
 ---
 title: Alpha publication
 permalink: /publication/
-nav_order: 11
+nav_order: 12
 grapharch:
   subject: urn:inference-engine:docs:publication
 ---
 # Alpha publication
 
-The first release provided native checked rule-profile compilation and inspection.
-The next alpha adds the Rust `rdfs-subclass` storage-adapter executor, limited to
-shared rules `rdfs9` and `rdfs11`. Python and Node remain profile-inspection APIs.
+The alpha provides checked profile inspection and the shared Rust command for
+RDF files through standalone executables, Python and npm. The `rdfs-subclass`
+and `rdfs-core` execution profiles remain explicitly restricted.
 Do not publish placeholders, advertise full standards support, or make a stable
 release from this alpha pipeline.
 
@@ -67,8 +67,11 @@ exception to the no-main-push rule from this document.
 
 The GitHub release stays draft until all registries are verified. Before publishing,
 `release-packages.zip` preserves the npm archive, Python sdist and all four wheels,
+the four standalone ZIPs, their checksum/identity files and the Homebrew formula,
 plus semantic version, exact source revision and SHA-256 hashes. Never overwrite
-that asset. A retry downloads and validates the originals, checks published bytes,
+that asset. Standalone files are uploaded from the preserved bundle and compared
+byte-for-byte on retries. PyPI and npm uploads happen before their visibility
+checks, so delayed availability in one registry does not prevent the other upload. A retry downloads and validates the originals, checks published bytes,
 and selects only absent files; mismatches and authentication errors fail.
 
 crates.io verification requires the actual downloaded crate's VCS revision to

@@ -11,6 +11,7 @@ REPOSITORY = Path(__file__).resolve().parents[1]
 ROOT = REPOSITORY / "output" / "grapharch"
 SITE = ROOT / "site"
 GUIDES = {
+    "install/": "install",
     "cli/": "cli",
     "alpha-scope/": "alpha-scope",
     "conformance/": "conformance",

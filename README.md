@@ -15,7 +15,7 @@ the [command-line tool](docs/cli.md) to infer facts from RDF files.
 ## Current status
 
 This project is in alpha. Rust can execute selected RDF/RDFS inference rules;
-Python and Node.js can inspect the available rule profiles. Full RDFS 1.2
+All distributions include the command-line tool. Full RDFS 1.2
 reasoning is in development, followed by OWL-RL, general Datalog and SHACL 1.2.
 
 [Alpha capabilities](docs/alpha-scope.md) explains what works today and how to use
@@ -24,6 +24,7 @@ their limits and the work still needed for complete standards support.
 
 ## Guides
 
+- [Install](docs/install.md) — uv, pip, pipx, Homebrew, standalone downloads, Cargo and npm.
 - [Command line](docs/cli.md)
 - [Alpha capabilities](docs/alpha-scope.md)
 - [Conformance and testing](docs/conformance.md)

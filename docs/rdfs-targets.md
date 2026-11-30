@@ -1,7 +1,7 @@
 ---
 title: Proposition construction
 permalink: /rdfs-targets/
-nav_order: 8
+nav_order: 9
 grapharch:
   subject: urn:inference-engine:docs:rdfs-targets
 ---

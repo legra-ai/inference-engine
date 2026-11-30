@@ -1,7 +1,7 @@
 ---
 title: Command line
 permalink: /cli/
-nav_order: 3
+nav_order: 4
 grapharch:
   subject: urn:inference-engine:docs:cli
 ---
@@ -21,17 +21,8 @@ that Fido is an Animal.
 
 ## Install or run from source
 
-Install a published alpha through Python or npm:
-
-```sh
-uv tool install --prerelease allow inference-engine
-npm install --global inference-engine@alpha
-```
-
-These are alternative installers for the same command. The Python and npm
-packages carry a native Rust module; neither runs a separate reasoning engine.
-For Cargo, select an alpha version from the [releases](https://github.com/legra-ai/inference-engine/releases)
-and run `cargo install inference-engine --locked --version VERSION`.
+See [Install](install.md) for uv, pip, pipx, Homebrew, standalone executables,
+cargo-binstall, Cargo and npm. Every distribution uses the same Rust executor.
 
 From a source checkout:
 

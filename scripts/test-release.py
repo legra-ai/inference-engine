@@ -49,7 +49,7 @@ class ReleaseTests(unittest.TestCase):
         listing = subprocess.check_output(
             ['cargo', 'package', '--list', '--locked'], cwd=ROOT, text=True)
         included = set(listing.splitlines())
-        required = {'docs/cli.md', 'src/main.rs', 'src/cli/mod.rs', 'docs/alpha-scope.md', 'docs/conformance.md', 'docs/rdfs-targets.md', 'docs/shacl12.md', 'docs/rdfs-ground.md',
+        required = {'docs/install.md', 'docs/cli.md', 'src/main.rs', 'src/cli/mod.rs', 'docs/alpha-scope.md', 'docs/conformance.md', 'docs/rdfs-targets.md', 'docs/shacl12.md', 'docs/rdfs-ground.md',
                     'src/entailment/fragment/mod.rs',
                     'src/reasoning/target/grounding.rs', 'src/shacl12/controller.rs'}
         self.assertFalse(required - included, required - included)
@@ -148,6 +148,29 @@ class ReleaseTests(unittest.TestCase):
             with patch.object(packages, 'registry_json', return_value={'dist': {'integrity': 'sha512-other'}}):
                 with self.assertRaisesRegex(ValueError, 'identity'):
                     packages.npm_exists('0.1.0-alpha.1', archive)
+
+    def test_final_python_visibility_check_waits_for_the_whole_original_inventory(self):
+        packages = load('release-packages')
+        original = Path('inference_engine-0.1.0a13.tar.gz')
+        with patch.object(packages, 'missing_python', side_effect=[[original], []]) as check, patch.object(packages.time, 'sleep') as sleep:
+            packages.await_python('0.1.0-alpha.13', [original])
+        self.assertEqual(check.call_count, 2)
+        sleep.assert_called_once_with(5)
+
+    def test_python_identity_errors_are_never_treated_as_visibility_delays(self):
+        packages = load('release-packages')
+        with patch.object(packages, 'missing_python', side_effect=ValueError('identity differs')), patch.object(packages.time, 'sleep') as sleep:
+            with self.assertRaisesRegex(ValueError, 'identity'):
+                packages.await_python('0.1.0-alpha.13', [])
+        sleep.assert_not_called()
+
+    def test_python_visibility_budget_is_a_hard_error(self):
+        packages = load('release-packages')
+        original = Path('inference_engine-0.1.0a13.tar.gz')
+        with patch.object(packages, 'missing_python', return_value=[original]), patch.object(packages.time, 'monotonic', side_effect=[0, 301]), patch.object(packages.time, 'sleep') as sleep:
+            with self.assertRaisesRegex(TimeoutError, 'Missing Python release archives'):
+                packages.await_python('0.1.0-alpha.13', [original])
+        sleep.assert_not_called()
 
     def test_python_candidate_spelling_and_sdist_are_checked_on_retry(self):
         packages = load('release-packages')

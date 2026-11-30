@@ -1,7 +1,7 @@
 ---
 title: RDF/RDFS profiles
 permalink: /rdfs-subclass/
-nav_order: 5
+nav_order: 6
 grapharch:
   subject: urn:inference-engine:docs:rdfs-subclass
 ---

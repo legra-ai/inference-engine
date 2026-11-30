@@ -8,13 +8,15 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
 from urllib.error import HTTPError
 from urllib.request import urlopen
 import zipfile
 import runpy
 
 python_version = runpy.run_path(str(Path(__file__).with_name("release-version.py")))["python_version"]
-TARGETS = ("x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "aarch64-apple-darwin", "x86_64-pc-windows-msvc")
+standalone = runpy.run_path(str(Path(__file__).with_name("standalone.py")))
+TARGETS = standalone["TARGETS"]
 
 
 def digest(path, algorithm="sha256"):
@@ -53,6 +55,18 @@ def missing_python(version, wheels):
         elif published[wheel.name] != digest(wheel).hex():
             raise ValueError(f"PyPI wheel identity differs: {wheel.name}")
     return missing
+
+
+def await_python(version, packages, timeout=300):
+    """Allow bounded registry visibility delay; identity/authentication errors are fatal."""
+    if not 0 < timeout <= 600:
+        raise ValueError("Python visibility timeout must be in (0, 600]")
+    deadline = time.monotonic() + timeout
+    while missing := missing_python(version, packages):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError(f"Missing Python release archives after {timeout}s: {missing}")
+        time.sleep(min(5, remaining))
 
 
 def write_bundle(bundle, version, revision, packages):
@@ -120,13 +134,15 @@ def stage(version, revision):
         ))
         if len(result) != 1:
             raise ValueError("Expected one npm archive")
-        packages = [Path(result[0]["filename"]), *inventory(Path("dist"), version)]
+        packages = [Path(result[0]["filename"]), *inventory(Path("dist"), version),
+                    *standalone["inventory"](Path("dist"), version, revision)]
         write_bundle(bundle, version, revision, packages)
         subprocess.run(["gh", "release", "upload", tag, str(bundle)], check=True)
     else:
         subprocess.run(["gh", "release", "download", tag, "--pattern", bundle.name], check=True)
     read_bundle(bundle, version, revision, Path("release-packages"))
     inventory(Path("release-packages"), version)
+    standalone["inventory"](Path("release-packages"), version, revision)
 
 
 def output(name, value):
@@ -156,11 +172,10 @@ def main():
             shutil.copyfile(wheel, pending / wheel.name)
         output("python_missing", str(bool(missing)).lower())
     elif command == "verify-python":
-        missing = missing_python(version, inventory(directory, version))
-        if missing:
-            raise ValueError(f"Missing Python release archives: {missing}")
+        await_python(version, inventory(directory, version))
     elif command == "check-build":
         inventory(Path("dist"), version)
+        standalone["inventory"](Path("dist"), version, os.environ["RELEASE_REVISION"])
     else:
         raise ValueError(f"Unknown release operation: {command}")
 

@@ -122,6 +122,7 @@ jobs:
           components: clippy
       - run: python3 scripts/test-release.py
       - run: python3 scripts/test-workflow.py
+      - run: python3 scripts/test-standalone.py
       - run: python3 scripts/release-version.py
       - run: ./scripts/fmt.sh --check
       - name: Install native storage test prerequisites
@@ -219,10 +220,14 @@ jobs:
           target: ${{ matrix.target }}
           manylinux: '2_28'
           working-directory: source-build
+          before-script-linux: /opt/python/cp313-cp313/bin/python3.13 scripts/standalone.py build --target ${{ matrix.target }} --output ../dist --revision ${{ needs.prepare.outputs.revision }} || exit 1
           args: --release --locked --out ../dist --interpreter python3.13
       - name: Build macOS or Windows wheel from source distribution
         if: runner.os != 'Linux'
         run: uv build --wheel --out-dir dist -C 'maturin.build-args=--locked' source-dist/*.tar.gz
+      - name: Build standalone macOS or Windows executable from the source distribution
+        if: runner.os != 'Linux'
+        run: python3 source-build/scripts/standalone.py build --target ${{ matrix.target }} --output dist --revision ${{ needs.prepare.outputs.revision }}
       - run: python3 scripts/check-package.py dist/*.whl
       - run: uvx --from twine==7.0.0 twine check --strict dist/*.whl
       - name: Test installed wheel outside the checkout
@@ -230,7 +235,7 @@ jobs:
       - name: Stage flat native artifact inventory
         run: |
           mkdir release-native || exit 1
-          cp dist/*.whl ./*.node release-native/ || exit 1
+          cp dist/*.whl ./*.node dist/*.zip dist/*.sha256 dist/*.json release-native/ || exit 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: release-native-${{ matrix.target }}
@@ -260,10 +265,18 @@ jobs:
           pattern: release-*
           merge-multiple: true
           path: dist
+      - name: Generate the checksum-bound Homebrew formula
+        run: python3 scripts/standalone.py homebrew --output dist --revision ${{ needs.prepare.outputs.revision }}
       - name: Check complete publication inventory before tagging
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_REVISION: ${{ needs.prepare.outputs.revision }}
         run: python3 scripts/release-packages.py check-build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-formula
+          path: dist/inference-engine.rb
+          if-no-files-found: error
 
   publish:
     needs: [prepare, test]
@@ -319,6 +332,10 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.writer.outputs.token }}
         run: python3 scripts/release-packages.py stage
+      - name: Upload or verify the preserved native archives
+        env:
+          GH_TOKEN: ${{ steps.writer.outputs.token }}
+        run: python3 scripts/standalone.py upload --output release-packages --revision ${{ needs.prepare.outputs.revision }}
       - uses: legra-ai/github-actions/.github/actions/publish-tested-crate@730dcab11d448cf4382e39794e36b4e5bdf32597
         with:
           crate: inference-engine
@@ -333,6 +350,12 @@ jobs:
         env:
           NPM_ARCHIVE: ${{ steps.npm.outputs.npm_archive }}
         run: npm publish "$GITHUB_WORKSPACE/$NPM_ARCHIVE" --tag alpha --access public --provenance --ignore-scripts
+      - id: python
+        run: python3 scripts/release-packages.py filter-python
+      - if: steps.python.outputs.python_missing == 'true'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: pending-packages/
       - uses: legra-ai/github-actions/.github/actions/verify-registry-publication@730dcab11d448cf4382e39794e36b4e5bdf32597
         with:
           registry: npm
@@ -340,12 +363,6 @@ jobs:
           version: ${{ needs.prepare.outputs.version }}
           revision: ${{ needs.prepare.outputs.revision }}
           archive: release-packages.zip
-      - id: python
-        run: python3 scripts/release-packages.py filter-python
-      - if: steps.python.outputs.python_missing == 'true'
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          packages-dir: pending-packages/
       - uses: legra-ai/github-actions/.github/actions/verify-registry-publication@730dcab11d448cf4382e39794e36b4e5bdf32597
         with:
           registry: pypi
