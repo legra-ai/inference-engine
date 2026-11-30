@@ -1,7 +1,7 @@
 ---
 title: Target context
 permalink: /rdfs-context/
-nav_order: 7
+nav_order: 8
 grapharch:
   subject: urn:inference-engine:docs:rdfs-context
 ---
