@@ -311,7 +311,7 @@ jobs:
           node-version: '24'
           registry-url: https://registry.npmjs.org
       - run: python3 scripts/release-version.py
-      - uses: legra-ai/github-actions/.github/actions/tag-tested-release@730dcab11d448cf4382e39794e36b4e5bdf32597
+      - uses: legra-ai/github-actions/.github/actions/tag-tested-release@0054afde4fb39ced6436eeaed9ed0898514bad61
         with:
           version: ${{ needs.prepare.outputs.version }}
           revision: ${{ needs.prepare.outputs.revision }}
