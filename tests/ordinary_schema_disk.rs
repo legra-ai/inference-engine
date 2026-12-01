@@ -1,0 +1,128 @@
+//! Actual persisted tuple storage, stable IDs, frozen epochs and fresh scratch.
+#![cfg(feature = "oxigraph-disk-tests")]
+mod schema_disk_support;
+#[allow(dead_code)]
+mod source_support;
+use inference_engine::{
+    entailment::{
+        EntailmentLimits, Rdfs12FragmentError, Rdfs12FragmentLimits, Rdfs12SchemaEntailment,
+        Rdfs12SchemaOutcome,
+    },
+    reasoning::{OccurrenceLimits, RunLimits},
+};
+use schema_disk_support::Case;
+use std::{
+    num::{NonZeroU32, NonZeroU64},
+    path::PathBuf,
+    time::{SystemTime, UNIX_EPOCH},
+};
+use tokio::fs;
+fn checker() -> Rdfs12SchemaEntailment {
+    let u = |n| NonZeroU32::new(n).unwrap();
+    let n = |v| NonZeroU64::new(v).unwrap();
+    Rdfs12SchemaEntailment::new(
+        Rdfs12FragmentLimits::new(
+            OccurrenceLimits::new(u(16), n(1000), n(10000)),
+            EntailmentLimits::new(u(32), u(32), u(128), n(100000)),
+            u(4096),
+        ),
+        RunLimits::new(u(32), n(256), n(100000)),
+    )
+}
+fn path(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "inference-schema-{name}-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ))
+}
+
+#[tokio::test]
+async fn persisted_selected_schema_reopens_and_deletion_invalidates_without_foreign_leakage() {
+    let path = path("deletion");
+    let case = Case::new();
+    schema_disk_support::prepare(&path, &case).await.unwrap();
+    let first = schema_disk_support::run(&path, Case::new(), &checker(), 1, false, false)
+        .await
+        .unwrap();
+    assert!(matches!(
+        first.outcome.unwrap(),
+        Rdfs12SchemaOutcome::NotEntailed(_)
+    ));
+    assert_eq!(first.source_rows, 6);
+    schema_disk_support::bridge(&path, case.bridge, true)
+        .await
+        .unwrap();
+    let second = schema_disk_support::run(&path, Case::new(), &checker(), 2, false, false)
+        .await
+        .unwrap();
+    assert!(matches!(
+        second.outcome.unwrap(),
+        Rdfs12SchemaOutcome::Entailed(_)
+    ));
+    assert_eq!(second.source_rows, 7);
+    schema_disk_support::bridge(&path, case.bridge, false)
+        .await
+        .unwrap();
+    let third = schema_disk_support::run(&path, Case::new(), &checker(), 3, false, false)
+        .await
+        .unwrap();
+    assert!(matches!(
+        third.outcome.unwrap(),
+        Rdfs12SchemaOutcome::NotEntailed(_)
+    ));
+    assert_eq!(third.source_rows, 6);
+    fs::remove_dir_all(path).await.unwrap();
+}
+#[tokio::test]
+async fn frozen_source_and_target_do_not_change_when_their_original_graphs_change() {
+    let path = path("snapshots");
+    schema_disk_support::prepare(&path, &Case::new())
+        .await
+        .unwrap();
+    let result = schema_disk_support::run(&path, Case::new(), &checker(), 1, false, true)
+        .await
+        .unwrap();
+    assert!(matches!(
+        result.outcome.unwrap(),
+        Rdfs12SchemaOutcome::NotEntailed(_)
+    ));
+    assert_eq!(result.source_rows, 7);
+    fs::remove_dir_all(path).await.unwrap();
+}
+#[tokio::test]
+async fn generalized_scratch_and_nested_blank_identity_use_the_same_persisted_key_domain() {
+    let path = path("nested");
+    schema_disk_support::prepare(&path, &Case::nested().await)
+        .await
+        .unwrap();
+    let result = schema_disk_support::run(&path, Case::nested().await, &checker(), 1, false, false)
+        .await
+        .unwrap();
+    assert!(matches!(
+        result.outcome.unwrap(),
+        Rdfs12SchemaOutcome::Entailed(_)
+    ));
+    assert!(result.generalized_scratch);
+    assert_eq!(result.source_rows, 7);
+    fs::remove_dir_all(path).await.unwrap();
+}
+#[tokio::test]
+async fn a_foreign_property_bridge_in_scratch_fails_initial_identity_validation() {
+    let path = path("foreign-scratch");
+    schema_disk_support::prepare(&path, &Case::new())
+        .await
+        .unwrap();
+    let result = schema_disk_support::run(&path, Case::new(), &checker(), 1, true, false)
+        .await
+        .unwrap();
+    assert!(matches!(
+        result.outcome,
+        Err(Rdfs12FragmentError::InitialState { .. })
+    ));
+    assert_eq!(result.source_rows, 6);
+    fs::remove_dir_all(path).await.unwrap();
+}
