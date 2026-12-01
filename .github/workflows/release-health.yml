@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: legra-ai/github-actions/.github/actions/monitor-release@0054afde4fb39ced6436eeaed9ed0898514bad61
+      - uses: legra-ai/github-actions/.github/actions/monitor-release@91fc3853201a979ca3679f1a6772009f75aff3ae
         with:
           config: .github/release-health.json
           token: ${{ github.token }}
