@@ -50,20 +50,21 @@ pub(super) enum Emit {
     version,
     about = "Run a restricted RDF/RDFS rule profile over RDF files.",
     after_help = "Turtle/N-Triples inputs share the default graph. Named graphs are isolated.
-Output starts only after complete inference and serialization. Diagnostics use stderr.
+Assertions stream during parsing; inference follows input EOF. Diagnostics use stderr.
+Use --buffer-output to withhold data until parsing and inference succeed.
 Profiles are restricted selections, not full RDFS/OWL-RL conformance."
 )]
 pub(super) struct Args {
-    /// One or more RDF files. Use - once for stdin, with --input-format.
-    #[arg(required=true,num_args=1..)]
+    /// RDF files; no files means stdin. Use - once to mix stdin with files.
+    #[arg(num_args=0.., default_value = "-")]
     pub inputs: Vec<PathBuf>,
     /// Exact executable rule selection: rdfs-subclass or rdfs-core.
-    #[arg(long)]
+    #[arg(long, default_value = "rdfs-core")]
     pub profile: ExecutionProfile,
-    /// Destination file; defaults to stdout. File replacement is atomic on success.
+    /// Destination file; defaults to stdout. Direct output may contain a partial result.
     #[arg(short, long)]
     pub output: Option<PathBuf>,
-    /// Override all input formats; required for stdin.
+    /// Override all input formats. Stdin defaults to nq, which also accepts nt.
     #[arg(long, value_enum)]
     pub input_format: Option<Format>,
     /// Output format; defaults to output extension, or nq on stdout.
@@ -72,10 +73,10 @@ pub(super) struct Args {
     /// Which completed facts to emit. Assertions win duplicates.
     #[arg(long, value_enum, default_value = "all")]
     pub emit: Emit,
-    /// Explicitly project out generalized tuples that standard RDF cannot represent.
-    /// Such tuples still participate in reasoning; their omitted count is reported.
+    /// Stage output on disk; publish only after successful parsing and inference.
+    /// File replacement is atomic; stdout writes cannot be rolled back.
     #[arg(long)]
-    pub rdf_only: bool,
+    pub buffer_output: bool,
     /// Parent directory for an isolated, automatically removed disk scratch database.
     #[arg(long)]
     pub scratch_dir: Option<PathBuf>,
@@ -115,8 +116,8 @@ impl Args {
         {
             Format::from_path(p)?;
         }
-        if self.inputs.iter().any(|p| p.as_os_str() == "-") && self.input_format.is_none() {
-            anyhow::bail!("stdin requires --input-format");
+        if self.inputs.iter().filter(|p| p.as_os_str() == "-").count() > 1 {
+            anyhow::bail!("stdin can be read only once");
         }
         if let Some(path) = destination {
             let parent = path

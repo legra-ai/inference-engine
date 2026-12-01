@@ -54,6 +54,7 @@ fn late_parse_failure_leaves_no_stdout_and_preserves_existing_output() {
     let o = run(&[
         "--profile",
         "rdfs-subclass",
+        "--buffer-output",
         input.to_str().unwrap(),
         "-o",
         output.to_str().unwrap(),
@@ -107,20 +108,11 @@ fn inferred_only_omits_assertions_and_asserted_duplicates_win() {
     fs::remove_dir_all(p).unwrap();
 }
 #[test]
-fn generalized_facts_require_an_explicit_rdf_projection_and_are_not_dropped_during_reasoning() {
+fn generalized_facts_are_projected_only_at_output_and_still_participate_in_reasoning() {
     let p = directory();
     let input = p.join("literal.ttl");
-    fs::write(&input, "<urn:s> <urn:p> \"text\" .").unwrap();
+    fs::write(&input, r#"<urn:s> <urn:p> "text" ."#).unwrap();
     let o = run(&["--profile", "rdfs-core", input.to_str().unwrap()]);
-    assert!(!o.status.success());
-    assert!(o.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&o.stderr).contains("generalized"));
-    let o = run(&[
-        "--profile",
-        "rdfs-core",
-        "--rdf-only",
-        input.to_str().unwrap(),
-    ]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let rows = oxttl::NQuadsParser::new()
         .for_slice(&o.stdout)
@@ -190,6 +182,7 @@ fn unsupported_profiles_formats_and_limits_fail_without_publishing_data() {
         let o = run(&[
             "--profile",
             "rdfs-subclass",
+            "--buffer-output",
             input.to_str().unwrap(),
             option[0],
             option[1],
@@ -242,6 +235,7 @@ fn successful_file_output_replaces_the_previous_file_and_keeps_stdout_empty() {
     let o = run(&[
         "--profile",
         "rdfs-subclass",
+        "--buffer-output",
         input.to_str().unwrap(),
         "-o",
         output.to_str().unwrap(),
@@ -266,6 +260,7 @@ fn reasoning_limits_preserve_existing_output_and_apply_across_graphs() {
         let o = run(&[
             "--profile",
             "rdfs-subclass",
+            "--buffer-output",
             input.to_str().unwrap(),
             "-o",
             output.to_str().unwrap(),

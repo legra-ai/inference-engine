@@ -47,6 +47,14 @@ class NativeTests(unittest.TestCase):
                 process.stdout.close()
                 process.stderr.close()
 
+    def test_native_cli_accepts_a_bare_unix_pipe(self):
+        for arguments in [[], ['--buffer-output']]:
+            result = subprocess.run([sys.executable, '-m', 'inference_engine', *arguments],
+                input='<urn:s> <urn:p> "literal" .\n', capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('<urn:s> <urn:p> "literal" .', result.stdout)
+            self.assertIn('profile=rdfs-core', result.stderr)
+
     def test_full_unsupported_profile_fails(self):
         with self.assertRaises(ValueError):
             engine.compile_profile('owl2-rl')
