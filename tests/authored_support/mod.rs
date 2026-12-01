@@ -5,7 +5,7 @@ mod syntax;
 use inference_engine::{
     entailment::{
         EntailmentLimits, Rdfs12FragmentEntailment, Rdfs12FragmentLimits, Rdfs12FragmentOutcome,
-        SimpleEntailment,
+        Rdfs12SchemaEntailment, Rdfs12SchemaOutcome, SimpleEntailment,
     },
     reasoning::{
         ExecutionProfile, PropositionLimits, Rdf12TargetConstructor, Rdfs12Context,
@@ -161,12 +161,12 @@ async fn manifest() -> Manifest {
     }
     assert_eq!(
         checksum,
-        "9ee8200b7cab4799aca5803b1c8b1206817a687ecb2753178b35a049e09148d5"
+        "6177258d85ee4f0b21a121425970f11f21ea313fd8dffd42ad8d39aa355d2f18"
     );
     let manifest: Manifest =
         serde_json::from_slice(&bytes).expect("strict published manifest schema");
-    assert_eq!((manifest.format, manifest.revision), (1, 3));
-    assert_eq!(manifest.cases.len(), 20);
+    assert_eq!((manifest.format, manifest.revision), (1, 4));
+    assert_eq!(manifest.cases.len(), 24);
     assert_eq!(manifest.license, "MIT OR Apache-2.0");
     assert_eq!(manifest.provenance, "authored-regression");
     assert_eq!(
@@ -179,7 +179,7 @@ async fn manifest() -> Manifest {
     );
     assert_eq!(manifest.entailment, "rdfs12-default");
     assert_eq!(manifest.blank_node_scopes, "independent-source-target");
-    // bounded: exactly twenty unique IDs in this pinned fixture revision.
+    // bounded: exactly twenty-four unique IDs in this pinned fixture revision.
     let mut ids = BTreeSet::new();
     for case in &manifest.cases {
         assert!(case.id.len() <= 128);
@@ -190,9 +190,9 @@ async fn manifest() -> Manifest {
 }
 pub async fn run() -> Report {
     let manifest = manifest().await;
-    // bounded: one status per twenty immutable cases; graph state is discarded per case.
+    // bounded: one status per twenty-four immutable cases; graph state is discarded per case.
     let mut report = Report {
-        cases: Vec::with_capacity(20),
+        cases: Vec::with_capacity(24),
     };
     for case in manifest.cases {
         let status = execute(&case).await;
@@ -243,6 +243,28 @@ async fn execute(case: &Case) -> Status {
         Err(error) => {
             return Status::Error {
                 stage: Stage::Rdfs12Fragment,
+                message: error.to_string(),
+            };
+        }
+    }
+    match Rdfs12SchemaEntailment::new(
+        Rdfs12FragmentLimits::new(config.source.traversal, matching, config.source.iri_bytes),
+        config.target.structural,
+    )
+    .run(
+        &asserted,
+        &mut parser.fixture.store,
+        &target,
+        &parser.fixture.access,
+    )
+    .await
+    {
+        Ok(Rdfs12SchemaOutcome::Entailed(_)) => return case.observed(true),
+        Ok(Rdfs12SchemaOutcome::NotEntailed(_)) => return case.observed(false),
+        Ok(Rdfs12SchemaOutcome::Unsupported { .. }) => {}
+        Err(error) => {
+            return Status::Error {
+                stage: Stage::Core,
                 message: error.to_string(),
             };
         }

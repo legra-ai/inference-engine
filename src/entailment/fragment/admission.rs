@@ -1,9 +1,34 @@
+use super::evidence::IriKind::{Class, Ordinary, Property, Proposition, Resource, SubClass, Type};
 use super::evidence::{Inspection, IriKind, TargetEvidence, is_reserved_iri};
 use super::{Rdfs12FragmentEntailment, Rdfs12FragmentError, Rdfs12FragmentRestriction};
 use crate::{
     entailment::IriTermAccess,
     reasoning::{LiteralRole, Rdf12OccurrenceCursor, TermOccurrence, TermPosition, TripleSource},
 };
+
+#[derive(Clone, Copy)]
+pub(super) enum SourceGrammar {
+    Restricted,
+    OrdinarySchema,
+}
+impl SourceGrammar {
+    fn allows(self, root: [Option<IriKind>; 3]) -> bool {
+        matches!(
+            root,
+            [Some(Ordinary), Some(Type), Some(Property)]
+                | [Some(Resource), Some(SubClass), Some(Class)]
+                | [Some(Proposition), Some(SubClass), Some(Property)]
+        ) || matches!(self, Self::OrdinarySchema)
+            && matches!(
+                root,
+                [
+                    Some(Ordinary),
+                    Some(SubClass | IriKind::SubProperty | IriKind::Domain | IriKind::Range),
+                    Some(Ordinary)
+                ] | [_, Some(Type), Some(Ordinary)]
+            )
+    }
+}
 
 pub(super) enum Admission<T> {
     Accepted {
@@ -22,6 +47,20 @@ impl Rdfs12FragmentEntailment {
         graph: &S,
         access: &A,
         role: LiteralRole,
+    ) -> Result<Admission<S::Term>, Rdfs12FragmentError<S::Term, S::Error>>
+    where
+        S: TripleSource,
+        A: IriTermAccess<Term = S::Term, Error = S::Error>,
+    {
+        self.admit_grammar(graph, access, role, SourceGrammar::Restricted)
+            .await
+    }
+    pub(super) async fn admit_grammar<S, A>(
+        &self,
+        graph: &S,
+        access: &A,
+        role: LiteralRole,
+        grammar: SourceGrammar,
     ) -> Result<Admission<S::Term>, Rdfs12FragmentError<S::Term, S::Error>>
     where
         S: TripleSource,
@@ -78,22 +117,7 @@ impl Rdfs12FragmentEntailment {
                     reserved = Some(occurrence.clone());
                 }
                 if index == 2 {
-                    let allowed = matches!(
-                        source_root,
-                        [
-                            Some(IriKind::Ordinary),
-                            Some(IriKind::Type),
-                            Some(IriKind::Property)
-                        ] | [
-                            Some(IriKind::Resource),
-                            Some(IriKind::SubClass),
-                            Some(IriKind::Class)
-                        ] | [
-                            Some(IriKind::Proposition),
-                            Some(IriKind::SubClass),
-                            Some(IriKind::Property)
-                        ]
-                    );
+                    let allowed = grammar.allows(source_root);
                     if !allowed && let Some(occurrence) = reserved.take() {
                         return Ok(Admission::Unsupported {
                             restriction: Rdfs12FragmentRestriction::UnsupportedSourceSchema,

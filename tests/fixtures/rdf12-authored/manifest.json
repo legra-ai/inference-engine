@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "revision": 3,
+  "revision": 4,
   "license": "MIT OR Apache-2.0",
   "provenance": "authored-regression",
   "semantics": "https://www.w3.org/TR/2026/CRD-rdf12-semantics-20260924/",
@@ -147,6 +147,46 @@
       "target_turtle": "@prefix : <urn:example:> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> . :arbitrary a xsd:string .",
       "expected": false,
       "requires": ["default-datatype-witnesses", "consistent-simple-matching"]
+    },
+    {
+      "id": "rdf12-schema-domain-does-not-invent-data",
+      "source_turtle": "@prefix : <urn:example:> . @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> . :a :p :b . :p rdfs:subPropertyOf :q . :r rdfs:domain :C . :q rdfs:domain :C . :q rdfs:range :D . :C rdfs:subClassOf :D .",
+      "target_turtle": "@prefix : <urn:example:> . @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> . :a :r :b .",
+      "expected": false,
+      "requires": [
+        "core-rule-closure",
+        "consistent-simple-matching"
+      ]
+    },
+    {
+      "id": "rdf12-schema-subproperty-bridge-entails-data",
+      "source_turtle": "@prefix : <urn:example:> . @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> . :a :p :b . :p rdfs:subPropertyOf :q . :r rdfs:domain :C . :q rdfs:domain :C . :q rdfs:range :D . :C rdfs:subClassOf :D . :q rdfs:subPropertyOf :r .",
+      "target_turtle": "@prefix : <urn:example:> . @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> . :a :r :b .",
+      "expected": true,
+      "requires": [
+        "core-rule-closure",
+        "consistent-simple-matching"
+      ]
+    },
+    {
+      "id": "rdf12-schema-subclass-domain-range-consequences",
+      "source_turtle": "@prefix : <urn:example:> . @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> . :a :p :b . :p rdfs:subPropertyOf :q . :r rdfs:domain :C . :q rdfs:domain :C . :q rdfs:range :D . :C rdfs:subClassOf :D .",
+      "target_turtle": "@prefix : <urn:example:> . @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> . :a :q :b . :a rdf:type :D . :b rdf:type :D .",
+      "expected": true,
+      "requires": [
+        "core-rule-closure",
+        "consistent-simple-matching"
+      ]
+    },
+    {
+      "id": "rdf12-schema-declarations-establish-property-and-class",
+      "source_turtle": "@prefix : <urn:example:> . @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> . :a :p :b . :p rdfs:subPropertyOf :q . :r rdfs:domain :C . :q rdfs:domain :C . :q rdfs:range :D . :C rdfs:subClassOf :D .",
+      "target_turtle": "@prefix : <urn:example:> . @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> . :r rdf:type rdf:Property . :q rdf:type rdf:Property . :C rdf:type rdfs:Class . :D rdf:type rdfs:Class .",
+      "expected": true,
+      "requires": [
+        "core-rule-closure",
+        "consistent-simple-matching"
+      ]
     }
   ]
 }

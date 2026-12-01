@@ -1,9 +1,9 @@
-Authored RDF 1.2 regression fixtures, copied unmodified from rdf-reasoning 2.17.4.
+Authored RDF 1.2 regression fixtures, copied unmodified from rdf-reasoning 2.17.7.
 Upstream: https://github.com/legra-ai/rdf-reasoning
-Source revision: acdc85306455784c391b0141eb8ca6fa53e97873
-Crate SHA-256: 594dd1ac4679ce48cedabceee01afc37f6bad074ac49741a87f88615a1b2c063
-Manifest SHA-256: 9ee8200b7cab4799aca5803b1c8b1206817a687ecb2753178b35a049e09148d5
-Format 1, revision 3, twenty cases. MIT OR Apache-2.0; original license files included.
+Source revision: d776f76566ee6f3ee01cd2cd3edabb33eb11aaf3
+Crate SHA-256: c1811edb72c5a4b82ebda098cd4f8dc94d26cb81313fd7a753f12e52f9ba44ff
+Manifest SHA-256: 6177258d85ee4f0b21a121425970f11f21ea313fd8dffd42ad8d39aa355d2f18
+Format 1, revision 4, twenty-four cases. MIT OR Apache-2.0; original license files included.
 These are authored regression cases, distinct from the pinned W3C test suite.
 Manifest validation and syntax parsing alone do not establish entailment execution.
 The consumer reports unsupported decisions separately and never counts them as passing.

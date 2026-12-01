@@ -1,6 +1,6 @@
 use crate::{
     entailment::{EntailmentError, EntailmentLimits},
-    reasoning::{LiteralRole, OccurrenceError, OccurrenceLimits, TermOccurrence},
+    reasoning::{LiteralRole, OccurrenceError, OccurrenceLimits, ReasoningError, TermOccurrence},
 };
 use rdf_reasoning::Rdf12Datatype;
 use serde::{Deserialize, Serialize};
@@ -137,6 +137,20 @@ pub enum Rdfs12FragmentError<T, E> {
     },
     /// Property/denotation candidate search or shared matching did not complete.
     Search(EntailmentError<E>),
+    /// The ordinary-schema method could not complete its structural rule closure.
+    Core(ReasoningError<E>),
+    /// Fresh scratch does not contain exactly the selected asserted source.
+    InitialState {
+        /// One tuple present in exactly one of the two initial snapshots.
+        triple: [T; 3],
+    },
+    /// A backend exact-identity probe returned a different tuple.
+    InitialProbe {
+        /// Exact requested tuple.
+        expected: [T; 3],
+        /// Backend tuple that violated the probe contract.
+        observed: [T; 3],
+    },
     /// The attempt was cancelled/superseded.
     Cancelled,
     /// Work counters cannot represent a completed traversal.
@@ -150,6 +164,13 @@ impl<T, E: fmt::Display> fmt::Display for Rdfs12FragmentError<T, E> {
             Self::Metadata { error, .. } => write!(f, "RDFS fragment metadata failed: {error}"),
             Self::IriLimit { .. } => f.write_str("RDFS fragment IRI metadata limit exceeded"),
             Self::Search(error) => error.fmt(f),
+            Self::Core(error) => error.fmt(f),
+            Self::InitialState { .. } => {
+                f.write_str("RDFS scratch differs from the selected initial source")
+            }
+            Self::InitialProbe { .. } => {
+                f.write_str("RDFS initial-state exact probe returned a different tuple")
+            }
             Self::Cancelled => f.write_str("RDFS fragment decision cancelled"),
             Self::CounterOverflow => f.write_str("RDFS fragment work counter overflow"),
         }
@@ -161,6 +182,7 @@ impl<T: fmt::Debug, E: Error + 'static> Error for Rdfs12FragmentError<T, E> {
             Self::Graph { error, .. } | Self::Metadata { error, .. } => Some(error),
             Self::Traversal(error) => Some(error),
             Self::Search(error) => Some(error),
+            Self::Core(error) => Some(error),
             _ => None,
         }
     }

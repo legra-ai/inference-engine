@@ -2,12 +2,17 @@
 mod admission;
 mod evidence;
 mod property;
+mod schema;
+mod schema_store;
+mod schema_types;
 mod triple_term;
 mod types;
-use super::{EntailmentError, IriTermAccess, SimpleEntailment};
+use super::{EntailmentError, EntailmentReport, IriTermAccess, SimpleEntailment};
 use crate::reasoning::{LiteralRole, TripleSource};
 use admission::Admission;
 use evidence::is_reserved_iri;
+pub use schema::Rdfs12SchemaEntailment;
+pub use schema_types::{Rdfs12SchemaOutcome, Rdfs12SchemaReport};
 pub use types::{
     Rdfs12FragmentError, Rdfs12FragmentLimits, Rdfs12FragmentOutcome, Rdfs12FragmentRefutation,
     Rdfs12FragmentReport, Rdfs12FragmentRestriction,
@@ -113,24 +118,9 @@ impl Rdfs12FragmentEntailment {
                 return Ok(Rdfs12FragmentOutcome::NotEntailed { report, refutation });
             }
         }
-        let iri_bytes = self.limits.iri_bytes;
-        let select = |tuple: [S::Term; 3]| async move {
-            let Some(iri) = access
-                .iri(&tuple[1], iri_bytes)
-                .await
-                .map_err(EntailmentError::Storage)?
-            else {
-                return Err(EntailmentError::TargetSelectionMetadata);
-            };
-            if iri.as_ref().len() > iri_bytes.get() as usize {
-                return Err(EntailmentError::TargetSelectionMetadata);
-            }
-            Ok(!is_reserved_iri(iri.as_ref()))
-        };
-        let matching = SimpleEntailment::new(self.limits.search)
-            .check_selected(source, target, access, Some(select), report.search_steps)
-            .await
-            .map_err(Rdfs12FragmentError::Search)?;
+        let matching = self
+            .match_ordinary(source, target, access, report.search_steps)
+            .await?;
         Self::cancelled(access)?;
         report.projected_target_triples = matching.target_triples;
         report.search_steps = matching.steps;
@@ -147,6 +137,37 @@ impl Rdfs12FragmentEntailment {
         } else {
             Rdfs12FragmentOutcome::Entailed(report)
         })
+    }
+    async fn match_ordinary<S, E, A>(
+        &self,
+        source: &S,
+        target: &E,
+        access: &A,
+        steps: u64,
+    ) -> Result<EntailmentReport, Rdfs12FragmentError<S::Term, S::Error>>
+    where
+        S: TripleSource,
+        E: TripleSource<Term = S::Term, Error = S::Error>,
+        A: IriTermAccess<Term = S::Term, Error = S::Error>,
+    {
+        let iri_bytes = self.limits.iri_bytes;
+        let select = |tuple: [S::Term; 3]| async move {
+            let Some(iri) = access
+                .iri(&tuple[1], iri_bytes)
+                .await
+                .map_err(EntailmentError::Storage)?
+            else {
+                return Err(EntailmentError::TargetSelectionMetadata);
+            };
+            if iri.as_ref().len() > iri_bytes.get() as usize {
+                return Err(EntailmentError::TargetSelectionMetadata);
+            }
+            Ok(!is_reserved_iri(iri.as_ref()))
+        };
+        SimpleEntailment::new(self.limits.search)
+            .check_selected(source, target, access, Some(select), steps)
+            .await
+            .map_err(Rdfs12FragmentError::Search)
     }
     fn cancelled<A: IriTermAccess>(
         access: &A,

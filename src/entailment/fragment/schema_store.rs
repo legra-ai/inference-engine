@@ -1,0 +1,37 @@
+use crate::{
+    entailment::IriTermAccess,
+    reasoning::{Inference, ReasoningStore},
+};
+
+/// One borrowed store and accessor; no graph or dictionary is copied.
+pub(super) struct CancelledStore<'a, S, A> {
+    pub store: &'a mut S,
+    pub access: &'a A,
+}
+impl<S, A> ReasoningStore for CancelledStore<'_, S, A>
+where
+    S: ReasoningStore,
+    A: IriTermAccess<Term = S::Term, Error = S::Error>,
+{
+    type Term = S::Term;
+    type Error = S::Error;
+    type Snapshot = S::Snapshot;
+    async fn resolve_iri(&mut self, iri: &str) -> Result<Self::Term, Self::Error> {
+        self.store.resolve_iri(iri).await
+    }
+    async fn snapshot(&mut self) -> Result<Self::Snapshot, Self::Error> {
+        self.store.snapshot().await
+    }
+    async fn contains(&mut self, tuple: &[Self::Term; 3]) -> Result<bool, Self::Error> {
+        self.store.contains(tuple).await
+    }
+    async fn insert_inferred(
+        &mut self,
+        inference: Inference<Self::Term>,
+    ) -> Result<bool, Self::Error> {
+        self.store.insert_inferred(inference).await
+    }
+    fn is_cancelled(&self) -> bool {
+        self.store.is_cancelled() || self.access.is_cancelled()
+    }
+}
