@@ -78,19 +78,18 @@ reads or writes. No error or zero-output report becomes negative entailment.
 
 ## Measured scope and remaining procedure
 
-The twenty-case authored fixture harness from `rdf-reasoning` 2.17.4, revision 3,
-first runs the [checked schema-free-source decider](rdfs-ground.md) on each original
-source snapshot. A completed decision is graded. For inputs outside that fragment,
-the harness runs ordered source/context preparation, whole-target matching and up
-to two construction/core cycles with matching after each. Actual errors abort the
+The 24-case authored fixture harness from `rdf-reasoning` 2.17.7, revision 4,
+first runs the [checked source-fragment decider](rdfs-ground.md) and then the
+[ordinary-schema decider](rdfs-schema.md). For inputs they cannot decide, the
+harness runs ordered source/context preparation, whole-target matching and up to
+two construction/core cycles with matching after each. Actual errors abort the
 case. Expected verdicts never select phases or substitutions.
 
-Thirteen cases have positive proofs and five have negative countermodel decisions;
-two remain explicitly unsupported. None of those two is reported as a negative
-RDFS decision. These are authored regressions, separate from official W3C conformance.
-The added established-source-term case has a positive proof. The added
-unestablished-target-term case is explicitly unsupported: the harness establishes
-no self-supporting proof and does not claim to have proved non-entailment.
+The integrated harness records 16 positive proofs and 8 negative decisions,
+with no unsupported cases. The negative decisions come from checked countermodel
+procedures, not from this constructor's finite positive schedule. The original
+twenty authored cases are unchanged. These are project-authored regressions,
+separate from official W3C conformance.
 
 Two passes are a measured positive-witness schedule, not a fixpoint or a complete
 entailment algorithm. An unmatched target can cause deeper terms to be generated
