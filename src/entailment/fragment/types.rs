@@ -47,7 +47,7 @@ pub struct Rdfs12FragmentReport {
 /// A condition outside this proven fragment, not a non-entailment witness.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Rdfs12FragmentRestriction {
-    /// An asserted standard-predicate root is outside the three admitted schema forms.
+    /// An asserted standard-predicate root is outside the selected source grammar.
     UnsupportedSourceSchema,
     /// A literal appears in either graph; no lexical payload was inspected.
     Literal,

@@ -33,7 +33,9 @@ impl Rdfs12SchemaEntailment {
 
     /// Admit both complete immutable inputs, validate fresh scratch, then close and match.
     ///
-    /// All inputs share one stable term-identity domain. Scratch must initially
+    /// All inputs share one stable term-identity domain, including scoped blanks
+    /// and recursive triple terms. Independent dictionaries are not translated.
+    /// Scratch must initially
     /// contain exactly the selected asserted source, have no prior inferred state,
     /// and remain exclusive throughout. Both streamed inclusions are checked before
     /// rule writes. Source/target snapshots must remain immutable across scratch
@@ -60,9 +62,7 @@ impl Rdfs12SchemaEntailment {
         E: TripleSource<Term = S::Term, Error = S::Error>,
         A: IriTermAccess<Term = S::Term, Error = S::Error>,
     {
-        if scratch.is_cancelled() {
-            return Err(Rdfs12FragmentError::Cancelled);
-        }
+        Self::cancelled(scratch, access)?;
         let source_occurrences = match self
             .fragment
             .admit_grammar(
@@ -84,6 +84,7 @@ impl Rdfs12SchemaEntailment {
                 });
             }
         };
+        Self::cancelled(scratch, access)?;
         let (target_occurrences, standard_constraint) = match self
             .fragment
             .admit(target, access, LiteralRole::TargetContext)
@@ -104,10 +105,7 @@ impl Rdfs12SchemaEntailment {
                 });
             }
         };
-        if scratch.is_cancelled() {
-            return Err(Rdfs12FragmentError::Cancelled);
-        }
-        Rdfs12FragmentEntailment::cancelled(access)?;
+        Self::cancelled(scratch, access)?;
         let initial = scratch
             .snapshot()
             .await
@@ -115,14 +113,15 @@ impl Rdfs12SchemaEntailment {
                 role: LiteralRole::Source,
                 error,
             })?;
+        Self::cancelled(scratch, access)?;
         let mut work = State {
             limits: self.fragment.limits.search,
             steps: 0,
         };
-        Self::inclusion(source, &initial, access, &mut work).await?;
-        Self::inclusion(&initial, source, access, &mut work).await?;
+        Self::inclusion(source, &initial, access, &mut work, scratch).await?;
+        Self::inclusion(&initial, source, access, &mut work, scratch).await?;
         drop(initial);
-        Rdfs12FragmentEntailment::cancelled(access)?;
+        Self::cancelled(scratch, access)?;
         let initial_state_steps = work.steps;
         let structural = Reasoner::new(ExecutionProfile::RdfsCore, self.structural)
             .run(&mut CancelledStore {
@@ -131,7 +130,7 @@ impl Rdfs12SchemaEntailment {
             })
             .await
             .map_err(Rdfs12FragmentError::Core)?;
-        Rdfs12FragmentEntailment::cancelled(access)?;
+        Self::cancelled(scratch, access)?;
         let closure = scratch
             .snapshot()
             .await
@@ -139,15 +138,12 @@ impl Rdfs12SchemaEntailment {
                 role: LiteralRole::Source,
                 error,
             })?;
-        Rdfs12FragmentEntailment::cancelled(access)?;
+        Self::cancelled(scratch, access)?;
         let matching = self
             .fragment
             .match_ordinary(&closure, target, access, initial_state_steps)
             .await?;
-        Rdfs12FragmentEntailment::cancelled(access)?;
-        if scratch.is_cancelled() {
-            return Err(Rdfs12FragmentError::Cancelled);
-        }
+        Self::cancelled(scratch, access)?;
         let report = Rdfs12SchemaReport {
             source_occurrences,
             target_occurrences,
@@ -167,17 +163,34 @@ impl Rdfs12SchemaEntailment {
         })
     }
 
-    async fn inclusion<S, E, A>(
+    fn cancelled<D, A>(
+        scratch: &D,
+        access: &A,
+    ) -> Result<(), Rdfs12FragmentError<D::Term, D::Error>>
+    where
+        D: ReasoningStore,
+        A: IriTermAccess<Term = D::Term, Error = D::Error>,
+    {
+        if scratch.is_cancelled() {
+            return Err(Rdfs12FragmentError::Cancelled);
+        }
+        Rdfs12FragmentEntailment::cancelled(access)
+    }
+
+    async fn inclusion<S, E, A, D>(
         source: &S,
         expected: &E,
         access: &A,
         work: &mut State,
+        scratch: &mut D,
     ) -> Result<(), Rdfs12FragmentError<S::Term, S::Error>>
     where
         S: TripleSource,
         E: TripleSource<Term = S::Term, Error = S::Error>,
         A: IriTermAccess<Term = S::Term, Error = S::Error>,
+        D: ReasoningStore<Term = S::Term, Error = S::Error>,
     {
+        Self::cancelled(scratch, access)?;
         work.step(access)
             .await
             .map_err(Rdfs12FragmentError::Search)?;
@@ -186,16 +199,19 @@ impl Rdfs12SchemaEntailment {
             .await
             .map_err(|e| Rdfs12FragmentError::Search(EntailmentError::Storage(e)))?;
         loop {
+            Self::cancelled(scratch, access)?;
             work.step(access)
                 .await
                 .map_err(Rdfs12FragmentError::Search)?;
-            let Some(row) = rows
+            let row = rows
                 .next()
                 .await
-                .map_err(|e| Rdfs12FragmentError::Search(EntailmentError::Storage(e)))?
-            else {
+                .map_err(|e| Rdfs12FragmentError::Search(EntailmentError::Storage(e)))?;
+            Self::cancelled(scratch, access)?;
+            let Some(row) = row else {
                 break;
             };
+            Self::cancelled(scratch, access)?;
             work.step(access)
                 .await
                 .map_err(Rdfs12FragmentError::Search)?;
@@ -205,14 +221,16 @@ impl Rdfs12SchemaEntailment {
                 .map_err(|e| Rdfs12FragmentError::Search(EntailmentError::Storage(e)))?;
             let mut found = false;
             loop {
+                Self::cancelled(scratch, access)?;
                 work.step(access)
                     .await
                     .map_err(Rdfs12FragmentError::Search)?;
-                let Some(candidate) = probe
+                let candidate = probe
                     .next()
                     .await
-                    .map_err(|e| Rdfs12FragmentError::Search(EntailmentError::Storage(e)))?
-                else {
+                    .map_err(|e| Rdfs12FragmentError::Search(EntailmentError::Storage(e)))?;
+                Self::cancelled(scratch, access)?;
+                let Some(candidate) = candidate else {
                     break;
                 };
                 if candidate != row {
@@ -227,6 +245,6 @@ impl Rdfs12SchemaEntailment {
                 return Err(Rdfs12FragmentError::InitialState { triple: row });
             }
         }
-        Rdfs12FragmentEntailment::cancelled(access)
+        Self::cancelled(scratch, access)
     }
 }
