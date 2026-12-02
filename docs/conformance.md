@@ -69,6 +69,7 @@ select execution phases. This positive-proof path returns unsupported when it
 cannot establish a target, rather than interpreting a missing proof as false.
 Execution failures remain errors. Additional recognized or unrecognized datatype
 requests are reported as unsupported before semantic execution.
+The two default-map RDFS entries are `triple-terms-propositions` and `reifies-range`.
 
 ## How the authored cases run
 
