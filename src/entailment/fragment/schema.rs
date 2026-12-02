@@ -1,0 +1,250 @@
+use super::{
+    Rdfs12FragmentEntailment, Rdfs12FragmentError, Rdfs12FragmentLimits, Rdfs12FragmentRestriction,
+    Rdfs12SchemaOutcome, Rdfs12SchemaReport,
+    admission::{Admission, SourceGrammar},
+    schema_store::CancelledStore,
+};
+use crate::{
+    entailment::{EntailmentError, IriTermAccess, matcher::State},
+    reasoning::{
+        ExecutionProfile, LiteralRole, Reasoner, ReasoningStore, RunLimits, TripleCursor,
+        TripleSource,
+    },
+};
+
+/// Checked literal-free ordinary-schema decisions using caller-owned spilled scratch.
+///
+/// Source roots may contain ordinary data, ordinary named subclass/subproperty or
+/// domain/range declarations, types into ordinary named classes, and the three
+/// schema forms admitted by `Rdfs12FragmentEntailment`. Other reserved source
+/// schema remains unsupported. The fourteen-clause executor is reused unchanged.
+pub struct Rdfs12SchemaEntailment {
+    fragment: Rdfs12FragmentEntailment,
+    structural: RunLimits,
+}
+impl Rdfs12SchemaEntailment {
+    /// Bound admission, cumulative identity/matching work and the structural fixpoint.
+    pub const fn new(fragment: Rdfs12FragmentLimits, structural: RunLimits) -> Self {
+        Self {
+            fragment: Rdfs12FragmentEntailment::new(fragment),
+            structural,
+        }
+    }
+
+    /// Admit both complete immutable inputs, validate fresh scratch, then close and match.
+    ///
+    /// All inputs share one stable term-identity domain, including scoped blanks
+    /// and recursive triple terms. Independent dictionaries are not translated.
+    /// Scratch must initially
+    /// contain exactly the selected asserted source, have no prior inferred state,
+    /// and remain exclusive throughout. Both streamed inclusions are checked before
+    /// rule writes. Source/target snapshots must remain immutable across scratch
+    /// writes, as required by `TripleSource`; never pass a live aliased graph.
+    /// Keep input snapshot identities and the completed profile identity with the
+    /// result. Only the ordinary target projection can supply a negative verdict;
+    /// successful projection with unresolved standard constraints is unsupported.
+    ///
+    /// # Errors
+    /// Input/scratch mismatch, storage or cancellation failure, or any exhausted
+    /// admission/core/matching budget aborts the attempt. Discard the entire scratch
+    /// on error; never retry by treating partial closure as the selected source.
+    /// The caller alone owns publication and must recheck input currentness.
+    pub async fn run<S, D, E, A>(
+        &self,
+        source: &S,
+        scratch: &mut D,
+        target: &E,
+        access: &A,
+    ) -> Result<Rdfs12SchemaOutcome<S::Term>, Rdfs12FragmentError<S::Term, S::Error>>
+    where
+        S: TripleSource,
+        D: ReasoningStore<Term = S::Term, Error = S::Error>,
+        E: TripleSource<Term = S::Term, Error = S::Error>,
+        A: IriTermAccess<Term = S::Term, Error = S::Error>,
+    {
+        Self::cancelled(scratch, access)?;
+        let source_occurrences = match self
+            .fragment
+            .admit_grammar(
+                source,
+                access,
+                LiteralRole::Source,
+                SourceGrammar::OrdinarySchema,
+            )
+            .await?
+        {
+            Admission::Accepted { count, .. } => count,
+            Admission::Unsupported {
+                restriction,
+                occurrence,
+            } => {
+                return Ok(Rdfs12SchemaOutcome::Unsupported {
+                    restriction,
+                    occurrence,
+                });
+            }
+        };
+        Self::cancelled(scratch, access)?;
+        let (target_occurrences, standard_constraint) = match self
+            .fragment
+            .admit(target, access, LiteralRole::TargetContext)
+            .await?
+        {
+            Admission::Accepted {
+                count,
+                standard_constraint,
+                ..
+            } => (count, standard_constraint),
+            Admission::Unsupported {
+                restriction,
+                occurrence,
+            } => {
+                return Ok(Rdfs12SchemaOutcome::Unsupported {
+                    restriction,
+                    occurrence,
+                });
+            }
+        };
+        Self::cancelled(scratch, access)?;
+        let initial = scratch
+            .snapshot()
+            .await
+            .map_err(|error| Rdfs12FragmentError::Graph {
+                role: LiteralRole::Source,
+                error,
+            })?;
+        Self::cancelled(scratch, access)?;
+        let mut work = State {
+            limits: self.fragment.limits.search,
+            steps: 0,
+        };
+        Self::inclusion(source, &initial, access, &mut work, scratch).await?;
+        Self::inclusion(&initial, source, access, &mut work, scratch).await?;
+        drop(initial);
+        Self::cancelled(scratch, access)?;
+        let initial_state_steps = work.steps;
+        let structural = Reasoner::new(ExecutionProfile::RdfsCore, self.structural)
+            .run(&mut CancelledStore {
+                store: scratch,
+                access,
+            })
+            .await
+            .map_err(Rdfs12FragmentError::Core)?;
+        Self::cancelled(scratch, access)?;
+        let closure = scratch
+            .snapshot()
+            .await
+            .map_err(|error| Rdfs12FragmentError::Graph {
+                role: LiteralRole::Source,
+                error,
+            })?;
+        Self::cancelled(scratch, access)?;
+        let matching = self
+            .fragment
+            .match_ordinary(&closure, target, access, initial_state_steps)
+            .await?;
+        Self::cancelled(scratch, access)?;
+        let report = Rdfs12SchemaReport {
+            source_occurrences,
+            target_occurrences,
+            initial_state_steps,
+            structural,
+            matching,
+        };
+        Ok(if !matching.entailed {
+            Rdfs12SchemaOutcome::NotEntailed(report)
+        } else if let Some(occurrence) = standard_constraint {
+            Rdfs12SchemaOutcome::Unsupported {
+                restriction: Rdfs12FragmentRestriction::UnresolvedStandardConstraint,
+                occurrence,
+            }
+        } else {
+            Rdfs12SchemaOutcome::Entailed(report)
+        })
+    }
+
+    fn cancelled<D, A>(
+        scratch: &D,
+        access: &A,
+    ) -> Result<(), Rdfs12FragmentError<D::Term, D::Error>>
+    where
+        D: ReasoningStore,
+        A: IriTermAccess<Term = D::Term, Error = D::Error>,
+    {
+        if scratch.is_cancelled() {
+            return Err(Rdfs12FragmentError::Cancelled);
+        }
+        Rdfs12FragmentEntailment::cancelled(access)
+    }
+
+    async fn inclusion<S, E, A, D>(
+        source: &S,
+        expected: &E,
+        access: &A,
+        work: &mut State,
+        scratch: &mut D,
+    ) -> Result<(), Rdfs12FragmentError<S::Term, S::Error>>
+    where
+        S: TripleSource,
+        E: TripleSource<Term = S::Term, Error = S::Error>,
+        A: IriTermAccess<Term = S::Term, Error = S::Error>,
+        D: ReasoningStore<Term = S::Term, Error = S::Error>,
+    {
+        Self::cancelled(scratch, access)?;
+        work.step(access)
+            .await
+            .map_err(Rdfs12FragmentError::Search)?;
+        let mut rows = source
+            .scan([None, None, None])
+            .await
+            .map_err(|e| Rdfs12FragmentError::Search(EntailmentError::Storage(e)))?;
+        loop {
+            Self::cancelled(scratch, access)?;
+            work.step(access)
+                .await
+                .map_err(Rdfs12FragmentError::Search)?;
+            let row = rows
+                .next()
+                .await
+                .map_err(|e| Rdfs12FragmentError::Search(EntailmentError::Storage(e)))?;
+            Self::cancelled(scratch, access)?;
+            let Some(row) = row else {
+                break;
+            };
+            Self::cancelled(scratch, access)?;
+            work.step(access)
+                .await
+                .map_err(Rdfs12FragmentError::Search)?;
+            let mut probe = expected
+                .scan(row.clone().map(Some))
+                .await
+                .map_err(|e| Rdfs12FragmentError::Search(EntailmentError::Storage(e)))?;
+            let mut found = false;
+            loop {
+                Self::cancelled(scratch, access)?;
+                work.step(access)
+                    .await
+                    .map_err(Rdfs12FragmentError::Search)?;
+                let candidate = probe
+                    .next()
+                    .await
+                    .map_err(|e| Rdfs12FragmentError::Search(EntailmentError::Storage(e)))?;
+                Self::cancelled(scratch, access)?;
+                let Some(candidate) = candidate else {
+                    break;
+                };
+                if candidate != row {
+                    return Err(Rdfs12FragmentError::InitialProbe {
+                        expected: row,
+                        observed: candidate,
+                    });
+                }
+                found = true;
+            }
+            if !found {
+                return Err(Rdfs12FragmentError::InitialState { triple: row });
+            }
+        }
+        Self::cancelled(scratch, access)
+    }
+}

@@ -49,6 +49,8 @@ The lower-level Rust APIs also support parts of RDF 1.2 reasoning:
   fragment. Entailment asks whether the source facts imply the target graph.
   [Checked entailment decisions](rdfs-ground.md) documents that fragment,
   its negative-proof certificates and its limits.
+- Decide ordinary-schema questions after a checked structural closure, through
+  [RDFS decisions with schema](rdfs-schema.md), using isolated spilled scratch.
 
 These parts do not yet form a complete RDFS decision procedure. Their individual
 contracts matter when integrating a database adapter.

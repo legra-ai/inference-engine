@@ -37,6 +37,7 @@ their limits and the work still needed for complete standards support.
 - [Target context](docs/rdfs-context.md)
 - [Proposition construction](docs/rdfs-targets.md)
 - [Checked entailment decisions](docs/rdfs-ground.md)
+- [RDFS decisions with schema](docs/rdfs-schema.md)
 - [SHACL 1.2 controller](docs/shacl12.md)
 - [Alpha publication](docs/publication.md)
 

@@ -279,14 +279,15 @@ triple-term predicate probes and consistent matching.
 
 ## Measured authored evidence
 
-The revision-3 harness invokes this fragment uniformly on original source
-snapshots. Unsupported scope continues to existing positive-proof phases;
-actual errors abort a case. Expected verdicts only grade observed results.
-All twenty authored cases now have decisions: thirteen positive proofs and seven
-negative countermodel decisions, zero unsupported cases, failures or execution
-errors. This includes both previously unsupported unestablished/untyped target
-triple-term cases. The original manifest is unchanged. These authored cases are
-separate from official W3C conformance and do not establish full RDFS compliance.
+The revision-4 harness invokes this fragment uniformly on original source
+snapshots. Unsupported scope continues through the
+[ordinary-schema controller](rdfs-schema.md) and the existing positive-proof
+phases; actual errors abort a case. Expected verdicts only grade observed results.
+All 24 authored cases have decisions: 16 positive proofs and 8 negative
+countermodel decisions, with zero unsupported cases, failures or execution
+errors. The original twenty case objects are unchanged. These authored cases
+remain separate from official W3C conformance and do not establish full RDFS
+compliance.
 
 ## Disk-backed acceptance
 

@@ -12,6 +12,7 @@ mod partial;
 pub use fragment::{
     Rdfs12FragmentEntailment, Rdfs12FragmentError, Rdfs12FragmentLimits, Rdfs12FragmentOutcome,
     Rdfs12FragmentRefutation, Rdfs12FragmentReport, Rdfs12FragmentRestriction,
+    Rdfs12SchemaEntailment, Rdfs12SchemaOutcome, Rdfs12SchemaReport,
 };
 pub use iri::IriTermAccess;
 pub use matcher::SimpleEntailment;

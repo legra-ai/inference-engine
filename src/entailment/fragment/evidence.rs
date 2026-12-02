@@ -12,6 +12,9 @@ pub(super) enum IriKind {
     Class,
     Proposition,
     SubClass,
+    SubProperty,
+    Domain,
+    Range,
     Reserved,
 }
 impl IriKind {
@@ -28,6 +31,12 @@ impl IriKind {
             Self::Proposition
         } else if iri == "http://www.w3.org/2000/01/rdf-schema#subClassOf" {
             Self::SubClass
+        } else if iri == "http://www.w3.org/2000/01/rdf-schema#subPropertyOf" {
+            Self::SubProperty
+        } else if iri == "http://www.w3.org/2000/01/rdf-schema#domain" {
+            Self::Domain
+        } else if iri == "http://www.w3.org/2000/01/rdf-schema#range" {
+            Self::Range
         } else if let Some(datatype) = Rdf12Datatype::recognize_iri(iri) {
             Self::Datatype(datatype)
         } else if is_reserved_iri(iri) {

@@ -20,6 +20,7 @@ GUIDES = {
     "rdfs-context/": "rdfs-context",
     "rdfs-targets/": "rdfs-targets",
     "rdfs-ground/": "rdfs-ground",
+    "rdfs-schema/": "rdfs-schema",
     "shacl12/": "shacl12",
     "publication/": "publication",
 }

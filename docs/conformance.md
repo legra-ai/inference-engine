@@ -19,8 +19,8 @@ cover working parts of the engine and expose the boundaries of those parts.
 | Test set | Current result | What it establishes |
 | --- | --- | --- |
 | Pinned W3C RDF 1.2 simple-entailment cases | 18 pass; 1 unsupported | The tested simple-matching behavior. The case requiring `xsd:integer` value comparison is reported as unsupported. |
-| Authored RDF 1.2 regressions, revision 3 | All 20 pass: 13 positive and 7 negative decisions | The covered source/context, triple-term, blank-node and countermodel behavior. These are project-authored cases, separate from official W3C conformance. |
-| Persisted Oxigraph/RocksDB fixtures | 5 pass | Selected-graph isolation, durable reopen, and changes after inserting or deleting relevant source facts in the test adapter. |
+| Authored RDF 1.2 regressions, revision 4 | All 24 pass: 16 positive and 8 negative decisions | The covered source/context, triple-term, blank-node and countermodel behavior. These are project-authored cases, separate from official W3C conformance. |
+| Persisted Oxigraph/RocksDB fixtures | 9 pass | Selected-graph isolation, durable reopen, and changes after inserting or deleting relevant source facts in the test adapter. |
 
 The W3C simple-entailment harness does not count stronger RDF/RDFS regimes or
 inherited RDF 1.1 semantic tests as passing. The authored results currently have
@@ -48,13 +48,15 @@ conditions are described in [Checked entailment decisions](rdfs-ground.md).
 
 ## How the authored cases run
 
-The harness uses the twenty cases published with `rdf-reasoning` 2.17.4, fixture
-revision 3. It parses the source and target separately so equal-looking blank-node
+The harness uses the 24 cases published with `rdf-reasoning` 2.17.7, fixture
+revision 4. The original twenty cases are unchanged. It parses the source and target separately so equal-looking blank-node
 labels in different graphs do not become the same node accidentally.
 
 It first tries the checked source-fragment procedure against the original source.
-Cases outside that fragment continue through the existing source/context and
-simple-matching APIs. Positive triple-term witnesses use an explicit two-pass
+Cases outside that fragment first try the ordinary-schema controller, which
+checks exact initial scratch equality and completes the existing core executor
+before matching the ordinary target projection. Its unsupported cases continue
+through the existing source/context and simple-matching APIs. Positive triple-term witnesses use an explicit two-pass
 construction/core schedule. That schedule supplies the covered positive proofs;
 it is not a general stopping rule for negative answers.
 
@@ -64,11 +66,13 @@ execution errors remain separate in the report.
 
 ## Testing a database adapter
 
-The persisted fixtures use real Oxigraph/RocksDB storage. Each check reopens the
+The persisted fixtures use real Oxigraph/RocksDB storage. Five exercise the
+read-only fragment; four exercise [ordinary-schema decisions](rdfs-schema.md)
+with separate, frozen source/target epochs and mutable isolated scratch. Each check reopens the
 database and reads only the selected graph. Facts in another named graph must not
 change the answer. Adding a relevant source assertion or property declaration,
-then deleting it, must change and restore the applicable result. Quad counts also
-check that the entailment checker writes no new facts.
+then deleting it, must change and restore the applicable result. Quad counts check that the read-only checker writes no facts and that the
+schema controller changes only its owned scratch relation.
 
 These fixtures have a small, explicitly bounded vocabulary. They exercise the
 storage contract; they do not qualify an arbitrary production adapter or prove
@@ -82,7 +86,7 @@ From a checkout using the pinned Rust toolchain:
 ```sh
 cargo test --locked --test w3c_simple
 cargo test --locked --test rdf12_authored -- --nocapture
-cargo test --locked --features oxigraph-disk-tests --test schema_free_ground_disk
+cargo test --locked --features oxigraph-disk-tests --test schema_free_ground_disk --test ordinary_schema_disk
 ```
 
 The disk-backed tests require a C++ toolchain and libclang. The crate includes
