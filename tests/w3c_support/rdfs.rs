@@ -73,3 +73,19 @@ async fn convert(
     }
     Ok(rows)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::check;
+    use oxrdf::{NamedNode, Triple};
+
+    #[tokio::test]
+    async fn an_unproved_rdfs_target_remains_unsupported_instead_of_false() {
+        let target = Triple::new(
+            NamedNode::new("urn:missing:subject").unwrap(),
+            NamedNode::new("urn:missing:predicate").unwrap(),
+            NamedNode::new("urn:missing:object").unwrap(),
+        );
+        assert_eq!(check(Vec::new(), vec![target]).await.unwrap(), None);
+    }
+}
