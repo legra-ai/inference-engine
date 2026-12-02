@@ -58,7 +58,12 @@ impl Parser {
             }
         })
     }
-    async fn triple(&mut self, triple: Triple, scope: u8, depth: u32) -> io::Result<[u64; 3]> {
+    pub(super) async fn triple(
+        &mut self,
+        triple: Triple,
+        scope: u8,
+        depth: u32,
+    ) -> io::Result<[u64; 3]> {
         Ok([
             self.term(triple.subject.into(), scope, depth).await?,
             self.term(triple.predicate.into(), scope, depth).await?,
