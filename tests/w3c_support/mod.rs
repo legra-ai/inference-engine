@@ -1,4 +1,5 @@
 mod graph;
+mod rdfs;
 use graph::Terms;
 use inference_engine::entailment::{EntailmentLimits, SimpleEntailment};
 use oxrdf::{NamedNode, NamedOrBlankNode, Term, Triple};
@@ -114,8 +115,18 @@ fn filename(term: &Term) -> &str {
 pub struct SuiteReport {
     pub passed: usize,
     pub unsupported_datatypes: Vec<String>,
+    pub unsupported_decisions: Vec<String>,
 }
 pub async fn run_simple() -> SuiteReport {
+    run_regime("simple").await
+}
+pub async fn run_rdfs() -> SuiteReport {
+    run_regime("RDFS").await
+}
+pub async fn run_rdf() -> SuiteReport {
+    run_regime("RDF").await
+}
+async fn run_regime(requested: &str) -> SuiteReport {
     let fixtures = Fixtures::open().await;
     let manifest = fixtures.parse("manifest.ttl").await;
     let manifest_type = named(&format!("{MF}Manifest"));
@@ -131,6 +142,8 @@ pub async fn run_simple() -> SuiteReport {
     let mut passed = 0;
     // bounded: the pinned manifest's entry list is capped at 128 before iteration.
     let mut unsupported_datatypes = Vec::new();
+    // bounded: one undecided name per entry in the at-most-128-entry pinned manifest.
+    let mut unsupported_decisions = Vec::new();
     let mut total = 0;
     while list != nil {
         assert!(total < 128, "bounded manifest entry list exhausted");
@@ -141,13 +154,15 @@ pub async fn run_simple() -> SuiteReport {
                 .expect("manifest entry");
         list = object(&manifest, &subject, &format!("{RDF}rest")).clone();
         match literal(object(&manifest, &entry, &format!("{MF}entailmentRegime"))) {
-            "simple" => {}
-            "RDF" | "RDFS" => continue,
+            regime if regime == requested => {}
+            "simple" | "RDF" | "RDFS" => continue,
             other => panic!("unclassified entailment regime: {other}"),
         }
         let name = literal(object(&manifest, &entry, &format!("{MF}name")));
-        if *object(&manifest, &entry, &format!("{MF}recognizedDatatypes")) != nil {
-            eprintln!("UNSUPPORTED W3C simple: {name} requests additional datatype recognition");
+        if *object(&manifest, &entry, &format!("{MF}recognizedDatatypes")) != nil
+            || *object(&manifest, &entry, &format!("{MF}unrecognizedDatatypes")) != nil
+        {
+            eprintln!("UNSUPPORTED W3C {requested}: {name} requests a different datatype map");
             unsupported_datatypes.push(name.to_owned());
             continue;
         }
@@ -164,6 +179,22 @@ pub async fn run_simple() -> SuiteReport {
         let target = fixtures
             .parse(filename(object(&manifest, &entry, &format!("{MF}result"))))
             .await;
+        if requested == "RDFS" {
+            match rdfs::check(input, target).await {
+                Ok(Some(observed)) => {
+                    assert_eq!(observed, expected, "W3C {requested}: {name}");
+                    eprintln!("PASS W3C {requested}: {name}");
+                    passed += 1;
+                }
+                Ok(None) => {
+                    eprintln!("UNSUPPORTED W3C {requested}: {name} has no complete decision");
+                    unsupported_decisions.push(name.to_owned());
+                }
+                Err(error) => panic!("W3C {requested}: {name}: {error}"),
+            }
+            continue;
+        }
+        assert_eq!(requested, "simple", "unimplemented default-map regime");
         let mut terms = Terms::default();
         let source = terms.graph(input, 0);
         let target = terms.graph(target, 1);
@@ -184,5 +215,6 @@ pub async fn run_simple() -> SuiteReport {
     SuiteReport {
         passed,
         unsupported_datatypes,
+        unsupported_decisions,
     }
 }

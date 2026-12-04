@@ -19,11 +19,14 @@ cover working parts of the engine and expose the boundaries of those parts.
 | Test set | Current result | What it establishes |
 | --- | --- | --- |
 | Pinned W3C RDF 1.2 simple-entailment cases | 18 pass; 1 unsupported | The tested simple-matching behavior. The case requiring `xsd:integer` value comparison is reported as unsupported. |
+| Pinned W3C RDF 1.2 RDFS/default-map cases | 2 pass | Source triple-term proposition membership and the range of `rdf:reifies`, using the existing context/core executor and consistent matcher. |
+| Pinned W3C RDF cases requesting extra datatypes | 8 unsupported | The requested `xsd:integer` and `rdf:JSON` maps are outside the implemented map; no entailment verdict is reported. |
 | Authored RDF 1.2 regressions, revision 4 | All 24 pass: 16 positive and 8 negative decisions | The covered source/context, triple-term, blank-node and countermodel behavior. These are project-authored cases, separate from official W3C conformance. |
 | Persisted Oxigraph/RocksDB fixtures | 9 pass | Selected-graph isolation, durable reopen, and changes after inserting or deleting relevant source facts in the test adapter. |
 
-The W3C simple-entailment harness does not count stronger RDF/RDFS regimes or
-inherited RDF 1.1 semantic tests as passing. The authored results currently have
+The W3C harness dispatches by each manifest entry's regime and datatype-map
+request. The two RDFS cases are counted separately from simple entailment;
+inherited RDF 1.1 semantic tests are not counted as passing. The authored results currently have
 zero unsupported cases, failures or execution errors. This does not make the
 engine complete for arbitrary RDF/RDFS graphs.
 
@@ -45,6 +48,28 @@ The tests keep these outcomes distinct:
 Not finding a proof before a work limit is reached is never counted as a negative
 proof. A negative answer needs its own justification; the supported countermodel
 conditions are described in [Checked entailment decisions](rdfs-ground.md).
+
+## How the W3C cases run
+
+The vendored draft suite is pinned to W3C `rdf-tests` revision
+`7b5afb91857a9c282c03d2e45d3f76485797c901`. Every parsed file is checked against
+its recorded SHA-256. The original manifests, `NotClassified` approval labels and
+licenses are retained. These results do not imply W3C endorsement or completion
+of all RDF 1.2 and inherited RDF 1.1 conformance requirements.
+
+Simple cases use the simple matcher. The default-map RDFS partition runs source
+and target-context preparation, the existing structural core, and consistent
+whole-target matching. A target blank can bind an entire source triple term
+while retaining the same binding in its proposition-membership assertion.
+The `rdf:reifies` case uses the standard range axiom and the existing range rule.
+Quoted contents are not promoted to assertions.
+
+Expected answers grade the resulting proof; names and expected answers do not
+select execution phases. This positive-proof path returns unsupported when it
+cannot establish a target, rather than interpreting a missing proof as false.
+Execution failures remain errors. Additional recognized or unrecognized datatype
+requests are reported as unsupported before semantic execution.
+The two default-map RDFS entries are `triple-terms-propositions` and `reifies-range`.
 
 ## How the authored cases run
 
