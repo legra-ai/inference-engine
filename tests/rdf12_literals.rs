@@ -138,6 +138,23 @@ async fn mandatory_language_datatypes_and_unknown_datatypes_preserve_lexical_byt
 }
 
 #[tokio::test]
+async fn shared_json_helpers_do_not_expand_the_default_datatype_map() {
+    for datatype in [
+        "http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON",
+        "http://www.w3.org/2001/XMLSchema#integer",
+    ] {
+        let literal =
+            Literal::typed("", iri_rfc3987::Iri::parse(datatype).unwrap().into()).unwrap();
+        let mut reader = Reader::new(literal, b"not JSON or an integer\0");
+        let original = reader.metadata.clone();
+        let report = validator(100).validate(&mut reader).await.unwrap();
+        assert_eq!(report.datatype, None);
+        assert_eq!(report.bytes, reader.tail.len() as u64);
+        assert_eq!(reader.metadata, original);
+    }
+}
+
+#[tokio::test]
 async fn invalid_standard_metadata_fails_before_opening_the_payload() {
     let mut reader = Reader::new(Literal::string(""), b"valid");
     reader.metadata = serde_json::from_str(

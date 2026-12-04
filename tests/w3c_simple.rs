@@ -13,4 +13,24 @@ async fn w3c_rdf12_simple_entailment() {
         ["opaque-literal"],
         "additional datatype recognition must be explicit"
     );
+    assert!(report.unsupported_decisions.is_empty());
+}
+
+#[tokio::test]
+async fn w3c_rdf12_default_map_rdfs_entailment() {
+    let report = w3c_support::run_rdfs().await;
+    assert_eq!(
+        report.passed, 2,
+        "execute the manifest's default-map RDFS partition"
+    );
+    assert!(report.unsupported_datatypes.is_empty());
+    assert!(report.unsupported_decisions.is_empty());
+}
+
+#[tokio::test]
+async fn w3c_rdf12_extra_datatype_maps_are_explicitly_unsupported() {
+    let report = w3c_support::run_rdf().await;
+    assert_eq!(report.passed, 0);
+    assert_eq!(report.unsupported_datatypes.len(), 8);
+    assert!(report.unsupported_decisions.is_empty());
 }

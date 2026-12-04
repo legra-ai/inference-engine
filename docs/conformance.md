@@ -19,11 +19,14 @@ cover working parts of the engine and expose the boundaries of those parts.
 | Test set | Current result | What it establishes |
 | --- | --- | --- |
 | Pinned W3C RDF 1.2 simple-entailment cases | 18 pass; 1 unsupported | The tested simple-matching behavior. The case requiring `xsd:integer` value comparison is reported as unsupported. |
+| Pinned W3C RDF 1.2 RDFS/default-map cases | 2 pass | Source triple-term proposition membership and the range of `rdf:reifies`, using the existing context/core executor and consistent matcher. |
+| Pinned W3C RDF cases requesting extra datatypes | 8 unsupported | The requested `xsd:integer` and `rdf:JSON` maps are outside the implemented map; no entailment verdict is reported. |
 | Authored RDF 1.2 regressions, revision 4 | All 24 pass: 16 positive and 8 negative decisions | The covered source/context, triple-term, blank-node and countermodel behavior. These are project-authored cases, separate from official W3C conformance. |
 | Persisted Oxigraph/RocksDB fixtures | 9 pass | Selected-graph isolation, durable reopen, and changes after inserting or deleting relevant source facts in the test adapter. |
 
-The W3C simple-entailment harness does not count stronger RDF/RDFS regimes or
-inherited RDF 1.1 semantic tests as passing. The authored results currently have
+The W3C harness dispatches by each manifest entry's regime and datatype-map
+request. The two RDFS cases are counted separately from simple entailment;
+inherited RDF 1.1 semantic tests are not counted as passing. The authored results currently have
 zero unsupported cases, failures or execution errors. This does not make the
 engine complete for arbitrary RDF/RDFS graphs.
 
@@ -46,6 +49,28 @@ Not finding a proof before a work limit is reached is never counted as a negativ
 proof. A negative answer needs its own justification; the supported countermodel
 conditions are described in [Checked entailment decisions](rdfs-ground.md).
 
+## How the W3C cases run
+
+The vendored draft suite is pinned to W3C `rdf-tests` revision
+`7b5afb91857a9c282c03d2e45d3f76485797c901`. Every parsed file is checked against
+its recorded SHA-256. The original manifests, `NotClassified` approval labels and
+licenses are retained. These results do not imply W3C endorsement or completion
+of all RDF 1.2 and inherited RDF 1.1 conformance requirements.
+
+Simple cases use the simple matcher. The default-map RDFS partition runs source
+and target-context preparation, the existing structural core, and consistent
+whole-target matching. A target blank can bind an entire source triple term
+while retaining the same binding in its proposition-membership assertion.
+The `rdf:reifies` case uses the standard range axiom and the existing range rule.
+Quoted contents are not promoted to assertions.
+
+Expected answers grade the resulting proof; names and expected answers do not
+select execution phases. This positive-proof path returns unsupported when it
+cannot establish a target, rather than interpreting a missing proof as false.
+Execution failures remain errors. Additional recognized or unrecognized datatype
+requests are reported as unsupported before semantic execution.
+The two default-map RDFS entries are `triple-terms-propositions` and `reifies-range`.
+
 ## How the authored cases run
 
 The harness uses the 24 cases published with `rdf-reasoning` 2.17.7, fixture
@@ -63,6 +88,26 @@ it is not a general stopping rule for negative answers.
 Expected answers grade the observed results. They do not choose the reasoning
 procedure or determine the returned answer. Unsupported cases, failures and
 execution errors remain separate in the report.
+
+## Compiled rule-program contracts
+
+`compile_profile` returns a portable shared Datalog program, separate from the
+engine's selected executable profiles. Consumer regressions check the program
+against `rdf-reasoning` 2.17.12 and `datalog-structural-model` 3.2.9. They cover
+recursive clock expressions, equality-sensitive termination analysis, and all ten
+aggregate function/multiplicity combinations through JSON and Postcard.
+
+Aggregate names are explicit: use `CountAll` or `CountDistinct`, for example;
+unqualified JSON names such as `Count` are rejected. Termination certificates
+and violations must identify law version 3 and the producing equality mode.
+Old unlabelled evidence must be recomputed, not relabelled as current evidence.
+These checked data models do not add arbitrary Datalog execution to this engine.
+
+The shared dependency also provides JSON helpers. The engine's default RDF
+recognition map still contains only its three mandatory datatypes; encountered
+JSON and integer literals remain opaque and preserve their original metadata and
+lexical bytes. Using the helpers for additional recognition needs a separate
+implemented semantic contract and conformance evidence.
 
 ## Testing a database adapter
 

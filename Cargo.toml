@@ -36,8 +36,8 @@ postcard = { version = "1", features = ["alloc"], optional = true }
 tempfile = { version = "3", optional = true }
 tokio = { version = "1.54.1", features = ["rt"], optional = true }
 url = { version = "2.5", optional = true }
-datalog-structural-model = "=3.2.2"
-rdf-reasoning = "=2.17.5"
+datalog-structural-model = "=3.2.9"
+rdf-reasoning = "=2.17.12"
 rdf-structural-model = "=0.7.6"
 serde = { version = "1", features = ["derive"] }
 shacl-structural-model = "=6.5.5"
