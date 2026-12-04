@@ -2,8 +2,8 @@
 //! These tests do not declare arbitrary Datalog execution support.
 use datalog_structural_model::{
     AggregateBody, Aggregator, ArgumentPosition, Atom, BindExpr, ConstantSymbol,
-    DatalogCapabilities, DatalogProfile, EqualityMode, Literal, PredicateSymbol, Program, Rule,
-    Term, VariableSymbol, WeakAcyclicity,
+    DatalogCapabilities, DatalogProfile, EqualityMode, Literal, PredicateSymbol, ProfileCheckError,
+    Program, Rule, Term, VariableSymbol, WeakAcyclicity,
 };
 use inference_engine::compile_profile;
 use serde::{Deserialize, Serialize};
@@ -73,11 +73,10 @@ fn same_as_cannot_use_rigid_tags_to_hide_recursive_value_invention() {
     program
         .validate_for(&profile(EqualityMode::Default))
         .unwrap();
-    assert!(
-        program
-            .validate_for(&profile(EqualityMode::SameAs))
-            .is_err()
-    );
+    assert!(matches!(
+        program.validate_for(&profile(EqualityMode::SameAs)),
+        Err(ProfileCheckError::TerminationUncertified(_))
+    ));
 }
 
 #[derive(Deserialize)]
@@ -193,4 +192,10 @@ fn the_unextended_rdfs_catalogue_remains_valid_and_finite() {
     assert_eq!(program.rules.len(), 14);
     program.validate().unwrap();
     program.check_weak_acyclicity().unwrap();
+    program
+        .validate_for(&DatalogProfile::new(
+            DatalogCapabilities::all_model_features(),
+            EqualityMode::SameAs,
+        ))
+        .unwrap();
 }
