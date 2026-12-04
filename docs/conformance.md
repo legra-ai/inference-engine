@@ -64,6 +64,26 @@ Expected answers grade the observed results. They do not choose the reasoning
 procedure or determine the returned answer. Unsupported cases, failures and
 execution errors remain separate in the report.
 
+## Compiled rule-program contracts
+
+`compile_profile` returns a portable shared Datalog program, separate from the
+engine's selected executable profiles. Consumer regressions check the program
+against `rdf-reasoning` 2.17.12 and `datalog-structural-model` 3.2.9. They cover
+recursive clock expressions, equality-sensitive termination analysis, and all ten
+aggregate function/multiplicity combinations through JSON and Postcard.
+
+Aggregate names are explicit: use `CountAll` or `CountDistinct`, for example;
+unqualified JSON names such as `Count` are rejected. Termination certificates
+and violations must identify law version 3 and the producing equality mode.
+Old unlabelled evidence must be recomputed, not relabelled as current evidence.
+These checked data models do not add arbitrary Datalog execution to this engine.
+
+The shared dependency also provides JSON helpers. The engine's default RDF
+recognition map still contains only its three mandatory datatypes; encountered
+JSON and integer literals remain opaque and preserve their original metadata and
+lexical bytes. Using the helpers for additional recognition needs a separate
+implemented semantic contract and conformance evidence.
+
 ## Testing a database adapter
 
 The persisted fixtures use real Oxigraph/RocksDB storage. Five exercise the
