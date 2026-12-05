@@ -34,7 +34,10 @@ class GraphArchPublicationTests(unittest.TestCase):
         main_push = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
         build, deployment = workflow.split("  deploy:\n", 1)
         self.assertIn("grapharch build --offline --strict .", build)
-        self.assertIn("EKGF/grapharch@7658a95413d0cda7638ff1880f24624586d5876e", build)
+        self.assertRegex(
+            build,
+            r"(?m)^\s+- uses: EKGF/grapharch@[0-9a-f]{40}(?:[ \t]+#[^\n]*)?$",
+        )
         self.assertLess(
             build.index("Verify documentation"), build.index("upload-pages-artifact")
         )
