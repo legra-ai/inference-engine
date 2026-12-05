@@ -4,6 +4,16 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 class WorkflowTests(unittest.TestCase):
+    def test_dependabot_uses_only_the_completed_ci_merger(self):
+        workflows = ROOT / '.github/workflows'
+        self.assertFalse(
+            (workflows / 'dependabot-auto-merge.yml').exists(),
+            'Dependabot must have exactly one tested-head merger',
+        )
+        merger = (workflows / 'dependabot-merge.yml').read_text()
+        self.assertIn('workflow_run:', merger)
+        self.assertIn('merge-tested-dependabot@', merger)
+
     def test_native_build_tool_uses_the_source_archive_backend_pin(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text()
         self.assertIn('maturin-version: ${{ steps.backend.outputs.version }}', workflow)
