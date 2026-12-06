@@ -3,12 +3,16 @@ mod w3c_support;
 
 #[tokio::test]
 async fn inherited_semantic_suite_is_packaged_for_execution() {
-    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/rdf11-semantics/manifest.ttl");
-    assert!(
-        tokio::fs::try_exists(path).await.unwrap(),
-        "the inherited W3C semantic suite must be available to the runner and package"
+    let report = w3c_support::run_inherited().await;
+    eprintln!(
+        "INHERITED_REPORT={}",
+        serde_json::to_string(&report).unwrap()
     );
+    assert_eq!(report.total(), 48);
+    assert_eq!(report.failed(), 0);
+    assert_eq!(report.errors(), 0);
+    assert!(report.passed() > 0);
+    assert_eq!(report.passed() + report.unsupported(), 48);
 }
 
 #[tokio::test]
