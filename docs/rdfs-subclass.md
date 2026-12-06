@@ -362,9 +362,16 @@ signatures live in `src/reasoning/mod.rs`; the public regression fixture
   plus staged inference at that moment. Its cursors must survive later writes
   to the separate store. New insertions join only in subsequent rounds.
 - `scan` opens a bounded fallible cursor with indexed probes. Two cursors can
-  be active per rule join. `next` returns one tuple, `None` only at successful
+  be active per structural rule join; proposition construction uses three.
+  Both phases and datatype-conflict checks use one iterative join evaluator,
+  retaining one cursor and binding frame per compiled premise. `next` returns
+  one tuple, `None` only at successful
   EOF, and a typed backend error on read/cancellation failure. Dropping a cursor
   releases/cancels the read. Backend futures and the executor future are `Send`.
+- Each returned row must satisfy every bound position in its probe. A violation
+  aborts with `InvalidProbe`; it cannot be silently discarded as a non-match.
+  Repeated unbound variables within a pattern are different: the evaluator checks
+  their consistency and charges rejected candidates against the work budget.
 - `contains` probes the **current** asserted-plus-staged union, including facts
   inserted since the round snapshot. `insert_inferred` deduplicates atomically,
   gives assertions precedence, and returns true only for a novel inferred fact.
@@ -410,3 +417,9 @@ KG export so restored source-free rendering does not rerun inference.
 
 Python and Node distribution packages currently expose profile inspection;
 this storage-adapter execution API is Rust-only.
+
+The shared join implementation is a kernel foundation, not an additional
+executable profile or an arbitrary-program API. Rule compilation still admits
+the documented shared definitions and term forms. A lazy four-premise test checks
+on-demand reads and cursor retention independently of logical source cardinality;
+it is not a persisted large-dataset benchmark or a whole-process memory claim.
