@@ -8,7 +8,8 @@ mod syntax;
 use inference_engine::{
     entailment::{
         EntailmentLimits, Rdfs12FragmentEntailment, Rdfs12FragmentLimits, Rdfs12FragmentOutcome,
-        Rdfs12SchemaEntailment, Rdfs12SchemaOutcome, SimpleEntailment,
+        Rdfs12SchemaConsistencyOutcome, Rdfs12SchemaEntailment, Rdfs12SchemaOutcome,
+        SimpleEntailment,
     },
     reasoning::{
         Rdfs12Context, Rdfs12ContextOutcome, Rdfs12Source, Rdfs12SourceOutcome, ReasoningStore,
@@ -46,6 +47,23 @@ async fn run(input: Vec<Triple>, target: Target, search: Search) -> Result<Decis
     parser.fixture.store.inner.asserted.extend(source);
     let mut diagnostics = source_support::Diagnostics::default();
     let Target::Graph(target) = target else {
+        let source = parser
+            .fixture
+            .store
+            .snapshot()
+            .await
+            .map_err(|e| format!("source snapshot: {e}"))?;
+        let config = source_support::context_config();
+        let fragment =
+            Rdfs12FragmentLimits::new(config.source.traversal, limits(), config.source.iri_bytes);
+        match Rdfs12SchemaEntailment::new(fragment, config.source.structural)
+            .check_consistency(&source, &parser.fixture.access)
+            .await
+            .map_err(|e| format!("source consistency model: {e}"))?
+        {
+            Rdfs12SchemaConsistencyOutcome::Consistent(_) => return Ok(Decision::Proved(false)),
+            Rdfs12SchemaConsistencyOutcome::Unsupported { .. } => {}
+        }
         return match Rdfs12Source::new(source_support::config())
             .run(
                 &mut parser.fixture.store,
@@ -188,9 +206,36 @@ mod tests {
 
     #[tokio::test]
     async fn zero_supported_diagnostics_do_not_prove_source_consistency() {
+        let datatype = Triple::new(
+            NamedNode::new("urn:source:subject").unwrap(),
+            NamedNode::new("http://www.w3.org/1999/02/22-rdf-syntax-ns#type").unwrap(),
+            NamedNode::new("http://www.w3.org/2001/XMLSchema#string").unwrap(),
+        );
         assert!(matches!(
-            decide(Vec::new(), Target::Inconsistency).await.unwrap(),
+            decide(vec![datatype], Target::Inconsistency).await.unwrap(),
             Decision::Unsupported
+        ));
+    }
+
+    #[tokio::test]
+    async fn an_ordinary_class_can_also_be_a_property_without_inconsistency() {
+        let property = NamedNode::new("urn:source:property").unwrap();
+        let class = NamedNode::new("urn:source:class").unwrap();
+        let rows = vec![
+            Triple::new(
+                property.clone(),
+                NamedNode::new("http://www.w3.org/1999/02/22-rdf-syntax-ns#type").unwrap(),
+                NamedNode::new("http://www.w3.org/1999/02/22-rdf-syntax-ns#Property").unwrap(),
+            ),
+            Triple::new(
+                class,
+                NamedNode::new("http://www.w3.org/2000/01/rdf-schema#subClassOf").unwrap(),
+                property,
+            ),
+        ];
+        assert!(matches!(
+            decide(rows, Target::Inconsistency).await.unwrap(),
+            Decision::Proved(false)
         ));
     }
 }

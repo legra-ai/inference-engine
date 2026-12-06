@@ -12,7 +12,10 @@ use crate::reasoning::{LiteralRole, TripleSource};
 use admission::Admission;
 use evidence::is_reserved_iri;
 pub use schema::Rdfs12SchemaEntailment;
-pub use schema_types::{Rdfs12SchemaOutcome, Rdfs12SchemaReport};
+pub use schema_types::{
+    Rdfs12SchemaConsistencyOutcome, Rdfs12SchemaConsistencyReport, Rdfs12SchemaOutcome,
+    Rdfs12SchemaReport,
+};
 pub use types::{
     Rdfs12FragmentError, Rdfs12FragmentLimits, Rdfs12FragmentOutcome, Rdfs12FragmentRefutation,
     Rdfs12FragmentReport, Rdfs12FragmentRestriction,
