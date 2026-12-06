@@ -1,4 +1,10 @@
+#[cfg(test)]
+mod join_test_support;
+#[cfg(test)]
+mod join_tests;
 mod occurrence;
+#[cfg(test)]
+mod streaming_join_tests;
 use super::{ReasoningError, ReasoningStore};
 use datalog_structural_model::{Atom, Literal, Term, VariableSymbol};
 pub(super) use occurrence::OccurrenceClause;
