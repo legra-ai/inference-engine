@@ -21,7 +21,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: EKGF/grapharch@4963a381697b4a27afe0eda0b93b70f9139cbc03 # v0.2.49
+      - uses: EKGF/grapharch/.github/actions/grapharch@latest
         with:
           mode: install
           uml-renderer: "false"

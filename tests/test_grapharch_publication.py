@@ -36,7 +36,7 @@ class GraphArchPublicationTests(unittest.TestCase):
         self.assertIn("grapharch build --offline --strict .", build)
         self.assertRegex(
             build,
-            r"(?m)^\s+- uses: EKGF/grapharch@[0-9a-f]{40}(?:[ \t]+#[^\n]*)?$",
+            r"(?m)^\s+- uses: EKGF/grapharch/\.github/actions/grapharch@latest(?:[ \t]+#[^\n]*)?$",
         )
         self.assertLess(
             build.index("Verify documentation"), build.index("upload-pages-artifact")
