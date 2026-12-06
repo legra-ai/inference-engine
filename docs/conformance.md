@@ -21,12 +21,14 @@ cover working parts of the engine and expose the boundaries of those parts.
 | Pinned W3C RDF 1.2 simple-entailment cases | 18 pass; 1 unsupported | The tested simple-matching behavior. The case requiring `xsd:integer` value comparison is reported as unsupported. |
 | Pinned W3C RDF 1.2 RDFS/default-map cases | 2 pass | Source triple-term proposition membership and the range of `rdf:reifies`, using the existing context/core executor and consistent matcher. |
 | Pinned W3C RDF cases requesting extra datatypes | 8 unsupported | The requested `xsd:integer` and `rdf:JSON` maps are outside the implemented map; no entailment verdict is reported. |
+| Inherited W3C main semantic manifest, measured under RDF 1.2/default map | 15 pass; 33 unsupported | All 48 active entries have recorded outcomes. The [per-case matrix](rdfs-inherited.md) separates datatype, regime, negative-decision and consistency gaps. |
 | Authored RDF 1.2 regressions, revision 4 | All 24 pass: 16 positive and 8 negative decisions | The covered source/context, triple-term, blank-node and countermodel behavior. These are project-authored cases, separate from official W3C conformance. |
 | Persisted Oxigraph/RocksDB fixtures | 9 pass | Selected-graph isolation, durable reopen, and changes after inserting or deleting relevant source facts in the test adapter. |
 
 The W3C harness dispatches by each manifest entry's regime and datatype-map
 request. The two RDFS cases are counted separately from simple entailment;
-inherited RDF 1.1 semantic tests are not counted as passing. The authored results currently have
+inherited results are reported separately as compatibility evidence under the selected
+RDF 1.2 procedures. They do not claim complete RDF 1.1 coverage. The authored results currently have
 zero unsupported cases, failures or execution errors. This does not make the
 engine complete for arbitrary RDF/RDFS graphs.
 

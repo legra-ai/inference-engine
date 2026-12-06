@@ -15,6 +15,7 @@ GUIDES = {
     "cli/": "cli",
     "alpha-scope/": "alpha-scope",
     "conformance/": "conformance",
+    "rdfs-inherited/": "rdfs-inherited",
     "rdfs-subclass/": "rdfs-subclass",
     "rdfs-source/": "rdfs-source",
     "rdfs-context/": "rdfs-context",
