@@ -106,10 +106,10 @@ pub(super) enum Body<T> {
     Two([Pattern<T>; 2]),
 }
 impl<T> Body<T> {
-    pub fn first(&self) -> &Pattern<T> {
+    pub fn patterns(&self) -> &[Pattern<T>] {
         match self {
-            Self::One(first) => first,
-            Self::Two([first, _]) => first,
+            Self::One(first) => std::slice::from_ref(first),
+            Self::Two(patterns) => patterns,
         }
     }
 }

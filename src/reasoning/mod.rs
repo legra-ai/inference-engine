@@ -6,6 +6,7 @@
 mod conflict;
 mod context;
 mod engine;
+mod joins;
 mod literal;
 mod literal_typing;
 mod occurrence;

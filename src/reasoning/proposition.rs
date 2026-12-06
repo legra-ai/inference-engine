@@ -1,6 +1,7 @@
 use super::{
     Evidence, Inference, Limit, Rdf12TripleTermStore, ReasoningError, ReasoningStore, TripleCursor,
     TripleSource,
+    joins::JoinCursor,
     plan::{Bindings, PropositionClause},
 };
 use rdf_reasoning::Rdf12PropositionRuleId;
@@ -64,41 +65,19 @@ impl Rdf12PropositionConstructor {
         let clause = PropositionClause::compile(Rdf12PropositionRuleId::Grdfs14, store).await?;
         let source = store.snapshot().await.map_err(ReasoningError::Storage)?;
         let mut report = PropositionReport::default();
-        let empty = std::array::from_fn(|_| None);
-        let mut first = source
-            .scan(clause.body[0].probe(&empty))
-            .await
-            .map_err(ReasoningError::Storage)?;
-        while let Some(a) = self.next(&mut first, store, &mut report).await? {
-            let Some(bindings) = clause.body[0].bind(&a, empty.clone()) else {
-                continue;
-            };
-            let mut second = source
-                .scan(clause.body[1].probe(&bindings))
-                .await
-                .map_err(ReasoningError::Storage)?;
-            while let Some(b) = self.next(&mut second, store, &mut report).await? {
-                let Some(bindings) = clause.body[1].bind(&b, bindings.clone()) else {
-                    continue;
-                };
-                let mut third = source
-                    .scan(clause.body[2].probe(&bindings))
-                    .await
-                    .map_err(ReasoningError::Storage)?;
-                while let Some(c) = self.next(&mut third, store, &mut report).await? {
-                    let Some(bindings) = clause.body[2].bind(&c, bindings.clone()) else {
-                        continue;
-                    };
-                    self.emit(
-                        &clause,
-                        &bindings,
-                        [a.clone(), b.clone(), c],
-                        store,
-                        &mut report,
-                    )
-                    .await?;
-                }
-            }
+        let mut rows = JoinCursor::new(&source, &clause.body);
+        while rows
+            .next(store, &mut report.matches, self.limits.matches)
+            .await?
+        {
+            self.emit(
+                &clause,
+                rows.bindings(),
+                rows.premises(),
+                store,
+                &mut report,
+            )
+            .await?;
         }
         Self::cancel(store)?;
         Ok(report)
