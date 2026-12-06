@@ -24,6 +24,7 @@ GUIDES = {
     "rdfs-schema/": "rdfs-schema",
     "shacl12/": "shacl12",
     "publication/": "publication",
+    "architecture/": "architecture",
 }
 
 

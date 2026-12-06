@@ -41,6 +41,7 @@ their limits and the work still needed for complete standards support.
 - [RDFS decisions with schema](docs/rdfs-schema.md)
 - [SHACL 1.2 controller](docs/shacl12.md)
 - [Alpha publication](docs/publication.md)
+- [Kernel architecture and graph scope](docs/adr/0001-datalog-kernel-storage-and-graph-scope.md)
 
 ## Contributing
 
