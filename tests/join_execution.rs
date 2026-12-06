@@ -2,10 +2,21 @@
 #[allow(dead_code)]
 mod support;
 use inference_engine::reasoning::{
-    ExecutionProfile, Inference, PropositionLimits, Rdf12PropositionConstructor,
+    DatatypeConflict, DatatypeConflictLimits, DatatypeConflictSink, ExecutionProfile, Inference,
+    LiteralRole, PropositionLimits, Rdf12DatatypeConflictChecker, Rdf12PropositionConstructor,
     Rdf12TripleTermStore, Reasoner, ReasoningError, ReasoningStore, TripleCursor, TripleSource,
 };
 use std::{io, num::NonZeroU64};
+
+struct Diagnostics(usize);
+impl DatatypeConflictSink for Diagnostics {
+    type Term = u64;
+    type Error = io::Error;
+    async fn record(&mut self, _: DatatypeConflict<u64>) -> io::Result<()> {
+        self.0 += 1;
+        Ok(())
+    }
+}
 
 struct BadStore(support::Store);
 struct BadSnapshot(support::Snapshot);
@@ -99,4 +110,32 @@ async fn proposition_rules_fail_instead_of_treating_bad_typing_probes_as_absent(
         "bad probes must abort: {result:?}"
     );
     assert!(store.0.constructed.is_empty());
+}
+
+#[tokio::test]
+async fn conflict_rules_cannot_silently_hide_a_broken_bound_probe() {
+    let mut inner = support::Store::new([]);
+    let string = inner.iri("http://www.w3.org/2001/XMLSchema#string");
+    let lang = inner.iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#langString");
+    inner.asserted.extend([[10, 1, string], [10, 1, lang]]);
+    let mut store = BadStore(inner);
+    let mut diagnostics = Diagnostics(0);
+    let result = Rdf12DatatypeConflictChecker::new(DatatypeConflictLimits::new(
+        NonZeroU64::new(10).unwrap(),
+        NonZeroU64::new(100).unwrap(),
+    ))
+    .run(&mut store, LiteralRole::Source, &mut diagnostics)
+    .await;
+    assert!(
+        matches!(
+            result,
+            Err(
+                inference_engine::reasoning::DatatypeConflictError::Execution(
+                    ReasoningError::InvalidProbe
+                )
+            )
+        ),
+        "bad probes must abort: {result:?}"
+    );
+    assert_eq!(diagnostics.0, 0);
 }

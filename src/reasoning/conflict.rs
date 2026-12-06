@@ -1,7 +1,4 @@
-use super::{
-    Limit, LiteralRole, ReasoningError, ReasoningStore, TripleCursor, TripleSource,
-    plan::ConflictClause,
-};
+use super::{LiteralRole, ReasoningError, ReasoningStore, joins::JoinCursor, plan::ConflictClause};
 use rdf_reasoning::Rdf12DatatypeConflictId;
 use serde::{Deserialize, Serialize};
 use std::{error::Error, fmt, future::Future, num::NonZeroU64};
@@ -140,61 +137,30 @@ impl Rdf12DatatypeConflictChecker {
         let mut report = DatatypeConflictReport::default();
         for id in Rdf12DatatypeConflictId::ALL {
             let clause = ConflictClause::compile(*id, store).await?;
-            let empty = std::array::from_fn(|_| None);
-            let mut first = source
-                .scan(clause.body[0].probe(&empty))
+            let mut rows = JoinCursor::new(&source, &clause.body);
+            while rows
+                .next(store, &mut report.matches, self.limits.matches)
+                .await?
+            {
+                let [Some(member)] = clause.head.probe(rows.bindings()) else {
+                    return Err(ReasoningError::UnsupportedDatatypeConflict(clause.id).into());
+                };
+                Self::cancel(store)?;
+                if report.diagnostics == self.limits.diagnostics.get() {
+                    return Err(DatatypeConflictError::DiagnosticsLimitExceeded);
+                }
+                sink.record(DatatypeConflict {
+                    id: clause.id,
+                    member,
+                    premises: rows.premises(),
+                })
                 .await
                 .map_err(ReasoningError::Storage)?;
-            while let Some(a) = self.next(&mut first, store, &mut report).await? {
-                let Some(bindings) = clause.body[0].bind(&a, empty.clone()) else {
-                    continue;
-                };
-                let mut second = source
-                    .scan(clause.body[1].probe(&bindings))
-                    .await
-                    .map_err(ReasoningError::Storage)?;
-                while let Some(b) = self.next(&mut second, store, &mut report).await? {
-                    let Some(bindings) = clause.body[1].bind(&b, bindings.clone()) else {
-                        continue;
-                    };
-                    let [Some(member)] = clause.head.probe(&bindings) else {
-                        return Err(ReasoningError::UnsupportedDatatypeConflict(clause.id).into());
-                    };
-                    Self::cancel(store)?;
-                    if report.diagnostics == self.limits.diagnostics.get() {
-                        return Err(DatatypeConflictError::DiagnosticsLimitExceeded);
-                    }
-                    sink.record(DatatypeConflict {
-                        id: clause.id,
-                        member,
-                        premises: [a.clone(), b],
-                    })
-                    .await
-                    .map_err(ReasoningError::Storage)?;
-                    report.diagnostics += 1;
-                }
+                report.diagnostics += 1;
             }
         }
         Self::cancel(store)?;
         Ok(report)
-    }
-    async fn next<S: ReasoningStore, C: TripleCursor<Term = S::Term, Error = S::Error>>(
-        &self,
-        cursor: &mut C,
-        store: &mut S,
-        report: &mut DatatypeConflictReport,
-    ) -> Result<Option<[S::Term; 3]>, ReasoningError<S::Error>> {
-        Self::cancel(store)?;
-        let row = cursor.next().await.map_err(ReasoningError::Storage)?;
-        if row.is_some() {
-            if report.matches == self.limits.matches.get() {
-                return Err(ReasoningError::LimitExceeded(Limit::Matches));
-            }
-            report.matches += 1;
-            crate::cooperative::checkpoint(report.matches).await;
-            Self::cancel(store)?;
-        }
-        Ok(row)
     }
     fn cancel<S: ReasoningStore>(store: &S) -> Result<(), ReasoningError<S::Error>> {
         if store.is_cancelled() {
