@@ -158,7 +158,7 @@ async fn convert(
 
 #[cfg(test)]
 mod tests {
-    use super::check;
+    use super::{Decision, Target, check, decide};
     use oxrdf::{NamedNode, Triple};
 
     #[tokio::test]
@@ -169,5 +169,28 @@ mod tests {
             NamedNode::new("urn:missing:object").unwrap(),
         );
         assert_eq!(check(Vec::new(), vec![target]).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn checked_negative_fragments_remain_distinct_from_positive_search() {
+        let target = Triple::new(
+            NamedNode::new("urn:missing:subject").unwrap(),
+            NamedNode::new("urn:missing:predicate").unwrap(),
+            NamedNode::new("urn:missing:object").unwrap(),
+        );
+        assert!(matches!(
+            decide(Vec::new(), Target::Graph(vec![target]))
+                .await
+                .unwrap(),
+            Decision::Proved(false)
+        ));
+    }
+
+    #[tokio::test]
+    async fn zero_supported_diagnostics_do_not_prove_source_consistency() {
+        assert!(matches!(
+            decide(Vec::new(), Target::Inconsistency).await.unwrap(),
+            Decision::Unsupported
+        ));
     }
 }

@@ -3,10 +3,10 @@ use super::{MF, RDF, fixtures::Fixtures, graph::Terms, literal, named, object, r
 use inference_engine::entailment::{EntailmentLimits, SimpleEntailment};
 use oxrdf::{NamedOrBlankNode, Term, Triple};
 use rdf_reasoning::Rdf12Datatype;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::num::{NonZeroU32, NonZeroU64};
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 enum Regime {
     #[serde(rename = "simple")]
     Simple,
@@ -25,7 +25,7 @@ impl Regime {
         }
     }
 }
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 enum QueryKind {
     Graph,
@@ -61,7 +61,7 @@ impl Request {
                 .all(|iri| Rdf12Datatype::recognize_iri(iri).is_none())
     }
 }
-#[derive(Serialize)]
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 enum Reason {
     DatatypeMap,
@@ -70,8 +70,8 @@ enum Reason {
     CompleteConsistency,
     SourceConflictPolicy,
 }
-#[derive(Serialize)]
-#[serde(tag = "status", rename_all = "kebab-case")]
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "status", rename_all = "kebab-case", deny_unknown_fields)]
 enum Status {
     Pass { observed: bool },
     Fail { expected: bool, observed: bool },
@@ -93,7 +93,8 @@ impl Observation {
         }
     }
 }
-#[derive(Serialize)]
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 struct ResultRow {
     name: String,
     regime: Regime,
@@ -104,11 +105,22 @@ struct ResultRow {
     expected: bool,
     result: Status,
 }
-#[derive(Serialize)]
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Report {
     cases: Vec<ResultRow>,
 }
+
 impl Report {
+    pub fn rdf_positive_proofs(&self) -> usize {
+        self.cases
+            .iter()
+            .filter(|r| {
+                matches!(r.regime, Regime::Rdf)
+                    && matches!(r.result, Status::Pass { observed: true })
+            })
+            .count()
+    }
     pub fn total(&self) -> usize {
         self.cases.len()
     }
@@ -252,10 +264,7 @@ async fn execute(fixtures: &Fixtures, request: &Request) -> Observation {
     if !request.default_map() {
         return Observation::Unsupported(Reason::DatatypeMap);
     }
-    if matches!(request.regime, Regime::Rdf) {
-        return Observation::Unsupported(Reason::Regime);
-    }
-    if matches!(request.regime, Regime::Simple) && matches!(request.query, Query::Inconsistency) {
+    if !matches!(request.regime, Regime::Rdfs) && matches!(request.query, Query::Inconsistency) {
         return Observation::Unsupported(Reason::CompleteConsistency);
     }
     let input = fixtures.parse(&request.input).await;
@@ -263,7 +272,7 @@ async fn execute(fixtures: &Fixtures, request: &Request) -> Observation {
         Query::Graph(path) => rdfs::Target::Graph(fixtures.parse(path).await),
         Query::Inconsistency => rdfs::Target::Inconsistency,
     };
-    if matches!(request.regime, Regime::Simple) {
+    if matches!(request.regime, Regime::Simple | Regime::Rdf) {
         let rdfs::Target::Graph(target) = target else {
             unreachable!("guarded consistency query")
         };
@@ -280,7 +289,11 @@ async fn execute(fixtures: &Fixtures, request: &Request) -> Observation {
             .check(&source, &target, &terms)
             .await
         {
-            Ok(result) => Observation::Decided(result.entailed),
+            // A simple proof remains a proof in RDF; absence alone is inconclusive there.
+            Ok(result) if result.entailed || matches!(request.regime, Regime::Simple) => {
+                Observation::Decided(result.entailed)
+            }
+            Ok(_) => Observation::Unsupported(Reason::Regime),
             Err(error) => Observation::Error(error.to_string()),
         };
     }
@@ -295,5 +308,48 @@ async fn execute(fixtures: &Fixtures, request: &Request) -> Observation {
             Query::Graph(_) => Reason::CompleteDecision,
         }),
         Err(error) => Observation::Error(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Query, Regime, Request};
+    use rdf_reasoning::Rdf12Datatype;
+
+    fn request(recognized: Vec<String>, unrecognized: Vec<String>) -> Request {
+        Request {
+            regime: Regime::Rdfs,
+            recognized,
+            unrecognized,
+            input: String::new(),
+            query: Query::Inconsistency,
+        }
+    }
+    #[test]
+    fn mandatory_subsets_and_explicit_opaque_requests_fit_the_default_map() {
+        // bounded: the three fixed mandatory datatype IRIs, no graph data.
+        let recognized = Rdf12Datatype::ALL
+            .iter()
+            .map(|d| d.iri().to_owned())
+            .collect();
+        assert!(
+            request(
+                recognized,
+                vec!["http://www.w3.org/2001/XMLSchema#integer".to_owned()]
+            )
+            .default_map()
+        );
+        assert!(request(vec![Rdf12Datatype::String.iri().to_owned()], vec![]).default_map());
+    }
+    #[test]
+    fn extra_recognition_and_disabling_a_mandatory_datatype_are_unsupported() {
+        assert!(
+            !request(
+                vec!["http://www.w3.org/2001/XMLSchema#integer".to_owned()],
+                vec![]
+            )
+            .default_map()
+        );
+        assert!(!request(vec![], vec![Rdf12Datatype::String.iri().to_owned()]).default_map());
     }
 }
