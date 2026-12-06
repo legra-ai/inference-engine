@@ -51,6 +51,8 @@ The lower-level Rust APIs also support parts of RDF 1.2 reasoning:
   its negative-proof certificates and its limits.
 - Decide ordinary-schema questions after a checked structural closure, through
   [RDFS decisions with schema](rdfs-schema.md), using isolated spilled scratch.
+- Confirm consistency of a literal-free source within that ordinary-schema
+  grammar through a complete read-only admission check.
 
 These parts do not yet form a complete RDFS decision procedure. Their individual
 contracts matter when integrating a database adapter.

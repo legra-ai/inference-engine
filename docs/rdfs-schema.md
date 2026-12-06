@@ -10,6 +10,8 @@ grapharch:
 `entailment::Rdfs12SchemaEntailment` can prove that a relationship does not follow
 from a source containing subclass, subproperty, domain and range declarations.
 It completes the existing structural rule executor before checking the target.
+Its read-only `check_consistency` method can also confirm that a source within
+this grammar is consistent: there is an RDFS interpretation satisfying its facts.
 This expands the supported decision fragment; full RDFS 1.2 remains in development.
 
 For example, consider:
@@ -52,6 +54,45 @@ proof; an unsupported result is never a negative answer.
 The original `Rdfs12FragmentEntailment::check` stays read-only and keeps its
 stricter source grammar and selective-property/triple-term certificates. Those
 certificates are not used on this larger source grammar.
+
+## Checking source consistency
+
+A property can also be a class. For example, declaring `:foo` to be a property
+and `:bar` to be a subclass of `:foo` is consistent. RDFS does not require those
+roles to be separate.
+
+```rust
+use inference_engine::entailment::Rdfs12SchemaConsistencyOutcome;
+
+match checker.check_consistency(&source_snapshot, &access).await? {
+    Rdfs12SchemaConsistencyOutcome::Consistent(report) => {
+        // Keep the selected source snapshot and term-domain identities with report.
+    }
+    Rdfs12SchemaConsistencyOutcome::Unsupported { restriction, occurrence } => {
+        // No verdict: the source is outside this model theorem.
+    }
+}
+```
+
+This method validates every root and nested term in the selected source, using
+exactly the source grammar above. Once the complete scan succeeds, the standard
+model described below establishes consistency. No target, rule closure, scratch
+graph or literal payload is needed. The empty source is covered too. Only the
+configured traversal and IRI budgets apply; matching and structural limits are
+unused by this read-only method.
+
+The contract uses RDF 1.2's mandatory default datatype map. Additional recognized
+datatypes or disabling a mandatory datatype require a different procedure. All
+literals and other excluded source constraints remain unsupported here. Existing
+source diagnostics may independently prove supported inconsistencies, but an
+empty diagnostic list or a successful preparation run does not prove consistency.
+
+The source and dictionary must stay immutable through the complete attempt.
+Late reads, metadata failures, cancellation and exhausted budgets prevent a
+consistency result. Keep the source/snapshot, term-domain and implementation
+identities with the returned report. Its occurrence count can be serialized;
+deserializing that count does not validate a proof against a graph. This Rust API
+does not change the CLI's selected rule profiles.
 
 ## Storage and input identity
 
@@ -115,6 +156,13 @@ This argument uses the pinned
 and the authored ordinary-schema contract published with `rdf-reasoning` 2.17.7.
 It does not claim that the fourteen-clause closure is full RDFS saturation.
 
+The same existence-of-model argument justifies `check_consistency` after complete
+source admission, without computing the model or running those fourteen clauses.
+In particular, actual admitted subclass pairs are included in the model's
+subclass relation; merely making class extensions universal would not establish
+those asserted pairs. The fixed datatype, Literal and Proposition extensions
+retain their specified meanings, rather than becoming universal ordinary classes.
+
 ## Failures, limits and testing
 
 Admission, identity probes, structural execution and matching have explicit
@@ -136,8 +184,17 @@ snapshots copy these small backing relations on disk; this is acceptance evidenc
 for the contract, not qualification of an arbitrary production adapter or a
 large-dataset performance claim.
 
+A separate persisted consistency test checks the class/property example across
+reopen, insertion/deletion of excluded schema, a foreign graph and frozen source
+snapshots. It reads native tuples through the existing asynchronous adapter.
+The memory and fault tests additionally cover recursive literals, generalized
+positions, reserved schema endpoints, metadata faults, final EOF cancellation
+and traversal limits. The reported result never relies on cache absence.
+
 ```sh
 cargo test --locked --test rdf12_authored --test ordinary_schema
 cargo test --locked --test ordinary_schema_admission --test ordinary_schema_faults
 cargo test --locked --features oxigraph-disk-tests --test ordinary_schema_disk
+cargo test --locked --test ordinary_schema_consistency --test ordinary_consistency_faults
+cargo test --locked --features oxigraph-disk-tests --test ordinary_consistency_disk
 ```

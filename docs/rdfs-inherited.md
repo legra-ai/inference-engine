@@ -9,7 +9,7 @@ grapharch:
 
 The pinned W3C RDF 1.1 main semantic manifest supplies 48 active cases. Running the
 selected existing procedures under the RDF 1.2 mandatory default datatype map
-currently gives **15 passes and 33 unsupported cases**, with no wrong verdicts or
+currently gives **16 passes and 32 unsupported cases**, with no wrong verdicts or
 execution errors. Unsupported cases are not passes.
 
 This is measured compatibility evidence for the selected RDF 1.2 procedures,
@@ -43,20 +43,21 @@ requests use the checked source/schema fragments, then context preparation and
 positive matching where needed. Unresolved targets remain unsupported.
 
 A Boolean `false` manifest result requests a consistency decision, rather than
-a file. Retained source-conflict evidence can prove inconsistency. Zero supported
-diagnostics do not prove consistency. Runtime failures remain errors.
+a file. Complete admission to the literal-free ordinary-schema model can prove
+consistency; retained source-conflict evidence can prove inconsistency. Zero
+supported diagnostics do not prove consistency. Runtime failures remain errors.
 
 ## Current gap groups
 
 | Group | Cases | Meaning |
 | --- | ---: | --- |
-| Passing decisions | 15 | Existing APIs return the expected proof or checked negative decision. |
+| Passing decisions | 16 | Existing APIs return the expected proof, checked negative decision or model-existence result. |
 | Extra datatype maps | 21 | The requested recognition extends the mandatory default map. |
 | RDF-only decisions | 5 | No selected procedure can decide these remaining RDF requests. |
 | RDFS negative decisions | 5 | The checked fragments cannot yet disprove these schema/reification targets. |
-| RDFS consistency decisions | 2 | The source checks do not establish the requested consistency verdict. |
+| RDFS consistency decisions | 1 | The remaining source contains a literal outside the current model-existence procedure. |
 
-The seven default-map RDFS gaps are the immediate semantic repair queue.
+The six default-map RDFS gaps are the immediate semantic repair queue.
 They require justified consistency or negative-entailment procedures. Neither an
 empty diagnostic set nor an unsuccessful positive search is sufficient.
 
@@ -96,7 +97,7 @@ approval or endorsement of this engine.
 | `rdfs-entailment-test002` | RDFS | Approved | Inconsistency | Pass: inconsistent |
 | `rdfs-no-cycles-in-subClassOf-test001` | RDFS | Approved | Graph | Pass: entailed |
 | `rdfs-no-cycles-in-subPropertyOf-test001` | RDFS | Approved | Graph | Pass: entailed |
-| `rdfs-subClassOf-a-Property-test001` | RDFS | Approved | Inconsistency | Unsupported: consistency |
+| `rdfs-subClassOf-a-Property-test001` | RDFS | Approved | Inconsistency | Pass: consistent |
 | `rdfs-subPropertyOf-semantics-test001` | RDFS | Approved | Graph | Pass: entailed |
 | `statement-entailment-test001` | RDF | Approved | Graph | Unsupported: RDF decision |
 | `statement-entailment-test002` | RDF | Approved | Graph | Unsupported: RDF decision |

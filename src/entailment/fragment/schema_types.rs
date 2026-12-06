@@ -5,6 +5,33 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 
+/// Completed admission to the literal-free ordinary-schema model-existence theorem.
+///
+/// This observation applies only to the immutable selected source and RDF 1.2's
+/// mandatory default datatype map. Keep its snapshot and term-domain identity
+/// alongside it. Deserializing this counter is not independent proof validation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rdfs12SchemaConsistencyReport {
+    /// Every examined source appearance, including recursive and repeated terms.
+    pub source_occurrences: u64,
+}
+
+/// Affirmative consistency within the checked ordinary-schema source grammar.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum Rdfs12SchemaConsistencyOutcome<T> {
+    /// The completely admitted source has an RDFS interpretation under the default map.
+    Consistent(Rdfs12SchemaConsistencyReport),
+    /// This model theorem does not cover the source; no consistency verdict follows.
+    Unsupported {
+        /// Exact condition outside the proven source grammar.
+        restriction: Rdfs12FragmentRestriction,
+        /// Original selected root, term, role and recursive occurrence path.
+        occurrence: TermOccurrence<T>,
+    },
+}
+
 /// Completed ordinary-schema closure and consistent target-projection work.
 ///
 /// Keep the selected source/target snapshot identities with this observation.
