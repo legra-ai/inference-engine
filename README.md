@@ -32,6 +32,7 @@ their limits and the work still needed for complete standards support.
 - [Command line](docs/cli.md)
 - [Alpha capabilities](docs/alpha-scope.md)
 - [Conformance and testing](docs/conformance.md)
+- [Inherited semantic test matrix](docs/rdfs-inherited.md)
 - [RDF/RDFS profiles](docs/rdfs-subclass.md)
 - [Source preparation](docs/rdfs-source.md)
 - [Target context](docs/rdfs-context.md)

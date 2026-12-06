@@ -1,0 +1,9 @@
+Original W3C RDF 1.1 Schema/Semantics main-manifest fixtures.
+Upstream: https://github.com/w3c/rdf-tests/tree/7b5afb91857a9c282c03d2e45d3f76485797c901/rdf/rdf11/rdf-mt
+Revision: 7b5afb91857a9c282c03d2e45d3f76485797c901
+Manifest SHA-256: b1c2fe491159ff95197095e987c1e91f9015b2d169cd084cd195b3824b5e4896
+74 original files are byte-for-byte pinned in provenance.json, including README and LICENSE.
+Original approval labels and rescinded definitions remain unchanged; execute only mf:entries.
+The separate proposed az-tests suite is not included in this inventory.
+Original files are distributed under the W3C Test Suite License and W3C 3-clause BSD License; see LICENSE.
+Consumer reports measure selected RDF 1.2/default-map procedures on applicable inherited cases, not full RDF 1.1 or RDF 1.2 conformance.

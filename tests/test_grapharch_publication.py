@@ -15,6 +15,7 @@ GUIDES = {
     "cli/": "cli",
     "alpha-scope/": "alpha-scope",
     "conformance/": "conformance",
+    "rdfs-inherited/": "rdfs-inherited",
     "rdfs-subclass/": "rdfs-subclass",
     "rdfs-source/": "rdfs-source",
     "rdfs-context/": "rdfs-context",
@@ -31,8 +32,11 @@ class GraphArchPublicationTests(unittest.TestCase):
         workflow = (
             REPOSITORY / ".github" / "workflows" / "grapharch.yml"
         ).read_text(encoding="utf-8")
-        main_push = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+        main_push = "(github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'"
         build, deployment = workflow.split("  deploy:\n", 1)
+        self.assertIn("  schedule:", workflow)
+        self.assertIn("    - cron:", workflow)
+        self.assertIn("  workflow_dispatch:", workflow)
         self.assertIn("grapharch build --offline --strict .", build)
         self.assertRegex(
             build,
