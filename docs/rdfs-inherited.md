@@ -1,0 +1,133 @@
+---
+title: Inherited semantic test matrix
+permalink: /rdfs-inherited/
+nav_order: 14
+grapharch:
+  subject: urn:inference-engine:docs:rdfs-inherited
+---
+# Inherited semantic test matrix
+
+The pinned W3C RDF 1.1 main semantic manifest supplies 48 active cases. Running the
+selected existing procedures under the RDF 1.2 mandatory default datatype map
+currently gives **15 passes and 33 unsupported cases**, with no wrong verdicts or
+execution errors. Unsupported cases are not passes.
+
+This is measured compatibility evidence for the selected RDF 1.2 procedures,
+rather than a claim of full RDF 1.1 or RDF 1.2 conformance. The separate proposed
+`az-tests` suite is outside this inventory.
+
+## Provenance and execution
+
+The [original manifest](https://github.com/w3c/rdf-tests/blob/7b5afb91857a9c282c03d2e45d3f76485797c901/rdf/rdf11/rdf-mt/manifest.ttl)
+is pinned to revision `7b5afb91857a9c282c03d2e45d3f76485797c901`.
+All 74 original files, including README and license, are verified by SHA-256.
+Original approval labels and rescinded definitions are retained. Only active
+`mf:entries` execute. Original CRLF bytes are preserved on every platform.
+
+Each file uses its own retrieval IRI as the parsing base. Source and target
+blank scopes remain independent. The original parser supplies RDF terms to the
+existing engine APIs; this harness contains no replacement rule evaluator.
+
+The requested regime and datatype map choose execution. Case names, approval
+labels and expected answers are unavailable to the execution function. Expected
+answers only grade its returned observation.
+
+The default map recognizes strings, language strings and directional language
+strings. A request for a subset of those mandatory types is compatible.
+Explicitly unrecognized types must lie outside that mandatory map. Extra
+recognition or disabling a mandatory datatype is unsupported.
+
+Simple requests use the existing matcher. RDF requests can receive a positive
+simple proof; a failed simple match remains inconclusive for RDF. RDFS graph
+requests use the checked source/schema fragments, then context preparation and
+positive matching where needed. Unresolved targets remain unsupported.
+
+A Boolean `false` manifest result requests a consistency decision, rather than
+a file. Retained source-conflict evidence can prove inconsistency. Zero supported
+diagnostics do not prove consistency. Runtime failures remain errors.
+
+## Current gap groups
+
+| Group | Cases | Meaning |
+| --- | ---: | --- |
+| Passing decisions | 15 | Existing APIs return the expected proof or checked negative decision. |
+| Extra datatype maps | 21 | The requested recognition extends the mandatory default map. |
+| RDF-only decisions | 5 | No selected procedure can decide these remaining RDF requests. |
+| RDFS negative decisions | 5 | The checked fragments cannot yet disprove these schema/reification targets. |
+| RDFS consistency decisions | 2 | The source checks do not establish the requested consistency verdict. |
+
+The seven default-map RDFS gaps are the immediate semantic repair queue.
+They require justified consistency or negative-entailment procedures. Neither an
+empty diagnostic set nor an unsuccessful positive search is sufficient.
+
+## Per-case results
+
+“Inconsistency” asks whether the source entails an inconsistent graph. Approval
+labels below are copied from the original manifest; they do not describe a new
+approval or endorsement of this engine.
+
+| Case | Regime | Approval | Query | Result |
+| --- | --- | --- | --- | --- |
+| `datatypes-intensional-xsd-integer-decimal-compatible` | RDFS | Approved | Inconsistency | Unsupported: datatype map |
+| `datatypes-non-well-formed-literal-1` | RDFS | Approved | Inconsistency | Unsupported: consistency |
+| `datatypes-non-well-formed-literal-2` | RDFS | Approved | Inconsistency | Unsupported: datatype map |
+| `datatypes-semantic-equivalence-within-type-1` | RDF | Approved | Graph | Unsupported: datatype map |
+| `datatypes-semantic-equivalence-within-type-2` | RDF | Approved | Graph | Unsupported: datatype map |
+| `datatypes-semantic-equivalence-between-datatypes` | RDF | Approved | Graph | Unsupported: datatype map |
+| `datatypes-range-clash` | RDFS | Approved | Inconsistency | Unsupported: datatype map |
+| `datatypes-test008` | simple | Approved | Graph | Pass: entailed |
+| `datatypes-test009` | simple | Approved | Graph | Pass: not entailed |
+| `datatypes-test010` | RDFS | Approved | Inconsistency | Unsupported: datatype map |
+| `datatypes-plain-literal-and-xsd-string` | RDFS | Approved | Graph | Pass: entailed |
+| `horst-01-subClassOf-intensional` | RDFS | Approved | Graph | Unsupported: RDFS decision |
+| `horst-01-subPropertyOf-intensional` | RDFS | Approved | Graph | Unsupported: datatype map |
+| `rdf-charmod-uris-test003` | RDF | Approved | Graph | Unsupported: RDF decision |
+| `rdf-charmod-uris-test004` | RDF | Approved | Graph | Unsupported: RDF decision |
+| `rdfms-seq-representation-test002` | RDFS | Approved | Graph | Pass: entailed |
+| `rdfms-seq-representation-test003` | RDFS | Approved | Graph | Pass: entailed |
+| `rdfms-seq-representation-test004` | RDFS | Approved | Graph | Pass: entailed |
+| `rdfms-xmllang-test007a` | simple | Approved | Graph | Pass: not entailed |
+| `rdfms-xmllang-test007b` | simple | Approved | Graph | Pass: not entailed |
+| `rdfms-xmllang-test007c` | simple | Approved | Graph | Pass: not entailed |
+| `rdfs-container-membership-superProperty-test001` | RDFS | Approved | Graph | Unsupported: RDFS decision |
+| `rdfs-domain-and-range-intensionality-range` | RDFS | Approved | Graph | Unsupported: RDFS decision |
+| `rdfs-domain-and-range-intensionality-domain` | RDFS | Approved | Graph | Unsupported: RDFS decision |
+| `rdfs-entailment-test001` | RDFS | Approved | Inconsistency | Unsupported: datatype map |
+| `rdfs-entailment-test002` | RDFS | Approved | Inconsistency | Pass: inconsistent |
+| `rdfs-no-cycles-in-subClassOf-test001` | RDFS | Approved | Graph | Pass: entailed |
+| `rdfs-no-cycles-in-subPropertyOf-test001` | RDFS | Approved | Graph | Pass: entailed |
+| `rdfs-subClassOf-a-Property-test001` | RDFS | Approved | Inconsistency | Unsupported: consistency |
+| `rdfs-subPropertyOf-semantics-test001` | RDFS | Approved | Graph | Pass: entailed |
+| `statement-entailment-test001` | RDF | Approved | Graph | Unsupported: RDF decision |
+| `statement-entailment-test002` | RDF | Approved | Graph | Unsupported: RDF decision |
+| `statement-entailment-test003` | RDFS | Approved | Graph | Unsupported: RDFS decision |
+| `statement-entailment-test004` | RDF | Approved | Graph | Unsupported: RDF decision |
+| `tex-01-language-tag-case-1` | RDF | Approved | Graph | Pass: entailed |
+| `tex-01-language-tag-case-2` | RDF | Approved | Graph | Pass: entailed |
+| `xmlsch-02-whitespace-facet-1` | RDFS | Approved | Graph | Unsupported: datatype map |
+| `xmlsch-02-whitespace-facet-2` | RDFS | Approved | Inconsistency | Unsupported: datatype map |
+| `xmlsch-02-whitespace-facet-4` | RDFS | Approved | Inconsistency | Unsupported: datatype map |
+| `literal-type` | RDF | NotClassified | Graph | Unsupported: datatype map |
+| `float-zero` | RDF | NotClassified | Graph | Unsupported: datatype map |
+| `float-round-different` | RDF | NotClassified | Graph | Unsupported: datatype map |
+| `float-round-same` | RDF | NotClassified | Graph | Unsupported: datatype map |
+| `float-infinity` | RDF | NotClassified | Graph | Unsupported: datatype map |
+| `double-zero` | RDF | NotClassified | Graph | Unsupported: datatype map |
+| `double-round-different` | RDF | NotClassified | Graph | Unsupported: datatype map |
+| `double-round-same` | RDF | NotClassified | Graph | Unsupported: datatype map |
+| `double-infinity` | RDF | NotClassified | Graph | Unsupported: datatype map |
+
+The manifest contains 39 Approved and nine NotClassified active entries. Every
+NotClassified entry in this snapshot requests an additional datatype map and is
+reported unsupported. The serialized baseline retains each original approval
+IRI, requested map, expected answer and observed status.
+
+## Reproducing the matrix
+
+```sh
+cargo test --locked --test w3c_simple inherited_semantic_suite_is_packaged_for_execution -- --nocapture
+```
+
+The same tests and original licensed fixtures ship in the crate. CI runs source
+and extracted-package tests. A typed baseline comparison records changes to the
+measured matrix; updating that baseline requires qualifying the changed decisions.

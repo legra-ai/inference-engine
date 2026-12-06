@@ -1,91 +1,16 @@
+mod fixtures;
 mod graph;
+mod inherited;
 mod rdfs;
+use fixtures::Fixtures;
 use graph::Terms;
 use inference_engine::entailment::{EntailmentLimits, SimpleEntailment};
+pub use inherited::run as run_inherited;
 use oxrdf::{NamedNode, NamedOrBlankNode, Term, Triple};
-use oxttl::TurtleParser;
-use serde::Deserialize;
-use sha2::{Digest, Sha256};
-use std::{
-    collections::BTreeMap,
-    fmt::Write,
-    num::{NonZeroU32, NonZeroU64},
-    path::PathBuf,
-};
+use std::num::{NonZeroU32, NonZeroU64};
 
-const BASE: &str = "https://w3c.github.io/rdf-tests/rdf/rdf12/rdf-semantics/";
 const MF: &str = "http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#";
 const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Provenance {
-    upstream_revision: String,
-    sha256: BTreeMap<String, String>,
-}
-struct Fixtures {
-    directory: PathBuf,
-    provenance: Provenance,
-}
-impl Fixtures {
-    async fn open() -> Self {
-        let directory =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rdf12-semantics");
-        let bytes = Self::read(directory.join("provenance.json")).await;
-        let provenance: Provenance =
-            serde_json::from_slice(&bytes).expect("typed fixture provenance");
-        assert_eq!(
-            provenance.upstream_revision,
-            "7b5afb91857a9c282c03d2e45d3f76485797c901"
-        );
-        assert_eq!(provenance.sha256.len(), 46);
-        Self {
-            directory,
-            provenance,
-        }
-    }
-    async fn read(path: PathBuf) -> Vec<u8> {
-        // bounded: immutable checked-in fixtures are capped at 64 KiB per file.
-        assert!(
-            tokio::fs::metadata(&path)
-                .await
-                .expect("required fixture metadata")
-                .len()
-                <= 65_536
-        );
-        let bytes = tokio::fs::read(&path).await.expect("required fixture read");
-        assert!(bytes.len() <= 65_536);
-        bytes
-    }
-    async fn parse(&self, filename: &str) -> Vec<Triple> {
-        assert!(!filename.contains('/') && !filename.contains('\\'));
-        let bytes = Self::read(self.directory.join(filename)).await;
-        // bounded: a SHA-256 digest has 32 bytes and exactly 64 hexadecimal characters.
-        let mut checksum = String::with_capacity(64);
-        for byte in Sha256::digest(&bytes) {
-            write!(checksum, "{byte:02x}").expect("writing hexadecimal bytes to String");
-        }
-        assert_eq!(
-            checksum,
-            *self
-                .provenance
-                .sha256
-                .get(filename)
-                .expect("pinned fixture digest"),
-            "fixture changed: {filename}"
-        );
-        // bounded: at most 1024 triples per immutable fixture/manifest, enforced per insertion.
-        let mut triples = Vec::new();
-        for triple in TurtleParser::new()
-            .with_base_iri(BASE)
-            .unwrap()
-            .for_slice(&bytes)
-        {
-            assert!(triples.len() < 1024);
-            triples.push(triple.unwrap_or_else(|error| panic!("fixture {filename}: {error}")));
-        }
-        triples
-    }
-}
 fn named(value: &str) -> Term {
     NamedNode::new(value).unwrap().into()
 }
@@ -102,14 +27,6 @@ fn literal(term: &Term) -> &str {
         panic!("expected manifest literal");
     };
     literal.value()
-}
-fn filename(term: &Term) -> &str {
-    let Term::NamedNode(iri) = term else {
-        panic!("expected fixture IRI");
-    };
-    iri.as_str()
-        .strip_prefix(BASE)
-        .expect("fixture must remain within the pinned suite")
 }
 
 pub struct SuiteReport {
@@ -174,10 +91,10 @@ async fn run_regime(requested: &str) -> SuiteReport {
             false
         };
         let input = fixtures
-            .parse(filename(object(&manifest, &entry, &format!("{MF}action"))))
+            .parse(fixtures.filename(object(&manifest, &entry, &format!("{MF}action"))))
             .await;
         let target = fixtures
-            .parse(filename(object(&manifest, &entry, &format!("{MF}result"))))
+            .parse(fixtures.filename(object(&manifest, &entry, &format!("{MF}result"))))
             .await;
         if requested == "RDFS" {
             match rdfs::check(input, target).await {

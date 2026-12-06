@@ -2,6 +2,31 @@
 mod w3c_support;
 
 #[tokio::test]
+async fn inherited_semantic_suite_is_packaged_for_execution() {
+    let report = w3c_support::run_inherited().await;
+    eprintln!(
+        "INHERITED_REPORT={}",
+        serde_json::to_string(&report).unwrap()
+    );
+    assert_eq!(report.total(), 48);
+    assert_eq!(report.failed(), 0);
+    assert_eq!(report.errors(), 0);
+    assert_eq!(report.passed(), 15);
+    assert_eq!(report.unsupported(), 33);
+    assert_eq!(report.passed() + report.unsupported(), 48);
+    let baseline = serde_json::from_str(include_str!("rdf11-inherited-baseline.json")).unwrap();
+    assert_eq!(
+        report, baseline,
+        "update the measured matrix only after qualifying each changed decision"
+    );
+    assert_eq!(
+        report.rdf_positive_proofs(),
+        2,
+        "a simple proof also proves an RDF entailment"
+    );
+}
+
+#[tokio::test]
 async fn w3c_rdf12_simple_entailment() {
     let report = w3c_support::run_simple().await;
     assert_eq!(
