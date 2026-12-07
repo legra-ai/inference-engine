@@ -59,6 +59,7 @@ The lower-level Rust APIs also support parts of RDF 1.2 reasoning:
   described statements or forcing identity between describing resources, and
   checked absence of ground domain/range declarations within the admitted grammar.
   Generic membership is also distinguished from numbered container membership.
+  Subclass paths are checked separately from class membership.
 - Confirm consistency of a literal-free source within that ordinary-schema
   grammar through a complete read-only admission check.
 
