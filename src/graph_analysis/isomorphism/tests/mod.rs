@@ -65,3 +65,10 @@ async fn compare(left: &Snapshot<Left>, right: &Snapshot<Right>) -> bool {
 fn finder_requires_explicit_identity_and_bounded_work() {
     assert_eq!(finder().identity_model(), IdentityModel::Rdf12);
 }
+
+fn run(future: impl std::future::Future<Output = ()>) {
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(future);
+}
