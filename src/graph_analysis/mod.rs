@@ -8,3 +8,5 @@ pub use provider::{DatasetSnapshot, GraphNameCursor};
 pub use types::{GraphInspectionError, GraphSelection};
 #[cfg(test)]
 mod tests;
+
+pub mod isomorphism;
