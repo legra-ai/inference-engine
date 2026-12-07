@@ -42,6 +42,7 @@ their limits and the work still needed for complete standards support.
 - [SHACL 1.2 controller](docs/shacl12.md)
 - [Alpha publication](docs/publication.md)
 - [Kernel architecture and graph scope](docs/adr/0001-datalog-kernel-storage-and-graph-scope.md)
+- [Snapshot-bound graph inspection](docs/adr/0002-rdf-graph-inspection.md)
 
 ## Contributing
 
@@ -52,3 +53,19 @@ and the pull request workflow.
 
 Licensed under either the Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
 or the MIT license ([LICENSE-MIT](LICENSE-MIT)), at your option.
+
+## Snapshot-bound graph inspection
+
+`graph_analysis::GraphInspector` queries caller-owned immutable dataset snapshots
+through `DatasetSnapshot`, reusing `TripleSource` views and the bounded recursive
+occurrence cursor. The named catalog retains empty graphs and checked IRI or
+scoped blank names; the default graph is selected separately. Node membership
+uses only asserted subjects/objects. Occurrence and groundness queries traverse
+nested triple terms without asserting their contents.
+
+Boolean results require complete cursor EOF and final cancellation checks, even
+after a matching term or blank is found. Storage/cancellation/work/nesting limits
+are errors. Duplicate physical records do not change logical membership. Adapter
+admission, snapshot stability and catalog correctness are explicit prerequisites;
+these operations do not establish graph/name uniqueness or graph isomorphism.
+See [ADR 0002](docs/adr/0002-rdf-graph-inspection.md) for the contract.
