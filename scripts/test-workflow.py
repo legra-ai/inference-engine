@@ -1,6 +1,7 @@
 """Publication requires all native artifacts and an explicit alpha channel."""
 from pathlib import Path
 import unittest
+import shlex
 
 ROOT = Path(__file__).resolve().parents[1]
 class WorkflowTests(unittest.TestCase):
@@ -42,6 +43,17 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('scripts/standalone.py build', workflow)
         self.assertIn('release-formula', workflow)
         self.assertIn('scripts/standalone.py upload', workflow)
+
+    def test_native_disk_contract_includes_graph_inspection(self):
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text()
+        commands = [line.strip().removeprefix('run: ') for line in workflow.splitlines()
+                    if line.strip().startswith('run: cargo test --locked --features oxigraph-disk-tests ')]
+        self.assertEqual(len(commands), 1, 'Use the existing native disk test command')
+        arguments = shlex.split(commands[0])
+        targets = {arguments[index + 1] for index, argument in enumerate(arguments)
+                   if argument == '--test'}
+        self.assertLessEqual({'schema_free_ground_disk', 'ordinary_schema_disk',
+                              'ordinary_consistency_disk', 'graph_analysis_disk'}, targets)
 
     def test_intel_macos_is_not_built(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text()

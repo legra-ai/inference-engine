@@ -48,3 +48,5 @@ pub fn compile_profile(selector: &str) -> Result<CompiledProfile, PresetParseErr
 pub fn profiles() -> impl ExactSizeIterator<Item = &'static str> {
     Preset::ALL.iter().map(|preset| preset.name())
 }
+
+pub mod graph_analysis;
