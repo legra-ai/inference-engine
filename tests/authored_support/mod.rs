@@ -260,7 +260,7 @@ async fn execute(case: &Case) -> Status {
     .await
     {
         Ok(Rdfs12SchemaOutcome::Entailed(_)) => return case.observed(true),
-        Ok(Rdfs12SchemaOutcome::NotEntailed(_)) => return case.observed(false),
+        Ok(Rdfs12SchemaOutcome::NotEntailed { .. }) => return case.observed(false),
         Ok(Rdfs12SchemaOutcome::Unsupported { .. }) => {}
         Err(error) => {
             return Status::Error {

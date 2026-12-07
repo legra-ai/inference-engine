@@ -12,6 +12,7 @@ pub(super) enum IriKind {
     Datatype(Rdf12Datatype),
     Resource,
     Class,
+    LegacyPropertyClass,
     Proposition,
     SubClass,
     SubProperty,
@@ -38,6 +39,9 @@ impl IriKind {
             Self::Resource
         } else if iri == "http://www.w3.org/2000/01/rdf-schema#Class" {
             Self::Class
+        } else if iri == "http://www.w3.org/2000/01/rdf-schema#Property" {
+            // This unconstrained legacy name is not rdf:Property.
+            Self::LegacyPropertyClass
         } else if iri == "http://www.w3.org/2000/01/rdf-schema#Proposition" {
             Self::Proposition
         } else if iri == "http://www.w3.org/2000/01/rdf-schema#subClassOf" {

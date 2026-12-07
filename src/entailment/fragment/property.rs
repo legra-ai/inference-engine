@@ -156,7 +156,7 @@ impl Rdfs12FragmentEntailment {
         Self::cancelled(access)?;
         Ok(required)
     }
-    async fn root_iri<A: IriTermAccess>(
+    pub(super) async fn root_iri<A: IriTermAccess>(
         &self,
         access: &A,
         root: &[A::Term; 3],
@@ -192,7 +192,10 @@ impl Rdfs12FragmentEntailment {
         Ok(Some(IriKind::inspect(iri.as_ref())))
     }
 }
-fn root_occurrence<T: Clone>(root: &[T; 3], position: TermPosition) -> TermOccurrence<T> {
+pub(super) fn root_occurrence<T: Clone>(
+    root: &[T; 3],
+    position: TermPosition,
+) -> TermOccurrence<T> {
     let index = match position {
         TermPosition::Subject => 0,
         TermPosition::Predicate => 1,

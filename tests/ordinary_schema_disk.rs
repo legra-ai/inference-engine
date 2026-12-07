@@ -50,7 +50,7 @@ async fn persisted_selected_schema_reopens_and_deletion_invalidates_without_fore
         .unwrap();
     assert!(matches!(
         first.outcome.unwrap(),
-        Rdfs12SchemaOutcome::NotEntailed(_)
+        Rdfs12SchemaOutcome::NotEntailed { .. }
     ));
     assert_eq!(first.source_rows, 6);
     schema_disk_support::bridge(&path, case.bridge, true)
@@ -72,7 +72,7 @@ async fn persisted_selected_schema_reopens_and_deletion_invalidates_without_fore
         .unwrap();
     assert!(matches!(
         third.outcome.unwrap(),
-        Rdfs12SchemaOutcome::NotEntailed(_)
+        Rdfs12SchemaOutcome::NotEntailed { .. }
     ));
     assert_eq!(third.source_rows, 6);
     fs::remove_dir_all(path).await.unwrap();
@@ -88,7 +88,7 @@ async fn frozen_source_and_target_do_not_change_when_their_original_graphs_chang
         .unwrap();
     assert!(matches!(
         result.outcome.unwrap(),
-        Rdfs12SchemaOutcome::NotEntailed(_)
+        Rdfs12SchemaOutcome::NotEntailed { .. }
     ));
     assert_eq!(result.source_rows, 7);
     fs::remove_dir_all(path).await.unwrap();
@@ -139,7 +139,7 @@ async fn persisted_descriptions_do_not_copy_properties_and_actual_assertions_inv
         .unwrap();
     assert!(matches!(
         before.outcome.unwrap(),
-        Rdfs12SchemaOutcome::NotEntailed(_)
+        Rdfs12SchemaOutcome::NotEntailed { .. }
     ));
     assert_eq!(before.source_rows, 9);
     schema_disk_support::bridge(&path, case.bridge, true)
@@ -162,7 +162,7 @@ async fn persisted_descriptions_do_not_copy_properties_and_actual_assertions_inv
         .unwrap();
     assert!(matches!(
         deleted.outcome.unwrap(),
-        Rdfs12SchemaOutcome::NotEntailed(_)
+        Rdfs12SchemaOutcome::NotEntailed { .. }
     ));
     assert_eq!(deleted.source_rows, 9);
     fs::remove_dir_all(path).await.unwrap();

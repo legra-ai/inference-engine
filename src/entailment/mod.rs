@@ -13,7 +13,7 @@ pub use fragment::{
     Rdfs12FragmentEntailment, Rdfs12FragmentError, Rdfs12FragmentLimits, Rdfs12FragmentOutcome,
     Rdfs12FragmentRefutation, Rdfs12FragmentReport, Rdfs12FragmentRestriction,
     Rdfs12SchemaConsistencyOutcome, Rdfs12SchemaConsistencyReport, Rdfs12SchemaEntailment,
-    Rdfs12SchemaOutcome, Rdfs12SchemaReport,
+    Rdfs12SchemaOutcome, Rdfs12SchemaRefutation, Rdfs12SchemaRelation, Rdfs12SchemaReport,
 };
 pub use iri::IriTermAccess;
 pub use matcher::SimpleEntailment;

@@ -49,6 +49,34 @@ pub struct Rdfs12SchemaReport {
     pub structural: RunReport,
     /// Matching work, including the initial-state work as a cumulative prefix.
     pub matching: EntailmentReport,
+    /// Cumulative initial-state, matching and schema-declaration probe work.
+    pub search_steps: u64,
+}
+
+/// A relation whose extension contains exactly its axioms and admitted declarations.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Rdfs12SchemaRelation {
+    /// `rdfs:domain`; valid class inclusions do not add declaration pairs.
+    Domain,
+    /// `rdfs:range`; valid class inclusions do not add declaration pairs.
+    Range,
+}
+
+/// Observed countermodel condition, scoped to fully admitted immutable inputs.
+/// Deserialization does not validate a proof or the input snapshot identities.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum Rdfs12SchemaRefutation<T> {
+    /// No consistent substitution matches the closed ordinary-predicate projection.
+    OrdinaryProjection,
+    /// One ground ordinary-name domain/range declaration is false in the model.
+    /// Its exact pair is absent from the entire original asserted source.
+    AbsentDeclaration {
+        /// Exact reserved relation, never inferred from a namespace prefix.
+        relation: Rdfs12SchemaRelation,
+        /// Original target root-predicate occurrence, including the complete root.
+        occurrence: TermOccurrence<T>,
+    },
 }
 
 /// An RDFS decision restricted to the admitted ordinary-schema source grammar.
@@ -57,10 +85,14 @@ pub struct Rdfs12SchemaReport {
 pub enum Rdfs12SchemaOutcome<T> {
     /// The completed structural closure contains a consistent instance of the target.
     Entailed(Rdfs12SchemaReport),
-    /// The ordinary projection has no consistent match in the completed closure.
-    /// Its failure supplies the ordinary-subproperty countermodel; this is not
-    /// failure to find a positive proof within an incomplete rule schedule.
-    NotEntailed(Rdfs12SchemaReport),
+    /// The checked ordinary-schema model falsifies the target.
+    /// This is not failed positive search within an incomplete rule schedule.
+    NotEntailed {
+        /// Completed admission, closure and bounded search work.
+        report: Rdfs12SchemaReport,
+        /// Exact condition used to falsify the target in the source model.
+        refutation: Rdfs12SchemaRefutation<T>,
+    },
     /// Admission failed or a matched projection leaves standard constraints unresolved.
     Unsupported {
         /// Exact condition outside the proven decision fragment.
