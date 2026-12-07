@@ -276,26 +276,7 @@ async fn execute(fixtures: &Fixtures, request: &Request) -> Observation {
         let rdfs::Target::Graph(target) = target else {
             unreachable!("guarded consistency query")
         };
-        let mut terms = Terms::default();
-        let source = terms.graph(input, 0);
-        let target = terms.graph(target, 1);
-        let limits = EntailmentLimits::new(
-            NonZeroU32::new(1024).unwrap(),
-            NonZeroU32::new(4096).unwrap(),
-            NonZeroU32::new(1024).unwrap(),
-            NonZeroU64::new(1_000_000).unwrap(),
-        );
-        return match SimpleEntailment::new(limits)
-            .check(&source, &target, &terms)
-            .await
-        {
-            // A simple proof remains a proof in RDF; absence alone is inconclusive there.
-            Ok(result) if result.entailed || matches!(request.regime, Regime::Simple) => {
-                Observation::Decided(result.entailed)
-            }
-            Ok(_) => Observation::Unsupported(Reason::Regime),
-            Err(error) => Observation::Error(error.to_string()),
-        };
+        return graph_decision(request.regime, input, target).await;
     }
     match rdfs::decide(input, target).await {
         Ok(rdfs::Decision::Proved(value)) => Observation::Decided(value),
@@ -311,45 +292,36 @@ async fn execute(fixtures: &Fixtures, request: &Request) -> Observation {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{Query, Regime, Request};
-    use rdf_reasoning::Rdf12Datatype;
-
-    fn request(recognized: Vec<String>, unrecognized: Vec<String>) -> Request {
-        Request {
-            regime: Regime::Rdfs,
-            recognized,
-            unrecognized,
-            input: String::new(),
-            query: Query::Inconsistency,
+async fn graph_decision(regime: Regime, input: Vec<Triple>, target: Vec<Triple>) -> Observation {
+    // bounded: original syntax fixtures have at most 1024 rows per file; copies
+    // retain the capped parser input for a second, independently scoped procedure.
+    let mut terms = Terms::default();
+    let source = terms.graph(input.clone(), 0);
+    let goal = terms.graph(target.clone(), 1);
+    let limits = EntailmentLimits::new(
+        NonZeroU32::new(1024).unwrap(),
+        NonZeroU32::new(4096).unwrap(),
+        NonZeroU32::new(1024).unwrap(),
+        NonZeroU64::new(1_000_000).unwrap(),
+    );
+    match SimpleEntailment::new(limits)
+        .check(&source, &goal, &terms)
+        .await
+    {
+        // A simple proof remains a proof in RDF; absence alone is inconclusive there.
+        Ok(result) if result.entailed || matches!(regime, Regime::Simple) => {
+            Observation::Decided(result.entailed)
         }
-    }
-    #[test]
-    fn mandatory_subsets_and_explicit_opaque_requests_fit_the_default_map() {
-        // bounded: the three fixed mandatory datatype IRIs, no graph data.
-        let recognized = Rdf12Datatype::ALL
-            .iter()
-            .map(|d| d.iri().to_owned())
-            .collect();
-        assert!(
-            request(
-                recognized,
-                vec!["http://www.w3.org/2001/XMLSchema#integer".to_owned()]
-            )
-            .default_map()
-        );
-        assert!(request(vec![Rdf12Datatype::String.iri().to_owned()], vec![]).default_map());
-    }
-    #[test]
-    fn extra_recognition_and_disabling_a_mandatory_datatype_are_unsupported() {
-        assert!(
-            !request(
-                vec!["http://www.w3.org/2001/XMLSchema#integer".to_owned()],
-                vec![]
-            )
-            .default_map()
-        );
-        assert!(!request(vec![], vec![Rdf12Datatype::String.iri().to_owned()]).default_map());
+        Ok(_) => match rdfs::refute(input, target).await {
+            // Every RDFS interpretation is an RDF interpretation for the same map.
+            // Only a completed countermodel transfers; an RDFS positive proof does not.
+            Ok(true) => Observation::Decided(false),
+            Ok(false) => Observation::Unsupported(Reason::Regime),
+            Err(error) => Observation::Error(error),
+        },
+        Err(error) => Observation::Error(error.to_string()),
     }
 }
+
+#[cfg(test)]
+mod tests;

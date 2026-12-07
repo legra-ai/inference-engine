@@ -175,3 +175,46 @@ async fn reifies_and_proposition_membership_are_not_legacy_statement_description
         ));
     }
 }
+
+#[tokio::test]
+async fn root_and_quoted_literals_in_description_fields_keep_the_literal_free_guard() {
+    for nested in [false, true] {
+        let mut d = Descriptions::new();
+        let p = d.f.iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#object");
+        let literal = d.f.literal("excluded reification value");
+        let object = if nested {
+            d.f.quoted([d.subject, d.predicate, literal]).await
+        } else {
+            literal
+        };
+        d.f.store.inner.asserted.insert([d.second, p, object]);
+        assert!(matches!(
+            d.decide([d.second, d.property, d.value]).await,
+            Rdfs12SchemaOutcome::Unsupported {
+                restriction: Rdfs12FragmentRestriction::Literal,
+                ..
+            }
+        ));
+    }
+}
+
+#[tokio::test]
+async fn describing_resources_can_be_scoped_blank_nodes() {
+    let mut f = Fixture::new();
+    let blank = f.blank(0, "description").unwrap();
+    let statement = f.iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#Statement");
+    let field = f.iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#subject");
+    let subject = f.iri("urn:described:subject");
+    f.store
+        .inner
+        .asserted
+        .extend([[blank, 1, statement], [blank, field, subject]]);
+    let source = f.store.snapshot().await.unwrap();
+    assert!(matches!(
+        checker()
+            .check_consistency(&source, &f.access)
+            .await
+            .unwrap(),
+        Rdfs12SchemaConsistencyOutcome::Consistent(_)
+    ));
+}
