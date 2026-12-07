@@ -84,6 +84,14 @@ pub enum Rdfs12SchemaRefutation<T> {
         /// Original target root-predicate appearance of the checked canonical `rdf:_n`.
         occurrence: TermOccurrence<T>,
     },
+    /// No asserted subclass path connects two distinct ordinary named endpoints.
+    /// The exact pair is absent from the completed structural closure, which
+    /// contains every such path. Identity and reserved-vocabulary paths cannot
+    /// supply this off-diagonal pair in the admitted source model.
+    AbsentSubclassPath {
+        /// Original target root-predicate occurrence, including both named endpoints.
+        occurrence: TermOccurrence<T>,
+    },
 }
 
 /// An RDFS decision restricted to the admitted ordinary-schema source grammar.
