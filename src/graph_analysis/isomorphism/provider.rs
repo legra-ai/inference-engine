@@ -9,6 +9,7 @@ pub struct IdentityComparison {
     /// Exact RDF atomic identity equality, not datatype value equality.
     pub equal: bool,
     /// Exact source plus target identity bytes consumed by this comparison.
+    /// Read work is representation-specific and includes native framing bytes.
     pub bytes: u64,
 }
 /// Three operations connecting independently typed immutable term domains.
