@@ -126,3 +126,44 @@ async fn a_foreign_property_bridge_in_scratch_fails_initial_identity_validation(
     assert_eq!(result.source_rows, 6);
     fs::remove_dir_all(path).await.unwrap();
 }
+
+#[tokio::test]
+async fn persisted_descriptions_do_not_copy_properties_and_actual_assertions_invalidate_the_negative()
+ {
+    let path = path("reification");
+    let case = Case::reification();
+    schema_disk_support::prepare(&path, &case).await.unwrap();
+    // prepare places the exact target assertion in a foreign graph, outside the selected source.
+    let before = schema_disk_support::run(&path, Case::reification(), &checker(), 1, false, false)
+        .await
+        .unwrap();
+    assert!(matches!(
+        before.outcome.unwrap(),
+        Rdfs12SchemaOutcome::NotEntailed(_)
+    ));
+    assert_eq!(before.source_rows, 9);
+    schema_disk_support::bridge(&path, case.bridge, true)
+        .await
+        .unwrap();
+    let inserted =
+        schema_disk_support::run(&path, Case::reification(), &checker(), 2, false, false)
+            .await
+            .unwrap();
+    assert!(matches!(
+        inserted.outcome.unwrap(),
+        Rdfs12SchemaOutcome::Entailed(_)
+    ));
+    assert_eq!(inserted.source_rows, 10);
+    schema_disk_support::bridge(&path, case.bridge, false)
+        .await
+        .unwrap();
+    let deleted = schema_disk_support::run(&path, Case::reification(), &checker(), 3, false, false)
+        .await
+        .unwrap();
+    assert!(matches!(
+        deleted.outcome.unwrap(),
+        Rdfs12SchemaOutcome::NotEntailed(_)
+    ));
+    assert_eq!(deleted.source_rows, 9);
+    fs::remove_dir_all(path).await.unwrap();
+}

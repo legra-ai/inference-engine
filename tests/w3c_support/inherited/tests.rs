@@ -1,0 +1,86 @@
+use super::{Observation, Query, Reason, Regime, Request, graph_decision};
+use oxrdf::{NamedNode, Triple};
+use rdf_reasoning::Rdf12Datatype;
+
+fn request(recognized: Vec<String>, unrecognized: Vec<String>) -> Request {
+    Request {
+        regime: Regime::Rdfs,
+        recognized,
+        unrecognized,
+        input: String::new(),
+        query: Query::Inconsistency,
+    }
+}
+#[test]
+fn mandatory_subsets_and_explicit_opaque_requests_fit_the_default_map() {
+    // bounded: the three fixed mandatory datatype IRIs, no graph data.
+    let recognized = Rdf12Datatype::ALL
+        .iter()
+        .map(|d| d.iri().to_owned())
+        .collect();
+    assert!(
+        request(
+            recognized,
+            vec!["http://www.w3.org/2001/XMLSchema#integer".to_owned()]
+        )
+        .default_map()
+    );
+    assert!(request(vec![Rdf12Datatype::String.iri().to_owned()], vec![]).default_map());
+}
+#[test]
+fn extra_recognition_and_disabling_a_mandatory_datatype_are_unsupported() {
+    assert!(
+        !request(
+            vec!["http://www.w3.org/2001/XMLSchema#integer".to_owned()],
+            vec![]
+        )
+        .default_map()
+    );
+    assert!(!request(vec![], vec![Rdf12Datatype::String.iri().to_owned()]).default_map());
+}
+fn triple(s: &str, p: &str, o: &str) -> Triple {
+    Triple::new(
+        NamedNode::new(s).unwrap(),
+        NamedNode::new(p).unwrap(),
+        NamedNode::new(o).unwrap(),
+    )
+}
+#[tokio::test]
+async fn a_checked_rdfs_countermodel_can_refute_an_rdf_request() {
+    let source = vec![triple("urn:source:a", "urn:source:p", "urn:source:b")];
+    let target = vec![triple("urn:source:other", "urn:source:p", "urn:source:b")];
+    assert!(matches!(
+        graph_decision(Regime::Rdf, source, target).await,
+        Observation::Decided(false)
+    ));
+}
+#[tokio::test]
+async fn an_rdfs_positive_proof_cannot_be_promoted_to_an_rdf_positive_proof() {
+    let source = vec![
+        triple(
+            "urn:source:a",
+            "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+            "urn:source:C",
+        ),
+        triple(
+            "urn:source:C",
+            "http://www.w3.org/2000/01/rdf-schema#subClassOf",
+            "urn:source:D",
+        ),
+    ];
+    let target = vec![triple(
+        "urn:source:a",
+        "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+        "urn:source:D",
+    )];
+    assert_eq!(
+        super::rdfs::check(source.clone(), target.clone())
+            .await
+            .unwrap(),
+        Some(true)
+    );
+    assert!(matches!(
+        graph_decision(Regime::Rdf, source, target).await,
+        Observation::Unsupported(Reason::Regime)
+    ));
+}

@@ -13,7 +13,7 @@ const TARGET: &str = "urn:schema:target";
 const FOREIGN: &str = "urn:schema:foreign";
 pub struct Case {
     pub fixture: Fixture,
-    // bounded: six schema/data rows, plus at most one nested quote.
+    // bounded: at most nine synthetic schema/data/description roots and one nested quote.
     pub rows: Vec<[u64; 3]>,
     pub goal: [u64; 3],
     pub bridge: [u64; 3],
@@ -60,13 +60,50 @@ impl Case {
         case.goal = [x, q, target];
         case
     }
+    pub fn reification() -> Self {
+        let mut case = Self::new();
+        let first = case.fixture.iri("urn:native:description1");
+        let second = case.fixture.iri("urn:native:description2");
+        let property = case.fixture.iri("urn:native:description-property");
+        let value = case.fixture.iri("urn:native:description-value");
+        let subject = case.fixture.iri("urn:native:described-subject");
+        let predicate = case.fixture.iri("urn:native:described-predicate");
+        let object = case.fixture.iri("urn:native:described-object");
+        let statement = case
+            .fixture
+            .iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#Statement");
+        let s = case
+            .fixture
+            .iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#subject");
+        let p = case
+            .fixture
+            .iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#predicate");
+        let o = case
+            .fixture
+            .iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#object");
+        case.rows = vec![
+            [first, 1, statement],
+            [first, s, subject],
+            [first, p, predicate],
+            [first, o, object],
+            [second, 1, statement],
+            [second, s, subject],
+            [second, p, predicate],
+            [second, o, object],
+            [first, property, value],
+        ];
+        case.goal = [second, property, value];
+        case.bridge = case.goal;
+        case.positive = case.goal;
+        case
+    }
 }
 pub async fn prepare(path: &Path, case: &Case) -> io::Result<()> {
     let path = path.to_owned();
     let rows = case.rows.clone();
     let goal = case.goal;
     let bridge = case.bridge;
-    assert!(rows.len() <= 8); // bounded: immutable synthetic fixture data only.
+    assert!(rows.len() <= 12); // bounded: immutable synthetic schema/description fixture data only.
     // Audited async boundary: initialize/flush/close the actual RocksDB store.
     task::spawn_blocking(move || {
         let db = Store::open(path).map_err(io::Error::other)?;

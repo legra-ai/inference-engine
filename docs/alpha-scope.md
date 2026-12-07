@@ -11,6 +11,10 @@ The alpha already runs selected RDF/RDFS inference rules in Rust. It is also the
 starting point for a more complete reasoner. This page separates the features you
 can use today from the work planned next.
 
+This guide follows the repository's merged `main`. Packaged releases can lag
+while CI builds; check the [published releases](https://github.com/legra-ai/inference-engine/releases)
+for installable versions.
+
 ## Deriving facts in Rust
 
 Consider these facts: every Dog is an Animal, and Fido is a Dog. A subclass rule
@@ -51,6 +55,8 @@ The lower-level Rust APIs also support parts of RDF 1.2 reasoning:
   its negative-proof certificates and its limits.
 - Decide ordinary-schema questions after a checked structural closure, through
   [RDFS decisions with schema](rdfs-schema.md), using isolated spilled scratch.
+  This includes literal-free reification descriptions without asserting their
+  described statements or forcing identity between describing resources.
 - Confirm consistency of a literal-free source within that ordinary-schema
   grammar through a complete read-only admission check.
 

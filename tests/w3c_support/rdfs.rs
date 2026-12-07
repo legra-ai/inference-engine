@@ -82,39 +82,10 @@ async fn run(input: Vec<Triple>, target: Target, search: Search) -> Result<Decis
         .snapshot()
         .await
         .map_err(|e| format!("target snapshot: {e}"))?;
-    if matches!(search, Search::CheckedFragments) {
-        let source = parser
-            .fixture
-            .store
-            .snapshot()
-            .await
-            .map_err(|e| format!("source snapshot: {e}"))?;
-        let config = source_support::context_config();
-        let fragment =
-            Rdfs12FragmentLimits::new(config.source.traversal, limits(), config.source.iri_bytes);
-        match Rdfs12FragmentEntailment::new(fragment)
-            .check(&source, &target, &parser.fixture.access)
-            .await
-            .map_err(|e| format!("source fragment: {e}"))?
-        {
-            Rdfs12FragmentOutcome::Entailed(_) => return Ok(Decision::Proved(true)),
-            Rdfs12FragmentOutcome::NotEntailed { .. } => return Ok(Decision::Proved(false)),
-            Rdfs12FragmentOutcome::Unsupported { .. } => {}
-        }
-        match Rdfs12SchemaEntailment::new(fragment, config.source.structural)
-            .run(
-                &source,
-                &mut parser.fixture.store,
-                &target,
-                &parser.fixture.access,
-            )
-            .await
-            .map_err(|e| format!("schema fragment: {e}"))?
-        {
-            Rdfs12SchemaOutcome::Entailed(_) => return Ok(Decision::Proved(true)),
-            Rdfs12SchemaOutcome::NotEntailed(_) => return Ok(Decision::Proved(false)),
-            Rdfs12SchemaOutcome::Unsupported { .. } => {}
-        }
+    if matches!(search, Search::CheckedFragments)
+        && let Some(entailed) = checked_fragments(&mut parser, &target).await?
+    {
+        return Ok(Decision::Proved(entailed));
     }
     match Rdfs12Context::new(source_support::context_config())
         .run(
@@ -146,6 +117,59 @@ async fn run(input: Vec<Triple>, target: Target, search: Search) -> Result<Decis
         Decision::Unsupported
     })
 }
+type SelectedSnapshot = <source_support::MemoryStore as ReasoningStore>::Snapshot;
+
+// No positive-context search participates in this stronger-model negative proof.
+pub(super) async fn refute(input: Vec<Triple>, target: Vec<Triple>) -> Result<bool, String> {
+    let mut parser = Parser::new();
+    let source = convert(&mut parser, input, 0).await?;
+    parser.fixture.store.inner.asserted.extend(source);
+    let target = source_support::MemoryStore::new(convert(&mut parser, target, 1).await?)
+        .snapshot()
+        .await
+        .map_err(|e| format!("target snapshot: {e}"))?;
+    Ok(checked_fragments(&mut parser, &target).await? == Some(false))
+}
+
+async fn checked_fragments(
+    parser: &mut Parser,
+    target: &SelectedSnapshot,
+) -> Result<Option<bool>, String> {
+    let source = parser
+        .fixture
+        .store
+        .snapshot()
+        .await
+        .map_err(|e| format!("source snapshot: {e}"))?;
+    let config = source_support::context_config();
+    let fragment =
+        Rdfs12FragmentLimits::new(config.source.traversal, limits(), config.source.iri_bytes);
+    match Rdfs12FragmentEntailment::new(fragment)
+        .check(&source, target, &parser.fixture.access)
+        .await
+        .map_err(|e| format!("source fragment: {e}"))?
+    {
+        Rdfs12FragmentOutcome::Entailed(_) => return Ok(Some(true)),
+        Rdfs12FragmentOutcome::NotEntailed { .. } => return Ok(Some(false)),
+        Rdfs12FragmentOutcome::Unsupported { .. } => {}
+    }
+    match Rdfs12SchemaEntailment::new(fragment, config.source.structural)
+        .run(
+            &source,
+            &mut parser.fixture.store,
+            target,
+            &parser.fixture.access,
+        )
+        .await
+        .map_err(|e| format!("schema fragment: {e}"))?
+    {
+        Rdfs12SchemaOutcome::Entailed(_) => return Ok(Some(true)),
+        Rdfs12SchemaOutcome::NotEntailed(_) => return Ok(Some(false)),
+        Rdfs12SchemaOutcome::Unsupported { .. } => {}
+    }
+    Ok(None)
+}
+
 fn limits() -> EntailmentLimits {
     EntailmentLimits::new(
         NonZeroU32::new(128).unwrap(),

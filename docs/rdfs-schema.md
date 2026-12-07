@@ -39,11 +39,18 @@ outside the RDF, RDFS and XSD namespaces. Source roots may contain:
 - Domain or range declarations with an ordinary named property and class.
 - Type assertions into an ordinary named class, with a normative named or blank subject.
 - The three source schema forms from [Checked entailment decisions](rdfs-ground.md).
+- Literal-free descriptions using `rdf:subject`, `rdf:predicate`, `rdf:object`
+  and type assertions into `rdf:Statement`.
 
 Other asserted standard schema remains unsupported. In particular, custom schema
 edges into reserved classes or properties are not admitted. Quoted declarations
 are data; they do not become asserted schema. The complete target is admitted,
 including nested terms, before rule execution starts.
+
+Reification descriptions do not assert their described triple or identify two
+resources with the same description. A property asserted about one describing
+resource need not hold for the other. These fields are distinct from RDF 1.2
+`rdf:reifies` and proposition membership, which are outside this source grammar.
 
 An ordinary-predicate target can receive a positive or negative decision. A
 target containing standard predicates is disproved if its ordinary projection
@@ -144,6 +151,16 @@ required standard relations. Add the admitted ordinary schema edges to the
 appropriate relations and close subclass/subproperty edges transitively. Reserved
 and ordinary subproperty paths cannot join under the admission guards.
 
+For reification descriptions, give `rdf:Statement` the whole resource domain and
+give each of the three field relations exactly its asserted source pairs. Their
+standard Statement/Resource domain and range conditions hold. No standard
+nonidentity subproperty edge connects these field relations to ordinary
+properties, and custom reserved endpoints stay excluded. Thus their source pairs
+require no new ordinary property pairs. The model can still interpret distinct
+describing names as distinct resources, even when all three description fields
+agree. This uses the semantic conditions in
+[RDF 1.2 Semantics, section 9](https://www.w3.org/TR/2026/CRD-rdf12-semantics-20260924/#rdfs_interpretations).
+
 This supplies an RDFS model of the selected source. The completed structural
 executor contains every asserted ordinary pair propagated along its subproperty
 paths. Exhaustive failure of consistent matching against that closure therefore
@@ -176,9 +193,11 @@ The shared revision-4 manifest has 24 authored cases: 16 positive and 8 negative
 decisions. Dedicated regressions cover chains/cycles, domain non-reversal, nested
 and shared blanks, retained strict guards, foreign scratch, and late errors.
 
-Four additional tests use real persisted Oxigraph/RocksDB relations. They exercise
+Five additional tests use real persisted Oxigraph/RocksDB relations. They exercise
 selected-graph isolation, reopen and deletion invalidation, frozen input epochs,
 foreign scratch rejection, and generalized tuples under one shared key domain.
+Reification descriptions are also checked after reopen, insertion/deletion of an
+actual property assertion, and exclusion of an identical assertion in a foreign graph.
 Their vocabulary, consequences and snapshot count are explicitly capped. Native
 snapshots copy these small backing relations on disk; this is acceptance evidence
 for the contract, not qualification of an arbitrary production adapter or a
