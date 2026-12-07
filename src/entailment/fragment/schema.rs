@@ -1,7 +1,7 @@
 use super::{
     Rdfs12FragmentEntailment, Rdfs12FragmentError, Rdfs12FragmentLimits, Rdfs12FragmentRestriction,
     Rdfs12SchemaConsistencyOutcome, Rdfs12SchemaConsistencyReport, Rdfs12SchemaOutcome,
-    Rdfs12SchemaReport,
+    Rdfs12SchemaRefutation, Rdfs12SchemaReport,
     admission::{Admission, SourceGrammar},
     schema_store::CancelledStore,
 };
@@ -20,7 +20,9 @@ use crate::{
 /// schema forms admitted by `Rdfs12FragmentEntailment`. Literal-free descriptions
 /// using `rdf:subject`, `rdf:predicate`, `rdf:object` and `rdf:type rdf:Statement`
 /// are also admitted. These fields assert neither the described SPO nor identity
-/// between describing resources. Other reserved source
+/// between describing resources. Explicit `rdf:type rdfs:Class` and types into
+/// the unconstrained legacy name `rdfs:Property` are admitted; that name is not
+/// an alias for `rdf:Property`. Other reserved source
 /// schema remains unsupported. The fourteen-clause executor is reused unchanged.
 pub struct Rdfs12SchemaEntailment {
     fragment: Rdfs12FragmentEntailment,
@@ -103,8 +105,10 @@ impl Rdfs12SchemaEntailment {
     /// rule writes. Source/target snapshots must remain immutable across scratch
     /// writes, as required by `TripleSource`; never pass a live aliased graph.
     /// Keep input snapshot identities and the completed profile identity with the
-    /// result. Only the ordinary target projection can supply a negative verdict;
-    /// successful projection with unresolved standard constraints is unsupported.
+    /// result. A failed ordinary target projection or an absent ground ordinary-name
+    /// domain/range declaration can supply a negative verdict. The latter uses
+    /// the original asserted source, not class/property extension inclusion.
+    /// Other unresolved standard constraints remain unsupported.
     ///
     /// # Errors
     /// Input/scratch mismatch, storage or cancellation failure, or any exhausted
@@ -206,15 +210,27 @@ impl Rdfs12SchemaEntailment {
             .match_ordinary(&closure, target, access, initial_state_steps)
             .await?;
         Self::cancelled(scratch, access)?;
+        work.steps = matching.steps;
+        let refutation = if !matching.entailed {
+            Some(Rdfs12SchemaRefutation::OrdinaryProjection)
+        } else if standard_constraint.is_some() {
+            self.fragment
+                .declaration_refutation(source, target, access, &mut work, scratch)
+                .await?
+        } else {
+            None
+        };
+        Self::cancelled(scratch, access)?;
         let report = Rdfs12SchemaReport {
             source_occurrences,
             target_occurrences,
             initial_state_steps,
             structural,
             matching,
+            search_steps: work.steps,
         };
-        Ok(if !matching.entailed {
-            Rdfs12SchemaOutcome::NotEntailed(report)
+        Ok(if let Some(refutation) = refutation {
+            Rdfs12SchemaOutcome::NotEntailed { report, refutation }
         } else if let Some(occurrence) = standard_constraint {
             Rdfs12SchemaOutcome::Unsupported {
                 restriction: Rdfs12FragmentRestriction::UnresolvedStandardConstraint,
@@ -225,7 +241,7 @@ impl Rdfs12SchemaEntailment {
         })
     }
 
-    fn cancelled<D, A>(
+    pub(super) fn cancelled<D, A>(
         scratch: &D,
         access: &A,
     ) -> Result<(), Rdfs12FragmentError<D::Term, D::Error>>

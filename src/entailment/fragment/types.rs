@@ -151,6 +151,13 @@ pub enum Rdfs12FragmentError<T, E> {
         /// Backend tuple that violated the probe contract.
         observed: [T; 3],
     },
+    /// An authoritative source declaration probe returned a different tuple.
+    DeclarationProbe {
+        /// Exact requested source declaration.
+        expected: [T; 3],
+        /// Backend tuple that violated the fully bound probe.
+        observed: [T; 3],
+    },
     /// The attempt was cancelled/superseded.
     Cancelled,
     /// Work counters cannot represent a completed traversal.
@@ -170,6 +177,9 @@ impl<T, E: fmt::Display> fmt::Display for Rdfs12FragmentError<T, E> {
             }
             Self::InitialProbe { .. } => {
                 f.write_str("RDFS initial-state exact probe returned a different tuple")
+            }
+            Self::DeclarationProbe { .. } => {
+                f.write_str("RDFS declaration exact probe returned a different tuple")
             }
             Self::Cancelled => f.write_str("RDFS fragment decision cancelled"),
             Self::CounterOverflow => f.write_str("RDFS fragment work counter overflow"),

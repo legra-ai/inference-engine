@@ -94,7 +94,7 @@ async fn domain_does_not_reverse_into_data_but_a_subproperty_bridge_does() {
             .await
             .unwrap();
         let report = match (bridge, result) {
-            (false, Rdfs12SchemaOutcome::NotEntailed(report))
+            (false, Rdfs12SchemaOutcome::NotEntailed { report, .. })
             | (true, Rdfs12SchemaOutcome::Entailed(report)) => report,
             (_, other) => panic!("wrong schema decision: {other:?}"),
         };
@@ -120,7 +120,7 @@ async fn chains_and_cycles_close_without_confusing_class_and_property_extensions
             .run(&source, &mut f.fixture.store, &target, &f.fixture.access)
             .await
             .unwrap(),
-        Rdfs12SchemaOutcome::NotEntailed(_)
+        Rdfs12SchemaOutcome::NotEntailed { .. }
     ));
     assert!(f.fixture.store.inner.inferred.contains(&[f.a, f.r, f.b]));
 }
@@ -191,7 +191,8 @@ async fn consistent_blanks_extend_through_propagated_nested_triple_terms() {
             .unwrap();
         assert!(matches!(
             (conflict, result),
-            (true, Rdfs12SchemaOutcome::NotEntailed(_)) | (false, Rdfs12SchemaOutcome::Entailed(_))
+            (true, Rdfs12SchemaOutcome::NotEntailed { .. })
+                | (false, Rdfs12SchemaOutcome::Entailed(_))
         ));
     }
 }
@@ -210,7 +211,7 @@ async fn one_target_blank_is_shared_across_all_projected_roots() {
             .run(&source, &mut f.fixture.store, &target, &f.fixture.access)
             .await
             .unwrap(),
-        Rdfs12SchemaOutcome::NotEntailed(_)
+        Rdfs12SchemaOutcome::NotEntailed { .. }
     ));
 }
 
@@ -306,7 +307,7 @@ async fn identity_checks_and_matching_share_the_same_step_budget() {
     let mut f = Schema::new(false);
     let source = f.fixture.store.snapshot().await.unwrap();
     let goal = target([[f.a, f.r, f.b]]).await;
-    let Rdfs12SchemaOutcome::NotEntailed(report) = checker()
+    let Rdfs12SchemaOutcome::NotEntailed { report, .. } = checker()
         .run(&source, &mut f.fixture.store, &goal, &f.fixture.access)
         .await
         .unwrap()

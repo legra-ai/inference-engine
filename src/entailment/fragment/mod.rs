@@ -3,6 +3,7 @@ mod admission;
 mod evidence;
 mod property;
 mod schema;
+mod schema_declaration;
 mod schema_store;
 mod schema_types;
 mod triple_term;
@@ -14,7 +15,7 @@ use evidence::is_reserved_iri;
 pub use schema::Rdfs12SchemaEntailment;
 pub use schema_types::{
     Rdfs12SchemaConsistencyOutcome, Rdfs12SchemaConsistencyReport, Rdfs12SchemaOutcome,
-    Rdfs12SchemaReport,
+    Rdfs12SchemaRefutation, Rdfs12SchemaRelation, Rdfs12SchemaReport,
 };
 pub use types::{
     Rdfs12FragmentError, Rdfs12FragmentLimits, Rdfs12FragmentOutcome, Rdfs12FragmentRefutation,

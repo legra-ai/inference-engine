@@ -164,7 +164,7 @@ async fn checked_fragments(
         .map_err(|e| format!("schema fragment: {e}"))?
     {
         Rdfs12SchemaOutcome::Entailed(_) => return Ok(Some(true)),
-        Rdfs12SchemaOutcome::NotEntailed(_) => return Ok(Some(false)),
+        Rdfs12SchemaOutcome::NotEntailed { .. } => return Ok(Some(false)),
         Rdfs12SchemaOutcome::Unsupported { .. } => {}
     }
     Ok(None)

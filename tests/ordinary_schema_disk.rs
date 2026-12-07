@@ -6,7 +6,7 @@ mod source_support;
 use inference_engine::{
     entailment::{
         EntailmentLimits, Rdfs12FragmentError, Rdfs12FragmentLimits, Rdfs12SchemaEntailment,
-        Rdfs12SchemaOutcome,
+        Rdfs12SchemaOutcome, Rdfs12SchemaRefutation,
     },
     reasoning::{OccurrenceLimits, RunLimits},
 };
@@ -41,6 +41,75 @@ fn path(name: &str) -> PathBuf {
 }
 
 #[tokio::test]
+async fn persisted_declaration_probes_reopen_and_only_selected_insertions_remove_the_countermodel()
+{
+    for relation in ["domain", "range"] {
+        let path = path(relation);
+        let case = Case::declaration(relation);
+        schema_disk_support::prepare(&path, &case).await.unwrap();
+        // prepare also inserts the exact target declaration into a foreign graph.
+        let first = schema_disk_support::run(
+            &path,
+            Case::declaration(relation),
+            &checker(),
+            1,
+            false,
+            false,
+        )
+        .await
+        .unwrap();
+        assert_eq!(first.source_rows, 5);
+        assert!(matches!(
+            first.outcome.unwrap(),
+            Rdfs12SchemaOutcome::NotEntailed {
+                refutation: Rdfs12SchemaRefutation::AbsentDeclaration { .. },
+                ..
+            }
+        ));
+        schema_disk_support::bridge(&path, case.bridge, true)
+            .await
+            .unwrap();
+        let second = schema_disk_support::run(
+            &path,
+            Case::declaration(relation),
+            &checker(),
+            2,
+            false,
+            false,
+        )
+        .await
+        .unwrap();
+        assert_eq!(second.source_rows, 6);
+        assert!(matches!(
+            second.outcome.unwrap(),
+            Rdfs12SchemaOutcome::Unsupported { .. }
+        ));
+        schema_disk_support::bridge(&path, case.bridge, false)
+            .await
+            .unwrap();
+        let third = schema_disk_support::run(
+            &path,
+            Case::declaration(relation),
+            &checker(),
+            3,
+            false,
+            false,
+        )
+        .await
+        .unwrap();
+        assert_eq!(third.source_rows, 5);
+        assert!(matches!(
+            third.outcome.unwrap(),
+            Rdfs12SchemaOutcome::NotEntailed {
+                refutation: Rdfs12SchemaRefutation::AbsentDeclaration { .. },
+                ..
+            }
+        ));
+        fs::remove_dir_all(path).await.unwrap();
+    }
+}
+
+#[tokio::test]
 async fn persisted_selected_schema_reopens_and_deletion_invalidates_without_foreign_leakage() {
     let path = path("deletion");
     let case = Case::new();
@@ -50,7 +119,7 @@ async fn persisted_selected_schema_reopens_and_deletion_invalidates_without_fore
         .unwrap();
     assert!(matches!(
         first.outcome.unwrap(),
-        Rdfs12SchemaOutcome::NotEntailed(_)
+        Rdfs12SchemaOutcome::NotEntailed { .. }
     ));
     assert_eq!(first.source_rows, 6);
     schema_disk_support::bridge(&path, case.bridge, true)
@@ -72,7 +141,7 @@ async fn persisted_selected_schema_reopens_and_deletion_invalidates_without_fore
         .unwrap();
     assert!(matches!(
         third.outcome.unwrap(),
-        Rdfs12SchemaOutcome::NotEntailed(_)
+        Rdfs12SchemaOutcome::NotEntailed { .. }
     ));
     assert_eq!(third.source_rows, 6);
     fs::remove_dir_all(path).await.unwrap();
@@ -88,7 +157,7 @@ async fn frozen_source_and_target_do_not_change_when_their_original_graphs_chang
         .unwrap();
     assert!(matches!(
         result.outcome.unwrap(),
-        Rdfs12SchemaOutcome::NotEntailed(_)
+        Rdfs12SchemaOutcome::NotEntailed { .. }
     ));
     assert_eq!(result.source_rows, 7);
     fs::remove_dir_all(path).await.unwrap();
@@ -139,7 +208,7 @@ async fn persisted_descriptions_do_not_copy_properties_and_actual_assertions_inv
         .unwrap();
     assert!(matches!(
         before.outcome.unwrap(),
-        Rdfs12SchemaOutcome::NotEntailed(_)
+        Rdfs12SchemaOutcome::NotEntailed { .. }
     ));
     assert_eq!(before.source_rows, 9);
     schema_disk_support::bridge(&path, case.bridge, true)
@@ -162,7 +231,7 @@ async fn persisted_descriptions_do_not_copy_properties_and_actual_assertions_inv
         .unwrap();
     assert!(matches!(
         deleted.outcome.unwrap(),
-        Rdfs12SchemaOutcome::NotEntailed(_)
+        Rdfs12SchemaOutcome::NotEntailed { .. }
     ));
     assert_eq!(deleted.source_rows, 9);
     fs::remove_dir_all(path).await.unwrap();

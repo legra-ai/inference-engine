@@ -86,7 +86,7 @@ async fn types_into_ordinary_classes_allow_scoped_blanks_and_standard_named_subj
                 .run(&source, &mut f.store, &goal, &f.access)
                 .await
                 .unwrap(),
-            Rdfs12SchemaOutcome::NotEntailed(_)
+            Rdfs12SchemaOutcome::NotEntailed { .. }
         ));
     }
 }
@@ -130,7 +130,7 @@ async fn nested_schema_terms_are_data_and_never_activate_property_propagation() 
             .run(&source, &mut f.store, &goal, &f.access)
             .await
             .unwrap(),
-        Rdfs12SchemaOutcome::NotEntailed(_)
+        Rdfs12SchemaOutcome::NotEntailed { .. }
     ));
     assert!(!f.store.inner.inferred.contains(&[p, sp, r]));
 }

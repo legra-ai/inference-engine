@@ -92,7 +92,7 @@ async fn identical_reification_fields_do_not_copy_an_ordinary_property_between_r
     let mut d = Descriptions::new();
     assert!(matches!(
         d.decide([d.second, d.property, d.value]).await,
-        Rdfs12SchemaOutcome::NotEntailed(_)
+        Rdfs12SchemaOutcome::NotEntailed { .. }
     ));
 }
 
@@ -101,7 +101,7 @@ async fn reification_does_not_assert_the_described_triple() {
     let mut d = Descriptions::new();
     assert!(matches!(
         d.decide([d.subject, d.predicate, d.object]).await,
-        Rdfs12SchemaOutcome::NotEntailed(_)
+        Rdfs12SchemaOutcome::NotEntailed { .. }
     ));
     assert!(
         !d.f.store
