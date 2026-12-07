@@ -1,6 +1,6 @@
 use super::{Rdfs12FragmentRefutation, Rdfs12FragmentRestriction};
 use crate::reasoning::{LiteralRole, TermOccurrence, TermPosition};
-use rdf_reasoning::Rdf12Datatype;
+use rdf_reasoning::{Rdf12ContainerProperty, Rdf12Datatype};
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) enum IriKind {
@@ -9,6 +9,8 @@ pub(super) enum IriKind {
     Property,
     Statement,
     ReificationField,
+    Member,
+    ContainerProperty,
     Datatype(Rdf12Datatype),
     Resource,
     Class,
@@ -52,8 +54,12 @@ impl IriKind {
             Self::Domain
         } else if iri == "http://www.w3.org/2000/01/rdf-schema#range" {
             Self::Range
+        } else if iri == "http://www.w3.org/2000/01/rdf-schema#member" {
+            Self::Member
         } else if let Some(datatype) = Rdf12Datatype::recognize_iri(iri) {
             Self::Datatype(datatype)
+        } else if Rdf12ContainerProperty::try_new(iri).is_ok() {
+            Self::ContainerProperty
         } else if is_reserved_iri(iri) {
             Self::Reserved
         } else {
