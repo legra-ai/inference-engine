@@ -204,3 +204,68 @@ async fn malformed_candidate_position_cannot_prove_non_isomorphism() {
     ));
     assert!(scratch.finalized);
 }
+
+#[tokio::test]
+async fn cleanup_exposes_original_failure_and_suppresses_success() {
+    let (left, right) = pair(vec![(None, vec![[0, 2, 3]])], vec![(None, vec![[5, 4, 2]])]);
+    let mut scratch = Scratch {
+        fail_finalize: true,
+        ..Scratch::default()
+    };
+    let error = finder()
+        .dataset_isomorphic(&left, &right, &bridge(&left, &right), &mut scratch)
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        &error,
+        IsomorphismError::Cleanup { prior: None, .. }
+    ));
+    assert!(std::error::Error::source(&error).is_some());
+    let mut scratch = Scratch {
+        fail_finalize: true,
+        fail_bind: true,
+        ..Scratch::default()
+    };
+    let error = finder()
+        .dataset_isomorphic(&left, &right, &bridge(&left, &right), &mut scratch)
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        &error,
+        IsomorphismError::Cleanup { prior: Some(_), .. }
+    ));
+    assert!(
+        std::error::Error::source(&error)
+            .unwrap()
+            .to_string()
+            .contains("scratch")
+    );
+}
+
+#[tokio::test]
+async fn configured_term_edge_depth_is_checked_at_its_exact_boundary() {
+    let (mut left, mut right) = pair(vec![(None, vec![[1, 2, 7]])], vec![(None, vec![[1, 4, 7]])]);
+    let mut nodes = (*left.nodes).clone();
+    nodes.push(super::Node::Triple([0, 2, 6]));
+    left.nodes = std::sync::Arc::new(nodes);
+    let mut nodes = (*right.nodes).clone();
+    nodes.push(super::Node::Triple([5, 4, 6]));
+    right.nodes = std::sync::Arc::new(nodes);
+    for depth in [1, 2] {
+        let limits = IsomorphismLimits::new(
+            NonZeroU64::new(100000).unwrap(),
+            NonZeroU64::new(100000).unwrap(),
+            NonZeroU32::new(depth).unwrap(),
+        );
+        let mut scratch = Scratch::default();
+        let result = IsomorphismFinder::new(IdentityModel::Rdf12, limits)
+            .dataset_isomorphic(&left, &right, &bridge(&left, &right), &mut scratch)
+            .await;
+        if depth == 1 {
+            assert!(matches!(result, Err(IsomorphismError::TermDepth)))
+        } else {
+            assert!(result.unwrap())
+        }
+        assert!(scratch.finalized);
+    }
+}

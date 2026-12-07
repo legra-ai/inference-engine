@@ -92,4 +92,17 @@ impl<L: fmt::Display, R: fmt::Display, B: fmt::Display, W: fmt::Display> fmt::Di
 impl<L: Error + 'static, R: Error + 'static, B: Error + 'static, W: Error + 'static> Error
     for IsomorphismError<L, R, B, W>
 {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Source(error) => Some(error),
+            Self::Target(error) => Some(error),
+            Self::Identity(error) => Some(error),
+            Self::Scratch(error) => Some(error),
+            Self::Cleanup {
+                prior: Some(prior), ..
+            } => Some(prior.as_ref()),
+            Self::Cleanup { prior: None, error } => Some(error),
+            _ => None,
+        }
+    }
 }
