@@ -84,7 +84,7 @@ fn named_catalog_keeps_empty_and_blank_names_distinct_from_default() {
     run(async {
         let source = Fixture::new();
         let inspection = inspector();
-        for name in [Name::Iri, Name::Blank, Name::Empty] {
+        for name in [Name::Iri, Name::Blank(1), Name::Empty] {
             assert!(inspection.has_named_graph(&source, &name).await.unwrap());
         }
         assert!(
@@ -141,6 +141,55 @@ fn duplicate_triples_preserve_membership_and_groundness() {
         assert!(
             !inspection
                 .is_ground(&source, &GraphSelection::Default)
+                .await
+                .unwrap()
+        );
+    });
+}
+
+/// Requirement RDF11-GRAPH-NODES: <https://www.w3.org/TR/2014/REC-rdf11-concepts-20140225/#section-triples>
+/// Requirement RDF12-GRAPH-NODES: <https://www.w3.org/TR/2026/CRD-rdf12-concepts-20261116/#section-triples>
+#[test]
+fn ordering_and_duplicate_physical_records_preserve_logical_queries() {
+    run(async {
+        for reverse in [false, true] {
+            for duplicate in [false, true] {
+                let mut source = Fixture::new();
+                source.reverse = reverse;
+                source.duplicate = duplicate;
+                let i = inspector();
+                let graph = GraphSelection::Named(Name::Iri);
+                assert!(i.has_named_graph(&source, &Name::Empty).await.unwrap());
+                assert!(!i.has_named_graph(&source, &Name::Absent).await.unwrap());
+                assert!(i.contains_node(&source, &graph, &6).await.unwrap());
+                assert!(!i.contains_node(&source, &graph, &5).await.unwrap());
+                assert!(i.contains_occurrence(&source, &graph, &5).await.unwrap());
+                assert!(i.is_ground(&source, &graph).await.unwrap());
+            }
+        }
+    });
+}
+
+/// Requirement RDF11-DATASET-DEFAULT: <https://www.w3.org/TR/2014/REC-rdf11-concepts-20140225/#section-dataset>
+/// Requirement RDF12-DATASET-DEFAULT: <https://www.w3.org/TR/2026/CRD-rdf12-concepts-20261116/#section-dataset>
+#[test]
+fn empty_default_graph_is_not_replaced_by_a_named_graph_union() {
+    run(async {
+        let mut source = Fixture::new();
+        source.default_empty = true;
+        let i = inspector();
+        assert!(
+            i.is_ground(&source, &GraphSelection::Default)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !i.contains_node(&source, &GraphSelection::Default, &6)
+                .await
+                .unwrap()
+        );
+        assert!(
+            i.contains_node(&source, &GraphSelection::Named(Name::Iri), &6)
                 .await
                 .unwrap()
         );
