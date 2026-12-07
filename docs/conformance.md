@@ -109,21 +109,28 @@ execution errors remain separate in the report.
 
 `compile_profile` returns a portable shared Datalog program, separate from the
 engine's selected executable profiles. Consumer regressions check the program
-against `rdf-reasoning` 2.17.12 and `datalog-structural-model` 3.2.9. They cover
-recursive clock expressions, equality-sensitive termination analysis, and all ten
+against `rdf-reasoning` 2.18.0 and `datalog-structural-model` 3.2.15. They cover
+recursive clock expressions, clock-dependent existential witnesses,
+equality-sensitive termination analysis, and all ten
 aggregate function/multiplicity combinations through JSON and Postcard.
 
 Aggregate names are explicit: use `CountAll` or `CountDistinct`, for example;
 unqualified JSON names such as `Count` are rejected. Termination certificates
-and violations must identify law version 3 and the producing equality mode.
+and violations must identify law version 5 and the producing equality mode.
 Old unlabelled evidence must be recomputed, not relabelled as current evidence.
 These checked data models do not add arbitrary Datalog execution to this engine.
 
-The shared dependency also provides JSON helpers. The engine's default RDF
+The shared dependency also provides JSON and XML helpers and a model for ordered
+`Coalesce` expressions. These additions do not enable their execution in the
+engine. The engine's default RDF
 recognition map still contains only its three mandatory datatypes; encountered
 JSON and integer literals remain opaque and preserve their original metadata and
 lexical bytes. Using the helpers for additional recognition needs a separate
 implemented semantic contract and conformance evidence.
+
+The RDF and SHACL models share one `rdf-structural-model` 0.7.11 and
+`iri-rfc3987` 0.3.15 identity. Compile-fail regressions ensure that neither owned
+nor borrowed absolute IRIs can bypass parsing through `Default`.
 
 ## Testing a database adapter
 
