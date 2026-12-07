@@ -1,0 +1,177 @@
+//! Reification descriptions do not identify resources or assert described statements.
+#[allow(dead_code)]
+mod source_support;
+use inference_engine::{
+    entailment::{
+        EntailmentLimits, Rdfs12FragmentEntailment, Rdfs12FragmentLimits, Rdfs12FragmentOutcome,
+        Rdfs12FragmentRestriction, Rdfs12SchemaConsistencyOutcome, Rdfs12SchemaEntailment,
+        Rdfs12SchemaOutcome,
+    },
+    reasoning::{ReasoningStore, RunLimits},
+};
+use source_support::{Fixture, MemoryStore};
+use std::num::{NonZeroU32, NonZeroU64};
+
+fn limits() -> Rdfs12FragmentLimits {
+    let config = source_support::config();
+    let u = |n| NonZeroU32::new(n).unwrap();
+    Rdfs12FragmentLimits::new(
+        config.traversal,
+        EntailmentLimits::new(u(32), u(32), u(128), NonZeroU64::new(100000).unwrap()),
+        config.iri_bytes,
+    )
+}
+fn checker() -> Rdfs12SchemaEntailment {
+    Rdfs12SchemaEntailment::new(
+        limits(),
+        RunLimits::new(
+            NonZeroU32::new(32).unwrap(),
+            NonZeroU64::new(3000).unwrap(),
+            NonZeroU64::new(1000000).unwrap(),
+        ),
+    )
+}
+struct Descriptions {
+    f: Fixture,
+    first: u64,
+    second: u64,
+    property: u64,
+    value: u64,
+    subject: u64,
+    predicate: u64,
+    object: u64,
+}
+impl Descriptions {
+    fn new() -> Self {
+        let mut f = Fixture::new();
+        let first = f.iri("urn:reification:first");
+        let second = f.iri("urn:reification:second");
+        let property = f.iri("urn:reification:property");
+        let value = f.iri("urn:reification:value");
+        let subject = f.iri("urn:reification:subject");
+        let predicate = f.iri("urn:reification:predicate");
+        let object = f.iri("urn:reification:object");
+        let statement = f.iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#Statement");
+        let s = f.iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#subject");
+        let p = f.iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#predicate");
+        let o = f.iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#object");
+        for node in [first, second] {
+            f.store.inner.asserted.extend([
+                [node, 1, statement],
+                [node, s, subject],
+                [node, p, predicate],
+                [node, o, object],
+            ]);
+        }
+        f.store.inner.asserted.insert([first, property, value]);
+        Self {
+            f,
+            first,
+            second,
+            property,
+            value,
+            subject,
+            predicate,
+            object,
+        }
+    }
+    async fn decide(&mut self, goal: [u64; 3]) -> Rdfs12SchemaOutcome<u64> {
+        let source = self.f.store.snapshot().await.unwrap();
+        let target = MemoryStore::new([goal]).snapshot().await.unwrap();
+        checker()
+            .run(&source, &mut self.f.store, &target, &self.f.access)
+            .await
+            .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn identical_reification_fields_do_not_copy_an_ordinary_property_between_resources() {
+    let mut d = Descriptions::new();
+    assert!(matches!(
+        d.decide([d.second, d.property, d.value]).await,
+        Rdfs12SchemaOutcome::NotEntailed(_)
+    ));
+}
+
+#[tokio::test]
+async fn reification_does_not_assert_the_described_triple() {
+    let mut d = Descriptions::new();
+    assert!(matches!(
+        d.decide([d.subject, d.predicate, d.object]).await,
+        Rdfs12SchemaOutcome::NotEntailed(_)
+    ));
+    assert!(
+        !d.f.store
+            .inner
+            .inferred
+            .contains(&[d.subject, d.predicate, d.object])
+    );
+}
+
+#[tokio::test]
+async fn an_actual_ordinary_assertion_is_positive_and_descriptions_are_consistent() {
+    let mut d = Descriptions::new();
+    let source = d.f.store.snapshot().await.unwrap();
+    let Rdfs12SchemaConsistencyOutcome::Consistent(report) = checker()
+        .check_consistency(&source, &d.f.access)
+        .await
+        .unwrap()
+    else {
+        panic!("literal-free reification data has the standard completion");
+    };
+    assert_eq!(report.source_occurrences, 27);
+    d.f.store
+        .inner
+        .asserted
+        .insert([d.second, d.property, d.value]);
+    assert!(matches!(
+        d.decide([d.second, d.property, d.value]).await,
+        Rdfs12SchemaOutcome::Entailed(_)
+    ));
+}
+
+#[tokio::test]
+async fn the_selective_property_fragment_keeps_its_stricter_source_guard() {
+    let mut d = Descriptions::new();
+    let source = d.f.store.snapshot().await.unwrap();
+    let target = MemoryStore::new([[d.second, d.property, d.value]])
+        .snapshot()
+        .await
+        .unwrap();
+    assert!(matches!(
+        Rdfs12FragmentEntailment::new(limits())
+            .check(&source, &target, &d.f.access)
+            .await
+            .unwrap(),
+        Rdfs12FragmentOutcome::Unsupported {
+            restriction: Rdfs12FragmentRestriction::UnsupportedSourceSchema,
+            ..
+        }
+    ));
+}
+
+#[tokio::test]
+async fn reifies_and_proposition_membership_are_not_legacy_statement_description_fields() {
+    for membership in [false, true] {
+        let mut d = Descriptions::new();
+        let p = if membership {
+            1
+        } else {
+            d.f.iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies")
+        };
+        let o = if membership {
+            d.f.iri("http://www.w3.org/2000/01/rdf-schema#Proposition")
+        } else {
+            d.value
+        };
+        d.f.store.inner.asserted.insert([d.first, p, o]);
+        assert!(matches!(
+            d.decide([d.second, d.property, d.value]).await,
+            Rdfs12SchemaOutcome::Unsupported {
+                restriction: Rdfs12FragmentRestriction::UnsupportedSourceSchema,
+                ..
+            }
+        ));
+    }
+}

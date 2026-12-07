@@ -7,6 +7,8 @@ pub(super) enum IriKind {
     Ordinary,
     Type,
     Property,
+    Statement,
+    ReificationField,
     Datatype(Rdf12Datatype),
     Resource,
     Class,
@@ -23,6 +25,15 @@ impl IriKind {
             Self::Type
         } else if iri == "http://www.w3.org/1999/02/22-rdf-syntax-ns#Property" {
             Self::Property
+        } else if iri == "http://www.w3.org/1999/02/22-rdf-syntax-ns#Statement" {
+            Self::Statement
+        } else if matches!(
+            iri,
+            "http://www.w3.org/1999/02/22-rdf-syntax-ns#subject"
+                | "http://www.w3.org/1999/02/22-rdf-syntax-ns#predicate"
+                | "http://www.w3.org/1999/02/22-rdf-syntax-ns#object"
+        ) {
+            Self::ReificationField
         } else if iri == "http://www.w3.org/2000/01/rdf-schema#Resource" {
             Self::Resource
         } else if iri == "http://www.w3.org/2000/01/rdf-schema#Class" {

@@ -39,11 +39,18 @@ outside the RDF, RDFS and XSD namespaces. Source roots may contain:
 - Domain or range declarations with an ordinary named property and class.
 - Type assertions into an ordinary named class, with a normative named or blank subject.
 - The three source schema forms from [Checked entailment decisions](rdfs-ground.md).
+- Literal-free descriptions using `rdf:subject`, `rdf:predicate`, `rdf:object`
+  and type assertions into `rdf:Statement`.
 
 Other asserted standard schema remains unsupported. In particular, custom schema
 edges into reserved classes or properties are not admitted. Quoted declarations
 are data; they do not become asserted schema. The complete target is admitted,
 including nested terms, before rule execution starts.
+
+Reification descriptions do not assert their described triple or identify two
+resources with the same description. A property asserted about one describing
+resource need not hold for the other. These fields are distinct from RDF 1.2
+`rdf:reifies` and proposition membership, which are outside this source grammar.
 
 An ordinary-predicate target can receive a positive or negative decision. A
 target containing standard predicates is disproved if its ordinary projection
@@ -143,6 +150,16 @@ free-constructor model, retaining the fixed default datatype classes and the
 required standard relations. Add the admitted ordinary schema edges to the
 appropriate relations and close subclass/subproperty edges transitively. Reserved
 and ordinary subproperty paths cannot join under the admission guards.
+
+For reification descriptions, give `rdf:Statement` the whole resource domain and
+give each of the three field relations exactly its asserted source pairs. Their
+standard Statement/Resource domain and range conditions hold. No standard
+nonidentity subproperty edge connects these field relations to ordinary
+properties, and custom reserved endpoints stay excluded. Thus their source pairs
+require no new ordinary property pairs. The model can still interpret distinct
+describing names as distinct resources, even when all three description fields
+agree. This uses the semantic conditions in
+[RDF 1.2 Semantics, section 9](https://www.w3.org/TR/2026/CRD-rdf12-semantics-20260924/#rdfs-interpretations).
 
 This supplies an RDFS model of the selected source. The completed structural
 executor contains every asserted ordinary pair propagated along its subproperty

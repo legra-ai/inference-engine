@@ -25,7 +25,8 @@ impl SourceGrammar {
                     Some(Ordinary),
                     Some(SubClass | IriKind::SubProperty | IriKind::Domain | IriKind::Range),
                     Some(Ordinary)
-                ] | [_, Some(Type), Some(Ordinary)]
+                ] | [_, Some(Type), Some(Ordinary | IriKind::Statement)]
+                    | [_, Some(IriKind::ReificationField), _]
             )
     }
 }

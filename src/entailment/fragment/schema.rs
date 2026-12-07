@@ -17,7 +17,10 @@ use crate::{
 ///
 /// Source roots may contain ordinary data, ordinary named subclass/subproperty or
 /// domain/range declarations, types into ordinary named classes, and the three
-/// schema forms admitted by `Rdfs12FragmentEntailment`. Other reserved source
+/// schema forms admitted by `Rdfs12FragmentEntailment`. Literal-free descriptions
+/// using `rdf:subject`, `rdf:predicate`, `rdf:object` and `rdf:type rdf:Statement`
+/// are also admitted. These fields assert neither the described SPO nor identity
+/// between describing resources. Other reserved source
 /// schema remains unsupported. The fourteen-clause executor is reused unchanged.
 pub struct Rdfs12SchemaEntailment {
     fragment: Rdfs12FragmentEntailment,
@@ -39,6 +42,9 @@ impl Rdfs12SchemaEntailment {
     /// propagated along asserted subproperty paths. The fixed default datatype
     /// classes retain their exact value spaces. This is existence of a model,
     /// not absence of diagnostics or failed search for inconsistency.
+    /// The Statement class can contain IR; each reification-field relation
+    /// contains its asserted source pairs. Their standard domain/range constraints
+    /// hold without creating ordinary property pairs or identifying resources.
     ///
     /// Only RDF 1.2's mandatory default datatype map is supported; this method
     /// does not accept additional recognition or a modified map. The selected
