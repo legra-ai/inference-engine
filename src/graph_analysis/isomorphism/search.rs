@@ -41,7 +41,10 @@ impl<
                 .await
                 .map_err(IsomorphismError::Scratch)?;
             self.check()?;
-            if candidate >= n {
+            if candidate > n {
+                return Err(IsomorphismError::ProviderInvariant);
+            }
+            if candidate == n {
                 if depth == 0 {
                     return Ok(false);
                 }

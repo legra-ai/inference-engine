@@ -18,6 +18,7 @@ pub struct Scratch {
     pub operations: u64,
     pub fail_at: Option<u64>,
     pub poisoned: bool,
+    pub corrupt_frame: bool,
 }
 impl Scratch {
     fn operation(&mut self) -> io::Result<()> {
@@ -102,6 +103,9 @@ impl IsomorphismScratch<Left, Right> for Scratch {
     }
     async fn next_candidate(&mut self, d: u64) -> io::Result<u64> {
         self.operation()?;
+        if self.corrupt_frame {
+            return Ok(u64::MAX);
+        }
         Ok(self.frames.get(&d).copied().unwrap_or(0))
     }
     async fn set_next_candidate(&mut self, d: u64, n: u64) -> io::Result<()> {

@@ -188,3 +188,19 @@ async fn candidate_match_does_not_hide_verification_or_final_catalog_eof() {
         assert!(scratch.finalized);
     }
 }
+
+#[tokio::test]
+async fn malformed_candidate_position_cannot_prove_non_isomorphism() {
+    let (left, right) = pair(vec![(None, vec![[0, 2, 3]])], vec![(None, vec![[5, 4, 2]])]);
+    let mut scratch = Scratch {
+        corrupt_frame: true,
+        ..Scratch::default()
+    };
+    assert!(matches!(
+        finder()
+            .dataset_isomorphic(&left, &right, &bridge(&left, &right), &mut scratch)
+            .await,
+        Err(IsomorphismError::ProviderInvariant)
+    ));
+    assert!(scratch.finalized);
+}
