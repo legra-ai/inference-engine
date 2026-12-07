@@ -145,3 +145,57 @@ fn dataset_mapping_is_global_across_names_default_graph_and_empty_graphs() {
         assert!(!compare(&left, &right).await);
     });
 }
+
+/// Requirement RDF11-DATASET-ISOMORPHISM: <https://www.w3.org/TR/2014/REC-rdf11-concepts-20140225/#section-dataset-isomorphism>
+/// Requirement RDF12-DATASET-ISOMORPHISM: <https://www.w3.org/TR/2026/CRD-rdf12-concepts-20261116/#section-dataset-isomorphism>
+#[test]
+fn duplicate_catalog_records_and_empty_datasets_preserve_set_identity() {
+    run(async {
+        let (left, right) = pair(
+            vec![
+                (None, vec![[0, 2, 3]]),
+                (Some(5), vec![[1, 2, 4]]),
+                (Some(5), vec![[1, 2, 4]]),
+            ],
+            vec![(None, vec![[5, 4, 2]]), (Some(3), vec![[1, 4, 0]])],
+        );
+        assert!(compare(&left, &right).await);
+        let (left, right) = pair(
+            vec![(None, vec![]), (Some(5), vec![])],
+            vec![(None, vec![]), (Some(3), vec![])],
+        );
+        assert!(compare(&left, &right).await);
+        let (left, right) = pair(vec![(None, vec![])], vec![(None, vec![])]);
+        assert!(compare(&left, &right).await);
+    });
+}
+
+/// Requirement RDF12-DATASET-ISOMORPHISM: <https://www.w3.org/TR/2026/CRD-rdf12-concepts-20261116/#section-dataset-isomorphism>
+/// Requirement RDF12-ISOMORPHISM-TRIPLE-TERMS: <https://www.w3.org/TR/2026/CRD-rdf12-concepts-20261116/#graph-isomorphism>
+#[test]
+fn one_mapping_couples_default_named_nested_and_graph_name_occurrences() {
+    run(async {
+        let (left, right) = pair(
+            vec![
+                (None, vec![[1, 2, 6]]),
+                (Some(0), vec![[0, 2, 3]]),
+                (Some(5), vec![[1, 2, 4]]),
+            ],
+            vec![
+                (None, vec![[1, 4, 6]]),
+                (Some(5), vec![[5, 4, 2]]),
+                (Some(3), vec![[1, 4, 0]]),
+            ],
+        );
+        assert!(compare(&left, &right).await);
+        let (_, inconsistent) = pair(
+            vec![],
+            vec![
+                (None, vec![[1, 4, 6]]),
+                (Some(1), vec![[5, 4, 2]]),
+                (Some(3), vec![[1, 4, 0]]),
+            ],
+        );
+        assert!(!compare(&left, &inconsistent).await);
+    });
+}
