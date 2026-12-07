@@ -2,10 +2,15 @@
 #[allow(dead_code)]
 mod declaration_support;
 #[allow(dead_code)]
+mod schema_fault_support;
+#[allow(dead_code)]
 mod source_support;
 use declaration_support::checker;
 use inference_engine::{
-    entailment::{Rdfs12FragmentRestriction, Rdfs12SchemaOutcome, Rdfs12SchemaRefutation},
+    entailment::{
+        EntailmentError, Rdfs12FragmentEntailment, Rdfs12FragmentError, Rdfs12FragmentOutcome,
+        Rdfs12FragmentRestriction, Rdfs12SchemaOutcome, Rdfs12SchemaRefutation,
+    },
     reasoning::{LiteralRole, ReasoningStore, TermPosition},
 };
 use source_support::{Fixture, MemoryStore};
@@ -138,4 +143,138 @@ async fn quoted_numbered_properties_are_terms_and_do_not_assert_membership() {
         d.decide([d.a, numbered, d.b]).await,
         Rdfs12SchemaOutcome::NotEntailed { .. }
     ));
+}
+
+#[tokio::test]
+async fn late_target_eof_errors_and_cancellation_discard_pending_container_evidence() {
+    for cancel in [false, true] {
+        let mut d = Members::new();
+        let numbered = d.f.iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#_1");
+        let source = d.f.store.snapshot().await.unwrap();
+        let target = MemoryStore::new([[d.a, numbered, d.b]])
+            .snapshot()
+            .await
+            .unwrap();
+        let mut scratch = schema_fault_support::Store::new(d.f.store);
+        let target = schema_fault_support::Graph::new(
+            target,
+            3,
+            !cancel,
+            cancel.then(|| scratch.backend_cancel.clone()),
+        );
+        let result = checker(100000)
+            .run(&source, &mut scratch, &target, &d.f.access)
+            .await;
+        if cancel {
+            assert!(matches!(result, Err(Rdfs12FragmentError::Cancelled)));
+        } else {
+            assert!(matches!(
+                result,
+                Err(Rdfs12FragmentError::Search(EntailmentError::Storage(_)))
+            ));
+        }
+    }
+}
+
+#[tokio::test]
+async fn container_search_uses_the_same_cumulative_budget_as_initial_checks_and_matching() {
+    let mut d = Members::new();
+    let numbered = d.f.iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#_1");
+    let Rdfs12SchemaOutcome::NotEntailed { report, .. } = d.decide([d.a, numbered, d.b]).await
+    else {
+        panic!("expected countermodel")
+    };
+    for cap in [
+        report.matching.steps,
+        report.search_steps - 1,
+        report.search_steps,
+    ] {
+        let mut d = Members::new();
+        let numbered = d.f.iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#_1");
+        let source = d.f.store.snapshot().await.unwrap();
+        let target = MemoryStore::new([[d.a, numbered, d.b]])
+            .snapshot()
+            .await
+            .unwrap();
+        let result = checker(cap)
+            .run(&source, &mut d.f.store, &target, &d.f.access)
+            .await;
+        if cap == report.search_steps {
+            assert!(matches!(
+                result.unwrap(),
+                Rdfs12SchemaOutcome::NotEntailed { .. }
+            ));
+        } else {
+            assert!(matches!(
+                result,
+                Err(Rdfs12FragmentError::Search(EntailmentError::StepLimit))
+            ));
+        }
+    }
+}
+
+#[tokio::test]
+async fn reserved_schema_paths_and_explicit_membership_class_assertions_stay_excluded() {
+    for case in 0..4 {
+        let mut d = Members::new();
+        let numbered = d.f.iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#_1");
+        let member = d.f.iri("http://www.w3.org/2000/01/rdf-schema#member");
+        let sp =
+            d.f.iri("http://www.w3.org/2000/01/rdf-schema#subPropertyOf");
+        let cmp =
+            d.f.iri("http://www.w3.org/2000/01/rdf-schema#ContainerMembershipProperty");
+        let p = d.f.iri("urn:container:p");
+        let row = match case {
+            0 => [p, sp, numbered],
+            1 => [member, sp, numbered],
+            2 => [numbered, sp, member],
+            _ => [p, 1, cmp],
+        };
+        d.f.store.inner.asserted.insert(row);
+        assert!(matches!(
+            d.decide([d.a, numbered, d.b]).await,
+            Rdfs12SchemaOutcome::Unsupported {
+                restriction: Rdfs12FragmentRestriction::UnsupportedSourceSchema,
+                ..
+            }
+        ));
+        assert!(d.f.store.inner.inferred.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn full_literal_admission_and_the_stricter_selective_fragment_are_preserved() {
+    let mut d = Members::new();
+    let numbered = d.f.iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#_1");
+    let source = d.f.store.snapshot().await.unwrap();
+    let target = MemoryStore::new([[d.a, numbered, d.b]])
+        .snapshot()
+        .await
+        .unwrap();
+    assert!(matches!(
+        Rdfs12FragmentEntailment::new(declaration_support::limits(100000))
+            .check(&source, &target, &d.f.access)
+            .await
+            .unwrap(),
+        Rdfs12FragmentOutcome::Unsupported {
+            restriction: Rdfs12FragmentRestriction::UnsupportedSourceSchema,
+            ..
+        }
+    ));
+    let literal = d.f.literal("unexamined lexical content");
+    let target = MemoryStore::new([[d.a, numbered, d.b], [d.a, numbered, literal]])
+        .snapshot()
+        .await
+        .unwrap();
+    assert!(matches!(
+        checker(100000)
+            .run(&source, &mut d.f.store, &target, &d.f.access)
+            .await
+            .unwrap(),
+        Rdfs12SchemaOutcome::Unsupported {
+            restriction: Rdfs12FragmentRestriction::Literal,
+            ..
+        }
+    ));
+    assert!(d.f.store.inner.inferred.is_empty());
 }
