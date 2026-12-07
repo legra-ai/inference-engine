@@ -48,3 +48,16 @@ abort, following the storage transaction contract; async Drop is not assumed.
 Open cursors consume successful EOF and final epoch checks before a verdict.
 Per-literal traversal stacks are bounded by the configured term-depth limit;
 all graph-sized state belongs to indexed/spillable caller storage.
+
+## Completeness argument
+
+Preflight indexes precisely the finite appearing blank sets, including dataset
+graph-name blanks and nested components, with exact-key deduplication. Different
+cardinalities preclude a bijection. Indexed depth frames enumerate each injective
+assignment of n source blanks to n target blanks exactly once, hence every n!
+bijection. Fixed atomic identity and componentwise nested identity uniquely extend
+that assignment. Two-direction catalog and triple membership are the defining
+isomorphism conditions: a successful candidate proves isomorphism; exhaustive
+rejection proves non-isomorphism. Incomplete execution supplies neither verdict.
+This argument relies on admitted immutable snapshot and scratch/bridge contracts;
+finite fixtures are evidence for the controller, not a proof of arbitrary adapters.
