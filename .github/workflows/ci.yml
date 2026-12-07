@@ -131,7 +131,7 @@ jobs:
           sudo apt-get install -y clang libclang-dev || exit 1
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: Test the disk-backed Oxigraph decision path
-        run: cargo test --locked --features oxigraph-disk-tests --test schema_free_ground_disk --test ordinary_schema_disk --test ordinary_consistency_disk
+        run: cargo test --locked --features oxigraph-disk-tests --test schema_free_ground_disk --test ordinary_schema_disk --test ordinary_consistency_disk --test graph_analysis_disk
       - run: cargo test --locked --doc
       - run: cargo doc --locked --no-deps
       - uses: legra-ai/github-actions/.github/actions/test-cargo-package@c6e9b6fd91f24484f2b0fbb7f6b9ae6fb8b3dea8
