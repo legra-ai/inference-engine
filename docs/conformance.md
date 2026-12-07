@@ -51,6 +51,14 @@ Not finding a proof before a work limit is reached is never counted as a negativ
 proof. A negative answer needs its own justification; the supported countermodel
 conditions are described in [Checked entailment decisions](rdfs-ground.md).
 
+Structural rules, proposition construction and datatype-conflict checks share
+one iterative positive-join evaluator. Regressions reject backend rows outside
+their bound probes. Direct tests cover backtracking, consistent shared/repeated
+variables, proof order, cumulative work, late EOF failures, cancellation and
+cursor cleanup. A generated logical relation tests lazy reads and cursor bounds;
+the separate persisted fixtures test database integration. Neither supplies a
+large-dataset performance or peak-memory measurement.
+
 ## How the W3C cases run
 
 The vendored draft suite is pinned to W3C `rdf-tests` revision

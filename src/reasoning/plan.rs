@@ -1,4 +1,10 @@
+#[cfg(test)]
+mod join_test_support;
+#[cfg(test)]
+mod join_tests;
 mod occurrence;
+#[cfg(test)]
+mod streaming_join_tests;
 use super::{ReasoningError, ReasoningStore};
 use datalog_structural_model::{Atom, Literal, Term, VariableSymbol};
 pub(super) use occurrence::OccurrenceClause;
@@ -106,10 +112,10 @@ pub(super) enum Body<T> {
     Two([Pattern<T>; 2]),
 }
 impl<T> Body<T> {
-    pub fn first(&self) -> &Pattern<T> {
+    pub fn patterns(&self) -> &[Pattern<T>] {
         match self {
-            Self::One(first) => first,
-            Self::Two([first, _]) => first,
+            Self::One(first) => std::slice::from_ref(first),
+            Self::Two(patterns) => patterns,
         }
     }
 }

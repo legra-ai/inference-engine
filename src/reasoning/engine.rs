@@ -1,6 +1,7 @@
 use super::{
     Evidence, ExecutionProfile, Inference, Limit, Premises, ReasoningError, ReasoningStore,
-    RunLimits, RunReport, TripleCursor, TripleSource,
+    RunLimits, RunReport,
+    joins::JoinCursor,
     plan::{Bindings, Body, Clause},
 };
 
@@ -73,37 +74,20 @@ impl Reasoner {
         store: &mut S,
         report: &mut RunReport,
     ) -> Result<(), ReasoningError<S::Error>> {
-        let empty = std::array::from_fn(|_| None);
-        let mut outer = source
-            .scan(clause.body.first().probe(&empty))
-            .await
-            .map_err(ReasoningError::Storage)?;
-        while let Some(first) = self.next(&mut outer, store, report).await? {
-            let Some(bindings) = clause.body.first().bind(&first, empty.clone()) else {
-                continue;
+        let mut rows = JoinCursor::new(source, clause.body.patterns());
+        while rows
+            .next(store, &mut report.matches, self.limits.matches)
+            .await?
+        {
+            let premises = match &clause.body {
+                Body::One(_) => {
+                    let [first] = rows.premises();
+                    Premises::One(first)
+                }
+                Body::Two(_) => Premises::Two(rows.premises()),
             };
-            let Body::Two([_, second_pattern]) = &clause.body else {
-                self.emit(clause, &bindings, Premises::One(first), store, report)
-                    .await?;
-                continue;
-            };
-            let mut inner = source
-                .scan(second_pattern.probe(&bindings))
-                .await
-                .map_err(ReasoningError::Storage)?;
-            while let Some(second) = self.next(&mut inner, store, report).await? {
-                let Some(bindings) = second_pattern.bind(&second, bindings.clone()) else {
-                    continue;
-                };
-                self.emit(
-                    clause,
-                    &bindings,
-                    Premises::Two([first.clone(), second]),
-                    store,
-                    report,
-                )
+            self.emit(clause, rows.bindings(), premises, store, report)
                 .await?;
-            }
         }
         Ok(())
     }
@@ -146,25 +130,6 @@ impl Reasoner {
             report.inferred += 1;
         }
         Ok(())
-    }
-
-    async fn next<S: ReasoningStore, C: TripleCursor<Term = S::Term, Error = S::Error>>(
-        &self,
-        cursor: &mut C,
-        store: &mut S,
-        report: &mut RunReport,
-    ) -> Result<Option<[S::Term; 3]>, ReasoningError<S::Error>> {
-        Self::check_cancelled(store)?;
-        let tuple = cursor.next().await.map_err(ReasoningError::Storage)?;
-        if tuple.is_some() {
-            if report.matches == self.limits.matches.get() {
-                return Err(ReasoningError::LimitExceeded(Limit::Matches));
-            }
-            report.matches += 1;
-            crate::cooperative::checkpoint(report.matches).await;
-            Self::check_cancelled(store)?;
-        }
-        Ok(tuple)
     }
 
     fn check_cancelled<S: ReasoningStore>(store: &S) -> Result<(), ReasoningError<S::Error>> {
