@@ -9,7 +9,7 @@ grapharch:
 
 The pinned W3C RDF 1.1 main semantic manifest supplies 48 active cases. Running the
 selected existing procedures under the RDF 1.2 mandatory default datatype map
-currently gives **18 passes and 30 unsupported cases**, with no wrong verdicts or
+currently gives **20 passes and 28 unsupported cases**, with no wrong verdicts or
 execution errors. Unsupported cases are not passes.
 
 This is measured compatibility evidence for the selected RDF 1.2 procedures,
@@ -54,13 +54,13 @@ supported diagnostics do not prove consistency. Runtime failures remain errors.
 
 | Group | Cases | Meaning |
 | --- | ---: | --- |
-| Passing decisions | 18 | Existing APIs return the expected proof, checked negative decision or model-existence result. |
+| Passing decisions | 20 | Existing APIs return the expected proof, checked negative decision or model-existence result. |
 | Extra datatype maps | 21 | The requested recognition extends the mandatory default map. |
 | RDF-only decisions | 4 | No selected procedure can decide these remaining RDF requests. |
-| RDFS negative decisions | 4 | The checked fragments cannot yet disprove these remaining schema targets. |
+| RDFS negative decisions | 2 | The checked fragments cannot yet disprove these remaining schema targets. |
 | RDFS consistency decisions | 1 | The remaining source contains a literal outside the current model-existence procedure. |
 
-The five default-map RDFS gaps are the immediate semantic repair queue.
+The three default-map RDFS gaps are the immediate semantic repair queue.
 They require justified consistency or negative-entailment procedures. Neither an
 empty diagnostic set nor an unsuccessful positive search is sufficient.
 
@@ -94,8 +94,8 @@ approval or endorsement of this engine.
 | `rdfms-xmllang-test007b` | simple | Approved | Graph | Pass: not entailed |
 | `rdfms-xmllang-test007c` | simple | Approved | Graph | Pass: not entailed |
 | `rdfs-container-membership-superProperty-test001` | RDFS | Approved | Graph | Unsupported: RDFS decision |
-| `rdfs-domain-and-range-intensionality-range` | RDFS | Approved | Graph | Unsupported: RDFS decision |
-| `rdfs-domain-and-range-intensionality-domain` | RDFS | Approved | Graph | Unsupported: RDFS decision |
+| `rdfs-domain-and-range-intensionality-range` | RDFS | Approved | Graph | Pass: not entailed |
+| `rdfs-domain-and-range-intensionality-domain` | RDFS | Approved | Graph | Pass: not entailed |
 | `rdfs-entailment-test001` | RDFS | Approved | Inconsistency | Unsupported: datatype map |
 | `rdfs-entailment-test002` | RDFS | Approved | Inconsistency | Pass: inconsistent |
 | `rdfs-no-cycles-in-subClassOf-test001` | RDFS | Approved | Graph | Pass: entailed |

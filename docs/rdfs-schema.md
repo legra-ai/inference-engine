@@ -38,6 +38,8 @@ outside the RDF, RDFS and XSD namespaces. Source roots may contain:
 - Subclass or subproperty declarations with ordinary named endpoints.
 - Domain or range declarations with an ordinary named property and class.
 - Type assertions into an ordinary named class, with a normative named or blank subject.
+- Type assertions into `rdfs:Class` or the unconstrained legacy name
+  `rdfs:Property`. The latter is a different IRI from `rdf:Property`, not an alias.
 - The three source schema forms from [Checked entailment decisions](rdfs-ground.md).
 - Literal-free descriptions using `rdf:subject`, `rdf:predicate`, `rdf:object`
   and type assertions into `rdf:Statement`.
@@ -54,8 +56,10 @@ resource need not hold for the other. These fields are distinct from RDF 1.2
 
 An ordinary-predicate target can receive a positive or negative decision. A
 target containing standard predicates is disproved if its ordinary projection
-fails. A matching projection leaves those other constraints unresolved and
-returns `Unsupported`. Later source/context procedures can still supply a positive
+fails. It can also be disproved by a ground domain/range declaration with ordinary
+named endpoints that is absent from the asserted source, as explained below.
+Other standard constraints with a matching projection return `Unsupported`.
+Later source/context procedures can still supply a positive
 proof; an unsupported result is never a negative answer.
 
 The original `Rdfs12FragmentEntailment::check` stays read-only and keeps its
@@ -138,6 +142,12 @@ contains completed structural counters and matching work. Serialized counters
 are observations, not independently trusted proof certificates. The caller still
 checks input currentness before publishing its own inference contribution.
 
+`NotEntailed { report, refutation }` distinguishes a failed ordinary projection
+from an absent domain/range declaration. The latter records the relation and
+exact original target root-predicate occurrence. `report.search_steps` includes
+initial identity checks, matching and declaration probes; `report.matching.steps`
+ends with matching. Serialized observations are not independently trusted proofs.
+
 ## Why a negative decision is justified
 
 Under this source grammar, an ordinary property's extension can consist exactly
@@ -150,6 +160,9 @@ free-constructor model, retaining the fixed default datatype classes and the
 required standard relations. Add the admitted ordinary schema edges to the
 appropriate relations and close subclass/subproperty edges transitively. Reserved
 and ordinary subproperty paths cannot join under the admission guards.
+Explicit Class membership holds because this model makes every resource a class.
+Choose the unconstrained legacy `rdfs:Property` class extension to be the whole
+resource domain too, while retaining the actual IRI and all fixed standard meanings.
 
 For reification descriptions, give `rdf:Statement` the whole resource domain and
 give each of the three field relations exactly its asserted source pairs. Their
@@ -168,6 +181,30 @@ also fails in this model. The model disproves the ordinary projection and hence
 the entire target. Fresh, injective source term interpretations are a choice in
 this countermodel, not a unique-name assumption about all RDF interpretations.
 
+### Domain and range declarations
+
+Suppose `:p rdfs:domain :A` and `:A rdfs:subClassOf :B`. Every `:p` subject then
+belongs to both classes. That does not require the separate declaration
+`:p rdfs:domain :B`. The same distinction applies to range and to subproperty
+inclusions: valid extension inclusions do not force new declaration pairs.
+
+In this model, the domain and range relations contain exactly their standard
+axiomatic pairs and admitted asserted declarations. Universal ordinary class
+extensions satisfy their requirements without adding more pairs. Because custom
+subproperty paths into reserved relations are excluded, no admitted rule forces
+additional domain/range pairs. Thus an absent ground declaration with ordinary
+named endpoints is false in this model; one false conjunct disproves the whole target.
+
+After full source/target admission, fresh-scratch checks, closure and matching,
+the checker streams all target candidates and probes the original immutable
+asserted source by exact tuple. Both present and absent probes must reach EOF.
+A present first candidate does not hide a later absent one. After finding evidence,
+the target scan still runs to EOF, with cancellation and errors checked throughout.
+Only one candidate, one probe cursor and the first observation are retained.
+Quoted declarations do not count as assertions; existential or reserved endpoints
+do not receive this ground certificate. Finding a declaration proves neither
+the entire target nor any unresolved tail.
+
 This argument uses the pinned
 [RDF 1.2 Semantics draft](https://www.w3.org/TR/2026/CRD-rdf12-semantics-20260924/)
 and the authored ordinary-schema contract published with `rdf-reasoning` 2.17.7.
@@ -183,8 +220,8 @@ retain their specified meanings, rather than becoming universal ordinary classes
 ## Failures, limits and testing
 
 Admission, identity probes, structural execution and matching have explicit
-budgets. Identity-probe work is carried into the same matching budget rather
-than resetting it. Storage failures, cancellation and exhaustion are errors,
+budgets. Identity, matching and declaration-probe work share one cumulative
+search budget. Storage failures, cancellation and exhaustion are errors,
 including failures after useful consequences have been staged. No partial rule
 run becomes non-entailment. Discard failed scratch; a retry seeded with extra
 partial-closure rows is rejected against the original source.
@@ -193,11 +230,13 @@ The shared revision-4 manifest has 24 authored cases: 16 positive and 8 negative
 decisions. Dedicated regressions cover chains/cycles, domain non-reversal, nested
 and shared blanks, retained strict guards, foreign scratch, and late errors.
 
-Five additional tests use real persisted Oxigraph/RocksDB relations. They exercise
+Six additional tests use real persisted Oxigraph/RocksDB relations. They exercise
 selected-graph isolation, reopen and deletion invalidation, frozen input epochs,
 foreign scratch rejection, and generalized tuples under one shared key domain.
 Reification descriptions are also checked after reopen, insertion/deletion of an
 actual property assertion, and exclusion of an identical assertion in a foreign graph.
+Ground domain/range probes likewise check selected-source insertion/deletion after
+reopen while an identical foreign declaration remains excluded.
 Their vocabulary, consequences and snapshot count are explicitly capped. Native
 snapshots copy these small backing relations on disk; this is acceptance evidence
 for the contract, not qualification of an arbitrary production adapter or a
@@ -213,6 +252,7 @@ and traversal limits. The reported result never relies on cache absence.
 ```sh
 cargo test --locked --test rdf12_authored --test ordinary_schema
 cargo test --locked --test ordinary_schema_admission --test ordinary_schema_faults
+cargo test --locked --test schema_declarations --test schema_declaration_faults
 cargo test --locked --features oxigraph-disk-tests --test ordinary_schema_disk
 cargo test --locked --test ordinary_schema_consistency --test ordinary_consistency_faults
 cargo test --locked --features oxigraph-disk-tests --test ordinary_consistency_disk
