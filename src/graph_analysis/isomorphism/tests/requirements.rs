@@ -36,7 +36,7 @@ fn exhaustive_search_finds_last_bijection_and_rejects_collapsing_blanks() {
 #[test]
 fn blanks_never_map_to_fixed_terms_or_fixed_graph_names() {
     run(async {
-        let (left, right) = pair(vec![(None, vec![[0, 2, 3]])], vec![(None, vec![[2, 4, 2]])]);
+        let (left, right) = pair(vec![(None, vec![[0, 2, 3]])], vec![(None, vec![[3, 4, 2]])]);
         assert!(!compare(&left, &right).await);
         let (left, right) = pair(
             vec![(None, vec![]), (Some(0), vec![])],
@@ -50,7 +50,7 @@ fn blanks_never_map_to_fixed_terms_or_fixed_graph_names() {
 #[test]
 fn disjoint_native_dictionaries_compare_complete_fixed_identity() {
     run(async {
-        let (left, right) = pair(vec![(None, vec![[3, 2, 4]])], vec![(None, vec![[2, 4, 0]])]);
+        let (left, right) = pair(vec![(None, vec![[5, 2, 3]])], vec![(None, vec![[3, 4, 2]])]);
         assert!(compare(&left, &right).await);
         // Explicit identity strings distinguish lexical, datatype, language and direction fields.
         for changed in [
@@ -66,7 +66,7 @@ fn disjoint_native_dictionaries_compare_complete_fixed_identity() {
             right.nodes = std::sync::Arc::new(nodes);
             assert!(!compare(&left, &right).await);
         }
-        let (_, changed_predicate) = pair(vec![], vec![(None, vec![[2, 3, 0]])]);
+        let (_, changed_predicate) = pair(vec![], vec![(None, vec![[3, 3, 2]])]);
         assert!(!compare(&left, &changed_predicate).await);
     });
 }
