@@ -2,8 +2,9 @@
 //! These tests do not declare arbitrary Datalog execution support.
 use datalog_structural_model::{
     AggregateBody, Aggregator, ArgumentPosition, Atom, BindExpr, ConstantSymbol,
-    DatalogCapabilities, DatalogProfile, EqualityMode, Literal, PredicateSymbol, ProfileCheckError,
-    Program, Rule, Term, VariableSymbol, WeakAcyclicity,
+    DatalogCapabilities, DatalogProfile, EqualityMode, ExistentialVariables, HeadConjunction,
+    Literal, PredicateSymbol, ProfileCheckError, Program, Rule, RuleHead, Term, VariableSymbol,
+    WeakAcyclicity,
 };
 use inference_engine::compile_profile;
 use serde::{Deserialize, Serialize};
@@ -89,7 +90,7 @@ fn exported_profile_certificates_identify_the_current_law_and_equality_mode() {
     let value = exported().check_weak_acyclicity().unwrap();
     let identity: EvidenceIdentity =
         serde_json::from_str(&serde_json::to_string(&value).unwrap()).unwrap();
-    assert_eq!(identity.law_version, 3);
+    assert_eq!(identity.law_version, 5);
     assert_eq!(identity.equality_mode, EqualityMode::Default);
     // bounded: two levels containing one certificate, independent of graph data.
     let nested = vec![vec![value]];
@@ -103,6 +104,37 @@ fn exported_profile_certificates_identify_the_current_law_and_equality_mode() {
             .unwrap(),
         nested
     );
+}
+
+#[test]
+fn existential_witnesses_inherit_clock_invention_from_the_entire_frontier() {
+    for clock in [false, true] {
+        let mut program = exported();
+        // bounded: one authored recursive clause, independent of graph cardinality.
+        program.rules.push(Rule::new(
+            RuleHead::Existential {
+                variables: ExistentialVariables::try_new([VariableSymbol::new("w")]).unwrap(),
+                conjunction: HeadConjunction::try_new(vec![
+                    atom("urn:engine:frontier", vec![variable("w")]),
+                    atom("urn:engine:observed", vec![variable("instant")]),
+                ])
+                .unwrap(),
+            },
+            vec![
+                Literal::Positive(atom("urn:engine:frontier", vec![variable("previous")])),
+                Literal::Bind {
+                    var: VariableSymbol::new("instant"),
+                    expr: if clock {
+                        BindExpr::Now
+                    } else {
+                        BindExpr::Term(constant("fixed"))
+                    },
+                },
+            ],
+        ));
+        program.validate().unwrap();
+        assert_eq!(program.check_weak_acyclicity().is_err(), clock);
+    }
 }
 
 #[derive(Serialize)]
