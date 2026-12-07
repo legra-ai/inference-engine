@@ -1,18 +1,17 @@
 //! Finite unit fixtures, never a production in-memory scratch implementation.
-use super::super::{IdentityBridge, IdentityComparison, IdentityModel, IsomorphismScratch};
+use super::super::{IdentityBridge, IdentityComparison, IdentityModel};
 use crate::{
     entailment::EntailmentTerms,
     graph_analysis::{DatasetSnapshot, GraphNameCursor},
     reasoning::{TripleCursor, TripleSource},
 };
 use std::{
-    collections::BTreeMap,
     fmt::Debug,
     io,
     marker::PhantomData,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 pub trait Key: Copy + Ord + Debug + Send + Sync {
@@ -54,9 +53,22 @@ pub struct Snapshot<K: Key> {
     pub cancelled: Arc<AtomicBool>,
     pub fail_eof: bool,
     pub cancel_eof: bool,
+    pub eof_reads: Arc<AtomicU64>,
+    pub fail_eof_at: Option<u64>,
+    pub cancel_eof_at: Option<u64>,
     pub marker: PhantomData<K>,
 }
 impl<K: Key> Snapshot<K> {
+    fn eof(&self) -> io::Result<()> {
+        let read = self.eof_reads.fetch_add(1, Ordering::SeqCst) + 1;
+        if self.fail_eof || self.fail_eof_at == Some(read) {
+            return Err(io::Error::other("injected EOF error"));
+        }
+        if self.cancel_eof || self.cancel_eof_at == Some(read) {
+            self.cancelled.store(true, Ordering::SeqCst);
+        }
+        Ok(())
+    }
     pub fn new(nodes: Vec<Node>, graphs: Vec<(Option<u16>, Vec<[u16; 3]>)>) -> Self {
         assert!(
             nodes.len() <= 64 && graphs.len() <= 16 && graphs.iter().all(|(_, r)| r.len() <= 32)
@@ -68,6 +80,9 @@ impl<K: Key> Snapshot<K> {
             cancelled: Arc::new(AtomicBool::new(false)),
             fail_eof: false,
             cancel_eof: false,
+            eof_reads: Arc::new(AtomicU64::new(0)),
+            fail_eof_at: None,
+            cancel_eof_at: None,
             marker: PhantomData,
         }
     }
@@ -114,12 +129,7 @@ impl<K: Key> GraphNameCursor for Names<K> {
                 return Ok(Some(K::new(name)));
             }
         }
-        if self.snapshot.fail_eof {
-            return Err(io::Error::other("catalog EOF"));
-        }
-        if self.snapshot.cancel_eof {
-            self.snapshot.cancelled.store(true, Ordering::SeqCst)
-        }
+        self.snapshot.eof()?;
         Ok(None)
     }
 }
@@ -148,12 +158,7 @@ impl<K: Key> TripleCursor for Rows<K> {
                 return Ok(Some(row));
             }
         }
-        if self.snapshot.fail_eof {
-            return Err(io::Error::other("row EOF"));
-        }
-        if self.snapshot.cancel_eof {
-            self.snapshot.cancelled.store(true, Ordering::SeqCst)
-        }
+        self.snapshot.eof()?;
         Ok(None)
     }
 }
@@ -238,88 +243,6 @@ impl IdentityBridge<Snapshot<Left>, Snapshot<Right>> for Bridge {
                 bytes
             },
         })
-    }
-}
-#[derive(Default)]
-pub struct Scratch {
-    // bounded: each unit fixture has at most 64 blanks, bindings and frames.
-    pub source: Vec<Left>,
-    pub target: Vec<Right>,
-    pub forward: BTreeMap<Left, Right>,
-    pub inverse: BTreeMap<Right, Left>,
-    pub frames: BTreeMap<u64, u64>,
-    pub begun: bool,
-    pub finalized: bool,
-    pub fail_finalize: bool,
-    pub fail_bind: bool,
-    pub bindings: u64,
-}
-impl IsomorphismScratch<Left, Right> for Scratch {
-    type Error = io::Error;
-    async fn begin(&mut self) -> io::Result<()> {
-        assert!(!self.begun);
-        self.begun = true;
-        Ok(())
-    }
-    async fn finalize(&mut self) -> io::Result<()> {
-        self.finalized = true;
-        if self.fail_finalize {
-            return Err(io::Error::other("cleanup"));
-        }
-        self.forward.clear();
-        self.inverse.clear();
-        Ok(())
-    }
-    async fn insert_source(&mut self, k: &Left) -> io::Result<()> {
-        if !self.source.contains(k) {
-            assert!(self.source.len() < 64);
-            self.source.push(*k)
-        }
-        Ok(())
-    }
-    async fn insert_target(&mut self, k: &Right) -> io::Result<()> {
-        if !self.target.contains(k) {
-            assert!(self.target.len() < 64);
-            self.target.push(*k)
-        }
-        Ok(())
-    }
-    async fn counts(&mut self) -> io::Result<(u64, u64)> {
-        Ok((self.source.len() as u64, self.target.len() as u64))
-    }
-    async fn source_at(&mut self, n: u64) -> io::Result<Option<Left>> {
-        Ok(self.source.get(n as usize).copied())
-    }
-    async fn target_at(&mut self, n: u64) -> io::Result<Option<Right>> {
-        Ok(self.target.get(n as usize).copied())
-    }
-    async fn forward(&mut self, k: &Left) -> io::Result<Option<Right>> {
-        Ok(self.forward.get(k).copied())
-    }
-    async fn inverse(&mut self, k: &Right) -> io::Result<Option<Left>> {
-        Ok(self.inverse.get(k).copied())
-    }
-    async fn bind(&mut self, s: &Left, t: &Right) -> io::Result<()> {
-        if self.fail_bind {
-            return Err(io::Error::other("bind"));
-        }
-        assert!(!self.forward.contains_key(s) && !self.inverse.contains_key(t));
-        self.forward.insert(*s, *t);
-        self.inverse.insert(*t, *s);
-        self.bindings += 1;
-        Ok(())
-    }
-    async fn unbind(&mut self, s: &Left, t: &Right) -> io::Result<()> {
-        assert_eq!(self.forward.remove(s), Some(*t));
-        assert_eq!(self.inverse.remove(t), Some(*s));
-        Ok(())
-    }
-    async fn next_candidate(&mut self, d: u64) -> io::Result<u64> {
-        Ok(self.frames.get(&d).copied().unwrap_or(0))
-    }
-    async fn set_next_candidate(&mut self, d: u64, n: u64) -> io::Result<()> {
-        self.frames.insert(d, n);
-        Ok(())
     }
 }
 pub fn bridge(left: &Snapshot<Left>, right: &Snapshot<Right>) -> Bridge {

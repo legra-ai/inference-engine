@@ -2,8 +2,10 @@
 mod fixture;
 mod refusal;
 mod requirements;
+mod scratch;
 use super::{IdentityModel, IsomorphismFinder, IsomorphismLimits};
-use fixture::{Left, Node, Right, Scratch, Snapshot, bridge};
+use fixture::{Left, Node, Right, Snapshot, bridge};
+use scratch::Scratch;
 use std::num::{NonZeroU32, NonZeroU64};
 fn finder() -> IsomorphismFinder {
     IsomorphismFinder::new(

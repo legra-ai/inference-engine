@@ -123,3 +123,68 @@ async fn scratch_errors_and_unsupported_revision_do_not_become_negative_answers(
     ));
     assert!(scratch.finalized);
 }
+
+#[tokio::test]
+async fn every_scratch_operation_error_poisoning_still_finalizes() {
+    let (left, right) = pair(
+        vec![(None, vec![[0, 2, 3], [1, 2, 4]])],
+        vec![(None, vec![[1, 4, 0], [5, 4, 2]])],
+    );
+    let mut successful = Scratch::default();
+    assert!(
+        finder()
+            .dataset_isomorphic(&left, &right, &bridge(&left, &right), &mut successful)
+            .await
+            .unwrap()
+    );
+    assert!(successful.operations > 20);
+    for fail_at in 1..=successful.operations {
+        let mut scratch = Scratch {
+            fail_at: Some(fail_at),
+            ..Scratch::default()
+        };
+        assert!(
+            matches!(
+                finder()
+                    .dataset_isomorphic(&left, &right, &bridge(&left, &right), &mut scratch)
+                    .await,
+                Err(IsomorphismError::Scratch(_))
+            ),
+            "operation {fail_at}"
+        );
+        assert!(scratch.poisoned);
+        assert_eq!(scratch.finalized, scratch.begun);
+    }
+}
+
+#[tokio::test]
+async fn candidate_match_does_not_hide_verification_or_final_catalog_eof() {
+    for fail_at in 3..=5 {
+        let (left, mut right) = pair(vec![(None, vec![[0, 2, 3]])], vec![(None, vec![[5, 4, 2]])]);
+        right.fail_eof_at = Some(fail_at);
+        let mut scratch = Scratch::default();
+        assert!(
+            matches!(
+                finder()
+                    .dataset_isomorphic(&left, &right, &bridge(&left, &right), &mut scratch)
+                    .await,
+                Err(IsomorphismError::Target(_))
+            ),
+            "EOF {fail_at}"
+        );
+        assert!(scratch.finalized);
+        let (left, mut right) = pair(vec![(None, vec![[0, 2, 3]])], vec![(None, vec![[5, 4, 2]])]);
+        right.cancel_eof_at = Some(fail_at);
+        let mut scratch = Scratch::default();
+        assert!(
+            matches!(
+                finder()
+                    .dataset_isomorphic(&left, &right, &bridge(&left, &right), &mut scratch)
+                    .await,
+                Err(IsomorphismError::Cancelled)
+            ),
+            "EOF {fail_at}"
+        );
+        assert!(scratch.finalized);
+    }
+}
