@@ -49,6 +49,8 @@ impl Rdfs12SchemaEntailment {
     /// The Statement class can contain IR; each reification-field relation
     /// contains its asserted source pairs. Their standard domain/range constraints
     /// hold without creating ordinary property pairs or identifying resources.
+    /// The member relation likewise contains its asserted pairs; every numbered
+    /// membership relation can remain empty under this source grammar.
     ///
     /// Only RDF 1.2's mandatory default datatype map is supported; this method
     /// does not accept additional recognition or a modified map. The selected

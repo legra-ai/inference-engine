@@ -49,7 +49,7 @@ pub struct Rdfs12SchemaReport {
     pub structural: RunReport,
     /// Matching work, including the initial-state work as a cumulative prefix.
     pub matching: EntailmentReport,
-    /// Cumulative initial-state, matching and schema-declaration probe work.
+    /// Cumulative initial-state, matching and checked schema-target work.
     pub search_steps: u64,
 }
 

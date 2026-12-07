@@ -43,6 +43,7 @@ outside the RDF, RDFS and XSD namespaces. Source roots may contain:
 - The three source schema forms from [Checked entailment decisions](rdfs-ground.md).
 - Literal-free descriptions using `rdf:subject`, `rdf:predicate`, `rdf:object`
   and type assertions into `rdf:Statement`.
+- Literal-free `rdfs:member` assertions.
 
 Other asserted standard schema remains unsupported. In particular, custom schema
 edges into reserved classes or properties are not admitted. Quoted declarations
@@ -58,6 +59,8 @@ An ordinary-predicate target can receive a positive or negative decision. A
 target containing standard predicates is disproved if its ordinary projection
 fails. It can also be disproved by a ground domain/range declaration with ordinary
 named endpoints that is absent from the asserted source, as explained below.
+It can also disprove any target root with a canonical numbered membership
+predicate such as `rdf:_1`, including roots with blank-node endpoints.
 Other standard constraints with a matching projection return `Unsupported`.
 Later source/context procedures can still supply a positive
 proof; an unsupported result is never a negative answer.
@@ -142,10 +145,11 @@ contains completed structural counters and matching work. Serialized counters
 are observations, not independently trusted proof certificates. The caller still
 checks input currentness before publishing its own inference contribution.
 
-`NotEntailed { report, refutation }` distinguishes a failed ordinary projection
-from an absent domain/range declaration. The latter records the relation and
-exact original target root-predicate occurrence. `report.search_steps` includes
-initial identity checks, matching and declaration probes; `report.matching.steps`
+`NotEntailed { report, refutation }` distinguishes a failed ordinary projection,
+an absent domain/range declaration, and an empty numbered membership relation.
+The last two record the exact original target root-predicate occurrence.
+`report.search_steps` includes initial identity checks, matching and checked
+schema-target work; `report.matching.steps`
 ends with matching. Serialized observations are not independently trusted proofs.
 
 ## Why a negative decision is justified
@@ -180,6 +184,35 @@ paths. Exhaustive failure of consistent matching against that closure therefore
 also fails in this model. The model disproves the ordinary projection and hence
 the entire target. Fresh, injective source term interpretations are a choice in
 this countermodel, not a unique-name assumption about all RDF interpretations.
+
+### Numbered container membership
+
+`:a rdfs:member :b` does not imply `:a rdf:_1 :b`, or membership at any other
+numbered position. The standard subproperty condition goes from each numbered
+property to `rdfs:member`; it does not require the reverse implication.
+
+Extend the model by giving `rdfs:member` exactly its asserted source pairs and
+every canonical `rdf:_n` property an empty relation. Their required inclusion in
+`rdfs:member` then holds. Their standard domains/ranges, and those of `rdfs:member`,
+are Resource; its extension is the whole domain. Retain the canonical numbered
+property denotations in ContainerMembershipProperty and the required subproperty
+edges. No other class meanings or ordinary property extensions change.
+
+Source admission excludes numbered membership predicates, membership-class
+assertions and custom subproperty paths into or out of reserved predicates.
+Thus no admitted source assertion forces a numbered pair. Any root target
+`rdf:_n` pair is false in this model for every blank assignment; one such root
+disproves the conjunction. A numbered predicate occurring only inside a triple
+term is not an assertion and does not supply this certificate.
+
+Canonical names are checked by the shared `rdf-reasoning::Rdf12ContainerProperty`
+type: positive decimal suffix, no leading zeros, no machine-integer size limit.
+The normal IRI-byte budget still applies. Names such as `rdf:_0` and `rdf:_01`
+do not receive this certificate. After finding evidence, the complete target
+scan still reaches EOF under the same cumulative work budget. Late errors or
+cancellation prevent a verdict. Sources containing actual numbered assertions
+remain outside this countermodel; existing source/context procedures can still
+prove supported positive container consequences.
 
 ### Domain and range declarations
 
@@ -220,7 +253,7 @@ retain their specified meanings, rather than becoming universal ordinary classes
 ## Failures, limits and testing
 
 Admission, identity probes, structural execution and matching have explicit
-budgets. Identity, matching and declaration-probe work share one cumulative
+budgets. Identity, matching and schema-target work share one cumulative
 search budget. Storage failures, cancellation and exhaustion are errors,
 including failures after useful consequences have been staged. No partial rule
 run becomes non-entailment. Discard failed scratch; a retry seeded with extra
@@ -230,13 +263,16 @@ The shared revision-4 manifest has 24 authored cases: 16 positive and 8 negative
 decisions. Dedicated regressions cover chains/cycles, domain non-reversal, nested
 and shared blanks, retained strict guards, foreign scratch, and late errors.
 
-Six additional tests use real persisted Oxigraph/RocksDB relations. They exercise
+Seven additional tests use real persisted Oxigraph/RocksDB relations. They exercise
 selected-graph isolation, reopen and deletion invalidation, frozen input epochs,
 foreign scratch rejection, and generalized tuples under one shared key domain.
 Reification descriptions are also checked after reopen, insertion/deletion of an
 actual property assertion, and exclusion of an identical assertion in a foreign graph.
 Ground domain/range probes likewise check selected-source insertion/deletion after
 reopen while an identical foreign declaration remains excluded.
+Numbered membership checks also survive reopen and ignore foreign numbered
+assertions. Inserting a numbered assertion into the selected source invalidates
+this model's admission; deleting it restores the negative result.
 Their vocabulary, consequences and snapshot count are explicitly capped. Native
 snapshots copy these small backing relations on disk; this is acceptance evidence
 for the contract, not qualification of an arbitrary production adapter or a
@@ -253,6 +289,7 @@ and traversal limits. The reported result never relies on cache absence.
 cargo test --locked --test rdf12_authored --test ordinary_schema
 cargo test --locked --test ordinary_schema_admission --test ordinary_schema_faults
 cargo test --locked --test schema_declarations --test schema_declaration_faults
+cargo test --locked --test schema_container
 cargo test --locked --features oxigraph-disk-tests --test ordinary_schema_disk
 cargo test --locked --test ordinary_schema_consistency --test ordinary_consistency_faults
 cargo test --locked --features oxigraph-disk-tests --test ordinary_consistency_disk

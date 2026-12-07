@@ -308,8 +308,8 @@
       "unrecognized": [],
       "expected": false,
       "result": {
-        "status": "unsupported",
-        "reason": "complete-decision"
+        "status": "pass",
+        "observed": false
       }
     },
     {
