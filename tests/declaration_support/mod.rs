@@ -7,17 +7,24 @@ use inference_engine::{
 };
 use std::num::{NonZeroU32, NonZeroU64};
 
-pub fn checker(steps: u64) -> Rdfs12SchemaEntailment {
+pub fn limits(steps: u64) -> Rdfs12FragmentLimits {
     let u = |v| NonZeroU32::new(v).unwrap();
     let n = |v| NonZeroU64::new(v).unwrap();
     let config = source_support::config();
+    Rdfs12FragmentLimits::new(
+        config.traversal,
+        EntailmentLimits::new(u(32), u(32), u(128), n(steps)),
+        config.iri_bytes,
+    )
+}
+pub fn checker(steps: u64) -> Rdfs12SchemaEntailment {
     Rdfs12SchemaEntailment::new(
-        Rdfs12FragmentLimits::new(
-            config.traversal,
-            EntailmentLimits::new(u(32), u(32), u(128), n(steps)),
-            config.iri_bytes,
+        limits(steps),
+        RunLimits::new(
+            NonZeroU32::new(32).unwrap(),
+            NonZeroU64::new(3000).unwrap(),
+            NonZeroU64::new(1000000).unwrap(),
         ),
-        RunLimits::new(u(32), n(3000), n(1000000)),
     )
 }
 pub struct Declarations {
