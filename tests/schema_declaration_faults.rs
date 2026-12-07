@@ -119,7 +119,7 @@ async fn source_probe_open_read_eof_malformed_and_cancel_failures_never_certify_
             )),
             Fault::WrongRow => assert!(matches!(
                 result,
-                Err(Rdfs12FragmentError::DeclarationProbe { .. })
+                Err(Rdfs12FragmentError::SchemaProbe { .. })
             )),
             Fault::Cancel => assert!(matches!(result, Err(Rdfs12FragmentError::Cancelled))),
         }

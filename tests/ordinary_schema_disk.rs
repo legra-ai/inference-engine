@@ -41,6 +41,55 @@ fn path(name: &str) -> PathBuf {
 }
 
 #[tokio::test]
+async fn persisted_subclass_probes_use_completed_selected_closure_after_bridge_insert_and_delete() {
+    let path = path("subclass");
+    let case = Case::subclass();
+    assert_ne!(case.bridge, case.goal);
+    schema_disk_support::prepare(&path, &case).await.unwrap();
+    // A complete bridge exists in a foreign graph throughout all three attempts.
+    let first = schema_disk_support::run(&path, Case::subclass(), &checker(), 1, false, false)
+        .await
+        .unwrap();
+    assert_eq!(first.source_rows, 3);
+    assert!(!first.goal_in_closure);
+    assert!(matches!(
+        first.outcome.unwrap(),
+        Rdfs12SchemaOutcome::NotEntailed {
+            refutation: Rdfs12SchemaRefutation::AbsentSubclassPath { .. },
+            ..
+        }
+    ));
+    schema_disk_support::bridge(&path, case.bridge, true)
+        .await
+        .unwrap();
+    let second = schema_disk_support::run(&path, Case::subclass(), &checker(), 2, false, false)
+        .await
+        .unwrap();
+    assert_eq!(second.source_rows, 4);
+    assert!(second.goal_in_closure);
+    assert!(matches!(
+        second.outcome.unwrap(),
+        Rdfs12SchemaOutcome::Unsupported { .. }
+    ));
+    schema_disk_support::bridge(&path, case.bridge, false)
+        .await
+        .unwrap();
+    let third = schema_disk_support::run(&path, Case::subclass(), &checker(), 3, false, false)
+        .await
+        .unwrap();
+    assert_eq!(third.source_rows, 3);
+    assert!(!third.goal_in_closure);
+    assert!(matches!(
+        third.outcome.unwrap(),
+        Rdfs12SchemaOutcome::NotEntailed {
+            refutation: Rdfs12SchemaRefutation::AbsentSubclassPath { .. },
+            ..
+        }
+    ));
+    fs::remove_dir_all(path).await.unwrap();
+}
+
+#[tokio::test]
 async fn persisted_numbered_membership_is_refuted_only_while_selected_source_admission_holds() {
     let path = path("membership");
     let case = Case::membership();

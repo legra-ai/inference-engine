@@ -9,7 +9,7 @@ grapharch:
 
 The pinned W3C RDF 1.1 main semantic manifest supplies 48 active cases. Running the
 selected existing procedures under the RDF 1.2 mandatory default datatype map
-currently gives **21 passes and 27 unsupported cases**, with no wrong verdicts or
+currently gives **22 passes and 26 unsupported cases**, with no wrong verdicts or
 execution errors. Unsupported cases are not passes.
 
 This is measured compatibility evidence for the selected RDF 1.2 procedures,
@@ -54,15 +54,15 @@ supported diagnostics do not prove consistency. Runtime failures remain errors.
 
 | Group | Cases | Meaning |
 | --- | ---: | --- |
-| Passing decisions | 21 | Existing APIs return the expected proof, checked negative decision or model-existence result. |
+| Passing decisions | 22 | Existing APIs return the expected proof, checked negative decision or model-existence result. |
 | Extra datatype maps | 21 | The requested recognition extends the mandatory default map. |
 | RDF-only decisions | 4 | No selected procedure can decide these remaining RDF requests. |
-| RDFS negative decisions | 1 | The checked fragments cannot yet disprove these remaining schema targets. |
 | RDFS consistency decisions | 1 | The remaining source contains a literal outside the current model-existence procedure. |
 
-The two default-map RDFS gaps are the immediate semantic repair queue.
-They require justified consistency or negative-entailment procedures. Neither an
-empty diagnostic set nor an unsuccessful positive search is sufficient.
+The remaining inherited default-map RDFS gap is literal-bearing source consistency.
+It requires a justified model-existence procedure; an empty diagnostic set is
+insufficient. Passing the inherited negative cases does not establish a complete
+RDFS decision procedure for arbitrary graphs.
 
 ## Per-case results
 
@@ -83,7 +83,7 @@ approval or endorsement of this engine.
 | `datatypes-test009` | simple | Approved | Graph | Pass: not entailed |
 | `datatypes-test010` | RDFS | Approved | Inconsistency | Unsupported: datatype map |
 | `datatypes-plain-literal-and-xsd-string` | RDFS | Approved | Graph | Pass: entailed |
-| `horst-01-subClassOf-intensional` | RDFS | Approved | Graph | Unsupported: RDFS decision |
+| `horst-01-subClassOf-intensional` | RDFS | Approved | Graph | Pass: not entailed |
 | `horst-01-subPropertyOf-intensional` | RDFS | Approved | Graph | Unsupported: datatype map |
 | `rdf-charmod-uris-test003` | RDF | Approved | Graph | Unsupported: RDF decision |
 | `rdf-charmod-uris-test004` | RDF | Approved | Graph | Unsupported: RDF decision |

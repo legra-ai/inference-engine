@@ -26,6 +26,8 @@ use crate::{
 /// schema remains unsupported, except literal-free `rdfs:member` roots. Numbered
 /// membership predicates in the asserted source remain excluded. The fourteen-clause
 /// executor is reused unchanged.
+/// An additional domain of `rdf:type` may name an ordinary class; universal
+/// ordinary class extensions satisfy it without forcing subclass declarations.
 pub struct Rdfs12SchemaEntailment {
     fragment: Rdfs12FragmentEntailment,
     structural: RunLimits,
@@ -114,6 +116,8 @@ impl Rdfs12SchemaEntailment {
     /// the original asserted source, not class/property extension inclusion.
     /// A canonical numbered membership target root is false in the same model's
     /// empty numbered relations, including for existential endpoints.
+    /// A missing subclass path between distinct ordinary named classes is checked
+    /// against the completed closure, never against raw source absence.
     /// Other unresolved standard constraints remain unsupported.
     ///
     /// # Errors
@@ -221,7 +225,7 @@ impl Rdfs12SchemaEntailment {
             Some(Rdfs12SchemaRefutation::OrdinaryProjection)
         } else if standard_constraint.is_some() {
             self.fragment
-                .schema_refutation(source, target, access, &mut work, scratch)
+                .schema_refutation(source, &closure, target, access, &mut work, scratch)
                 .await?
         } else {
             None

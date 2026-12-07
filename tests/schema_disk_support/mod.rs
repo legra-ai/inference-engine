@@ -139,6 +139,23 @@ impl Case {
         case.positive = case.goal;
         case
     }
+    pub fn subclass() -> Self {
+        let mut case = Self::new();
+        let x = case.rows[5][0];
+        let y = case.rows[5][2];
+        let middle = case.fixture.iri("urn:native:subclass-middle");
+        let class = case
+            .fixture
+            .iri("http://www.w3.org/2000/01/rdf-schema#Class");
+        let domain = case
+            .fixture
+            .iri("http://www.w3.org/2000/01/rdf-schema#domain");
+        case.rows = vec![[x, 1, class], [1, domain, y], [x, 2, middle]];
+        case.goal = [x, 2, y];
+        case.bridge = [middle, 2, y];
+        case.positive = case.goal;
+        case
+    }
 }
 pub async fn prepare(path: &Path, case: &Case) -> io::Result<()> {
     let path = path.to_owned();
@@ -183,6 +200,7 @@ pub struct Attempt {
     pub outcome: Result<Rdfs12SchemaOutcome<u64>, Rdfs12FragmentError<u64, io::Error>>,
     pub source_rows: usize,
     pub generalized_scratch: bool,
+    pub goal_in_closure: bool,
 }
 pub async fn run(
     path: &Path,
@@ -258,6 +276,7 @@ pub async fn run(
     } else {
         false
     };
+    let goal_in_closure = scratch.contains(&case.goal).await?;
     drop(source);
     drop(target);
     drop(scratch);
@@ -276,5 +295,6 @@ pub async fn run(
         outcome,
         source_rows,
         generalized_scratch,
+        goal_in_closure,
     })
 }

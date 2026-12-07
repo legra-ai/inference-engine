@@ -44,6 +44,7 @@ outside the RDF, RDFS and XSD namespaces. Source roots may contain:
 - Literal-free descriptions using `rdf:subject`, `rdf:predicate`, `rdf:object`
   and type assertions into `rdf:Statement`.
 - Literal-free `rdfs:member` assertions.
+- An additional `rdfs:domain` for `rdf:type`, naming an ordinary class.
 
 Other asserted standard schema remains unsupported. In particular, custom schema
 edges into reserved classes or properties are not admitted. Quoted declarations
@@ -61,6 +62,8 @@ fails. It can also be disproved by a ground domain/range declaration with ordina
 named endpoints that is absent from the asserted source, as explained below.
 It can also disprove any target root with a canonical numbered membership
 predicate such as `rdf:_1`, including roots with blank-node endpoints.
+A missing subclass path between distinct ordinary named endpoints can also
+disprove the target, after checking the completed structural closure.
 Other standard constraints with a matching projection return `Unsupported`.
 Later source/context procedures can still supply a positive
 proof; an unsupported result is never a negative answer.
@@ -146,8 +149,9 @@ are observations, not independently trusted proof certificates. The caller still
 checks input currentness before publishing its own inference contribution.
 
 `NotEntailed { report, refutation }` distinguishes a failed ordinary projection,
-an absent domain/range declaration, and an empty numbered membership relation.
-The last two record the exact original target root-predicate occurrence.
+an absent domain/range declaration, an empty numbered membership relation, and
+an absent subclass path. These specific refutations record the exact original
+target root-predicate occurrence.
 `report.search_steps` includes initial identity checks, matching and checked
 schema-target work; `report.matching.steps`
 ends with matching. Serialized observations are not independently trusted proofs.
@@ -238,6 +242,45 @@ Quoted declarations do not count as assertions; existential or reserved endpoint
 do not receive this ground certificate. Finding a declaration proves neither
 the entire target nor any unresolved tail.
 
+### Class membership and subclass paths
+
+Consider this source:
+
+```turtle
+:X rdf:type rdfs:Class .
+rdf:type rdfs:domain :Y .
+```
+
+The domain constrains every subject of `rdf:type` to belong to `:Y`. It does not
+require the declaration `:X rdfs:subClassOf :Y`. Class-extension inclusion is a
+necessary condition for a subclass pair, not a rule requiring every such pair.
+
+The existing model gives `:Y`, like every ordinary class, the whole resource
+domain. That satisfies the additional domain of `rdf:type`; fixed datatype and
+Literal extensions keep their specified meanings. The subclass relation is the
+reflexive/transitive completion of actual admitted subclass declarations, the
+standard axioms, and the required class-to-Resource pairs.
+
+For distinct ordinary named endpoints, the only paths in that model are paths
+through asserted ordinary subclass declarations. Identity contributes only
+diagonal pairs. Standard paths, including the admitted Resource-to-Class edge,
+cannot return to an ordinary endpoint because source admission excludes those
+reserved schema exits. The new domain pair belongs to the domain relation and
+does not add a subclass edge.
+
+The completed `rdfs-core` closure contains every asserted ordinary subclass path.
+An exhausted exact probe finding no pair there therefore supplies a countermodel
+for a distinct ordinary named target pair. Multi-hop and cyclic bridges are
+checked in that completed closure. Domain/range declaration probes continue to
+use the original asserted source.
+
+Self-pairs are excluded from this certificate: the chosen model makes every
+resource a class and includes every reflexive subclass pair, even when the core
+does not prove it. Existential and reserved endpoints are also outside this
+named-endpoint criterion. A present path leaves other target constraints
+unresolved; it does not prove the complete target. Closure probes and target EOF
+share the existing cumulative meter and error/cancellation checks.
+
 This argument uses the pinned
 [RDF 1.2 Semantics draft](https://www.w3.org/TR/2026/CRD-rdf12-semantics-20260924/)
 and the authored ordinary-schema contract published with `rdf-reasoning` 2.17.7.
@@ -263,7 +306,7 @@ The shared revision-4 manifest has 24 authored cases: 16 positive and 8 negative
 decisions. Dedicated regressions cover chains/cycles, domain non-reversal, nested
 and shared blanks, retained strict guards, foreign scratch, and late errors.
 
-Seven additional tests use real persisted Oxigraph/RocksDB relations. They exercise
+Eight additional tests use real persisted Oxigraph/RocksDB relations. They exercise
 selected-graph isolation, reopen and deletion invalidation, frozen input epochs,
 foreign scratch rejection, and generalized tuples under one shared key domain.
 Reification descriptions are also checked after reopen, insertion/deletion of an
@@ -273,6 +316,9 @@ reopen while an identical foreign declaration remains excluded.
 Numbered membership checks also survive reopen and ignore foreign numbered
 assertions. Inserting a numbered assertion into the selected source invalidates
 this model's admission; deleting it restores the negative result.
+A subclass fixture adds/removes a two-hop bridge in the selected source after
+reopen. The completed closure changes accordingly while the same foreign bridge
+remains excluded; raw source absence is never used as absence of a path.
 Their vocabulary, consequences and snapshot count are explicitly capped. Native
 snapshots copy these small backing relations on disk; this is acceptance evidence
 for the contract, not qualification of an arbitrary production adapter or a
@@ -290,6 +336,7 @@ cargo test --locked --test rdf12_authored --test ordinary_schema
 cargo test --locked --test ordinary_schema_admission --test ordinary_schema_faults
 cargo test --locked --test schema_declarations --test schema_declaration_faults
 cargo test --locked --test schema_container
+cargo test --locked --test schema_subclass --test schema_subclass_faults
 cargo test --locked --features oxigraph-disk-tests --test ordinary_schema_disk
 cargo test --locked --test ordinary_schema_consistency --test ordinary_consistency_faults
 cargo test --locked --features oxigraph-disk-tests --test ordinary_consistency_disk

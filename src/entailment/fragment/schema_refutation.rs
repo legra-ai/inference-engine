@@ -8,9 +8,10 @@ use crate::{
 };
 
 impl Rdfs12FragmentEntailment {
-    pub(super) async fn schema_refutation<S, E, A, D>(
+    pub(super) async fn schema_refutation<S, C, E, A, D>(
         &self,
         source: &S,
+        closure: &C,
         target: &E,
         access: &A,
         work: &mut State,
@@ -18,6 +19,7 @@ impl Rdfs12FragmentEntailment {
     ) -> Result<Option<Rdfs12SchemaRefutation<S::Term>>, Rdfs12FragmentError<S::Term, S::Error>>
     where
         S: TripleSource,
+        C: TripleSource<Term = S::Term, Error = S::Error>,
         E: TripleSource<Term = S::Term, Error = S::Error>,
         A: IriTermAccess<Term = S::Term, Error = S::Error>,
         D: ReasoningStore<Term = S::Term, Error = S::Error>,
@@ -64,11 +66,12 @@ impl Rdfs12FragmentEntailment {
                 });
                 continue;
             }
-            let relation = match predicate {
-                IriKind::Domain => Rdfs12SchemaRelation::Domain,
-                IriKind::Range => Rdfs12SchemaRelation::Range,
-                _ => continue,
-            };
+            if !matches!(
+                predicate,
+                IriKind::Domain | IriKind::Range | IriKind::SubClass
+            ) {
+                continue;
+            }
             let subject = self
                 .root_iri(access, &root, TermPosition::Subject, work)
                 .await?;
@@ -83,10 +86,29 @@ impl Rdfs12FragmentEntailment {
             if object != Some(IriKind::Ordinary) {
                 continue;
             }
-            if !Self::has_declaration(source, &root, access, work, scratch).await? {
-                refutation = Some(Rdfs12SchemaRefutation::AbsentDeclaration {
-                    relation,
-                    occurrence: root_occurrence(&root, TermPosition::Predicate),
+            let absent = if predicate == IriKind::SubClass {
+                // The chosen model makes every resource a class: every diagonal
+                // SC pair holds even when the structural core does not prove it.
+                if root[0] == root[2] {
+                    continue;
+                }
+                !Self::contains_schema_pair(closure, &root, access, work, scratch).await?
+            } else {
+                !Self::contains_schema_pair(source, &root, access, work, scratch).await?
+            };
+            if absent {
+                let occurrence = root_occurrence(&root, TermPosition::Predicate);
+                refutation = Some(if predicate == IriKind::SubClass {
+                    Rdfs12SchemaRefutation::AbsentSubclassPath { occurrence }
+                } else {
+                    Rdfs12SchemaRefutation::AbsentDeclaration {
+                        relation: if predicate == IriKind::Domain {
+                            Rdfs12SchemaRelation::Domain
+                        } else {
+                            Rdfs12SchemaRelation::Range
+                        },
+                        occurrence,
+                    }
                 });
             }
         }
@@ -94,7 +116,7 @@ impl Rdfs12FragmentEntailment {
         Ok(refutation)
     }
 
-    async fn has_declaration<S, A, D>(
+    async fn contains_schema_pair<S, A, D>(
         source: &S,
         root: &[S::Term; 3],
         access: &A,
@@ -129,7 +151,7 @@ impl Rdfs12FragmentEntailment {
             Rdfs12SchemaEntailment::cancelled(scratch, access)?;
             let Some(row) = row else { break };
             if row != *root {
-                return Err(Rdfs12FragmentError::DeclarationProbe {
+                return Err(Rdfs12FragmentError::SchemaProbe {
                     expected: root.clone(),
                     observed: row,
                 });
