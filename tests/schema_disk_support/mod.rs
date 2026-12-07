@@ -97,6 +97,32 @@ impl Case {
         case.positive = case.goal;
         case
     }
+    pub fn declaration(relation: &str) -> Self {
+        let mut case = Self::new();
+        let p = case.rows[0][1];
+        let a = case.rows[5][0];
+        let b = case.rows[5][2];
+        let relation = case
+            .fixture
+            .iri(&format!("http://www.w3.org/2000/01/rdf-schema#{relation}"));
+        let class = case
+            .fixture
+            .iri("http://www.w3.org/2000/01/rdf-schema#Class");
+        let legacy = case
+            .fixture
+            .iri("http://www.w3.org/2000/01/rdf-schema#Property");
+        case.rows = vec![
+            [a, 1, class],
+            [a, 2, b],
+            [b, 1, class],
+            [p, 1, legacy],
+            [p, relation, a],
+        ];
+        case.goal = [p, relation, b];
+        case.bridge = case.goal;
+        case.positive = case.goal;
+        case
+    }
 }
 pub async fn prepare(path: &Path, case: &Case) -> io::Result<()> {
     let path = path.to_owned();
