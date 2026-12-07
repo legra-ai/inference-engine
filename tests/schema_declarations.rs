@@ -1,76 +1,13 @@
 //! Domain/range declarations are intensional relations, not all valid inclusions.
 #[allow(dead_code)]
+mod declaration_support;
+#[allow(dead_code)]
 mod source_support;
-use inference_engine::{
-    entailment::{
-        EntailmentLimits, Rdfs12FragmentLimits, Rdfs12SchemaEntailment, Rdfs12SchemaOutcome,
-        Rdfs12SchemaRefutation, Rdfs12SchemaRelation,
-    },
-    reasoning::{ReasoningStore, RunLimits},
+use declaration_support::Declarations;
+use inference_engine::entailment::{
+    Rdfs12SchemaOutcome, Rdfs12SchemaRefutation, Rdfs12SchemaRelation,
 };
-use source_support::{Fixture, MemoryStore};
-use std::num::{NonZeroU32, NonZeroU64};
 
-fn checker(steps: u64) -> Rdfs12SchemaEntailment {
-    let u = |v| NonZeroU32::new(v).unwrap();
-    let n = |v| NonZeroU64::new(v).unwrap();
-    let config = source_support::config();
-    Rdfs12SchemaEntailment::new(
-        Rdfs12FragmentLimits::new(
-            config.traversal,
-            EntailmentLimits::new(u(32), u(32), u(128), n(steps)),
-            config.iri_bytes,
-        ),
-        RunLimits::new(u(32), n(3000), n(1000000)),
-    )
-}
-struct Declarations {
-    f: Fixture,
-    p: u64,
-    a: u64,
-    b: u64,
-    relation: u64,
-    class: u64,
-    legacy_property: u64,
-}
-impl Declarations {
-    fn new(relation: &str) -> Self {
-        let mut f = Fixture::new();
-        let p = f.iri("urn:declaration:p");
-        let a = f.iri("urn:declaration:A");
-        let b = f.iri("urn:declaration:B");
-        let relation = f.iri(&format!("http://www.w3.org/2000/01/rdf-schema#{relation}"));
-        let class = f.iri("http://www.w3.org/2000/01/rdf-schema#Class");
-        let legacy_property = f.iri("http://www.w3.org/2000/01/rdf-schema#Property");
-        f.store.inner.asserted.extend([
-            [a, 1, class],
-            [a, 2, b],
-            [b, 1, class],
-            [p, 1, legacy_property],
-            [p, relation, a],
-        ]);
-        Self {
-            f,
-            p,
-            a,
-            b,
-            relation,
-            class,
-            legacy_property,
-        }
-    }
-    async fn decide(
-        &mut self,
-        rows: impl IntoIterator<Item = [u64; 3]>,
-    ) -> Rdfs12SchemaOutcome<u64> {
-        let source = self.f.store.snapshot().await.unwrap();
-        let target = MemoryStore::new(rows).snapshot().await.unwrap();
-        checker(100000)
-            .run(&source, &mut self.f.store, &target, &self.f.access)
-            .await
-            .unwrap()
-    }
-}
 #[tokio::test]
 async fn subclass_inclusion_does_not_add_a_domain_or_range_declaration() {
     for relation in ["domain", "range"] {
