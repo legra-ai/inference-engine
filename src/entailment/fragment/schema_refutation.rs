@@ -8,7 +8,7 @@ use crate::{
 };
 
 impl Rdfs12FragmentEntailment {
-    pub(super) async fn declaration_refutation<S, E, A, D>(
+    pub(super) async fn schema_refutation<S, E, A, D>(
         &self,
         source: &S,
         target: &E,
@@ -58,6 +58,12 @@ impl Rdfs12FragmentEntailment {
                     EntailmentError::TargetSelectionMetadata,
                 ))?;
             Rdfs12SchemaEntailment::cancelled(scratch, access)?;
+            if predicate == IriKind::ContainerProperty {
+                refutation = Some(Rdfs12SchemaRefutation::EmptyContainerProperty {
+                    occurrence: root_occurrence(&root, TermPosition::Predicate),
+                });
+                continue;
+            }
             let relation = match predicate {
                 IriKind::Domain => Rdfs12SchemaRelation::Domain,
                 IriKind::Range => Rdfs12SchemaRelation::Range,

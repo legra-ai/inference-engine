@@ -3,7 +3,7 @@ mod admission;
 mod evidence;
 mod property;
 mod schema;
-mod schema_declaration;
+mod schema_refutation;
 mod schema_store;
 mod schema_types;
 mod triple_term;

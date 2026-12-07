@@ -49,7 +49,7 @@ pub struct Rdfs12SchemaReport {
     pub structural: RunReport,
     /// Matching work, including the initial-state work as a cumulative prefix.
     pub matching: EntailmentReport,
-    /// Cumulative initial-state, matching and schema-declaration probe work.
+    /// Cumulative initial-state, matching and checked schema-target work.
     pub search_steps: u64,
 }
 
@@ -75,6 +75,13 @@ pub enum Rdfs12SchemaRefutation<T> {
         /// Exact reserved relation, never inferred from a namespace prefix.
         relation: Rdfs12SchemaRelation,
         /// Original target root-predicate occurrence, including the complete root.
+        occurrence: TermOccurrence<T>,
+    },
+    /// The model interprets every canonical numbered membership relation as empty.
+    /// Source admission excludes asserted numbered predicates and reserved schema
+    /// paths into them, so a root target pair is false for every blank assignment.
+    EmptyContainerProperty {
+        /// Original target root-predicate appearance of the checked canonical `rdf:_n`.
         occurrence: TermOccurrence<T>,
     },
 }

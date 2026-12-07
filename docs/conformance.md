@@ -21,9 +21,9 @@ cover working parts of the engine and expose the boundaries of those parts.
 | Pinned W3C RDF 1.2 simple-entailment cases | 18 pass; 1 unsupported | The tested simple-matching behavior. The case requiring `xsd:integer` value comparison is reported as unsupported. |
 | Pinned W3C RDF 1.2 RDFS/default-map cases | 2 pass | Source triple-term proposition membership and the range of `rdf:reifies`, using the existing context/core executor and consistent matcher. |
 | Pinned W3C RDF cases requesting extra datatypes | 8 unsupported | The requested `xsd:integer` and `rdf:JSON` maps are outside the implemented map; no entailment verdict is reported. |
-| Inherited W3C main semantic manifest, measured under RDF 1.2/default map | 20 pass; 28 unsupported | All 48 active entries have recorded outcomes, including class/property consistency and RDF/RDFS reification non-entailment. The [per-case matrix](rdfs-inherited.md) separates datatype, regime, negative-decision and consistency gaps. |
+| Inherited W3C main semantic manifest, measured under RDF 1.2/default map | 21 pass; 27 unsupported | All 48 active entries have recorded outcomes, including class/property consistency and RDF/RDFS reification non-entailment. The [per-case matrix](rdfs-inherited.md) separates datatype, regime, negative-decision and consistency gaps. |
 | Authored RDF 1.2 regressions, revision 4 | All 24 pass: 16 positive and 8 negative decisions | The covered source/context, triple-term, blank-node and countermodel behavior. These are project-authored cases, separate from official W3C conformance. |
-| Persisted Oxigraph/RocksDB fixtures | 12 pass | Selected-graph isolation, durable reopen, and changes after inserting or deleting relevant source facts in the test adapter, including consistency and reification checks over frozen sources. |
+| Persisted Oxigraph/RocksDB fixtures | 13 pass | Selected-graph isolation, durable reopen, and changes after inserting or deleting relevant source facts in the test adapter, including consistency and reification checks over frozen sources. |
 
 The W3C harness dispatches by each manifest entry's regime and datatype-map
 request. The two RDFS cases are counted separately from simple entailment;

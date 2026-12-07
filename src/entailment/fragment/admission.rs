@@ -29,7 +29,7 @@ impl SourceGrammar {
                     _,
                     Some(Type),
                     Some(Ordinary | Class | IriKind::LegacyPropertyClass | IriKind::Statement)
-                ] | [_, Some(IriKind::ReificationField), _]
+                ] | [_, Some(IriKind::ReificationField | IriKind::Member), _]
             )
     }
 }

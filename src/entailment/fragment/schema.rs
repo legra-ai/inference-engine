@@ -23,7 +23,9 @@ use crate::{
 /// between describing resources. Explicit `rdf:type rdfs:Class` and types into
 /// the unconstrained legacy name `rdfs:Property` are admitted; that name is not
 /// an alias for `rdf:Property`. Other reserved source
-/// schema remains unsupported. The fourteen-clause executor is reused unchanged.
+/// schema remains unsupported, except literal-free `rdfs:member` roots. Numbered
+/// membership predicates in the asserted source remain excluded. The fourteen-clause
+/// executor is reused unchanged.
 pub struct Rdfs12SchemaEntailment {
     fragment: Rdfs12FragmentEntailment,
     structural: RunLimits,
@@ -47,6 +49,8 @@ impl Rdfs12SchemaEntailment {
     /// The Statement class can contain IR; each reification-field relation
     /// contains its asserted source pairs. Their standard domain/range constraints
     /// hold without creating ordinary property pairs or identifying resources.
+    /// The member relation likewise contains its asserted pairs; every numbered
+    /// membership relation can remain empty under this source grammar.
     ///
     /// Only RDF 1.2's mandatory default datatype map is supported; this method
     /// does not accept additional recognition or a modified map. The selected
@@ -108,6 +112,8 @@ impl Rdfs12SchemaEntailment {
     /// result. A failed ordinary target projection or an absent ground ordinary-name
     /// domain/range declaration can supply a negative verdict. The latter uses
     /// the original asserted source, not class/property extension inclusion.
+    /// A canonical numbered membership target root is false in the same model's
+    /// empty numbered relations, including for existential endpoints.
     /// Other unresolved standard constraints remain unsupported.
     ///
     /// # Errors
@@ -215,7 +221,7 @@ impl Rdfs12SchemaEntailment {
             Some(Rdfs12SchemaRefutation::OrdinaryProjection)
         } else if standard_constraint.is_some() {
             self.fragment
-                .declaration_refutation(source, target, access, &mut work, scratch)
+                .schema_refutation(source, target, access, &mut work, scratch)
                 .await?
         } else {
             None
