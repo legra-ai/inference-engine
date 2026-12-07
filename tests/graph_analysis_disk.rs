@@ -69,6 +69,22 @@ async fn reopened_disk_dataset_keeps_empty_graphs_default_scope_and_nested_terms
                 .unwrap()
         );
         assert!(
+            i.contains_node(&source, &GraphSelection::Named(selected()), &7)
+                .await
+                .unwrap()
+        );
+        // A literal datatype IRI is metadata, not a term occurrence or graph node.
+        assert!(
+            !i.contains_occurrence(&source, &GraphSelection::Named(selected()), &8)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !i.contains_node(&source, &GraphSelection::Named(selected()), &8)
+                .await
+                .unwrap()
+        );
+        assert!(
             !i.is_ground(&source, &GraphSelection::Default)
                 .await
                 .unwrap()

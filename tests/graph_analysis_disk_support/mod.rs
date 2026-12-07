@@ -5,7 +5,7 @@ use inference_engine::{
     entailment::EntailmentTerms, graph_analysis::DatasetSnapshot, reasoning::TripleSource,
 };
 use oxigraph::store::Store;
-use oxrdf::{BlankNode, GraphName, NamedNode, NamedOrBlankNode, Quad, Term, Triple};
+use oxrdf::{BlankNode, GraphName, Literal, NamedNode, NamedOrBlankNode, Quad, Term, Triple};
 use std::{
     io,
     path::Path,
@@ -29,7 +29,7 @@ pub fn blank() -> NamedOrBlankNode {
     BlankNode::new("graph-blank").unwrap().into()
 }
 
-// bounded: seven term keys, each a fixture term of fixed size and nesting depth.
+// bounded: nine term keys, each a fixture term of fixed size and nesting depth.
 pub fn term(key: u8) -> io::Result<Term> {
     Ok(match key {
         1 => named("urn:term:subject").into(),
@@ -38,6 +38,8 @@ pub fn term(key: u8) -> io::Result<Term> {
         4 => BlankNode::new("nested-blank").unwrap().into(),
         5 => named("urn:term:inner-predicate").into(),
         6 => named("urn:term:inner-object").into(),
+        7 => Literal::new_typed_literal("fixture", named("urn:term:datatype")).into(),
+        8 => named("urn:term:datatype").into(),
         9 => Triple::new(
             BlankNode::new("nested-blank").unwrap(),
             named("urn:term:inner-predicate"),
@@ -48,7 +50,7 @@ pub fn term(key: u8) -> io::Result<Term> {
     })
 }
 pub fn key(value: &Term) -> io::Result<u8> {
-    for key in [1, 2, 3, 4, 5, 6, 9] {
+    for key in [1, 2, 3, 4, 5, 6, 7, 8, 9] {
         if &term(key)? == value {
             return Ok(key);
         }
@@ -102,6 +104,7 @@ impl Snapshot {
             for (row, graph) in [
                 ([1, 2, 9], GraphName::DefaultGraph),
                 ([6, 2, 3], selected().into()),
+                ([6, 2, 7], selected().into()),
                 ([3, 2, 1], blank().into()),
             ] {
                 db.insert(quad(row, graph)?.as_ref())

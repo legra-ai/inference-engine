@@ -93,6 +93,13 @@ fn named_catalog_keeps_empty_and_blank_names_distinct_from_default() {
                 .await
                 .unwrap()
         );
+        // The same lexical blank label in another scope has a different key.
+        assert!(
+            !inspection
+                .has_named_graph(&source, &Name::Blank(2))
+                .await
+                .unwrap()
+        );
         assert!(
             inspection
                 .contains_node(&source, &GraphSelection::Named(Name::Absent), &1)
