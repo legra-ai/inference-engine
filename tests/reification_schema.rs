@@ -1,5 +1,7 @@
 //! Reification descriptions do not identify resources or assert described statements.
 #[allow(dead_code)]
+mod schema_fault_support;
+#[allow(dead_code)]
 mod source_support;
 use inference_engine::{
     entailment::{
@@ -7,7 +9,7 @@ use inference_engine::{
         Rdfs12FragmentRestriction, Rdfs12SchemaConsistencyOutcome, Rdfs12SchemaEntailment,
         Rdfs12SchemaOutcome,
     },
-    reasoning::{ReasoningStore, RunLimits},
+    reasoning::{OccurrenceError, ReasoningStore, RunLimits},
 };
 use source_support::{Fixture, MemoryStore};
 use std::num::{NonZeroU32, NonZeroU64};
@@ -217,4 +219,33 @@ async fn describing_resources_can_be_scoped_blank_nodes() {
             .unwrap(),
         Rdfs12SchemaConsistencyOutcome::Consistent(_)
     ));
+}
+
+#[tokio::test]
+async fn late_source_eof_failure_or_cancellation_invalidates_the_description_model() {
+    for cancel in [false, true] {
+        let mut d = Descriptions::new();
+        let source = schema_fault_support::Graph::new(
+            d.f.store.snapshot().await.unwrap(),
+            1,
+            !cancel,
+            cancel.then(|| d.f.store.inner.cancel_signal.as_ref().unwrap().clone()),
+        );
+        let target = MemoryStore::new([[d.second, d.property, d.value]])
+            .snapshot()
+            .await
+            .unwrap();
+        let result = checker()
+            .run(&source, &mut d.f.store, &target, &d.f.access)
+            .await;
+        assert!(matches!(
+            result,
+            Err(
+                inference_engine::entailment::Rdfs12FragmentError::Traversal(
+                    OccurrenceError::Storage(_) | OccurrenceError::Cancelled
+                )
+            ) | Err(inference_engine::entailment::Rdfs12FragmentError::Cancelled)
+        ));
+        assert!(d.f.store.inner.inferred.is_empty());
+    }
 }

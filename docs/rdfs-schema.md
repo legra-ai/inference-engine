@@ -159,7 +159,7 @@ properties, and custom reserved endpoints stay excluded. Thus their source pairs
 require no new ordinary property pairs. The model can still interpret distinct
 describing names as distinct resources, even when all three description fields
 agree. This uses the semantic conditions in
-[RDF 1.2 Semantics, section 9](https://www.w3.org/TR/2026/CRD-rdf12-semantics-20260924/#rdfs-interpretations).
+[RDF 1.2 Semantics, section 9](https://www.w3.org/TR/2026/CRD-rdf12-semantics-20260924/#rdfs_interpretations).
 
 This supplies an RDFS model of the selected source. The completed structural
 executor contains every asserted ordinary pair propagated along its subproperty
@@ -193,9 +193,11 @@ The shared revision-4 manifest has 24 authored cases: 16 positive and 8 negative
 decisions. Dedicated regressions cover chains/cycles, domain non-reversal, nested
 and shared blanks, retained strict guards, foreign scratch, and late errors.
 
-Four additional tests use real persisted Oxigraph/RocksDB relations. They exercise
+Five additional tests use real persisted Oxigraph/RocksDB relations. They exercise
 selected-graph isolation, reopen and deletion invalidation, frozen input epochs,
 foreign scratch rejection, and generalized tuples under one shared key domain.
+Reification descriptions are also checked after reopen, insertion/deletion of an
+actual property assertion, and exclusion of an identical assertion in a foreign graph.
 Their vocabulary, consequences and snapshot count are explicitly capped. Native
 snapshots copy these small backing relations on disk; this is acceptance evidence
 for the contract, not qualification of an arbitrary production adapter or a

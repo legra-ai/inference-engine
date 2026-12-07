@@ -9,7 +9,7 @@ grapharch:
 
 The pinned W3C RDF 1.1 main semantic manifest supplies 48 active cases. Running the
 selected existing procedures under the RDF 1.2 mandatory default datatype map
-currently gives **16 passes and 32 unsupported cases**, with no wrong verdicts or
+currently gives **18 passes and 30 unsupported cases**, with no wrong verdicts or
 execution errors. Unsupported cases are not passes.
 
 This is measured compatibility evidence for the selected RDF 1.2 procedures,
@@ -38,7 +38,10 @@ Explicitly unrecognized types must lie outside that mandatory map. Extra
 recognition or disabling a mandatory datatype is unsupported.
 
 Simple requests use the existing matcher. RDF requests can receive a positive
-simple proof; a failed simple match remains inconclusive for RDF. RDFS graph
+simple proof or a checked RDFS countermodel for the same datatype map. Every
+RDFS interpretation satisfies the RDF conditions, so its countermodel also
+disproves RDF entailment. Positive RDFS proofs do not transfer in this direction.
+A failed simple match alone remains inconclusive for RDF. RDFS graph
 requests use the checked source/schema fragments, then context preparation and
 positive matching where needed. Unresolved targets remain unsupported.
 
@@ -51,13 +54,13 @@ supported diagnostics do not prove consistency. Runtime failures remain errors.
 
 | Group | Cases | Meaning |
 | --- | ---: | --- |
-| Passing decisions | 16 | Existing APIs return the expected proof, checked negative decision or model-existence result. |
+| Passing decisions | 18 | Existing APIs return the expected proof, checked negative decision or model-existence result. |
 | Extra datatype maps | 21 | The requested recognition extends the mandatory default map. |
-| RDF-only decisions | 5 | No selected procedure can decide these remaining RDF requests. |
-| RDFS negative decisions | 5 | The checked fragments cannot yet disprove these schema/reification targets. |
+| RDF-only decisions | 4 | No selected procedure can decide these remaining RDF requests. |
+| RDFS negative decisions | 4 | The checked fragments cannot yet disprove these remaining schema targets. |
 | RDFS consistency decisions | 1 | The remaining source contains a literal outside the current model-existence procedure. |
 
-The six default-map RDFS gaps are the immediate semantic repair queue.
+The five default-map RDFS gaps are the immediate semantic repair queue.
 They require justified consistency or negative-entailment procedures. Neither an
 empty diagnostic set nor an unsuccessful positive search is sufficient.
 
@@ -99,9 +102,9 @@ approval or endorsement of this engine.
 | `rdfs-no-cycles-in-subPropertyOf-test001` | RDFS | Approved | Graph | Pass: entailed |
 | `rdfs-subClassOf-a-Property-test001` | RDFS | Approved | Inconsistency | Pass: consistent |
 | `rdfs-subPropertyOf-semantics-test001` | RDFS | Approved | Graph | Pass: entailed |
-| `statement-entailment-test001` | RDF | Approved | Graph | Unsupported: RDF decision |
+| `statement-entailment-test001` | RDF | Approved | Graph | Pass: not entailed |
 | `statement-entailment-test002` | RDF | Approved | Graph | Unsupported: RDF decision |
-| `statement-entailment-test003` | RDFS | Approved | Graph | Unsupported: RDFS decision |
+| `statement-entailment-test003` | RDFS | Approved | Graph | Pass: not entailed |
 | `statement-entailment-test004` | RDF | Approved | Graph | Unsupported: RDF decision |
 | `tex-01-language-tag-case-1` | RDF | Approved | Graph | Pass: entailed |
 | `tex-01-language-tag-case-2` | RDF | Approved | Graph | Pass: entailed |
