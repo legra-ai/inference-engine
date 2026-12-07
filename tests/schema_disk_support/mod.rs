@@ -123,6 +123,22 @@ impl Case {
         case.positive = case.goal;
         case
     }
+    pub fn membership() -> Self {
+        let mut case = Self::new();
+        let a = case.rows[0][0];
+        let b = case.rows[0][2];
+        let member = case
+            .fixture
+            .iri("http://www.w3.org/2000/01/rdf-schema#member");
+        let numbered = case
+            .fixture
+            .iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#_1");
+        case.rows = vec![[a, member, b]];
+        case.goal = [a, numbered, b];
+        case.bridge = case.goal;
+        case.positive = case.goal;
+        case
+    }
 }
 pub async fn prepare(path: &Path, case: &Case) -> io::Result<()> {
     let path = path.to_owned();
