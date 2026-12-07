@@ -21,14 +21,15 @@ use std::{
 #[derive(Clone, Copy, Debug)]
 pub enum Fault {
     None,
-    IoAtEof,
-    CancelAtEof,
+    IoAtEof(u64),
+    CancelAtEof(u64),
 }
 #[derive(Clone)]
 pub struct Snapshot<K> {
     pub db: Db,
     pub cancelled: Arc<AtomicBool>,
     pub rows_read: Arc<AtomicU64>,
+    eof_reads: Arc<AtomicU64>,
     fault: Fault,
     key: PhantomData<K>,
 }
@@ -38,18 +39,22 @@ impl<K: Key> Snapshot<K> {
             db,
             cancelled: Arc::new(AtomicBool::new(false)),
             rows_read: Arc::new(AtomicU64::new(0)),
+            eof_reads: Arc::new(AtomicU64::new(0)),
             fault,
             key: PhantomData,
         }
     }
     fn eof(&self) -> io::Result<()> {
+        let n = self.eof_reads.fetch_add(1, Ordering::SeqCst) + 1;
         match self.fault {
-            Fault::None => Ok(()),
-            Fault::IoAtEof => Err(io::Error::other("injected late native cursor I/O")),
-            Fault::CancelAtEof => {
+            Fault::IoAtEof(at) if at == n => {
+                Err(io::Error::other("injected late native cursor I/O"))
+            }
+            Fault::CancelAtEof(at) if at == n => {
                 self.cancelled.store(true, Ordering::SeqCst);
                 Ok(())
             }
+            _ => Ok(()),
         }
     }
 }

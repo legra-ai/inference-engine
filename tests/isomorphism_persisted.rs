@@ -6,19 +6,21 @@ use isomorphism_persisted_support::{Case, Fault, Harness, finder};
 
 #[tokio::test]
 async fn persisted_nested_dataset_uses_one_global_bijection_and_retains_empty_graphs() {
-    let mut h = Harness::open(Case::Nested, Fault::None).await.unwrap();
-    assert!(
-        finder()
-            .dataset_isomorphic(&h.left, &h.right, &h.bridge, &mut h.scratch)
-            .await
-            .unwrap()
-    );
-    let stats = h.scratch.stats();
-    assert!(stats.source_count > 2 && stats.target_count > 2);
-    assert_eq!(stats.finalizations, 1);
-    assert!(stats.evictions > 0);
-    assert_eq!(stats.highwater, 2);
-    h.close().await.unwrap();
+    for case in [Case::Nested, Case::EmptyDefault] {
+        let mut h = Harness::open(case, Fault::None).await.unwrap();
+        assert!(
+            finder()
+                .dataset_isomorphic(&h.left, &h.right, &h.bridge, &mut h.scratch)
+                .await
+                .unwrap()
+        );
+        let stats = h.scratch.stats();
+        assert!(stats.source_count > 2 && stats.target_count > 2);
+        assert_eq!(stats.finalizations, 1);
+        assert!(stats.evictions > 0);
+        assert_eq!(stats.highwater, 2);
+        h.close().await.unwrap();
+    }
 }
 
 #[tokio::test]
@@ -70,7 +72,14 @@ async fn persisted_inconsistent_shared_blank_and_empty_graph_mismatch_are_negati
 
 #[tokio::test]
 async fn persisted_late_eof_io_and_cancellation_never_become_booleans() {
-    for fault in [Fault::IoAtEof, Fault::CancelAtEof] {
+    for (at, fault) in [
+        (1, Fault::IoAtEof(1)),
+        (5, Fault::IoAtEof(5)),
+        (7, Fault::IoAtEof(7)),
+        (1, Fault::CancelAtEof(1)),
+        (5, Fault::CancelAtEof(5)),
+        (7, Fault::CancelAtEof(7)),
+    ] {
         let mut h = Harness::open(Case::Nested, fault).await.unwrap();
         let error = finder()
             .dataset_isomorphic(&h.left, &h.right, &h.bridge, &mut h.scratch)
@@ -81,6 +90,10 @@ async fn persisted_late_eof_io_and_cancellation_never_become_booleans() {
             IsomorphismError::Target(_) | IsomorphismError::Cancelled
         ));
         assert_eq!(h.scratch.stats().finalizations, 1);
+        assert!(h.right.rows_read.load(std::sync::atomic::Ordering::SeqCst) > 0);
+        if at >= 5 {
+            assert!(h.scratch.stats().binds >= 3);
+        }
         h.close().await.unwrap();
     }
 }

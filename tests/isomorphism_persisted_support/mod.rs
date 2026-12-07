@@ -17,6 +17,7 @@ use std::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Case {
     Nested,
+    EmptyDefault,
     LastPermutation,
     Larger,
     SharedMismatch,

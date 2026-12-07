@@ -21,6 +21,11 @@ pub async fn create(path: PathBuf, case: Case, target: bool) -> io::Result<()> {
             let mut rows = tx.open_table(ROWS).map_err(io::Error::other)?;
             let mut names = tx.open_table(NAMES).map_err(io::Error::other)?;
             let base = if target { 9000 } else { 1000 };
+            let default_graph = if case == Case::EmptyDefault {
+                base + 100
+            } else {
+                0
+            };
             let count = if case == Case::Larger { 8 } else { 3 };
             terms
                 .insert(base + 10, (0, "urn:predicate"))
@@ -40,8 +45,11 @@ pub async fn create(path: PathBuf, case: Case, target: bool) -> io::Result<()> {
                 terms
                     .insert(base + 1000 + i, (0, lexical.as_str()))
                     .map_err(io::Error::other)?;
-                rows.insert((0, i), (base + 100 + i, base + 10, base + 1000 + i))
-                    .map_err(io::Error::other)?;
+                rows.insert(
+                    (default_graph, i),
+                    (base + 100 + i, base + 10, base + 1000 + i),
+                )
+                .map_err(io::Error::other)?;
             }
             if matches!(
                 case,
@@ -90,8 +98,11 @@ pub async fn create(path: PathBuf, case: Case, target: bool) -> io::Result<()> {
                 terms
                     .insert(base + 600, (3, payload.as_str()))
                     .map_err(io::Error::other)?;
-                rows.insert((0, count + 1), (base + 100, base + 10, base + 600))
-                    .map_err(io::Error::other)?;
+                rows.insert(
+                    (default_graph, count + 1),
+                    (base + 100, base + 10, base + 600),
+                )
+                .map_err(io::Error::other)?;
             }
             if !matches!(case, Case::Larger | Case::LastPermutation) {
                 terms
@@ -103,7 +114,7 @@ pub async fn create(path: PathBuf, case: Case, target: bool) -> io::Result<()> {
                 nested
                     .insert(base + 800, (base + 101, base + 10, base + 102))
                     .map_err(io::Error::other)?;
-                rows.insert((0, count), (base + 100, base + 10, base + 800))
+                rows.insert((default_graph, count), (base + 100, base + 10, base + 800))
                     .map_err(io::Error::other)?;
                 if !(target && case == Case::MissingEmpty) {
                     names.insert(base + 700, ()).map_err(io::Error::other)?;
@@ -114,8 +125,18 @@ pub async fn create(path: PathBuf, case: Case, target: bool) -> io::Result<()> {
                     base + 100
                 };
                 names.insert(graph, ()).map_err(io::Error::other)?;
-                rows.insert((graph, 0), (base + 102, base + 10, base + 101))
-                    .map_err(io::Error::other)?;
+                rows.insert(
+                    (
+                        graph,
+                        if case == Case::EmptyDefault {
+                            count + 2
+                        } else {
+                            0
+                        },
+                    ),
+                    (base + 102, base + 10, base + 101),
+                )
+                .map_err(io::Error::other)?;
             }
         }
         tx.commit().map_err(io::Error::other)?;
