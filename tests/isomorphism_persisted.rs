@@ -53,6 +53,7 @@ async fn persisted_more_blanks_than_cache_keeps_fixed_resident_highwater() {
     assert_eq!(stats.target_count, 8);
     assert!(stats.evictions > stats.source_count);
     assert_eq!(stats.highwater, 2);
+    assert!(stats.cleanup_commits > stats.source_count);
     h.close().await.unwrap();
 }
 

@@ -19,6 +19,7 @@ pub struct Stats {
     pub binds: u64,
     pub unbinds: u64,
     pub finalizations: u64,
+    pub cleanup_commits: u64,
     pub highwater: usize,
     pub evictions: u64,
     pub rollback_verified: bool,
@@ -85,17 +86,46 @@ impl Scratch {
         }
         Ok(())
     }
-    async fn clear(&self) -> io::Result<()> {
-        self.db
-            .read(|db| {
-                let tx = db.begin_write().map_err(io::Error::other)?;
-                for table in TABLES {
-                    tx.delete_table(table).map_err(io::Error::other)?;
-                    tx.open_table(table).map_err(io::Error::other)?;
+    async fn clear(&mut self) -> io::Result<()> {
+        // The private scratch file is this harness's exclusive attempt namespace.
+        // Delete one native row per committed transaction, never hold all dirty
+        // attempt pages until finalize. Normal writes touch at most two index rows.
+        for definition in TABLES {
+            loop {
+                let removed = self
+                    .db
+                    .read(move |db| {
+                        let tx = db.begin_write().map_err(io::Error::other)?;
+                        let removed = {
+                            let mut table = tx.open_table(definition).map_err(io::Error::other)?;
+                            let key = table
+                                .iter()
+                                .map_err(io::Error::other)?
+                                .next()
+                                .map(|entry| {
+                                    entry.map(|(key, _)| key.value()).map_err(io::Error::other)
+                                })
+                                .transpose()?;
+                            if let Some(key) = key {
+                                table.remove(key).map_err(io::Error::other)?;
+                                true
+                            } else {
+                                false
+                            }
+                        };
+                        if removed {
+                            tx.commit().map_err(io::Error::other)?;
+                        }
+                        Ok(removed)
+                    })
+                    .await?;
+                if !removed {
+                    break;
                 }
-                tx.commit().map_err(io::Error::other)
-            })
-            .await
+                self.stats.cleanup_commits += 1;
+            }
+        }
+        Ok(())
     }
     async fn get(&mut self, table: usize, key: u64) -> io::Result<Option<u64>> {
         self.check()?;
@@ -229,6 +259,8 @@ impl IsomorphismScratch<Left, Right> for Scratch {
         self.cache = [None, None];
         Ok(())
     }
+    // Finder reserves one finalize callback. This adapter awaits bounded native
+    // record-deletion transactions within it; any I/O refusal remains an error.
     async fn finalize(&mut self) -> io::Result<()> {
         self.stats.finalizations += 1;
         let result = self.clear().await;
