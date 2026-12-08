@@ -1,4 +1,4 @@
-//! Complete input admission and indexed deduplication of appearing blanks.
+//! Complete traversal of admitted snapshots and indexed deduplication of appearing blanks.
 use super::{
     Failure, IdentityBridge, IdentityModel, IsomorphismError, IsomorphismScratch, context::Context,
 };
