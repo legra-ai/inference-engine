@@ -11,15 +11,21 @@ use std::{
 #[derive(Clone)]
 pub struct Graph {
     rows: Vec<[u8; 3]>,
+    fail_eof: bool,
 }
 pub struct Rows {
     rows: std::vec::IntoIter<[u8; 3]>,
+    fail_eof: bool,
 }
 impl TripleCursor for Rows {
     type Term = u8;
     type Error = io::Error;
     async fn next(&mut self) -> io::Result<Option<[u8; 3]>> {
-        Ok(self.rows.next())
+        match self.rows.next() {
+            Some(row) => Ok(Some(row)),
+            None if self.fail_eof => Err(io::Error::other("late triple EOF")),
+            None => Ok(None),
+        }
     }
 }
 impl TripleSource for Graph {
@@ -29,6 +35,7 @@ impl TripleSource for Graph {
     async fn scan(&self, _: [Option<u8>; 3]) -> io::Result<Rows> {
         Ok(Rows {
             rows: self.rows.clone().into_iter(),
+            fail_eof: self.fail_eof,
         })
     }
 }
@@ -40,6 +47,9 @@ pub struct Input {
     cancel: Arc<AtomicBool>,
 }
 impl Input {
+    pub fn fail_default_eof(&mut self) {
+        self.default.fail_eof = true;
+    }
     pub fn new(default: &[[u8; 3]], named: &[(u8, &[[u8; 3]])]) -> Self {
         assert!(
             default.len() <= 16 && named.len() <= 16 && named.iter().all(|(_, r)| r.len() <= 16)
@@ -47,10 +57,19 @@ impl Input {
         Self {
             default: Graph {
                 rows: default.to_vec(),
+                fail_eof: false,
             },
             named: named
                 .iter()
-                .map(|(n, r)| (*n, Graph { rows: r.to_vec() }))
+                .map(|(n, r)| {
+                    (
+                        *n,
+                        Graph {
+                            rows: r.to_vec(),
+                            fail_eof: false,
+                        },
+                    )
+                })
                 .collect(),
             fail_eof: false,
             cancel_eof: false,
@@ -114,8 +133,20 @@ pub struct Store {
     pub aborted: bool,
     pub fail_seal: bool,
     pub fail_abort: bool,
+    pub fail_at: usize,
+    pub calls: usize,
+    poisoned: bool,
 }
 impl Store {
+    fn operation(&mut self) -> io::Result<()> {
+        assert!(!self.poisoned, "operation after poisoned attempt");
+        self.calls += 1;
+        if self.calls == self.fail_at {
+            self.poisoned = true;
+            return Err(io::Error::other("injected index failure"));
+        }
+        Ok(())
+    }
     pub fn new() -> Self {
         Self {
             graphs: Vec::new(),
@@ -124,6 +155,9 @@ impl Store {
             aborted: false,
             fail_seal: false,
             fail_abort: false,
+            fail_at: usize::MAX,
+            calls: 0,
+            poisoned: false,
         }
     }
 }
@@ -132,11 +166,13 @@ impl DatasetSetStore<u8, u8> for Store {
     type Candidate = u8;
     type Error = io::Error;
     async fn begin(&mut self) -> io::Result<()> {
+        self.operation()?;
         self.graphs.clear();
         self.begun = true;
         Ok(())
     }
     async fn entry(&mut self, name: Option<&u8>) -> io::Result<GraphEntry<usize>> {
+        self.operation()?;
         if let Some((slot, g)) = self
             .graphs
             .iter()
@@ -163,6 +199,7 @@ impl DatasetSetStore<u8, u8> for Store {
         })
     }
     async fn insert(&mut self, slot: &usize, t: &[u8; 3]) -> io::Result<bool> {
+        self.operation()?;
         let g = &mut self.graphs[*slot];
         if g.triples.iter().any(|(x, _)| x == t) {
             return Ok(false);
@@ -172,10 +209,12 @@ impl DatasetSetStore<u8, u8> for Store {
         Ok(true)
     }
     async fn seal_graph(&mut self, slot: &usize, count: u64) -> io::Result<()> {
+        self.operation()?;
         self.graphs[*slot].count = count;
         Ok(())
     }
     async fn mark(&mut self, slot: &usize, epoch: u64, t: &[u8; 3]) -> io::Result<MemberMark> {
+        self.operation()?;
         let Some((_, mark)) = self.graphs[*slot].triples.iter_mut().find(|(x, _)| x == t) else {
             return Ok(MemberMark::Absent);
         };
@@ -186,6 +225,7 @@ impl DatasetSetStore<u8, u8> for Store {
         Ok(MemberMark::First)
     }
     async fn seal(&mut self) -> io::Result<u8> {
+        self.operation()?;
         if self.fail_seal {
             return Err(io::Error::other("seal"));
         }

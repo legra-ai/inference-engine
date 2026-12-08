@@ -107,3 +107,60 @@ async fn budget_cancellation_and_seal_errors_never_publish_partial_candidates() 
     ));
     assert!(store.aborted);
 }
+
+#[tokio::test]
+async fn every_storage_failure_aborts_without_using_poisoned_state() {
+    let input = Input::new(
+        &[[1, 2, 3]],
+        &[(7, &[[1, 2, 4]]), (7, &[[1, 2, 4], [1, 2, 4]])],
+    );
+    let mut complete = Store::new();
+    DatasetAdmission::new(limits())
+        .admit(&input, &mut complete)
+        .await
+        .unwrap();
+    for failure in 1..=complete.calls {
+        let mut store = Store::new();
+        store.fail_at = failure;
+        assert!(matches!(
+            DatasetAdmission::new(limits())
+                .admit(&input, &mut store)
+                .await,
+            Err(AdmissionError::Storage(_))
+        ));
+        assert!(!store.sealed);
+        assert!(store.aborted || !store.begun);
+    }
+}
+#[tokio::test]
+async fn late_triple_eof_errors_do_not_become_successful_sets() {
+    let mut input = Input::new(&[[1, 2, 3], [1, 2, 3]], &[]);
+    input.fail_default_eof();
+    let mut store = Store::new();
+    assert!(matches!(
+        DatasetAdmission::new(limits())
+            .admit(&input, &mut store)
+            .await,
+        Err(AdmissionError::Source(_))
+    ));
+    assert!(store.aborted);
+}
+#[tokio::test]
+async fn ordinal_overflow_refuses_before_reusing_an_epoch_mark() {
+    let input = Input::new(&[], &[]);
+    let mut store = Store::new();
+    store.begin().await.unwrap();
+    let mut context = super::run::Context {
+        input: &input,
+        store: &mut store,
+        remaining: 100,
+        used: 0,
+        ordinal: u64::MAX,
+        conflict: false,
+    };
+    assert!(matches!(
+        context.run().await,
+        Err(AdmissionError::CounterOverflow)
+    ));
+    context.store.abort().await.unwrap();
+}
