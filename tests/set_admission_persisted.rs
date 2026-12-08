@@ -157,3 +157,34 @@ async fn dropping_pending_admission_requires_explicit_caller_abort() {
     assert_eq!(h.output_state().await.unwrap(), (0, 0, false));
     h.close().await.unwrap();
 }
+
+#[tokio::test]
+async fn failed_final_noop_cleanup_stays_quarantined_even_with_empty_indexes() {
+    let mut baseline = Harness::open(Case::Equal, Fault::CatalogEof).await.unwrap();
+    assert!(matches!(
+        admission()
+            .admit(&baseline.source, &mut baseline.store)
+            .await,
+        Err(AdmissionError::Source(_))
+    ));
+    let complete_cleanup = baseline.store.stats().cleanup_commits;
+    assert!(complete_cleanup > 1);
+    baseline.close().await.unwrap();
+
+    let mut h = Harness::open(Case::Equal, Fault::CatalogEof).await.unwrap();
+    h.store.cleanup_limit = complete_cleanup - 1;
+    assert!(matches!(admission().admit(&h.source, &mut h.store).await,
+                     Err(AdmissionError::Cleanup { prior, .. })
+                     if matches!(*prior, AdmissionError::Source(_))));
+    assert_eq!(h.output_state().await.unwrap(), (0, 0, false));
+    h.source.fault = Fault::None;
+    assert!(matches!(
+        admission().admit(&h.source, &mut h.store).await,
+        Err(AdmissionError::Storage(_))
+    ));
+    h.store.cleanup_limit = 128;
+    h.store.abort().await.unwrap();
+    let candidate = admission().admit(&h.source, &mut h.store).await.unwrap();
+    assert_eq!(h.reopen(candidate).await.unwrap(), (4, 20, true));
+    h.close().await.unwrap();
+}

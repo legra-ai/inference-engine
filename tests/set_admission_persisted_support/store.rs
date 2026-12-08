@@ -31,6 +31,7 @@ pub struct Store {
     fault: Fault,
     inserts: u64,
     pub cleanup_limit: u64,
+    failed_cleanup: bool,
     // bounded: two exact positive membership keys, independently of graph cardinality.
     cache: VecDeque<(u64, u64, u64, u64)>,
     stats: Stats,
@@ -56,6 +57,7 @@ impl Store {
             fault,
             inserts: 0,
             cleanup_limit: 128,
+            failed_cleanup: false,
             cache: VecDeque::with_capacity(2),
             stats: Stats::default(),
         })
@@ -80,6 +82,9 @@ impl DatasetSetStore<Name, Term> for Store {
     type Candidate = PathBuf;
     type Error = io::Error;
     async fn begin(&mut self) -> io::Result<()> {
+        if self.failed_cleanup {
+            return Err(io::Error::other("failed abort remains quarantined"));
+        }
         self.db
             .operation(|db| {
                 let tx = db.begin_write().map_err(error)?;
@@ -236,11 +241,15 @@ impl DatasetSetStore<Name, Term> for Store {
     async fn abort(&mut self) -> io::Result<()> {
         self.stats.aborts += 1;
         self.cache.clear();
+        // Failed cleanup poisons the attempt even after the final real index row is gone.
+        self.failed_cleanup = true;
         super::cleanup::clear(
             &self.db,
             self.cleanup_limit,
             &mut self.stats.cleanup_commits,
         )
-        .await
+        .await?;
+        self.failed_cleanup = false;
+        Ok(())
     }
 }
