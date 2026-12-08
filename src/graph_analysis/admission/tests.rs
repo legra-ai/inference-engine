@@ -2,55 +2,65 @@
 mod fixture;
 use super::*;
 use fixture::{Input, Store};
-use std::num::NonZeroU64;
+use std::{future::Future, num::NonZeroU64};
+fn run(future: impl Future<Output = ()>) {
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(future);
+}
 fn limits() -> AdmissionLimits {
     AdmissionLimits::new(NonZeroU64::new(10000).unwrap())
 }
 /// Requirement RDF11-GRAPH-SET: <https://www.w3.org/TR/2014/REC-rdf11-concepts-20140225/#section-rdf-graph>
 /// Requirement RDF12-GRAPH-SET: <https://www.w3.org/TR/2026/CRD-rdf12-concepts-20261116/#section-rdf-graph>
-#[tokio::test]
-async fn graph_membership_is_a_set_without_collapsing_distinct_exact_terms() {
-    let source = Input::new(&[[1, 2, 3], [1, 2, 3], [1, 2, 4]], &[]);
-    let mut store = Store::new();
-    let candidate = DatasetAdmission::new(limits())
-        .admit(&source, &mut store)
-        .await
-        .unwrap();
-    assert_eq!(candidate, 1);
-    assert_eq!(store.graphs[0].triples.len(), 2);
+#[test]
+fn graph_membership_is_a_set_without_collapsing_distinct_exact_terms() {
+    run(async {
+        let source = Input::new(&[[1, 2, 3], [1, 2, 3], [1, 2, 4]], &[]);
+        let mut store = Store::new();
+        let candidate = DatasetAdmission::new(limits())
+            .admit(&source, &mut store)
+            .await
+            .unwrap();
+        assert_eq!(candidate, 1);
+        assert_eq!(store.graphs[0].triples.len(), 2);
+    });
 }
 /// Requirement RDF11-DATASET-UNIQUE-NAMES: <https://www.w3.org/TR/2014/REC-rdf11-concepts-20140225/#section-dataset>
 /// Requirement RDF12-DATASET-UNIQUE-NAMES: <https://www.w3.org/TR/2026/CRD-rdf12-concepts-20261116/#section-dataset>
-#[tokio::test]
-async fn repeated_names_require_exact_set_equality_and_preserve_empty_graphs() {
-    let source = Input::new(
-        &[],
-        &[
-            (7, &[[1, 2, 3], [1, 2, 4]]),
-            (7, &[[1, 2, 4], [1, 2, 3], [1, 2, 4]]),
-            (8, &[]),
-            (8, &[]),
-        ],
-    );
-    let mut store = Store::new();
-    DatasetAdmission::new(limits())
-        .admit(&source, &mut store)
-        .await
-        .unwrap();
-    assert_eq!(store.graphs.len(), 3);
-    assert_eq!(store.graphs[2].triples.len(), 0);
-    for rows in [&[[1, 2, 3]][..], &[[1, 2, 3], [1, 2, 5]][..], &[][..]] {
-        let source = Input::new(&[], &[(7, &[[1, 2, 3], [1, 2, 4]]), (7, rows)]);
+#[test]
+fn repeated_names_require_exact_set_equality_and_preserve_empty_graphs() {
+    run(async {
+        let source = Input::new(
+            &[],
+            &[
+                (7, &[[1, 2, 3], [1, 2, 4]]),
+                (7, &[[1, 2, 4], [1, 2, 3], [1, 2, 4]]),
+                (8, &[]),
+                (8, &[]),
+            ],
+        );
         let mut store = Store::new();
-        assert!(matches!(
-            DatasetAdmission::new(limits())
-                .admit(&source, &mut store)
-                .await,
-            Err(AdmissionError::ConflictingNamedGraph)
-        ));
-        assert!(store.aborted);
-        assert!(!store.sealed);
-    }
+        DatasetAdmission::new(limits())
+            .admit(&source, &mut store)
+            .await
+            .unwrap();
+        assert_eq!(store.graphs.len(), 3);
+        assert_eq!(store.graphs[2].triples.len(), 0);
+        for rows in [&[[1, 2, 3]][..], &[[1, 2, 3], [1, 2, 5]][..], &[][..]] {
+            let source = Input::new(&[], &[(7, &[[1, 2, 3], [1, 2, 4]]), (7, rows)]);
+            let mut store = Store::new();
+            assert!(matches!(
+                DatasetAdmission::new(limits())
+                    .admit(&source, &mut store)
+                    .await,
+                Err(AdmissionError::ConflictingNamedGraph)
+            ));
+            assert!(store.aborted);
+            assert!(!store.sealed);
+        }
+    });
 }
 #[tokio::test]
 async fn late_catalog_error_suppresses_conflict_and_aborts() {
