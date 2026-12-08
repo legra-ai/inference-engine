@@ -83,19 +83,24 @@ class GraphArchPublicationTests(unittest.TestCase):
         self.assertLessEqual(len(text.words), 350, "Keep detailed explanations in the guides")
         self.assertNotIn("<pre", article, "Code examples belong in the relevant guide")
 
-    def test_same_repository_layout_as_dotenvage(self) -> None:
+    def test_repository_chapter_and_canonical_topics_are_reachable(self) -> None:
         home = (SITE / "index.html").read_text(encoding="utf-8")
         for marker in (
             'class="repository-site"', 'class="repository-header"',
-            'class="repository-tabs"', 'class="repository-sidebar-content"',
+            'class="repository-tabs"',
             'class="repository-footer-grid"', 'data-search-index="search-index.json"',
-            'href="repository/releases/"', 'content="GraphArch"',
+            'href="repository/"', 'content="GraphArch"',
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, home)
         self.assertTrue((SITE / "style.css").is_file())
+        chapter = (SITE / "repository" / "index.html").read_text(encoding="utf-8")
+        navigation = '<nav aria-label="Repository">'
+        self.assertIn(navigation, chapter)
+        topics = chapter.split(navigation, 1)[1].split("</nav>", 1)[0]
         for topic in ("releases", "packages", "licensing", "contributing"):
             with self.subTest(topic=topic):
+                self.assertIn(f'href="../repository/{topic}/"', topics)
                 self.assertTrue((SITE / "repository" / topic / "index.html").is_file())
 
     def test_retained_graph_has_public_guides_and_checkout_provenance(self) -> None:
