@@ -47,6 +47,9 @@ pub struct Input {
     cancel: Arc<AtomicBool>,
 }
 impl Input {
+    pub fn cancellation_flag(&self) -> Arc<AtomicBool> {
+        self.cancel.clone()
+    }
     pub fn fail_default_eof(&mut self) {
         self.default.fail_eof = true;
     }
@@ -133,6 +136,7 @@ pub struct Store {
     pub aborted: bool,
     pub fail_seal: bool,
     pub fail_abort: bool,
+    pub cancel_on_seal: Option<Arc<AtomicBool>>,
     pub fail_at: usize,
     pub calls: usize,
     poisoned: bool,
@@ -155,6 +159,7 @@ impl Store {
             aborted: false,
             fail_seal: false,
             fail_abort: false,
+            cancel_on_seal: None,
             fail_at: usize::MAX,
             calls: 0,
             poisoned: false,
@@ -230,6 +235,9 @@ impl DatasetSetStore<u8, u8> for Store {
             return Err(io::Error::other("seal"));
         }
         self.sealed = true;
+        if let Some(flag) = &self.cancel_on_seal {
+            flag.store(true, Ordering::SeqCst);
+        }
         Ok(1)
     }
     async fn abort(&mut self) -> io::Result<()> {

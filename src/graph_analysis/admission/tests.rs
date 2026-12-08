@@ -174,3 +174,50 @@ async fn ordinal_overflow_refuses_before_reusing_an_epoch_mark() {
     ));
     context.store.abort().await.unwrap();
 }
+
+#[tokio::test]
+async fn names_do_not_merge_graphs_or_reuse_membership_marks() {
+    let input = Input::new(
+        &[[1, 2, 3]],
+        &[
+            (7, &[[1, 2, 3], [1, 2, 4]]),
+            (8, &[[1, 2, 3], [1, 2, 4]]),
+            (7, &[[1, 2, 4], [1, 2, 3]]),
+        ],
+    );
+    let mut store = Store::new();
+    DatasetAdmission::new(limits())
+        .admit(&input, &mut store)
+        .await
+        .unwrap();
+    assert_eq!(store.graphs.len(), 3);
+    let input = Input::new(
+        &[],
+        &[
+            (7, &[[1, 2, 3], [1, 2, 4]]),
+            (7, &[[1, 2, 4], [1, 2, 3]]),
+            (7, &[[1, 2, 3]]),
+        ],
+    );
+    let mut store = Store::new();
+    assert!(matches!(
+        DatasetAdmission::new(limits())
+            .admit(&input, &mut store)
+            .await,
+        Err(AdmissionError::ConflictingNamedGraph)
+    ));
+}
+#[tokio::test]
+async fn cancellation_during_sealing_invalidates_the_provisional_candidate() {
+    let input = Input::new(&[], &[]);
+    let mut store = Store::new();
+    store.cancel_on_seal = Some(input.cancellation_flag());
+    assert!(matches!(
+        DatasetAdmission::new(limits())
+            .admit(&input, &mut store)
+            .await,
+        Err(AdmissionError::Cancelled)
+    ));
+    assert!(store.aborted);
+    assert!(!store.sealed);
+}
