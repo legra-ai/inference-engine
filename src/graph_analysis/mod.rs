@@ -10,3 +10,6 @@ pub use types::{GraphInspectionError, GraphSelection};
 mod tests;
 
 pub mod isomorphism;
+
+/// Bounded admission of explicit graph declarations.
+pub mod admission;

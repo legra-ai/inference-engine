@@ -28,6 +28,8 @@ their limits and the work still needed for complete standards support.
 
 ## Guides
 
+- [Graph-set and dataset-name admission](docs/set-admission.md) — isolated indexed candidates from explicit graph declarations.
+
 - [Graph and dataset isomorphism](docs/isomorphism.md) — complete bounded-work bijection search over caller-owned indexed scratch.
 
 - [Install](docs/install.md) — uv, pip, pipx, Homebrew, standalone downloads, Cargo and npm.
