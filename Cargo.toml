@@ -37,13 +37,13 @@ tempfile = { version = "3", optional = true }
 tokio = { version = "1.54.1", features = ["rt"], optional = true }
 url = { version = "2.5", optional = true }
 datalog-structural-model = "=3.2.15"
-rdf-reasoning = "=2.19.0"
+rdf-reasoning = "=2.19.2"
 rdf-structural-model = "=0.7.11"
 serde = { version = "1", features = ["derive"] }
 shacl-structural-model = "=6.5.11"
 
 [build-dependencies]
-rhusky = "=2.0.14"
+rhusky = "=2.0.15"
 toml = "1.2.1"
 
 [dev-dependencies]
