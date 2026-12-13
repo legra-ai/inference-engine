@@ -720,7 +720,7 @@ dependencies = [
 
 [[package]]
 name = "inference-engine"
-version = "0.1.0-alpha.35"
+version = "0.1.0-alpha.36"
 dependencies = [
  "anyhow",
  "clap",
@@ -747,7 +747,7 @@ dependencies = [
 
 [[package]]
 name = "inference-engine-node"
-version = "0.1.0-alpha.35"
+version = "0.1.0-alpha.36"
 dependencies = [
  "inference-engine",
  "napi",
@@ -758,7 +758,7 @@ dependencies = [
 
 [[package]]
 name = "inference-engine-python"
-version = "0.1.0-alpha.35"
+version = "0.1.0-alpha.36"
 dependencies = [
  "inference-engine",
  "pyo3",
@@ -1595,9 +1595,9 @@ dependencies = [
 
 [[package]]
 name = "shacl-structural-model"
-version = "6.5.11"
+version = "6.5.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "660f3ed16be697809783992993a453882f1d0eeae2be28f8606858e065a2784e"
+checksum = "d55b7c960e9468b5c68f1afe5a5a75d5e893d9cc10d88da6b2a8f7c17761ab3c"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
