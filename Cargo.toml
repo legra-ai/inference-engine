@@ -40,7 +40,7 @@ datalog-structural-model = "=3.2.15"
 rdf-reasoning = "=2.19.2"
 rdf-structural-model = "=0.7.11"
 serde = { version = "1", features = ["derive"] }
-shacl-structural-model = "=6.5.11"
+shacl-structural-model = "=6.5.12"
 
 [build-dependencies]
 rhusky = "=2.0.15"
