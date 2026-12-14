@@ -1,9 +1,10 @@
 //! The engine's exported rule programs retain the shared analysis/Serde contract.
 //! These tests do not declare arbitrary Datalog execution support.
 use datalog_structural_model::{
-    AggregateBody, Aggregator, ArgumentPosition, Atom, BindExpr, ConstantSymbol,
-    DatalogCapabilities, DatalogProfile, EqualityMode, ExistentialVariables, HeadConjunction,
-    Literal, PredicateSymbol, ProfileCheckError, Program, Rule, RuleHead, Term, VariableSymbol,
+    AggregateBinding, AggregateBody, AggregateComputation, AggregateGrouping, AggregateMode,
+    Aggregator, ArgumentPosition, Atom, BindExpr, ConstantSymbol, DatalogCapabilities,
+    DatalogProfile, EmptyGroupPolicy, EqualityMode, ExistentialVariables, HeadConjunction, Literal,
+    PredicateSymbol, ProfileCheckError, Program, Rule, RuleHead, Term, VariableSymbol,
     WeakAcyclicity,
 };
 use inference_engine::compile_profile;
@@ -90,7 +91,7 @@ fn exported_profile_certificates_identify_the_current_law_and_equality_mode() {
     let value = exported().check_weak_acyclicity().unwrap();
     let identity: EvidenceIdentity =
         serde_json::from_str(&serde_json::to_string(&value).unwrap()).unwrap();
-    assert_eq!(identity.law_version, 5);
+    assert_eq!(identity.law_version, 6);
     assert_eq!(identity.equality_mode, EqualityMode::Default);
     // bounded: two levels containing one certificate, independent of graph data.
     let nested = vec![vec![value]];
@@ -166,8 +167,8 @@ fn postcard_cannot_promote_old_unlabelled_certificate_shapes() {
 }
 
 #[test]
-fn all_ten_explicit_aggregate_contracts_survive_exported_program_round_trips() {
-    // bounded: the ten fixed function/multiplicity combinations in the shared IR.
+fn historical_aggregate_contracts_survive_exported_program_round_trips() {
+    // bounded: ten historical function/multiplicity combinations in the shared IR.
     let mut operations = BTreeSet::new();
     for name in [
         "CountAll",
@@ -188,10 +189,17 @@ fn all_ten_explicit_aggregate_contracts_survive_exported_program_round_trips() {
         program.rules.push(Rule::new(
             atom("urn:engine:total", vec![variable("total")]),
             vec![Literal::Aggregate(AggregateBody {
-                result_var: VariableSymbol::new("total"),
-                aggregator: operator,
-                input_var: VariableSymbol::new("input"),
-                group_by: vec![],
+                bindings: vec![AggregateBinding {
+                    result_var: VariableSymbol::new("total"),
+                    computation: AggregateComputation::Fold {
+                        aggregator: operator,
+                        input: BindExpr::Term(variable("input")),
+                    },
+                    mode: AggregateMode::Stable,
+                }],
+                grouping: AggregateGrouping::Global {
+                    empty: EmptyGroupPolicy::Emit,
+                },
                 inner_body: vec![Literal::Positive(atom(
                     "urn:engine:input",
                     vec![variable("input")],

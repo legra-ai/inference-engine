@@ -63,3 +63,17 @@ OWL-RL, general Datalog and SHACL 1.2 reasoning follow the RDFS work.
 Cargo controls the alpha version shared by Rust, Python and npm. All three
 registries publish from the tested revision through the existing main workflow.
 See [Alpha publication](docs/publication.md) for artifact retention and recovery.
+
+## Shared foundation migration
+
+The engine consumes the shared XSD numeric implementation through `rdf-reasoning`.
+OWL real/rational membership remains policy in that crate. Updating the library
+does not enable additional datatype maps or OWL execution in the engine.
+
+`CompiledProfile::program` now uses the Datalog IR with explicit aggregate
+bindings, computation, mode and grouping. Consumers constructing aggregate
+programs must migrate the former `result_var`, `aggregator`, `input_var` and
+`group_by` fields; see `tests/datalog_contracts.rs` for a checked transport example.
+Termination evidence uses law 6 and must be recomputed from the program rather
+than reusing evidence from an older law. This representation support does not
+enable arbitrary Datalog execution.
