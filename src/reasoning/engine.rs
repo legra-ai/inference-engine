@@ -24,9 +24,9 @@ impl Reasoner {
     pub const fn implementation_version(&self) -> &'static str {
         env!("CARGO_PKG_VERSION")
     }
-    /// Pinned semantic rule catalogue identity for inference provenance.
+    /// Compiled semantic rule catalogue identity for inference provenance.
     pub const fn rule_catalogue(&self) -> &'static str {
-        env!("INFERENCE_ENGINE_RULE_CATALOGUE")
+        rdf_reasoning::RULE_CATALOGUE_ID
     }
 
     /// Derive into caller-owned scratch until a fixpoint, retaining bounded state.

@@ -131,7 +131,7 @@ aggregate function/multiplicity combinations through JSON and Postcard.
 
 Aggregate names are explicit: use `CountAll` or `CountDistinct`, for example;
 unqualified JSON names such as `Count` are rejected. Termination certificates
-and violations must identify law version 5 and the producing equality mode.
+and violations must identify law version 6 and the producing equality mode.
 Old unlabelled evidence must be recomputed, not relabelled as current evidence.
 These checked data models do not add arbitrary Datalog execution to this engine.
 
