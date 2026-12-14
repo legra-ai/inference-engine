@@ -88,7 +88,7 @@ class GraphArchPublicationTests(unittest.TestCase):
         for marker in (
             'class="repository-site"', 'class="repository-header"',
             'class="repository-tabs"',
-            'class="repository-footer-grid"', 'data-search-index="search-index.json"',
+            'data-search-index="search-index.json"',
             'href="repository/"', 'content="GraphArch"',
         ):
             with self.subTest(marker=marker):
@@ -102,6 +102,45 @@ class GraphArchPublicationTests(unittest.TestCase):
             with self.subTest(topic=topic):
                 self.assertIn(f'href="../repository/{topic}/"', topics)
                 self.assertTrue((SITE / "repository" / topic / "index.html").is_file())
+
+    def test_footer_contains_documentation_and_package_navigation(self) -> None:
+        class Footer(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.inside = False
+                self.count = 0
+                self.navigation = set()
+                self.links = set()
+
+            def handle_starttag(self, tag, attrs):
+                if tag == "footer":
+                    self.inside = True
+                    self.count += 1
+                elif self.inside:
+                    attributes = dict(attrs)
+                    if tag == "nav":
+                        self.navigation.add(attributes.get("aria-label"))
+                    elif tag == "a":
+                        self.links.add(attributes.get("href"))
+
+            def handle_endtag(self, tag):
+                if tag == "footer":
+                    self.inside = False
+
+        footer = Footer()
+        footer.feed((SITE / "index.html").read_text(encoding="utf-8"))
+        self.assertEqual(footer.count, 1)
+        self.assertLessEqual(
+            {"Footer documentation", "Repository resources"}, footer.navigation
+        )
+        self.assertLessEqual({
+            "", "alpha-scope/", "install/", "cli/",
+            "https://github.com/legra-ai/inference-engine",
+            "https://github.com/legra-ai/inference-engine/issues",
+            "https://crates.io/crates/inference-engine",
+            "https://pypi.org/project/inference-engine/",
+            "https://www.npmjs.com/package/inference-engine",
+        }, footer.links)
 
     def test_retained_graph_has_public_guides_and_checkout_provenance(self) -> None:
         graph = (ROOT / "documentation.nq").read_text(encoding="utf-8")
