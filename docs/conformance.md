@@ -14,6 +14,21 @@ evidence, but does not establish that every permitted input is handled correctly
 **Full RDF 1.2 and RDFS 1.2 conformance remain in development.** The current tests
 cover working parts of the engine and expose the boundaries of those parts.
 
+## Java OWLAPI reasoning capabilities
+
+The pinned Java interfaces describe workflows to support. The conformance
+tests above document the engine's implemented RDF and SHACL behavior.
+
+| Java capability | Engine evidence and remaining work |
+| --- | --- |
+| Entailment and consistency queries. [OWLReasoner](https://github.com/owlcs/owlapi/blob/dee53400f3da0fe009bd50af1285b28095fa5178/api/src/main/java/org/semanticweb/owlapi/reasoner/OWLReasoner.java) | [Simple entailment](../tests/simple_entailment.rs) and [persisted consistency tests](../tests/ordinary_consistency_disk.rs) cover specific RDF fragments. For OWL reasoning, define profile and semantics explicitly and qualify positive, negative and unsupported cases separately. OWL 2 RL/RDF rule execution and OWL ontology queries under Direct Semantics require separate acceptance evidence. |
+| Classification and retrieval of equivalent classes, types and instances. [OWLReasoner](https://github.com/owlcs/owlapi/blob/dee53400f3da0fe009bd50af1285b28095fa5178/api/src/main/java/org/semanticweb/owlapi/reasoner/OWLReasoner.java) | [RDFS subclass tests](../tests/subclass.rs) exercise a narrower relation. A reasoner-facing API needs tests for equivalent-class groups, direct versus transitive results and updates against the selected ontology snapshot. |
+| Justifications for entailments. [ExplanationGenerator](https://github.com/owlcs/owlapi/blob/dee53400f3da0fe009bd50af1285b28095fa5178/tools/src/main/java/com/clarkparsia/owlapi/explanation/ExplanationGenerator.java) | An editor-facing justification contract needs to specify asserted premises, inferred dependencies and any minimality guarantees. A first test should recover the premises of a derived result after reopening persisted storage and distinguish unavailable evidence from a complete justification. |
+
+Use the [storage and graph scope contract](adr/0001-datalog-kernel-storage-and-graph-scope.md)
+for snapshot identity, on-demand reads and bounded working state.
+
+
 ## Current evidence
 
 | Test set | Current result | What it establishes |
