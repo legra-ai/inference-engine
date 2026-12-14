@@ -407,7 +407,7 @@ the selected input is still current, then atomically promote the owned inference
 contribution. A success report alone is not a currentness or publication guard.
 For explicit axiom seeding also record selected families, container vocabulary
 selection and the seed budget. The catalogue identity is generated from the
-exact dependency pin in the packaged manifest.
+version of the compiled dependency.
 
 On asserted-input deletion/change, profile change or implementation change,
 recompute from a new asserted snapshot and atomically replace the contribution.

@@ -24,38 +24,36 @@ documentation = "https://docs.rs/inference-engine"
 keywords = ["rdf", "rdfs", "owl", "datalog", "reasoning"]
 categories = ["science", "data-structures"]
 build = "build.rs"
-include = ["/Cargo.toml", "/Cargo.lock", "/build.rs", "/build_support.rs", "/README.md", "/LICENSE-APACHE", "/LICENSE-MIT", "/src/**/*.rs", "/tests/**", "/docs/install.md", "/docs/cli.md", "/docs/alpha-scope.md", "/docs/conformance.md", "/docs/rdfs-inherited.md", "/docs/rdfs-subclass.md", "/docs/rdfs-source.md", "/docs/rdfs-context.md", "/docs/shacl12.md", "/docs/rdfs-targets.md", "/docs/rdfs-ground.md", "/docs/rdfs-schema.md", "/docs/adr/0001-datalog-kernel-storage-and-graph-scope.md", "/docs/adr/0002-rdf-graph-inspection.md", "/docs/adr/0003-rdf-isomorphism-search.md", "/docs/isomorphism.md", "/docs/adr/0004-rdf-set-admission.md", "/docs/set-admission.md", "!**/__pycache__/**", "!**/*.pyc"]
+include = ["/Cargo.toml", "/Cargo.lock", "/build.rs", "/README.md", "/LICENSE-APACHE", "/LICENSE-MIT", "/src/**/*.rs", "/tests/**", "/docs/install.md", "/docs/cli.md", "/docs/alpha-scope.md", "/docs/conformance.md", "/docs/rdfs-inherited.md", "/docs/rdfs-subclass.md", "/docs/rdfs-source.md", "/docs/rdfs-context.md", "/docs/shacl12.md", "/docs/rdfs-targets.md", "/docs/rdfs-ground.md", "/docs/rdfs-schema.md", "/docs/adr/0001-datalog-kernel-storage-and-graph-scope.md", "/docs/adr/0002-rdf-graph-inspection.md", "/docs/adr/0003-rdf-isomorphism-search.md", "/docs/isomorphism.md", "/docs/adr/0004-rdf-set-admission.md", "/docs/set-admission.md", "!**/__pycache__/**", "!**/*.pyc"]
 
 [dependencies]
 anyhow = { version = "1", optional = true }
 clap = { version = "4.6", features = ["derive"], optional = true }
-redb = { version = "=5.0.1", optional = true }
-oxrdf = { version = "=0.3.5", features = ["rdf-12"], optional = true }
-oxrdfio = { version = "=0.2.7", features = ["rdf-12"], optional = true }
+redb = { version = "5.0.1", optional = true }
+oxrdf = { version = "0.3.5", features = ["rdf-12"], optional = true }
+oxrdfio = { version = "0.2.7", features = ["rdf-12"], optional = true }
 postcard = { version = "1", features = ["alloc"], optional = true }
 tempfile = { version = "3", optional = true }
 tokio = { version = "1.54.1", features = ["rt"], optional = true }
 url = { version = "2.5", optional = true }
-datalog-structural-model = "=3.2.36"
-rdf-reasoning = "=2.22.0"
-rdf-structural-model = "=0.7.27"
+datalog-structural-model = "3.2.38"
+rdf-reasoning = "2.23.0"
+rdf-structural-model = "0.7.28"
 serde = { version = "1", features = ["derive"] }
-shacl-structural-model = "=6.5.17"
+shacl-structural-model = "6.5.19"
 
 [build-dependencies]
-rhusky = "=2.0.15"
-toml = "1.2.1"
+rhusky = "2.0.15"
 
 [dev-dependencies]
-iri-rfc3987 = "=0.3.20"
+iri-rfc3987 = "0.3.20"
 serde_json = "1"
 postcard = { version = "1", features = ["alloc"] }
 tokio = { version = "1.54.1", features = ["macros", "rt", "fs"] }
-oxttl = { version = "=0.2.5", features = ["rdf-12"] }
-oxrdf = { version = "=0.3.5", features = ["rdf-12"] }
+oxttl = { version = "0.2.5", features = ["rdf-12"] }
+oxrdf = { version = "0.3.5", features = ["rdf-12"] }
 sha2 = "0.11"
-toml = "1.2.1"
-oxigraph = { version = "=0.5.13", default-features = false, features = ["rdf-12"] }
+oxigraph = { version = "0.5.13", default-features = false, features = ["rdf-12"] }
 
 [[bin]]
 name = "inference-engine"
