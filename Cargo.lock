@@ -1316,9 +1316,9 @@ checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
 name = "rdf-line-codec"
-version = "0.0.3"
+version = "0.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2817c884f889bb989e87419f49227de5fb30cdb16cd4fd2c442b7659327158f0"
+checksum = "98b9a23c01e900f1ad0222b5f5c79a92acdb6173c84c3fc65540ff2b454e24b3"
 dependencies = [
  "iri-rfc3987",
  "rdf-structural-model",

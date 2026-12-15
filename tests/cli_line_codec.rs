@@ -12,6 +12,49 @@ use std::{
 };
 
 #[test]
+fn scoped_blanks_can_be_piped_again_under_the_same_term_budget() {
+    let pass = |input: &[u8]| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
+            .args([
+                "--profile",
+                "rdfs-subclass",
+                "--emit",
+                "asserted",
+                "--max-term-bytes",
+                "32",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(input).unwrap();
+        child.wait_with_output().unwrap()
+    };
+    let first = pass(b"_:x <urn:p> _:x .\n");
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let second = pass(&first.stdout);
+    assert!(
+        second.status.success(),
+        "{}",
+        String::from_utf8_lossy(&second.stderr)
+    );
+    let rows = oxttl::NQuadsParser::new()
+        .for_slice(&second.stdout)
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    let oxrdf::NamedOrBlankNode::BlankNode(subject) = &rows[0].subject else {
+        panic!("blank subject")
+    };
+    assert_eq!(rows[0].object, oxrdf::Term::BlankNode(subject.clone()));
+}
+
+#[test]
 fn version_announcements_and_mixed_record_endings_preserve_term_identity() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
         .args(["--profile", "rdfs-subclass", "--emit", "asserted"])

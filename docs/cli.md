@@ -172,6 +172,9 @@ record's storage and output writes before requesting the next quad. Output uses
 the shared line writer through bounded term/model conversions, without an
 output-sized queue or an in-memory blank-node mapping. Blocking OS I/O runs on
 the CLI's blocking workers, including when Python or Node embeds the command.
+The line writer validates and preserves the scratch dictionary's already
+document-qualified blank labels, avoiding an additional encoded namespace on
+output. Labels from separate input documents remain distinct.
 
 Defaults are 128 rounds per graph, one million inferred tuples across all graphs,
 ten million aggregate work steps, 1 GiB each for scratch/output/total input,

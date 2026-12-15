@@ -165,12 +165,9 @@ impl Output {
         // The scratch dictionary holds capped syntax tokens, including its own
         // document-qualified blank labels. Convert one bounded tuple through the
         // shared model; this fixed scope preserves those identities across rows.
-        let syntax = LineSyntax::new(
-            iri_rfc3987::Iri::parse_owned("urn:inference-engine:scratch".to_owned())
-                .map_err(|(error, _)| io::Error::other(error))?,
-            RdfVersion::V12,
-            self.depth,
-        );
+        let scope = iri_rfc3987::Iri::parse_owned("urn:inference-engine:scratch".to_owned())
+            .map_err(|(error, _)| io::Error::other(error))?;
+        let syntax = LineSyntax::new(scope.clone(), RdfVersion::V12, self.depth);
         let quad = syntax
             .parse_nquad(stored.trim_ascii_end().as_bytes())
             .map_err(io::Error::other)?
@@ -181,7 +178,16 @@ impl Output {
             writer: &mut self.writer,
             remaining: &mut self.remaining,
         };
-        let mut writer = LineWriter::new(Blocking(sink), RdfVersion::V12, limit, self.depth);
+        // Labels are already injectively qualified by input document in scratch.
+        // The shared writer checks the output scope and label grammar instead of
+        // expanding those labels with another encoded namespace.
+        let mut writer = LineWriter::preserving_blank_node_labels(
+            Blocking(sink),
+            RdfVersion::V12,
+            limit,
+            self.depth,
+            scope,
+        );
         match self.format {
             Format::Nt => writer.stage_ntriple(quad.triple()),
             Format::Nq => writer.stage_nquad(&quad),
