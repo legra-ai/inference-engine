@@ -81,8 +81,13 @@ fn document_scopes_survive_named_graphs_and_nested_directional_terms() {
 #[test]
 fn stalled_stdout_stops_the_input_producer_without_a_graph_sized_queue() {
     const ROWS: usize = 200_000;
+    // A forced child termination cannot run its TempDir destructor. The test
+    // owns the scratch parent so cleanup also covers that deliberate kill.
+    let scratch = tempfile::tempdir().unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
         .args(["--profile", "rdfs-subclass", "--emit", "asserted"])
+        .arg("--scratch-dir")
+        .arg(scratch.path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -132,6 +137,7 @@ fn stalled_stdout_stops_the_input_producer_without_a_graph_sized_queue() {
     let output = child.wait_with_output().unwrap();
     producer.join().unwrap();
     reader.join().unwrap();
+    scratch.close().unwrap();
     assert!(active, "{}", String::from_utf8_lossy(&output.stderr));
     assert!(settled, "input continued while stdout was stalled");
     assert!(count < ROWS, "producer completed despite the stalled sink");
