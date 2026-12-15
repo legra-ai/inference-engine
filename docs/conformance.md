@@ -148,6 +148,39 @@ The RDF and SHACL models share one resolved `rdf-structural-model` and
 `iri-rfc3987` identity. Compile-fail regressions ensure that neither owned
 nor borrowed absolute IRIs can bypass parsing through `Default`.
 
+## CLI line-codec integration
+
+The command uses published `rdf-line-codec` 0.0.2 for N-Triples and N-Quads.
+[Native-process tests](../tests/cli_line_codec.rs) exercise a stalled stdout
+consumer, separate document scopes, blank graph names, nested directional
+literals, version announcements and exact numeric lexical forms.
+[Pipe regressions](../tests/cli_streams.rs) retain direct and buffered output,
+output before stdin EOF, late failures and closed downstream pipes.
+[Depth regressions](../tests/line_codec_contract.rs) preserve the existing
+64-level configuration and terms deeper than the codec's former 32-level cap.
+These are integration checks, separate from the shared codec's syntax suites.
+
+An optimized macOS arm64 comparison used Rust 1.99.1, the same shared-model
+versions and a 64 MiB database cache. The
+[baseline](https://github.com/legra-ai/inference-engine/commit/b4e59a3e1b1dfdf5890494ac8e0516636104d823)
+and [candidate](https://github.com/legra-ai/inference-engine/commit/ca303d63b832a16ce6c13bed2f722548b23ce0d1)
+read synthetic unique subjects and 1 KiB string values in the default graph,
+using `rdfs-subclass`, `--emit asserted`, direct file output and `--quiet`.
+Every output file had the same SHA-256 as its counterpart.
+
+| Records | Input bytes | Baseline seconds | Shared codec seconds | Baseline peak MiB | Shared codec peak MiB |
+| --- | --- | --- | --- | --- | --- |
+| 5,000 | 5,317,780 | 0.724 | 0.906 | 28.88 | 28.97 |
+| 100,000 | 106,577,780 | 8.812 | 9.352 | 91.97 | 91.66 |
+| 200,000 | 213,377,780 | 20.634 | 20.224 | 92.23 | 92.16 |
+
+Input, document and output budgets were 256 MiB. Scratch was limited to 1 GiB
+for the two smaller inputs and 2 GiB for the largest. Peak resident memory was
+measured with `/usr/bin/time -l`. Doubling the larger graph kept memory near
+92 MiB after the cache filled. These single runs establish neither a general
+speed advantage nor large-dataset qualification of the entailment controller;
+they measure this CLI storage and serialization path.
+
 ## Testing a database adapter
 
 The persisted fixtures use real Oxigraph/RocksDB storage. Five exercise the
