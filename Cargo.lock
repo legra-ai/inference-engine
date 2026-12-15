@@ -355,9 +355,9 @@ dependencies = [
 
 [[package]]
 name = "datalog-structural-model"
-version = "3.2.40"
+version = "3.2.41"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a7dba9b36c5d64caca2520ad691450790c0ef8b49e03907d07916e96b6ca3275"
+checksum = "431c26f1aac8e471a87b8775f834c2f76b90ce542773d62c9d5369965cd3247a"
 dependencies = [
  "blake3",
  "rhusky",
@@ -1316,9 +1316,9 @@ checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
 name = "rdf-line-codec"
-version = "0.0.3"
+version = "0.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2817c884f889bb989e87419f49227de5fb30cdb16cd4fd2c442b7659327158f0"
+checksum = "b8870fa54726d24e7a3d15f6da5129ceaf926f38f8e1f35ec2a4365cad9a4147"
 dependencies = [
  "iri-rfc3987",
  "rdf-structural-model",
@@ -1330,9 +1330,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-reasoning"
-version = "2.23.1"
+version = "2.23.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1da86cec9655400b7cc90637943b6412a516cc7dfae9cbc6645c8dcbe56dfefa"
+checksum = "1d365801fadd0ba4bfc6235e46a8dd74cee1b57e883317c8d12b22e4704d9a61"
 dependencies = [
  "datalog-structural-model",
  "iri-rfc3987",
