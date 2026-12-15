@@ -1,29 +1,28 @@
 ---
-title: Alpha publication
+title: Publication
 permalink: /publication/
 nav_order: 13
 grapharch:
   subject: urn:inference-engine:docs:publication
 ---
-# Alpha publication
+# Publication
 
-The alpha provides checked profile inspection and the shared Rust command for
+The engine provides checked profile inspection and the shared Rust command for
 RDF files through standalone executables, Python and npm. The `rdfs-subclass`
 and `rdfs-core` execution profiles remain explicitly restricted.
-Do not publish placeholders, advertise full standards support, or make a stable
-release from this alpha pipeline.
+Publish only tested packages and describe the supported profiles accurately.
 
 ## Version authority
 
-The Cargo workspace version in `Cargo.toml` is authoritative. For example,
-Rust/npm `0.1.0-alpha.1` maps to Python `0.1.0a1` through maturin. Python metadata declares
-Development Status 3 (Alpha); npm publication explicitly selects `alpha`, and
-GitHub releases are prereleases. The release-version guard rejects stable,
-beta/rc and nonzero-major versions. Promotion requires a deliberate policy change.
+The Cargo workspace version in `Cargo.toml` is authoritative. Rust, Python,
+and npm use the same `major.minor.patch` version. npm publishes to `latest`,
+and completed GitHub releases are marked as regular releases.
 
-The existing shared prepare action advances the alpha candidate on releasable
-main changes. Its cargo-version-info hook synchronizes npm metadata and lockfile;
-maturin derives Python metadata directly from the same Cargo version.
+The first regular release is `0.1.1`, a patch increase from the `0.1.0`
+prerelease series. The shared workflow caps automatic releases at patch
+increments, including features and breaking changes. Minor and major increases
+require explicit owner approval. The version hook synchronizes npm metadata
+and the lockfile, and maturin reads the version from Cargo.
 
 ## One tested revision
 
@@ -56,7 +55,7 @@ Both license texts ship in the Rust archive, Python source/wheels and npm tarbal
 - npm: package `inference-engine`, trusted GitHub publisher for owner `legra-ai`,
   repository `inference-engine`, workflow `ci.yml`, environment `pypi`, direct
   publish permission. If npm requires an authenticated bootstrap publication,
-  use the exact tested original tarball with `--tag alpha`; configure OIDC before
+  use the exact tested original tarball with `--tag latest`; configure OIDC before
   resuming the same release. Do not add a parallel manual publisher workflow.
 
 An empty GitHub repository needs its initial main revision before a PR can target

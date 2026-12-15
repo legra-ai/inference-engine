@@ -2,7 +2,7 @@
 
 [![crates.io](https://img.shields.io/crates/v/inference-engine.svg)](https://crates.io/crates/inference-engine)
 [![PyPI](https://img.shields.io/pypi/v/inference-engine.svg)](https://pypi.org/project/inference-engine/)
-[![npm](https://img.shields.io/npm/v/inference-engine/alpha.svg)](https://www.npmjs.com/package/inference-engine)
+[![npm](https://img.shields.io/npm/v/inference-engine.svg)](https://www.npmjs.com/package/inference-engine)
 [![CI](https://github.com/legra-ai/inference-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/legra-ai/inference-engine/actions/workflows/ci.yml)
 [![Documentation](https://img.shields.io/badge/docs-GraphArch-blue)](https://legra-ai.github.io/inference-engine/)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](LICENSE-MIT)
@@ -18,7 +18,7 @@ See the [command-line guide](docs/cli.md) for formats and failure behavior.
 
 ## Current status
 
-This project is in alpha. Rust can execute selected RDF/RDFS inference rules;
+Rust can execute selected RDF/RDFS inference rules;
 All distributions include the command-line tool. Full RDFS 1.2
 reasoning is in development, followed by OWL-RL, general Datalog and SHACL 1.2.
 

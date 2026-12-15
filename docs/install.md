@@ -8,32 +8,31 @@ grapharch:
 # Install inference-engine
 
 Choose one installation method. uv is the recommended option. Every distribution
-runs the same native Rust executor. The project currently publishes alpha
-releases, so the commands below explicitly select prereleases.
+runs the same native Rust executor.
 
 ## Install with uv
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
 
 ```sh
-uv tool install --prerelease allow inference-engine
+uv tool install inference-engine
 ```
 
 Run without a persistent tool installation:
 
 ```sh
-uvx --prerelease allow inference-engine --help
+uvx inference-engine --help
 ```
 
 For a uv-managed project:
 
 ```sh
-uv add --dev --prerelease allow inference-engine
+uv add --dev inference-engine
 uv run inference-engine --help
 ```
 
 Commit `uv.lock` to keep the project version reproducible. Upgrade an installed
-tool with `uv tool upgrade --prerelease allow inference-engine`. If the command
+tool with `uv tool upgrade inference-engine`. If the command
 is not on your `PATH`, run `uv tool update-shell` and restart your terminal.
 
 ## Install with pip
@@ -82,19 +81,19 @@ the table below. To upgrade, replace the executable with the desired release.
 ## Install with Cargo
 
 With [cargo-binstall](https://github.com/cargo-bins/cargo-binstall) installed,
-download a prebuilt alpha executable:
+download a prebuilt executable:
 
 ```sh
-cargo binstall inference-engine --version '>=0.1.0-alpha.1, <0.1.0'
+cargo binstall inference-engine
 ```
 
-The explicit range selects the newest alpha in the current series. Missing
+Missing
 release archives are errors; this installation does not compile a replacement.
 
 To compile the published Rust crate instead:
 
 ```sh
-cargo install inference-engine --locked --version '>=0.1.0-alpha.1, <0.1.0'
+cargo install inference-engine --locked
 ```
 
 Cargo installs into `~/.cargo/bin`; ensure that directory is on your `PATH`.
@@ -106,14 +105,14 @@ C toolchain. A checkout uses the compiler pinned in `rust-toolchain.toml`.
 For a Node.js project:
 
 ```sh
-npm install --save-dev inference-engine@alpha
+npm install --save-dev inference-engine
 npx inference-engine --help
 ```
 
 For a global installation:
 
 ```sh
-npm install --global inference-engine@alpha
+npm install --global inference-engine
 ```
 
 Use the same install command to upgrade. The package carries native modules;
@@ -144,8 +143,8 @@ inference-engine --help
 For a project-local npm installation, use `npx inference-engine`. For repeatable
 builds, select an exact version from
 [GitHub Releases](https://github.com/legra-ai/inference-engine/releases) and pin
-it using the installer's version option or package specifier. Rust/npm spell the
-version `0.1.0-alpha.N`; Python spells it `0.1.0aN`.
+it using the installer's version option or package specifier. All registries
+use the same `major.minor.patch` release number.
 
 See [Command line](cli.md) to infer facts from RDF files and
 [Alpha capabilities](alpha-scope.md) for the available reasoning profiles.
