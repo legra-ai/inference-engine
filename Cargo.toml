@@ -30,7 +30,7 @@ include = ["/Cargo.toml", "/Cargo.lock", "/build.rs", "/README.md", "/LICENSE-AP
 anyhow = { version = "1", optional = true }
 clap = { version = "4.6", features = ["derive"], optional = true }
 iri-rfc3987 = { version = "0.3.21", optional = true }
-rdf-line-codec = { version = "0.0.4", optional = true }
+rdf-line-codec = { version = "0.0.5", optional = true }
 redb = { version = "5.0.1", optional = true }
 oxrdf = { version = "0.3.5", features = ["rdf-12"], optional = true }
 oxrdfio = { version = "0.2.7", features = ["rdf-12"], optional = true }
