@@ -81,34 +81,44 @@ roles to be separate.
 ```rust
 use inference_engine::entailment::Rdfs12SchemaConsistencyOutcome;
 
-match checker.check_consistency(&source_snapshot, &access).await? {
+match checker.check_consistency(&source_snapshot, &access, maximum_literal_bytes).await? {
     Rdfs12SchemaConsistencyOutcome::Consistent(report) => {
         // Keep the selected source snapshot and term-domain identities with report.
     }
     Rdfs12SchemaConsistencyOutcome::Unsupported { restriction, occurrence } => {
         // No verdict: the source is outside this model theorem.
     }
+    Rdfs12SchemaConsistencyOutcome::Inconsistent { report, diagnostic } => {
+        // One recognized ill-typed literal is retained after complete source EOF.
+    }
 }
 ```
 
 This method validates every root and nested term in the selected source, using
-exactly the source grammar above. Once the complete scan succeeds, the standard
-model described below establishes consistency. No target, rule closure, scratch
-graph or literal payload is needed. The empty source is covered too. Only the
-configured traversal and IRI budgets apply; matching and structural limits are
-unused by this read-only method.
+the source grammar above extended with object literals. Each literal's metadata
+and streamed UTF-8 payload are checked through EOF with the shared validator.
+The extended model in [ADR 0005](adr/0005-default-map-source-consistency.md)
+establishes consistency when recognized literals are well-typed. A recognized
+ill-typed literal supplies an inconsistency witness. The empty source is covered.
+No target, rule closure or scratch graph is needed. Traversal and IRI budgets
+apply alongside the aggregate lexical-byte budget; matching and structural
+limits are unused.
 
 The contract uses RDF 1.2's mandatory default datatype map. Additional recognized
-datatypes or disabling a mandatory datatype require a different procedure. All
-literals and other excluded source constraints remain unsupported here. Existing
-source diagnostics may independently prove supported inconsistencies, but an
-empty diagnostic list or a successful preparation run does not prove consistency.
+datatypes or disabling a mandatory datatype require a different procedure.
+Unrecognized literals have opaque denotations; a malformed integer lexical form
+does not imply inconsistency when integer is outside the map. Literal subjects
+and predicates and excluded schema stay unsupported. This model-existence result
+does not extend the literal-free negative-entailment procedures. An empty
+diagnostic list or a successful preparation run alone does not prove consistency.
 
 The source and dictionary must stay immutable through the complete attempt.
-Late reads, metadata failures, cancellation and exhausted budgets prevent a
-consistency result. Keep the source/snapshot, term-domain and implementation
-identities with the returned report. Its occurrence count can be serialized;
-deserializing that count does not validate a proof against a graph. This Rust API
+Late reads, metadata failures, cancellation and exhausted budgets prevent either
+semantic result, including after a pending lexical diagnostic. A missing reader
+for an appearing literal is an access error. The zero-byte budget permits only
+empty payloads verified through EOF. Keep source/snapshot, term-domain and implementation
+identities with the returned report. Its counters and diagnostic can be serialized;
+deserialization does not validate a proof against a graph. This Rust API
 does not change the CLI's selected rule profiles.
 
 ## Storage and input identity

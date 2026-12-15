@@ -1,6 +1,9 @@
 use crate::{
     entailment::{EntailmentError, EntailmentLimits},
-    reasoning::{LiteralRole, OccurrenceError, OccurrenceLimits, ReasoningError, TermOccurrence},
+    reasoning::{
+        LiteralError, LiteralOccurrence, LiteralRole, OccurrenceError, OccurrenceLimits,
+        ReasoningError, TermOccurrence,
+    },
 };
 use rdf_reasoning::Rdf12Datatype;
 use serde::{Deserialize, Serialize};
@@ -111,7 +114,7 @@ pub enum Rdfs12FragmentRefutation<T> {
     },
 }
 
-/// Incomplete admission/search; never convert these failures into `NotEntailed`.
+/// Incomplete admission/search; never convert these failures into semantic verdicts.
 #[derive(Debug)]
 pub enum Rdfs12FragmentError<T, E> {
     /// Opening the selected immutable graph failed.
@@ -123,7 +126,7 @@ pub enum Rdfs12FragmentError<T, E> {
     },
     /// Bounded structural traversal failed, including late cursor errors.
     Traversal(OccurrenceError<E>),
-    /// Authoritative IRI or blank classification failed for this appearance.
+    /// Authoritative term metadata or opening a literal reader failed.
     Metadata {
         /// Exact failed appearance.
         occurrence: TermOccurrence<T>,
@@ -134,6 +137,18 @@ pub enum Rdfs12FragmentError<T, E> {
     IriLimit {
         /// Exact over-budget appearance.
         occurrence: TermOccurrence<T>,
+    },
+    /// A literal leaf has no authoritative payload reader.
+    MissingLiteral {
+        /// Exact root, role, term and recursive path whose reader was absent.
+        occurrence: TermOccurrence<T>,
+    },
+    /// A selected source literal failed complete transport/metadata inspection.
+    Literal {
+        /// Exact immutable source literal appearance.
+        occurrence: LiteralOccurrence<T>,
+        /// Payload, metadata, cancellation or lexical byte-budget failure.
+        error: LiteralError<E>,
     },
     /// Property/denotation candidate search or shared matching did not complete.
     Search(EntailmentError<E>),
@@ -170,6 +185,8 @@ impl<T, E: fmt::Display> fmt::Display for Rdfs12FragmentError<T, E> {
             Self::Traversal(error) => error.fmt(f),
             Self::Metadata { error, .. } => write!(f, "RDFS fragment metadata failed: {error}"),
             Self::IriLimit { .. } => f.write_str("RDFS fragment IRI metadata limit exceeded"),
+            Self::MissingLiteral { .. } => f.write_str("RDFS source literal reader is missing"),
+            Self::Literal { error, .. } => error.fmt(f),
             Self::Search(error) => error.fmt(f),
             Self::Core(error) => error.fmt(f),
             Self::InitialState { .. } => {
@@ -193,6 +210,7 @@ impl<T: fmt::Debug, E: Error + 'static> Error for Rdfs12FragmentError<T, E> {
             Self::Traversal(error) => Some(error),
             Self::Search(error) => Some(error),
             Self::Core(error) => Some(error),
+            Self::Literal { error, .. } => Some(error),
             _ => None,
         }
     }

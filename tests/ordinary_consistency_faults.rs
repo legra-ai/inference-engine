@@ -6,9 +6,12 @@ mod source_support;
 use inference_engine::{
     entailment::{
         EntailmentLimits, EntailmentTerms, IriTermAccess, Rdfs12FragmentError,
-        Rdfs12FragmentLimits, Rdfs12SchemaConsistencyOutcome, Rdfs12SchemaEntailment,
+        Rdfs12FragmentLimits, Rdfs12SchemaEntailment,
     },
-    reasoning::{OccurrenceError, OccurrenceLimits, ReasoningStore, RunLimits, TripleSource},
+    reasoning::{
+        LiteralTermAccess, OccurrenceError, OccurrenceLimits, ReasoningStore, RunLimits,
+        TripleSource,
+    },
 };
 use schema_fault_support::Graph;
 use source_support::{Access, Fixture, MemoryStore};
@@ -54,14 +57,14 @@ async fn opening_and_final_eof_failures_are_errors_even_after_valid_rows() {
     let (mut f, _) = fixture();
     assert!(matches!(
         checker(8, 100, 1000)
-            .check_consistency(&OpenFailure, &f.access)
+            .check_consistency(&OpenFailure, &f.access, 1_000_000)
             .await,
         Err(Rdfs12FragmentError::Graph { .. })
     ));
     let graph = Graph::new(f.store.snapshot().await.unwrap(), 1, true, None);
     assert!(matches!(
         checker(8, 100, 1000)
-            .check_consistency(&graph, &f.access)
+            .check_consistency(&graph, &f.access, 1_000_000)
             .await,
         Err(Rdfs12FragmentError::Traversal(OccurrenceError::Storage(_)))
     ));
@@ -83,7 +86,7 @@ async fn cancellation_at_entry_and_after_final_eof_never_returns_consistent() {
         }
         assert!(matches!(
             checker(8, 100, 1000)
-                .check_consistency(&graph, &f.access)
+                .check_consistency(&graph, &f.access, 1_000_000)
                 .await,
             Err(Rdfs12FragmentError::Cancelled)
                 | Err(Rdfs12FragmentError::Traversal(OccurrenceError::Cancelled))
@@ -144,6 +147,15 @@ impl IriTermAccess for FaultAccess<'_> {
         self.inner.iri(key, maximum).await
     }
 }
+impl LiteralTermAccess for FaultAccess<'_> {
+    type Reader<'a>
+        = source_support::Reader
+    where
+        Self: 'a;
+    async fn open_literal<'a>(&'a self, key: &u64) -> io::Result<Option<Self::Reader<'a>>> {
+        self.inner.open_literal(key).await
+    }
+}
 
 #[tokio::test]
 async fn late_authoritative_metadata_faults_cannot_certify_a_model() {
@@ -162,7 +174,7 @@ async fn late_authoritative_metadata_faults_cannot_certify_a_model() {
             fault,
         };
         let result = checker(8, 100, 1000)
-            .check_consistency(&source, &access)
+            .check_consistency(&source, &access, 1_000_000)
             .await;
         match fault {
             Fault::Iri | Fault::Blank => {
@@ -171,7 +183,7 @@ async fn late_authoritative_metadata_faults_cannot_certify_a_model() {
             Fault::Oversize => assert!(matches!(result, Err(Rdfs12FragmentError::IriLimit { .. }))),
             Fault::Missing => assert!(matches!(
                 result,
-                Ok(Rdfs12SchemaConsistencyOutcome::Unsupported { .. })
+                Err(Rdfs12FragmentError::MissingLiteral { .. })
             )),
             Fault::Decomposition => assert!(matches!(
                 result,
@@ -189,7 +201,7 @@ async fn occurrence_work_and_depth_limits_are_failures_not_consistency() {
     let source = f.store.snapshot().await.unwrap();
     assert!(matches!(
         checker(8, 3, 1000)
-            .check_consistency(&source, &f.access)
+            .check_consistency(&source, &f.access, 1_000_000)
             .await,
         Err(Rdfs12FragmentError::Traversal(
             OccurrenceError::OccurrenceLimit
@@ -197,13 +209,13 @@ async fn occurrence_work_and_depth_limits_are_failures_not_consistency() {
     ));
     assert!(matches!(
         checker(8, 100, 4)
-            .check_consistency(&source, &f.access)
+            .check_consistency(&source, &f.access, 1_000_000)
             .await,
         Err(Rdfs12FragmentError::Traversal(OccurrenceError::StepLimit))
     ));
     assert!(matches!(
         checker(1, 100, 1000)
-            .check_consistency(&source, &f.access)
+            .check_consistency(&source, &f.access, 1_000_000)
             .await,
         Err(Rdfs12FragmentError::Traversal(OccurrenceError::DepthLimit))
     ));

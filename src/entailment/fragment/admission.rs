@@ -5,6 +5,27 @@ use crate::{
     entailment::IriTermAccess,
     reasoning::{LiteralRole, Rdf12OccurrenceCursor, TermOccurrence, TermPosition, TripleSource},
 };
+use std::future::Future;
+
+pub(super) trait AdmissionInspection<A: IriTermAccess>: Send {
+    fn inspect(
+        &mut self,
+        access: &A,
+        occurrence: &TermOccurrence<A::Term>,
+        inspection: Inspection,
+    ) -> impl Future<Output = Result<Inspection, Rdfs12FragmentError<A::Term, A::Error>>> + Send;
+}
+struct RejectLiterals;
+impl<A: IriTermAccess> AdmissionInspection<A> for RejectLiterals {
+    async fn inspect(
+        &mut self,
+        _: &A,
+        _: &TermOccurrence<A::Term>,
+        inspection: Inspection,
+    ) -> Result<Inspection, Rdfs12FragmentError<A::Term, A::Error>> {
+        Ok(inspection)
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum SourceGrammar {
@@ -71,6 +92,22 @@ impl Rdfs12FragmentEntailment {
         S: TripleSource,
         A: IriTermAccess<Term = S::Term, Error = S::Error>,
     {
+        self.admit_inspected(graph, access, role, grammar, &mut RejectLiterals)
+            .await
+    }
+    pub(super) async fn admit_inspected<S, A, I>(
+        &self,
+        graph: &S,
+        access: &A,
+        role: LiteralRole,
+        grammar: SourceGrammar,
+        inspection: &mut I,
+    ) -> Result<Admission<S::Term>, Rdfs12FragmentError<S::Term, S::Error>>
+    where
+        S: TripleSource,
+        A: IriTermAccess<Term = S::Term, Error = S::Error>,
+        I: AdmissionInspection<A>,
+    {
         Self::cancelled(access)?;
         let roots = graph
             .scan([None, None, None])
@@ -135,6 +172,8 @@ impl Rdfs12FragmentEntailment {
                     continue;
                 }
             }
+            let inspected = inspection.inspect(access, &occurrence, inspected).await?;
+            Self::cancelled(access)?;
             if let Some(restriction) = inspected.restriction {
                 if restriction == Rdfs12FragmentRestriction::UnresolvedStandardConstraint {
                     if standard_constraint.is_none() {

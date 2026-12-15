@@ -116,7 +116,7 @@ async fn an_actual_ordinary_assertion_is_positive_and_descriptions_are_consisten
     let mut d = Descriptions::new();
     let source = d.f.store.snapshot().await.unwrap();
     let Rdfs12SchemaConsistencyOutcome::Consistent(report) = checker()
-        .check_consistency(&source, &d.f.access)
+        .check_consistency(&source, &d.f.access, 1_000_000)
         .await
         .unwrap()
     else {
@@ -214,7 +214,7 @@ async fn describing_resources_can_be_scoped_blank_nodes() {
     let source = f.store.snapshot().await.unwrap();
     assert!(matches!(
         checker()
-            .check_consistency(&source, &f.access)
+            .check_consistency(&source, &f.access, 1_000_000)
             .await
             .unwrap(),
         Rdfs12SchemaConsistencyOutcome::Consistent(_)

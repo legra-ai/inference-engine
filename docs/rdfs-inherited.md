@@ -9,7 +9,7 @@ grapharch:
 
 The pinned W3C RDF 1.1 main semantic manifest supplies 48 active cases. Running the
 selected existing procedures under the RDF 1.2 mandatory default datatype map
-currently gives **22 passes and 26 unsupported cases**, with no wrong verdicts or
+currently gives **23 passes and 25 unsupported cases**, with no wrong verdicts or
 execution errors. Unsupported cases are not passes.
 
 This is measured compatibility evidence for the selected RDF 1.2 procedures,
@@ -46,7 +46,7 @@ requests use the checked source/schema fragments, then context preparation and
 positive matching where needed. Unresolved targets remain unsupported.
 
 A Boolean `false` manifest result requests a consistency decision, rather than
-a file. Complete admission to the literal-free ordinary-schema model can prove
+a file. Complete admission to the ordinary-schema model with streamed object literals can prove
 consistency; retained source-conflict evidence can prove inconsistency. Zero
 supported diagnostics do not prove consistency. Runtime failures remain errors.
 
@@ -54,15 +54,14 @@ supported diagnostics do not prove consistency. Runtime failures remain errors.
 
 | Group | Cases | Meaning |
 | --- | ---: | --- |
-| Passing decisions | 22 | Existing APIs return the expected proof, checked negative decision or model-existence result. |
+| Passing decisions | 23 | Existing APIs return the expected proof, checked negative decision or model-existence result. |
 | Extra datatype maps | 21 | The requested recognition extends the mandatory default map. |
 | RDF-only decisions | 4 | No selected procedure can decide these remaining RDF requests. |
-| RDFS consistency decisions | 1 | The remaining source contains a literal outside the current model-existence procedure. |
 
-The remaining inherited default-map RDFS gap is literal-bearing source consistency.
-It requires a justified model-existence procedure; an empty diagnostic set is
-insufficient. Passing the inherited negative cases does not establish a complete
-RDFS decision procedure for arbitrary graphs.
+The literal-bearing consistency case is covered by complete source admission and
+streamed literal validation. Its integer datatype is unrecognized under the default
+map, so its numeric-looking lexical form is opaque. This does not establish a
+complete RDFS decision procedure for arbitrary graphs.
 
 ## Per-case results
 
@@ -73,7 +72,7 @@ approval or endorsement of this engine.
 | Case | Regime | Approval | Query | Result |
 | --- | --- | --- | --- | --- |
 | `datatypes-intensional-xsd-integer-decimal-compatible` | RDFS | Approved | Inconsistency | Unsupported: datatype map |
-| `datatypes-non-well-formed-literal-1` | RDFS | Approved | Inconsistency | Unsupported: consistency |
+| `datatypes-non-well-formed-literal-1` | RDFS | Approved | Inconsistency | Pass: consistent |
 | `datatypes-non-well-formed-literal-2` | RDFS | Approved | Inconsistency | Unsupported: datatype map |
 | `datatypes-semantic-equivalence-within-type-1` | RDF | Approved | Graph | Unsupported: datatype map |
 | `datatypes-semantic-equivalence-within-type-2` | RDF | Approved | Graph | Unsupported: datatype map |

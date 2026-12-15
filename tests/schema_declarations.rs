@@ -102,7 +102,7 @@ async fn explicit_class_and_legacy_property_types_have_a_model_but_do_not_alias_
     let source = d.f.store.snapshot().await.unwrap();
     assert!(matches!(
         checker(100000)
-            .check_consistency(&source, &d.f.access)
+            .check_consistency(&source, &d.f.access, 1_000_000)
             .await
             .unwrap(),
         Rdfs12SchemaConsistencyOutcome::Consistent(_)

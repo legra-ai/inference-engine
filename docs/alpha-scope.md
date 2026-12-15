@@ -60,8 +60,9 @@ The lower-level Rust APIs also support parts of RDF 1.2 reasoning:
   checked absence of ground domain/range declarations within the admitted grammar.
   Generic membership is also distinguished from numbered container membership.
   Subclass paths are checked separately from class membership.
-- Confirm consistency of a literal-free source within that ordinary-schema
-  grammar through a complete read-only admission check.
+- Check consistency within that ordinary-schema grammar, including streamed
+  object literals under the mandatory default datatype map. Recognized invalid
+  literals retain a source diagnostic; unrecognized datatypes stay opaque.
 
 These parts do not yet form a complete RDFS decision procedure. Their individual
 contracts matter when integrating a database adapter.

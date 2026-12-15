@@ -1,11 +1,11 @@
 use super::Rdfs12FragmentRestriction;
 use crate::{
     entailment::EntailmentReport,
-    reasoning::{RunReport, TermOccurrence},
+    reasoning::{Rdf12SourceDiagnostic, RunReport, TermOccurrence},
 };
 use serde::{Deserialize, Serialize};
 
-/// Completed admission to the literal-free ordinary-schema model-existence theorem.
+/// Completed ordinary-schema model admission and default-map literal inspection.
 ///
 /// This observation applies only to the immutable selected source and RDF 1.2's
 /// mandatory default datatype map. Keep its snapshot and term-domain identity
@@ -15,9 +15,13 @@ use serde::{Deserialize, Serialize};
 pub struct Rdfs12SchemaConsistencyReport {
     /// Every examined source appearance, including recursive and repeated terms.
     pub source_occurrences: u64,
+    /// Every fully inspected literal appearance, including repeated/nested terms.
+    pub literal_occurrences: u64,
+    /// Aggregate lexical UTF-8 bytes inspected through successful payload EOF.
+    pub lexical_bytes: u64,
 }
 
-/// Affirmative consistency within the checked ordinary-schema source grammar.
+/// Consistency observations within the checked ordinary-schema source grammar.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Rdfs12SchemaConsistencyOutcome<T> {
@@ -29,6 +33,14 @@ pub enum Rdfs12SchemaConsistencyOutcome<T> {
         restriction: Rdfs12FragmentRestriction,
         /// Original selected root, term, role and recursive occurrence path.
         occurrence: TermOccurrence<T>,
+    },
+    /// One recognized ill-typed literal prevents an interpretation of the source.
+    /// The entire admitted source and every inspected payload reached successful EOF.
+    Inconsistent {
+        /// Complete admission and lexical inspection counters.
+        report: Rdfs12SchemaConsistencyReport,
+        /// First lexical witness from the selected immutable source.
+        diagnostic: Rdf12SourceDiagnostic<T>,
     },
 }
 

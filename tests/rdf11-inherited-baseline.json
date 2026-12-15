@@ -27,8 +27,8 @@
       ],
       "expected": false,
       "result": {
-        "status": "unsupported",
-        "reason": "complete-consistency"
+        "status": "pass",
+        "observed": false
       }
     },
     {
