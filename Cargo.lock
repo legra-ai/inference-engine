@@ -355,9 +355,9 @@ dependencies = [
 
 [[package]]
 name = "datalog-structural-model"
-version = "3.2.38"
+version = "3.2.39"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fcfef1c46381a9ad024046e488b2dedf6cf3dbd28a9e46d46092311b10c25c2c"
+checksum = "976bae338a44ccf74d887b72712ff9c88838b93f11e94650cac120c4c7161341"
 dependencies = [
  "blake3",
  "rhusky",
@@ -1537,9 +1537,9 @@ dependencies = [
 
 [[package]]
 name = "shacl-structural-model"
-version = "6.5.19"
+version = "6.5.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2d3368bb119e67b5d1050bbede8e6a8b975c76e238c776ab02b8e63185baf891"
+checksum = "2e377f2f92f77a59164bd803d9c0316333f2e6ae415ac7f8482e9fdd6e214434"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
