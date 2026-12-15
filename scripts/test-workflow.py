@@ -1,4 +1,4 @@
-"""Publication requires all native artifacts and an explicit alpha channel."""
+"""Publication requires all native artifacts and stable patch releases."""
 from pathlib import Path
 import unittest
 import shlex
@@ -26,8 +26,10 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("needs: [prepare, verify, sdist, native]", workflow)
         self.assertIn("needs: [prepare, test]", workflow)
         self.assertIn("needs.prepare.outputs.revision", workflow)
-        self.assertIn("--tag alpha", workflow)
-        self.assertIn("prerelease: true", workflow)
+        self.assertIn("--tag latest", workflow)
+        self.assertEqual(workflow.count("release-bump: patch"), 2)
+        self.assertIn("prerelease: false", workflow)
+        self.assertIn("--draft=false --prerelease=false", workflow)
         self.assertIn("publish-tested-crate@", workflow)
         self.assertIn("gh-action-pypi-publish@", workflow)
         self.assertNotIn('--skip-existing', workflow)

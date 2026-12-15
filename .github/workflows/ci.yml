@@ -321,7 +321,7 @@ jobs:
           tag_name: v${{ needs.prepare.outputs.version }}
           target_commitish: ${{ needs.prepare.outputs.revision }}
           draft: true
-          prerelease: true
+          prerelease: false
           generate_release_notes: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -349,7 +349,7 @@ jobs:
         if: steps.npm.outputs.npm_missing == 'true'
         env:
           NPM_ARCHIVE: ${{ steps.npm.outputs.npm_archive }}
-        run: npm publish "$GITHUB_WORKSPACE/$NPM_ARCHIVE" --tag alpha --access public --provenance --ignore-scripts
+        run: npm publish "$GITHUB_WORKSPACE/$NPM_ARCHIVE" --tag latest --access public --provenance --ignore-scripts
       - id: python
         run: python3 scripts/release-packages.py filter-python
       - if: steps.python.outputs.python_missing == 'true'
@@ -374,4 +374,4 @@ jobs:
       - name: Complete only after every registry is publicly verified
         env:
           GH_TOKEN: ${{ steps.writer.outputs.token }}
-        run: gh release edit "v$RELEASE_VERSION" --draft=false --prerelease
+        run: gh release edit "v$RELEASE_VERSION" --draft=false --prerelease=false

@@ -1,5 +1,7 @@
-"""Verify distributable content and alpha metadata before registry publication."""
+"""Verify distributable content and release metadata before registry publication."""
+from email.parser import Parser
 from pathlib import Path
+import runpy
 import sys
 import subprocess
 import tempfile
@@ -12,8 +14,10 @@ def check(path):
         with zipfile.ZipFile(path) as archive:
             names = archive.namelist()
             metadata = archive.read(next(name for name in names if name.endswith('.dist-info/METADATA'))).decode()
-        if 'Development Status :: 3 - Alpha' not in metadata or '\nVersion: 0.' not in metadata:
-            raise ValueError('Missing Python alpha metadata')
+        release = runpy.run_path(str(Path(__file__).with_name('release-version.py')))
+        expected = release['python_version'](release['version']())
+        if Parser().parsestr(metadata)['Version'] != expected:
+            raise ValueError('Python wheel version differs from the Cargo release version')
         if not any(name.endswith(('.so', '.pyd')) for name in names):
             raise ValueError('Missing native Python extension')
     else:
