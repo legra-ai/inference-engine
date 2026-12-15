@@ -713,6 +713,7 @@ dependencies = [
  "oxrdfio",
  "oxttl",
  "postcard",
+ "rdf-line-codec",
  "rdf-reasoning",
  "rdf-structural-model",
  "redb",
@@ -1314,6 +1315,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
+name = "rdf-line-codec"
+version = "0.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f2a49ea263c9ced92977f550c155388ad76ec06d855b7c89b810b94aff48e5aa"
+dependencies = [
+ "iri-rfc3987",
+ "rdf-structural-model",
+ "rdf-winnow",
+ "thiserror",
+ "tokio",
+ "winnow",
+]
+
+[[package]]
 name = "rdf-reasoning"
 version = "2.23.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1339,6 +1354,16 @@ dependencies = [
  "rhusky",
  "serde",
  "thiserror",
+]
+
+[[package]]
+name = "rdf-winnow"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a21184bf01044d39868055cfe869e0f865f4266acacb3239093309630ef52c0d"
+dependencies = [
+ "rhusky",
+ "winnow",
 ]
 
 [[package]]
@@ -1904,6 +1929,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eed2df9f5f458664c87437f6758f0d93085b06433bf66b2b84c23c19f3d2012c"
 dependencies = [
  "windows-link 0.101.0",
+]
+
+[[package]]
+name = "winnow"
+version = "1.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]
