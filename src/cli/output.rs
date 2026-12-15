@@ -1,10 +1,31 @@
 use super::args::{Args, Emit, Format};
+use super::codec_io::Blocking;
+use rdf_line_codec::{LineSyntax, LineWriter, RdfVersion};
+use std::num::NonZeroUsize;
 use std::{
     fs::File,
     io::{self, BufWriter, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
 };
 use tempfile::NamedTempFile;
+
+struct LimitedSink<'a> {
+    writer: &'a mut BufWriter<Destination>,
+    remaining: &'a mut u64,
+}
+impl Write for LimitedSink<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() as u64 > *self.remaining {
+            return Err(io::Error::other("output byte limit exceeded"));
+        }
+        let count = self.writer.write(bytes)?;
+        *self.remaining -= count as u64;
+        Ok(count)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.writer.flush()
+    }
+}
 
 pub(super) type Term = (u8, String);
 /// One tuple only; strings are bounded by the CLI term-size limit.
@@ -47,6 +68,7 @@ pub(super) struct Output {
     remaining: u64,
     emitted: u64,
     omitted: u64,
+    depth: usize,
 }
 impl Output {
     pub fn create(args: &Args, scratch: &Path) -> io::Result<Self> {
@@ -82,6 +104,7 @@ impl Output {
             remaining: args.max_output_bytes.get(),
             emitted: 0,
             omitted: 0,
+            depth: args.max_depth.get() as usize,
         })
     }
     pub fn accepts(&self, inferred: bool) -> bool {
@@ -120,19 +143,56 @@ impl Output {
                 }
             }
         };
-        if line.len() as u64 > self.remaining {
-            return Err(io::Error::other("output byte limit exceeded"));
-        }
-        self.writer.write_all(line.as_bytes())?;
-        self.remaining -= line.len() as u64;
-        if !self.buffered {
-            self.writer.flush()?;
+        if matches!(self.format, Format::Nt | Format::Nq) {
+            self.line_record(&line)?;
+        } else {
+            if line.len() as u64 > self.remaining {
+                return Err(io::Error::other("output byte limit exceeded"));
+            }
+            self.writer.write_all(line.as_bytes())?;
+            self.remaining -= line.len() as u64;
+            if !self.buffered {
+                self.writer.flush()?;
+            }
         }
         self.emitted = self
             .emitted
             .checked_add(1)
             .ok_or_else(|| io::Error::other("output count overflow"))?;
         Ok(())
+    }
+    fn line_record(&mut self, stored: &str) -> io::Result<()> {
+        // The scratch dictionary holds capped syntax tokens, including its own
+        // document-qualified blank labels. Convert one bounded tuple through the
+        // shared model; this fixed scope preserves those identities across rows.
+        let syntax = LineSyntax::new(
+            iri_rfc3987::Iri::parse_owned("urn:inference-engine:scratch".to_owned())
+                .map_err(|(error, _)| io::Error::other(error))?,
+            RdfVersion::V12,
+            self.depth,
+        );
+        let quad = syntax
+            .parse_nquad(stored.trim_ascii_end().as_bytes())
+            .map_err(io::Error::other)?
+            .ok_or_else(|| io::Error::other("scratch tuple did not produce an RDF record"))?;
+        let limit = NonZeroUsize::new(usize::try_from(self.remaining).map_err(io::Error::other)?)
+            .ok_or_else(|| io::Error::other("output byte limit exceeded"))?;
+        let sink = LimitedSink {
+            writer: &mut self.writer,
+            remaining: &mut self.remaining,
+        };
+        let mut writer = LineWriter::new(Blocking(sink), RdfVersion::V12, limit, self.depth);
+        match self.format {
+            Format::Nt => writer.stage_ntriple(quad.triple()),
+            Format::Nq => writer.stage_nquad(&quad),
+            _ => unreachable!("line writer requires a line format"),
+        }
+        .map_err(io::Error::other)?;
+        // record is called exclusively from the CLI's blocking storage workers.
+        // Deliver and flush this row before consuming another input or inference.
+        tokio::runtime::Handle::current()
+            .block_on(writer.flush())
+            .map_err(io::Error::other)
     }
     pub fn finish(mut self) -> io::Result<(u64, u64)> {
         self.writer.flush()?;

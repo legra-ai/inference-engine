@@ -72,6 +72,12 @@ Blank-node labels are scoped separately for each input document. The same label
 in two files does not identify the same node. Labels may change on output;
 output order is not a canonicalization guarantee.
 
+N-Triples and N-Quads use the shared `rdf-line-codec` with RDF 1.2 grammar.
+Its version announcements are document hints, rather than an implicit change
+to the selected grammar. Literal lexical forms are preserved: for example,
+`"+01"^^xsd:integer` and `"1"^^xsd:integer` remain distinct RDF terms.
+Turtle and TriG input continue to use `oxrdfio`.
+
 ## Graph boundaries
 
 Ordinary Turtle and N-Triples inputs share the default graph, so a schema file
@@ -158,6 +164,14 @@ It does not collect the graph or closure in memory. Its database cache is capped
 at 64 MiB and write batches are bounded. Input bytes, serialized terms and
 nesting have separate caps. The parser owns per-document syntax buffers and
 prefix metadata; a read-byte cap is not a process memory limit. `--scratch-dir` selects the parent for temporary working storage.
+
+For N-Triples and N-Quads, the shared codec retains one physical record, with
+8 KiB of read-ahead. The existing document byte limit also bounds that record;
+there is no additional command-line limit. The adapter finishes the current
+record's storage and output writes before requesting the next quad. Output uses
+the shared line writer through bounded term/model conversions, without an
+output-sized queue or an in-memory blank-node mapping. Blocking OS I/O runs on
+the CLI's blocking workers, including when Python or Node embeds the command.
 
 Defaults are 128 rounds per graph, one million inferred tuples across all graphs,
 ten million aggregate work steps, 1 GiB each for scratch/output/total input,

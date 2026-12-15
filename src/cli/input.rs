@@ -86,7 +86,7 @@ fn object(t: Term, scope: usize, depth: u32, max: u32) -> io::Result<Term> {
         t => t,
     })
 }
-fn scoped(mut q: Quad, scope: usize, max: u32) -> io::Result<Quad> {
+pub(super) fn scoped(mut q: Quad, scope: usize, max: u32) -> io::Result<Quad> {
     q.subject = subject(q.subject, scope)?;
     q.object = object(q.object, scope, 0, max)?;
     if let GraphName::BlankNode(b) = q.graph_name {
@@ -113,6 +113,14 @@ fn load_one(
     } else {
         Box::new(File::open(path)?)
     };
+    let reader = LimitedReader {
+        inner: reader,
+        document: args.max_document_bytes.get(),
+        total,
+    };
+    if matches!(format, Format::Nt | Format::Nq) {
+        return super::lines::load(state, reader, format, scope, args, work);
+    }
     let mut parser = RdfParser::from_format(format.rdf());
     if !stdin {
         let absolute = path.canonicalize()?;
@@ -121,42 +129,41 @@ fn load_one(
         parser = parser.with_base_iri(base.to_string())?;
     }
     // No rename_blank_nodes HashMap: scope labels directly, including nested/graph blanks.
-    let reader = LimitedReader {
-        inner: reader,
-        document: args.max_document_bytes.get(),
-        total,
-    };
     for quad in parser.for_reader(reader) {
-        work.step()?;
         let q = scoped(quad?, scope, args.max_depth.get())?;
-        let graph = match q.graph_name {
-            GraphName::DefaultGraph => None,
-            GraphName::NamedNode(n) => Some(Term::from(n)),
-            GraphName::BlankNode(b) => Some(Term::from(b)),
-        };
-        let terms = [Term::from(q.subject), Term::from(q.predicate), q.object];
-        // bounded: three terms and at most one graph label, each capped before encoding growth.
-        let encoded = terms
-            .iter()
-            .map(|t| encode(t, args.max_term_bytes.get()))
-            .collect::<io::Result<Vec<_>>>()?;
-        let graph = graph
-            .as_ref()
-            .map(|g| encode(g, args.max_term_bytes.get()))
-            .transpose()?;
-        let bytes = encoded.iter().map(|(_, s)| s.len()).sum::<usize>()
-            + graph.as_ref().map_or(0, |(_, s)| s.len());
-        state.add_bytes(bytes)?;
-        let mut ids = [Id(0); 3];
-        for (i, (kind, text)) in encoded.iter().enumerate() {
-            ids[i] = state.resolve(text, *kind)?;
-        }
-        let g = match graph {
-            Some((kind, text)) => state.resolve(&text, kind)?.0,
-            None => 0,
-        };
-        state.insert(g, ids, None)?;
+        store(state, q, args, work)?;
     }
+    Ok(())
+}
+pub(super) fn store(state: &mut State, q: Quad, args: &Args, work: &Work) -> io::Result<()> {
+    work.step()?;
+    let graph = match q.graph_name {
+        GraphName::DefaultGraph => None,
+        GraphName::NamedNode(n) => Some(Term::from(n)),
+        GraphName::BlankNode(b) => Some(Term::from(b)),
+    };
+    let terms = [Term::from(q.subject), Term::from(q.predicate), q.object];
+    // bounded: three terms and at most one graph label, each capped before encoding growth.
+    let encoded = terms
+        .iter()
+        .map(|t| encode(t, args.max_term_bytes.get()))
+        .collect::<io::Result<Vec<_>>>()?;
+    let graph = graph
+        .as_ref()
+        .map(|g| encode(g, args.max_term_bytes.get()))
+        .transpose()?;
+    let bytes = encoded.iter().map(|(_, s)| s.len()).sum::<usize>()
+        + graph.as_ref().map_or(0, |(_, s)| s.len());
+    state.add_bytes(bytes)?;
+    let mut ids = [Id(0); 3];
+    for (i, (kind, text)) in encoded.iter().enumerate() {
+        ids[i] = state.resolve(text, *kind)?;
+    }
+    let g = match graph {
+        Some((kind, text)) => state.resolve(&text, kind)?.0,
+        None => 0,
+    };
+    state.insert(g, ids, None)?;
     Ok(())
 }
 pub(super) fn load(state: &mut State, args: &Args, work: &Work) -> anyhow::Result<()> {
