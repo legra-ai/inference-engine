@@ -36,9 +36,9 @@ postcard = { version = "1", features = ["alloc"], optional = true }
 tempfile = { version = "3", optional = true }
 tokio = { version = "1.54.1", features = ["rt"], optional = true }
 url = { version = "2.5", optional = true }
-datalog-structural-model = "3.2.39"
-rdf-reasoning = "2.23.0"
-rdf-structural-model = "0.7.28"
+datalog-structural-model = "3.2.40"
+rdf-reasoning = "2.23.1"
+rdf-structural-model = "0.7.30"
 serde = { version = "1", features = ["derive"] }
 shacl-structural-model = "6.5.20"
 
@@ -46,7 +46,7 @@ shacl-structural-model = "6.5.20"
 rhusky = "2.0.15"
 
 [dev-dependencies]
-iri-rfc3987 = "0.3.20"
+iri-rfc3987 = "0.3.21"
 serde_json = "1"
 postcard = { version = "1", features = ["alloc"] }
 tokio = { version = "1.54.1", features = ["macros", "rt", "fs"] }
