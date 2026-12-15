@@ -77,3 +77,11 @@ programs must migrate the former `result_var`, `aggregator`, `input_var` and
 Termination evidence uses law 6 and must be recomputed from the program rather
 than reusing evidence from an older law. This representation support does not
 enable arbitrary Datalog execution.
+
+`Rdfs12SchemaEntailment::check_consistency` requires `LiteralTermAccess` alongside
+IRI/structural access and takes an aggregate lexical-byte budget as its third
+argument. Callers handle the `Inconsistent` outcome and the report's
+`literal_occurrences` and `lexical_bytes` fields. Source/dictionary/payload views
+must stay immutable throughout the attempt. See
+[default-map source consistency](docs/adr/0005-default-map-source-consistency.md)
+for the model and failure contract.

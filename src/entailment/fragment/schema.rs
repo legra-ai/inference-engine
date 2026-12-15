@@ -1,7 +1,8 @@
+mod consistency;
+
 use super::{
     Rdfs12FragmentEntailment, Rdfs12FragmentError, Rdfs12FragmentLimits, Rdfs12FragmentRestriction,
-    Rdfs12SchemaConsistencyOutcome, Rdfs12SchemaConsistencyReport, Rdfs12SchemaOutcome,
-    Rdfs12SchemaRefutation, Rdfs12SchemaReport,
+    Rdfs12SchemaOutcome, Rdfs12SchemaRefutation, Rdfs12SchemaReport,
     admission::{Admission, SourceGrammar},
     schema_store::CancelledStore,
 };
@@ -13,7 +14,10 @@ use crate::{
     },
 };
 
-/// Checked literal-free ordinary-schema decisions using caller-owned spilled scratch.
+/// Checked ordinary-schema entailment and mandatory-map source consistency.
+///
+/// `run` uses literal-free inputs and caller-owned spilled scratch.
+/// `check_consistency` also admits streamed object literals under the default map.
 ///
 /// Source roots may contain ordinary data, ordinary named subclass/subproperty or
 /// domain/range declarations, types into ordinary named classes, and the three
@@ -39,66 +43,6 @@ impl Rdfs12SchemaEntailment {
             fragment: Rdfs12FragmentEntailment::new(fragment),
             structural,
         }
-    }
-
-    /// Prove source consistency by complete admission to the ordinary-schema model.
-    ///
-    /// The same literal-free grammar as `run` admits a standard interpretation
-    /// with universal ordinary class extensions and ordinary property extensions
-    /// propagated along asserted subproperty paths. The fixed default datatype
-    /// classes retain their exact value spaces. This is existence of a model,
-    /// not absence of diagnostics or failed search for inconsistency.
-    /// The Statement class can contain IR; each reification-field relation
-    /// contains its asserted source pairs. Their standard domain/range constraints
-    /// hold without creating ordinary property pairs or identifying resources.
-    /// The member relation likewise contains its asserted pairs; every numbered
-    /// membership relation can remain empty under this source grammar.
-    ///
-    /// Only RDF 1.2's mandatory default datatype map is supported; this method
-    /// does not accept additional recognition or a modified map. The selected
-    /// source and its term dictionary must stay immutable throughout. Keep their
-    /// identities and this implementation identity alongside the observation.
-    /// No scratch, closure, target, literal payload or graph-sized state is used.
-    /// Only the fragment's traversal and IRI budgets apply, not its search budget
-    /// or the structural fixpoint budget.
-    ///
-    /// # Errors
-    /// Storage, metadata, cancellation and exhausted traversal/IRI budgets abort
-    /// admission, including failures at final EOF. Unsupported syntax/schema
-    /// gives no verdict; in particular it is not evidence of inconsistency.
-    pub async fn check_consistency<S, A>(
-        &self,
-        source: &S,
-        access: &A,
-    ) -> Result<Rdfs12SchemaConsistencyOutcome<S::Term>, Rdfs12FragmentError<S::Term, S::Error>>
-    where
-        S: TripleSource,
-        A: IriTermAccess<Term = S::Term, Error = S::Error>,
-    {
-        let admitted = self
-            .fragment
-            .admit_grammar(
-                source,
-                access,
-                LiteralRole::Source,
-                SourceGrammar::OrdinarySchema,
-            )
-            .await?;
-        Rdfs12FragmentEntailment::cancelled(access)?;
-        Ok(match admitted {
-            Admission::Accepted { count, .. } => {
-                Rdfs12SchemaConsistencyOutcome::Consistent(Rdfs12SchemaConsistencyReport {
-                    source_occurrences: count,
-                })
-            }
-            Admission::Unsupported {
-                restriction,
-                occurrence,
-            } => Rdfs12SchemaConsistencyOutcome::Unsupported {
-                restriction,
-                occurrence,
-            },
-        })
     }
 
     /// Admit both complete immutable inputs, validate fresh scratch, then close and match.

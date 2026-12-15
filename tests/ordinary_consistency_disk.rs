@@ -3,6 +3,8 @@
 #[allow(dead_code)]
 #[path = "schema_disk_support/graph.rs"]
 mod graph;
+#[path = "ordinary_consistency_disk/literals.rs"]
+mod literals;
 #[allow(dead_code)]
 mod source_support;
 #[allow(dead_code)]
@@ -109,7 +111,7 @@ async fn selected_consistency_survives_reopen_and_changes_only_with_selected_sou
     db.row(FOREIGN, excluded, true).await;
     let frozen = db.snapshot(1).await;
     let Rdfs12SchemaConsistencyOutcome::Consistent(report) = checker()
-        .check_consistency(&frozen, &f.access)
+        .check_consistency(&frozen, &f.access, 1_000_000)
         .await
         .unwrap()
     else {
@@ -120,7 +122,7 @@ async fn selected_consistency_survives_reopen_and_changes_only_with_selected_sou
     db.row(SELECTED, excluded, true).await;
     assert!(matches!(
         checker()
-            .check_consistency(&frozen, &f.access)
+            .check_consistency(&frozen, &f.access, 1_000_000)
             .await
             .unwrap(),
         Rdfs12SchemaConsistencyOutcome::Consistent(_)
@@ -128,7 +130,7 @@ async fn selected_consistency_survives_reopen_and_changes_only_with_selected_sou
     let fresh = db.snapshot(2).await;
     assert!(matches!(
         checker()
-            .check_consistency(&fresh, &f.access)
+            .check_consistency(&fresh, &f.access, 1_000_000)
             .await
             .unwrap(),
         Rdfs12SchemaConsistencyOutcome::Unsupported { .. }
@@ -141,7 +143,7 @@ async fn selected_consistency_survives_reopen_and_changes_only_with_selected_sou
     let source = graph::Graph::new(&db.0, graph::name(SELECTED));
     assert!(matches!(
         checker()
-            .check_consistency(&source, &f.access)
+            .check_consistency(&source, &f.access, 1_000_000)
             .await
             .unwrap(),
         Rdfs12SchemaConsistencyOutcome::Unsupported { .. }
@@ -149,7 +151,7 @@ async fn selected_consistency_survives_reopen_and_changes_only_with_selected_sou
     db.row(SELECTED, excluded, false).await;
     assert!(matches!(
         checker()
-            .check_consistency(&source, &f.access)
+            .check_consistency(&source, &f.access, 1_000_000)
             .await
             .unwrap(),
         Rdfs12SchemaConsistencyOutcome::Consistent(_)
@@ -161,7 +163,7 @@ async fn selected_consistency_survives_reopen_and_changes_only_with_selected_sou
     let source = graph::Graph::new(&db.0, graph::name(SELECTED));
     assert!(matches!(
         checker()
-            .check_consistency(&source, &f.access)
+            .check_consistency(&source, &f.access, 1_000_000)
             .await
             .unwrap(),
         Rdfs12SchemaConsistencyOutcome::Consistent(_)

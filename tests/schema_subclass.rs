@@ -48,7 +48,7 @@ async fn a_domain_for_rdf_type_does_not_assert_the_class_inclusion_as_subclass()
     let source = d.f.store.snapshot().await.unwrap();
     assert!(matches!(
         checker(100000)
-            .check_consistency(&source, &d.f.access)
+            .check_consistency(&source, &d.f.access, 1_000_000)
             .await
             .unwrap(),
         Rdfs12SchemaConsistencyOutcome::Consistent(_)

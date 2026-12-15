@@ -1,4 +1,4 @@
-//! Checked RDFS decisions over an explicitly limited literal-free source fragment.
+//! Checked RDFS entailment and source consistency over explicit source grammars.
 mod admission;
 mod evidence;
 mod property;

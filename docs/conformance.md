@@ -36,9 +36,9 @@ for snapshot identity, on-demand reads and bounded working state.
 | Pinned W3C RDF 1.2 simple-entailment cases | 18 pass; 1 unsupported | The tested simple-matching behavior. The case requiring `xsd:integer` value comparison is reported as unsupported. |
 | Pinned W3C RDF 1.2 RDFS/default-map cases | 2 pass | Source triple-term proposition membership and the range of `rdf:reifies`, using the existing context/core executor and consistent matcher. |
 | Pinned W3C RDF cases requesting extra datatypes | 8 unsupported | The requested `xsd:integer` and `rdf:JSON` maps are outside the implemented map; no entailment verdict is reported. |
-| Inherited W3C main semantic manifest, measured under RDF 1.2/default map | 22 pass; 26 unsupported | All 48 active entries have recorded outcomes, including class/property consistency and RDF/RDFS reification non-entailment. The [per-case matrix](rdfs-inherited.md) separates datatype, regime, negative-decision and consistency gaps. |
+| Inherited W3C main semantic manifest, measured under RDF 1.2/default map | 23 pass; 25 unsupported | All 48 active entries have recorded outcomes, including literal-bearing source consistency, class/property consistency and RDF/RDFS reification non-entailment. The [per-case matrix](rdfs-inherited.md) separates datatype, regime, negative-decision and consistency gaps. |
 | Authored RDF 1.2 regressions, revision 4 | All 24 pass: 16 positive and 8 negative decisions | The covered source/context, triple-term, blank-node and countermodel behavior. These are project-authored cases, separate from official W3C conformance. |
-| Persisted Oxigraph/RocksDB fixtures | 14 pass | Selected-graph isolation, durable reopen, and changes after inserting or deleting relevant source facts in the test adapter, including consistency and reification checks over frozen sources. |
+| Persisted Oxigraph/RocksDB fixtures | 17 pass | Selected-graph isolation, durable reopen, and changes after inserting or deleting relevant source facts in the test adapter, including consistency and reification checks over frozen sources. |
 
 The W3C harness dispatches by each manifest entry's regime and datatype-map
 request. The two RDFS cases are counted separately from simple entailment;
@@ -124,7 +124,8 @@ execution errors remain separate in the report.
 
 `compile_profile` returns a portable shared Datalog program, separate from the
 engine's selected executable profiles. Consumer regressions check the program
-against `rdf-reasoning` 2.18.0 and `datalog-structural-model` 3.2.15. They cover
+against the shared `rdf-reasoning` and `datalog-structural-model` dependencies
+resolved in [Cargo.lock](../Cargo.lock). They cover
 recursive clock expressions, clock-dependent existential witnesses,
 equality-sensitive termination analysis, and all ten
 aggregate function/multiplicity combinations through JSON and Postcard.
@@ -143,15 +144,17 @@ JSON and integer literals remain opaque and preserve their original metadata and
 lexical bytes. Using the helpers for additional recognition needs a separate
 implemented semantic contract and conformance evidence.
 
-The RDF and SHACL models share one `rdf-structural-model` 0.7.11 and
-`iri-rfc3987` 0.3.15 identity. Compile-fail regressions ensure that neither owned
+The RDF and SHACL models share one resolved `rdf-structural-model` and
+`iri-rfc3987` identity. Compile-fail regressions ensure that neither owned
 nor borrowed absolute IRIs can bypass parsing through `Default`.
 
 ## Testing a database adapter
 
 The persisted fixtures use real Oxigraph/RocksDB storage. Five exercise the
-read-only fragment; four exercise [ordinary-schema decisions](rdfs-schema.md)
-with separate, frozen source/target epochs and mutable isolated scratch. Each check reopens the
+read-only fragment; eight exercise [ordinary-schema decisions](rdfs-schema.md)
+with separate, frozen source/target epochs and mutable isolated scratch. Two check
+source consistency, including persisted metadata and streamed regular-file literal
+payloads, and two check snapshot-bound graph inspection. Each check reopens the
 database and reads only the selected graph. Facts in another named graph must not
 change the answer. Adding a relevant source assertion or property declaration,
 then deleting it, must change and restore the applicable result. Quad counts check that the read-only checker writes no facts and that the

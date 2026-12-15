@@ -57,11 +57,14 @@ async fn run(input: Vec<Triple>, target: Target, search: Search) -> Result<Decis
         let fragment =
             Rdfs12FragmentLimits::new(config.source.traversal, limits(), config.source.iri_bytes);
         match Rdfs12SchemaEntailment::new(fragment, config.source.structural)
-            .check_consistency(&source, &parser.fixture.access)
+            .check_consistency(&source, &parser.fixture.access, 1_000_000)
             .await
             .map_err(|e| format!("source consistency model: {e}"))?
         {
             Rdfs12SchemaConsistencyOutcome::Consistent(_) => return Ok(Decision::Proved(false)),
+            Rdfs12SchemaConsistencyOutcome::Inconsistent { .. } => {
+                return Ok(Decision::Inconsistent);
+            }
             Rdfs12SchemaConsistencyOutcome::Unsupported { .. } => {}
         }
         return match Rdfs12Source::new(source_support::config())
@@ -238,6 +241,22 @@ mod tests {
         assert!(matches!(
             decide(vec![datatype], Target::Inconsistency).await.unwrap(),
             Decision::Unsupported
+        ));
+    }
+
+    #[tokio::test]
+    async fn an_unrecognized_integer_literal_has_an_ordinary_schema_model() {
+        let row = Triple::new(
+            NamedNode::new("urn:source:subject").unwrap(),
+            NamedNode::new("urn:source:predicate").unwrap(),
+            oxrdf::Literal::new_typed_literal(
+                "flargh",
+                NamedNode::new("http://www.w3.org/2001/XMLSchema#integer").unwrap(),
+            ),
+        );
+        assert!(matches!(
+            decide(vec![row], Target::Inconsistency).await.unwrap(),
+            Decision::Proved(false)
         ));
     }
 
