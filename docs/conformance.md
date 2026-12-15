@@ -150,7 +150,7 @@ nor borrowed absolute IRIs can bypass parsing through `Default`.
 
 ## CLI line-codec integration
 
-The command uses published `rdf-line-codec` 0.0.2 for N-Triples and N-Quads.
+The command uses published `rdf-line-codec` for N-Triples and N-Quads.
 [Native-process tests](../tests/cli_line_codec.rs) exercise a stalled stdout
 consumer, separate document scopes, blank graph names, nested directional
 literals, version announcements and exact numeric lexical forms.
@@ -160,7 +160,8 @@ output before stdin EOF, late failures and closed downstream pipes.
 64-level configuration and terms deeper than the codec's former 32-level cap.
 These are integration checks, separate from the shared codec's syntax suites.
 
-An optimized macOS arm64 comparison used Rust 1.99.1, the same shared-model
+The initial 0.0.2 codec integration's optimized macOS arm64 comparison used
+Rust 1.99.1, the same shared-model
 versions and a 64 MiB database cache. The
 [baseline](https://github.com/legra-ai/inference-engine/commit/b4e59a3e1b1dfdf5890494ac8e0516636104d823)
 and [candidate](https://github.com/legra-ai/inference-engine/commit/ca303d63b832a16ce6c13bed2f722548b23ce0d1)
