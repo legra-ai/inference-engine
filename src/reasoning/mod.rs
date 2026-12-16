@@ -9,6 +9,7 @@ mod engine;
 mod joins;
 mod literal;
 mod literal_typing;
+mod numeric_source;
 mod occurrence;
 mod occurrence_typing;
 mod plan;
@@ -20,7 +21,8 @@ mod types;
 
 pub use conflict::{
     DatatypeConflict, DatatypeConflictError, DatatypeConflictLimits, DatatypeConflictReport,
-    DatatypeConflictSink, Rdf12DatatypeConflictChecker,
+    DatatypeConflictSink, NumericDatatypeConflict, NumericDatatypeConflictChecker,
+    NumericDatatypeConflictId, NumericDatatypeConflictSink, Rdf12DatatypeConflictChecker,
 };
 pub use context::{
     Rdfs12Context, Rdfs12ContextConfig, Rdfs12ContextError, Rdfs12ContextOutcome,
@@ -31,10 +33,12 @@ pub use literal::{
     LexicalViolation, LiteralError, LiteralInspection, LiteralReader, LiteralReport,
     Rdf12LiteralValidator,
 };
+pub(crate) use literal_typing::numeric::NumericInspection;
 pub use literal_typing::{
     LiteralCursorError, LiteralOccurrence, LiteralOccurrenceCursor, LiteralOccurrenceRead,
     LiteralRole, LiteralTermAccess, LiteralTypingError, LiteralTypingLimits, LiteralTypingReport,
-    Rdf12LiteralOccurrences, Rdf12LiteralTyper,
+    NumericLiteralDiagnostic, NumericLiteralReport, NumericLiteralTyper, Rdf12LiteralOccurrences,
+    Rdf12LiteralTyper,
 };
 pub use occurrence::{
     OccurrenceError, OccurrenceLimits, OccurrencePath, Rdf12OccurrenceCursor, TermOccurrence,
@@ -162,3 +166,8 @@ pub trait Rdf12TripleTermStore: ReasoningStore {
         triple: [Self::Term; 3],
     ) -> impl Future<Output = Result<Self::Term, Self::Error>> + Send;
 }
+
+pub use numeric_source::{
+    NumericSourceDiagnostic, Rdfs12NumericSource, Rdfs12NumericSourceOutcome,
+    Rdfs12NumericSourceReport,
+};

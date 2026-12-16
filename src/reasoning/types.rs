@@ -1,7 +1,8 @@
-use super::{LiteralOccurrence, TermOccurrence};
+use super::{LiteralOccurrence, NumericDatatypeConflictId, TermOccurrence};
 use rdf_reasoning::{
     Exclusion, Preset, Rdf12AxiomId, Rdf12DatatypeConflictId, Rdf12ExistentialAxiomId,
-    Rdf12LiteralRuleId, Rdf12OccurrenceRuleId, Rdf12PropositionRuleId, RuleId,
+    Rdf12LiteralRuleId, Rdf12OccurrenceRuleId, Rdf12PropositionRuleId, RdfNumericLiteralRuleId,
+    RuleId,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -121,6 +122,8 @@ pub enum AxiomFamily {
     Rdf12Container,
     /// Nonempty-class requirement, realized by a fresh scoped blank witness.
     Rdf12Existential(Rdf12ExistentialAxiomId),
+    /// Explicitly selected shared numeric class declarations.
+    Numeric(RdfNumericLiteralRuleId),
 }
 
 /// Exact derivation authority, distinguishing premises from ground axioms.
@@ -158,6 +161,15 @@ pub enum Evidence<T> {
         rule: Rdf12PropositionRuleId,
         /// Property, subject-resource and object-resource evidence in definition order.
         premises: [[T; 3]; 3],
+    },
+    /// A selected shared numeric GrdfD1 clause consumed validated metadata.
+    NumericLiteral {
+        /// Exact explicitly selected shared clause.
+        rule: RdfNumericLiteralRuleId,
+        /// Original exact key, root, path and semantic phase.
+        occurrence: LiteralOccurrence<T>,
+        /// Complete validated lexical byte count.
+        lexical_bytes: u64,
     },
 }
 
@@ -216,6 +228,10 @@ pub enum ReasoningError<E> {
     UnsupportedDatatypeConflict(Rdf12DatatypeConflictId),
     /// Shared occurrence clause has an unsupported virtual-premise or head shape.
     UnsupportedOccurrenceRule(Rdf12OccurrenceRuleId),
+    /// A selected numeric metadata clause has an unsupported shape.
+    UnsupportedNumericLiteralRule(RdfNumericLiteralRuleId),
+    /// A selected numeric/default diagnostic has an unsupported clause shape.
+    UnsupportedNumericDatatypeConflict(NumericDatatypeConflictId),
 }
 impl<E: fmt::Display> fmt::Display for ReasoningError<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -238,6 +254,12 @@ impl<E: fmt::Display> fmt::Display for ReasoningError<E> {
                 write!(f, "unsupported shared rule definition: {rule:?}")
             }
             Self::UnsupportedAxiom => f.write_str("unsupported shared ground axiom definition"),
+            Self::UnsupportedNumericDatatypeConflict(id) => {
+                write!(f, "unsupported numeric datatype diagnostic: {id:?}")
+            }
+            Self::UnsupportedNumericLiteralRule(rule) => {
+                write!(f, "unsupported numeric literal clause: {rule:?}")
+            }
             Self::UnsupportedLiteralRule(rule) => {
                 write!(f, "unsupported shared literal rule definition: {rule:?}")
             }

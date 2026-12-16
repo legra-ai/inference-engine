@@ -1,8 +1,10 @@
 mod cursor;
 mod engine;
+pub(crate) mod numeric;
 use super::{LiteralError, LiteralReader, OccurrencePath, ReasoningError};
 pub use cursor::{LiteralCursorError, LiteralTermAccess, Rdf12LiteralOccurrences};
 pub use engine::Rdf12LiteralTyper;
+pub use numeric::{NumericLiteralDiagnostic, NumericLiteralReport, NumericLiteralTyper};
 use serde::{Deserialize, Serialize};
 use std::{error::Error, fmt, future::Future, num::NonZeroU64};
 
@@ -114,6 +116,13 @@ pub enum LiteralTypingError<T, E> {
         /// Metadata, lexical, UTF-8, resource, cancellation or storage diagnostic.
         error: LiteralError<E>,
     },
+    /// A selected numeric operation failed; this is not an inconsistency verdict.
+    NumericValue {
+        /// Exact selected occurrence whose value operation failed.
+        occurrence: LiteralOccurrence<T>,
+        /// Native storage, metadata, UTF-8, cancellation or resource failure.
+        error: crate::entailment::NumericValueError<E>,
+    },
 }
 impl<T, E: fmt::Display> fmt::Display for LiteralTypingError<T, E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -127,6 +136,11 @@ impl<T, E: fmt::Display> fmt::Display for LiteralTypingError<T, E> {
             } => write!(
                 f,
                 "expected {expected:?} literal role, received {:?}",
+                occurrence.role
+            ),
+            Self::NumericValue { occurrence, error } => write!(
+                f,
+                "{:?} numeric literal inspection failed: {error}",
                 occurrence.role
             ),
             Self::Literal { occurrence, error } => write!(
@@ -143,6 +157,7 @@ impl<T: fmt::Debug, E: Error + 'static> Error for LiteralTypingError<T, E> {
             Self::Cursor(error) => error.source(),
             Self::Reasoning(error) => Some(error),
             Self::Literal { error, .. } => Some(error),
+            Self::NumericValue { error, .. } => Some(error),
             _ => None,
         }
     }

@@ -1,0 +1,111 @@
+---
+title: Selected numeric values
+permalink: /architecture/selected-numeric-values/
+nav_order: 20
+grapharch:
+  subject: urn:inference-engine:docs:selected-numeric-values
+---
+# ADR 0006: Selected numeric values
+
+Status: Accepted
+
+## Decision
+
+Numeric reasoning must conform to the selected datatype map in
+[RDF 1.2 Semantics](https://www.w3.org/TR/2026/CRD-rdf12-semantics-20260924/#D_interpretations).
+A datatype map supplies prescribed lexical-to-value mappings and value spaces.
+The mandatory string, language-string and directional-language-string map is
+independent of explicitly selected integer and decimal operations. Encountering
+a datatype IRI does not select it. Unsupported requested operations fail before
+execution.
+
+`rdf-reasoning` owns semantic clause definitions. `xsd-datatypes` owns strict
+numeric lexical mappings and exact value identity. The engine implements native
+value reads and comparisons for those declared operations. It does not replace
+numeric parsing with floating-point conversion or apply XML whitespace-facet
+processing to an RDF literal's lexical form.
+
+The [shared execution kernel](0001-datalog-kernel-storage-and-graph-scope.md)
+uses explicit value comparison in a stronger-regime proof search. Exact simple
+entailment and checked negative fragments use exact RDF term identities. Numeric
+value identity preserves integer/decimal aliases and signed decimal zero without
+rewriting assertions, term IDs, datatype IRIs or provenance. The same target blank
+has one assignment throughout a proof; comparisons of its candidate values use
+the selected semantics, including inside triple terms. Quoted contents supply
+term structure and never become asserted triples.
+
+## Storage and work
+
+A value-aware matcher does not send a bound term ID to an identity-only index
+when a distinct RDF term can denote the same selected value. It uses authoritative
+source scans. An optimized value index must implement the same complete candidate
+selection contract and preserve original term IDs. Graph scope and immutable term
+identity come from caller-owned source and target views.
+
+A numeric lexical reader opens one exact term on demand. Native operations retain
+bounded term-pair worklists, at most two interpreted values, one configured lexical
+buffer and a fixed read buffer. The lexical buffer cannot exceed the shared
+interpreter's hard limit. The same buffer and value bounds apply independently of
+graph cardinality. Source tuples, graph dictionaries and value-equivalence indexes
+are not collected in memory.
+
+All repeated operand reads count toward one lexical-byte budget for the proof
+search. Native metadata, structure, payload and interpretation operations consume
+the same work budget as matching and backtracking. Limits are checked before
+another operation. The interpreter consumes a complete bounded UTF-8 lexical
+form; the engine does not invent a second streaming numeric parser.
+
+## Results and failures
+
+A native value is available only after successful payload EOF, metadata and UTF-8
+validation, strict shared interpretation and cancellation checks. Storage errors,
+reader contract violations, cancellation and exhausted limits abort the attempt.
+A semantic result cannot conceal a late failure in an inspected operand.
+
+The proof search proves a target through consistent matching and declared value
+operations. Failure to find such a proof is inconclusive. It does not establish
+source consistency, non-entailment or completeness of a datatype map. Source
+consistency and inferred-fact publication require their own completed procedures.
+Reports retain work observations; callers retain graph/snapshot identity and
+implementation identity. Deserialized reports do not independently validate proofs.
+
+## Numeric source consistency
+
+Affirmative source consistency requires an explicit extension of the
+ordinary-schema model from [ADR 0005](0005-default-map-source-consistency.md).
+Selected integer and decimal class extensions are their prescribed exact value
+spaces; the integer space is contained in the decimal space. The datatype class
+contains the selected datatype denotations as well as the mandatory three.
+Literal values include these spaces and fresh atoms for opaque literals, chosen
+outside every fixed recognized space. Valid recognized lexical forms receive
+prescribed values; an invalid recognized lexical form has no interpretation.
+Ordinary class extensions remain universal and ordinary predicate extensions
+contain the admitted source data and their allowed subproperty consequences.
+The free triple-term interpretation extends to these values without asserting
+quoted contents. All other standard vocabulary conditions retain the established
+completion.
+
+Source admission adds only selected datatype declarations, selected self-subclass
+edges, selected subclass-of-Literal edges, and an asserted integer-subclass-decimal
+edge when both meanings are selected. These asserted edges are actual generators
+of the subclass relation. Their extension inclusions justify their consistency;
+inclusion alone never asserts a subclass edge. Transitive paths through Literal
+and Resource preserve the required inclusions. The reverse decimal-subclass-integer
+edge, numeric range restrictions and other fixed-class constraints are outside
+this theorem. Entailment and negative-decision admissions are not broadened.
+
+Complete recursive source admission and all inspected payloads must reach EOF
+before returning a consistency verdict. The shared lexical inspection operation
+is reused by model admission and numeric typing. Native interpretation-capacity
+failures are execution errors, never evidence of an ill-typed literal. The model
+procedure retains one diagnostic and one capped lexical buffer, with cumulative
+work and byte limits, and neither materializes a graph nor runs a closure.
+
+Source-only preparation is a separate composition: validate original literals,
+execute selected shared metadata clauses, seed shared numeric class declarations,
+complete the existing source rules, and execute shared numeric/default
+contradiction clauses. Numeric spaces overlap one another but are disjoint from
+the mandatory string spaces. Target context cannot participate in this source
+check. A completed contradiction scan with zero diagnostics is inconclusive
+outside the model-admission theorem. Every intermediate write remains unpublished
+caller-owned scratch; any failure invalidates the attempt.

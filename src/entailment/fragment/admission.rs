@@ -31,9 +31,36 @@ impl<A: IriTermAccess> AdmissionInspection<A> for RejectLiterals {
 pub(super) enum SourceGrammar {
     Restricted,
     OrdinarySchema,
+    NumericSchema { integer: bool, decimal: bool },
 }
 impl SourceGrammar {
     fn allows(self, root: [Option<IriKind>; 3]) -> bool {
+        if let Self::NumericSchema { integer, decimal } = self {
+            use rdf_reasoning::RdfNumericLiteralRuleId::{Decimal, Integer};
+            let selected = |id| match id {
+                Integer => integer,
+                Decimal => decimal,
+            };
+            let numeric = match root {
+                [
+                    Some(IriKind::Numeric(a)),
+                    Some(SubClass),
+                    Some(IriKind::Numeric(b)),
+                ] => selected(a) && selected(b) && (a == b || (a == Integer && b == Decimal)),
+                [
+                    Some(IriKind::Numeric(a)),
+                    Some(Type),
+                    Some(IriKind::DatatypeClass),
+                ]
+                | [
+                    Some(IriKind::Numeric(a)),
+                    Some(SubClass),
+                    Some(IriKind::LiteralClass),
+                ] => selected(a),
+                _ => false,
+            };
+            return numeric || Self::OrdinarySchema.allows(root);
+        }
         matches!(
             root,
             [Some(Ordinary), Some(Type), Some(Property)]

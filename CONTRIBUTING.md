@@ -66,7 +66,8 @@ See [Alpha publication](docs/publication.md) for artifact retention and recovery
 
 ## Shared foundation migration
 
-The engine consumes the shared XSD numeric implementation through `rdf-reasoning`.
+The engine consumes shared numeric clause definitions from `rdf-reasoning` and
+strict lexical/value operations directly from `xsd-datatypes`.
 OWL real/rational membership remains policy in that crate. Updating the library
 does not enable additional datatype maps or OWL execution in the engine.
 

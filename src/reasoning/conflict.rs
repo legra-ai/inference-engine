@@ -1,5 +1,9 @@
-use super::{LiteralRole, ReasoningError, ReasoningStore, joins::JoinCursor, plan::ConflictClause};
-use rdf_reasoning::Rdf12DatatypeConflictId;
+use super::{
+    LiteralRole, ReasoningError, ReasoningStore,
+    joins::JoinCursor,
+    plan::{ConflictClause, NumericConflictClause},
+};
+use rdf_reasoning::{Rdf12Datatype, Rdf12DatatypeConflictId, RdfNumericLiteralRuleId};
 use serde::{Deserialize, Serialize};
 use std::{error::Error, fmt, future::Future, num::NonZeroU64};
 
@@ -46,7 +50,7 @@ impl DatatypeConflictLimits {
     }
 }
 
-/// Completed counters for the three selected checks; not a consistency verdict.
+/// Completed counters for the selected fixed checks; not a consistency verdict.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DatatypeConflictReport {
@@ -168,5 +172,130 @@ impl Rdf12DatatypeConflictChecker {
         } else {
             Ok(())
         }
+    }
+}
+
+/// Exact selected numeric/default disjointness pair, independent of RDF graph predicates.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NumericDatatypeConflictId {
+    /// Explicitly selected numeric datatype.
+    pub numeric: RdfNumericLiteralRuleId,
+    /// Mandatory default datatype disjoint from that numeric space.
+    pub default: Rdf12Datatype,
+}
+impl NumericDatatypeConflictId {
+    /// Dedicated auxiliary diagnostic relation for this one shared definition.
+    pub const fn witness_relation(self) -> &'static str {
+        use Rdf12Datatype::{DirLangString, LangString, String};
+        use RdfNumericLiteralRuleId::{Decimal, Integer};
+        match (self.numeric, self.default) {
+            (Integer, String) => "urn:inference-engine:conflict:integer:string",
+            (Integer, LangString) => "urn:inference-engine:conflict:integer:lang-string",
+            (Integer, DirLangString) => "urn:inference-engine:conflict:integer:dir-lang-string",
+            (Decimal, String) => "urn:inference-engine:conflict:decimal:string",
+            (Decimal, LangString) => "urn:inference-engine:conflict:decimal:lang-string",
+            (Decimal, DirLangString) => "urn:inference-engine:conflict:decimal:dir-lang-string",
+        }
+    }
+}
+/// One exact member and both positive premises witnessing a selected contradiction.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NumericDatatypeConflict<T> {
+    /// Exact selected shared definition parameters.
+    pub id: NumericDatatypeConflictId,
+    /// Exact member key; no RDF term identity is rewritten.
+    pub member: T,
+    /// Numeric and default type premises, in shared definition order.
+    pub premises: [[T; 3]; 2],
+}
+/// Stream selected numeric diagnostics into caller-owned bounded/spilled storage.
+pub trait NumericDatatypeConflictSink: Send {
+    /// Exact source term key.
+    type Term: Clone + Eq + Send + Sync;
+    /// Storage failure aborts the attempt.
+    type Error: Error + Send + Sync + 'static;
+    /// Retain the witness with the selected graph/snapshot and implementation identity.
+    fn record(
+        &mut self,
+        conflict: NumericDatatypeConflict<Self::Term>,
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send;
+}
+/// Execute optional numeric/default disjointness clauses over a completed source closure.
+/// Zero supported diagnostics is not a source consistency verdict.
+pub struct NumericDatatypeConflictChecker {
+    selected: [Option<RdfNumericLiteralRuleId>; 2],
+    limits: DatatypeConflictLimits,
+}
+impl NumericDatatypeConflictChecker {
+    /// Select at most the two implemented numeric keys and strict cumulative limits.
+    pub fn new(selected: &[RdfNumericLiteralRuleId], limits: DatatypeConflictLimits) -> Self {
+        let mut keys = [None, None];
+        for id in selected {
+            keys[match id {
+                RdfNumericLiteralRuleId::Integer => 0,
+                RdfNumericLiteralRuleId::Decimal => 1,
+            }] = Some(*id);
+        }
+        Self {
+            selected: keys,
+            limits,
+        }
+    }
+    /// Inspect only the supplied immutable source closure, before target augmentation.
+    /// At most one fixed two-premise clause and its indexed join path are retained.
+    /// All chosen clauses must reach EOF; late read, cancellation and budget errors
+    /// invalidate every pending diagnostic. The sink owns attempt provenance and
+    /// promotion policy. Integer/decimal overlap is never classified as disjointness.
+    pub async fn run<S, D>(
+        &self,
+        store: &mut S,
+        role: LiteralRole,
+        sink: &mut D,
+    ) -> Result<DatatypeConflictReport, DatatypeConflictError<S::Error>>
+    where
+        S: ReasoningStore,
+        D: NumericDatatypeConflictSink<Term = S::Term, Error = S::Error>,
+    {
+        if role != LiteralRole::Source {
+            return Err(DatatypeConflictError::WrongRole);
+        }
+        Rdf12DatatypeConflictChecker::cancel(store)?;
+        let source = store.snapshot().await.map_err(ReasoningError::Storage)?;
+        let mut report = DatatypeConflictReport::default();
+        for numeric in self.selected.into_iter().flatten() {
+            for default in Rdf12Datatype::ALL {
+                let id = NumericDatatypeConflictId {
+                    numeric,
+                    default: *default,
+                };
+                let clause = NumericConflictClause::compile(id, store).await?;
+                let mut rows = JoinCursor::new(&source, &clause.body);
+                while rows
+                    .next(store, &mut report.matches, self.limits.matches)
+                    .await?
+                {
+                    let [Some(member)] = clause.head.probe(rows.bindings()) else {
+                        return Err(ReasoningError::UnsupportedNumericDatatypeConflict(id).into());
+                    };
+                    Rdf12DatatypeConflictChecker::cancel(store)?;
+                    if report.diagnostics == self.limits.diagnostics.get() {
+                        return Err(DatatypeConflictError::DiagnosticsLimitExceeded);
+                    }
+                    sink.record(NumericDatatypeConflict {
+                        id,
+                        member,
+                        premises: rows.premises(),
+                    })
+                    .await
+                    .map_err(ReasoningError::Storage)?;
+                    Rdf12DatatypeConflictChecker::cancel(store)?;
+                    report.diagnostics += 1;
+                }
+            }
+        }
+        Rdf12DatatypeConflictChecker::cancel(store)?;
+        Ok(report)
     }
 }
