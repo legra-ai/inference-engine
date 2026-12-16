@@ -1,6 +1,7 @@
 //! Checked RDFS entailment and source consistency over explicit source grammars.
 mod admission;
 mod evidence;
+mod numeric_values;
 mod property;
 mod schema;
 mod schema_refutation;
@@ -11,7 +12,7 @@ mod types;
 use super::{EntailmentError, EntailmentReport, IriTermAccess, SimpleEntailment};
 use crate::reasoning::{LiteralRole, TripleSource};
 use admission::Admission;
-use evidence::is_reserved_iri;
+use evidence::{TargetEvidence, is_reserved_iri};
 pub use schema::Rdfs12SchemaEntailment;
 pub use schema_types::{
     Rdfs12NumericConsistencyOutcome, Rdfs12SchemaConsistencyOutcome, Rdfs12SchemaConsistencyReport,
@@ -101,26 +102,11 @@ impl Rdfs12FragmentEntailment {
             projected_target_triples: 0,
             search_steps: 0,
         };
-        if let Some(refutation) = evidence.refutation {
+        if let Some(refutation) = self
+            .refute_standard(source, target, access, evidence, &mut report)
+            .await?
+        {
             return Ok(Rdfs12FragmentOutcome::NotEntailed { report, refutation });
-        }
-        if evidence.has_property_candidate {
-            let (refutation, steps) = self
-                .property_refutation(source, target, access, report.search_steps)
-                .await?;
-            report.search_steps = steps;
-            if let Some(refutation) = refutation {
-                return Ok(Rdfs12FragmentOutcome::NotEntailed { report, refutation });
-            }
-        }
-        if evidence.has_triple_term_candidate {
-            let (refutation, steps) = self
-                .triple_term_refutation(source, target, access, report.search_steps)
-                .await?;
-            report.search_steps = steps;
-            if let Some(refutation) = refutation {
-                return Ok(Rdfs12FragmentOutcome::NotEntailed { report, refutation });
-            }
         }
         let matching = self
             .match_ordinary(source, target, access, report.search_steps)
@@ -141,6 +127,41 @@ impl Rdfs12FragmentEntailment {
         } else {
             Rdfs12FragmentOutcome::Entailed(report)
         })
+    }
+    // Standard-vocabulary countermodel conditions shared by every admitted grammar.
+    async fn refute_standard<S, E, A>(
+        &self,
+        source: &S,
+        target: &E,
+        access: &A,
+        evidence: TargetEvidence<S::Term>,
+        report: &mut Rdfs12FragmentReport,
+    ) -> Result<Option<Rdfs12FragmentRefutation<S::Term>>, Rdfs12FragmentError<S::Term, S::Error>>
+    where
+        S: TripleSource,
+        E: TripleSource<Term = S::Term, Error = S::Error>,
+        A: IriTermAccess<Term = S::Term, Error = S::Error>,
+    {
+        if let Some(refutation) = evidence.refutation {
+            return Ok(Some(refutation));
+        }
+        if evidence.has_property_candidate {
+            let (refutation, steps) = self
+                .property_refutation(source, target, access, report.search_steps)
+                .await?;
+            report.search_steps = steps;
+            if refutation.is_some() {
+                return Ok(refutation);
+            }
+        }
+        if evidence.has_triple_term_candidate {
+            let (refutation, steps) = self
+                .triple_term_refutation(source, target, access, report.search_steps)
+                .await?;
+            report.search_steps = steps;
+            return Ok(refutation);
+        }
+        Ok(None)
     }
     async fn match_ordinary<S, E, A>(
         &self,

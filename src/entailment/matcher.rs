@@ -4,8 +4,9 @@ use std::future::{Future, Ready};
 
 type Unfiltered<T, E> = fn([T; 3]) -> Ready<Result<bool, EntailmentError<E>>>;
 
-// A native equality service is explicit to the stronger-regime controller.
-// Identity-only simple entailment and checked negative fragments never opt in.
+// A native equality service is explicit to the stronger-regime controller and to
+// the selected-value negative fragment. Identity-only simple entailment and the
+// literal-free checked fragments never opt in.
 pub(crate) struct EqualityResult {
     pub(crate) same: bool,
     pub(crate) steps: u64,
@@ -141,6 +142,36 @@ impl SimpleEntailment {
             Selection {
                 predicate: None::<Unfiltered<S::Term, S::Error>>,
                 initial_steps: 0,
+            },
+            equality,
+        )
+        .await
+    }
+
+    // Checked negative fragments with selected values: one matcher, metered selection.
+    pub(crate) async fn check_selected_equivalent<S, Q, A, F, Fut>(
+        &self,
+        source: &S,
+        target: &Q,
+        terms: &A,
+        select: F,
+        initial_steps: u64,
+        equality: &mut impl MatchingEquality<S::Term, S::Error>,
+    ) -> Result<EntailmentReport, EntailmentError<S::Error>>
+    where
+        S: TripleSource,
+        Q: TripleSource<Term = S::Term, Error = S::Error>,
+        A: EntailmentTerms<Term = S::Term, Error = S::Error>,
+        F: FnMut([S::Term; 3]) -> Fut,
+        Fut: Future<Output = Result<bool, EntailmentError<S::Error>>>,
+    {
+        self.check_selected_by(
+            source,
+            target,
+            terms,
+            Selection {
+                predicate: Some(select),
+                initial_steps,
             },
             equality,
         )

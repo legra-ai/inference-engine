@@ -69,6 +69,26 @@ consistency and inferred-fact publication require their own completed procedures
 Reports retain work observations; callers retain graph/snapshot identity and
 implementation identity. Deserialized reports do not independently validate proofs.
 
+## Floating values and checked refutation
+
+Selected `xsd:float` and `xsd:double` use the shared lexical mapping, which rounds
+each form directly to the target width with round-half-to-even and maps overflow
+to the signed infinity. Comparison is value identity: signed zeros are distinct,
+each floating space has one NaN identity, and the float, double and decimal spaces
+are disjoint. IEEE arithmetic equality is never used.
+
+A negative decision with selected values extends the restricted literal-free
+fragment only by selected literals in root object positions. Each such literal
+denotes its prescribed value in the fragment's free standard completion; this adds
+value-space individuals but no ordinary predicate facts, so failed value-aware
+matching of the ordinary projection is a countermodel. Opaque, mandatory-map and
+unselected literals, and literals inside triple terms, remain outside the fragment.
+A refused selected lexical form leaves the fragment and is never a countermodel.
+
+The shared clause catalog defines literal typing, numeric classes and conflicts
+only for integer and decimal. Floating typing, source consistency and conflict
+checks therefore remain unsupported until those clauses exist there.
+
 ## Numeric source consistency
 
 Affirmative source consistency requires an explicit extension of the

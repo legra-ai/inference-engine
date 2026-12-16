@@ -236,11 +236,7 @@ impl NumericInspection {
     ) -> Self {
         Self {
             selected,
-            budget: LexicalBudget {
-                maximum_literal: limits.maximum_literal,
-                maximum_total: limits.maximum_total,
-                bytes: 0,
-            },
+            budget: LexicalBudget::new(limits),
             work: Work::new(maximum_work),
         }
     }

@@ -100,8 +100,13 @@ fn numeric_requests_select_only_explicit_supported_operations() {
         .numeric_selection(),
         Some(vec![D::Integer, D::Decimal])
     );
+    assert_eq!(
+        request(vec![D::Double.iri().into(), D::Float.iri().into()], vec![]).numeric_selection(),
+        Some(vec![D::Float, D::Double])
+    );
     for r in [
-        request(vec![D::Float.iri().into()], vec![]),
+        request(vec![D::Long.iri().into()], vec![]),
+        request(vec![D::Float.iri().into()], vec![D::Float.iri().into()]),
         request(vec![D::Integer.iri().into()], vec![D::Integer.iri().into()]),
         request(
             vec![D::Integer.iri().into()],
@@ -113,11 +118,13 @@ fn numeric_requests_select_only_explicit_supported_operations() {
 }
 
 #[tokio::test]
-async fn requested_integer_and_decimal_cases_have_real_decisions() {
+async fn requested_numeric_cases_have_real_decisions() {
     let report = super::run().await;
     let numeric = [
         "http://www.w3.org/2001/XMLSchema#integer",
         "http://www.w3.org/2001/XMLSchema#decimal",
+        "http://www.w3.org/2001/XMLSchema#float",
+        "http://www.w3.org/2001/XMLSchema#double",
     ];
     // Request descriptors select the tested partition; expected booleans only
     // grade actual executor observations inside run(), never choose its phases.
@@ -132,7 +139,7 @@ async fn requested_integer_and_decimal_cases_have_real_decisions() {
                     .all(|iri| numeric.contains(&iri.as_str()))
         })
         .collect();
-    assert_eq!(selected.len(), 7);
+    assert_eq!(selected.len(), 15);
     let unresolved: Vec<_> = selected
         .iter()
         .filter(|row| !matches!(row.result, super::Status::Pass { .. }))

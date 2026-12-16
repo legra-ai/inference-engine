@@ -5,6 +5,7 @@ use oxrdf::{NamedOrBlankNode, Term, Triple};
 use rdf_reasoning::Rdf12Datatype;
 use serde::{Deserialize, Serialize};
 use std::num::{NonZeroU32, NonZeroU64};
+use xsd_datatypes::XsdNumericDatatype;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 enum Regime {
@@ -51,11 +52,16 @@ struct Request {
     query: Query,
 }
 impl Request {
-    fn numeric_selection(&self) -> Option<Vec<xsd_datatypes::XsdNumericDatatype>> {
-        use xsd_datatypes::XsdNumericDatatype as D;
+    const NUMERIC: [XsdNumericDatatype; 4] = [
+        XsdNumericDatatype::Integer,
+        XsdNumericDatatype::Decimal,
+        XsdNumericDatatype::Float,
+        XsdNumericDatatype::Double,
+    ];
+    fn numeric_selection(&self) -> Option<Vec<XsdNumericDatatype>> {
         if self.recognized.iter().any(|iri| {
             Rdf12Datatype::recognize_iri(iri).is_none()
-                && ![D::Integer, D::Decimal].iter().any(|d| d.iri() == iri)
+                && !Self::NUMERIC.iter().any(|d| d.iri() == iri)
         }) || self
             .unrecognized
             .iter()
@@ -63,8 +69,8 @@ impl Request {
         {
             return None;
         }
-        // bounded: the two implemented native operations, independent of graph size.
-        let selected: Vec<_> = [D::Integer, D::Decimal]
+        // bounded: the four implemented native operations, independent of graph size.
+        let selected: Vec<_> = Self::NUMERIC
             .into_iter()
             .filter(|d| self.recognized.iter().any(|iri| iri == d.iri()))
             .collect();

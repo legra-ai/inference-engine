@@ -194,7 +194,7 @@ async fn numeric_byte_work_and_cursor_failures_remain_errors() {
     );
     assert!(
         NumericProofSearch::new(
-            &[D::Float],
+            &[D::Long],
             limits(),
             NumericValueLimits::new(10, 10).unwrap()
         )

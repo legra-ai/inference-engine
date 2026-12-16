@@ -289,3 +289,114 @@ async fn persisted_numeric_consistency_uses_only_selected_literals_through_reope
     close(db).await;
     fs::remove_dir_all(path).await.unwrap();
 }
+
+#[tokio::test]
+async fn persisted_floating_values_decide_signed_zero_and_rounding_through_reopen() {
+    use inference_engine::entailment::{
+        NumericDatatypeSelection, Rdfs12FragmentEntailment, Rdfs12FragmentLimits,
+        Rdfs12FragmentOutcome, Rdfs12FragmentRefutation,
+    };
+    let path = std::env::temp_dir().join(format!(
+        "floating-proof-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&path).await.unwrap();
+    let mut f = source_support::Fixture::new();
+    let a = f.iri("urn:disk:a");
+    let p = f.iri("urn:disk:p");
+    let zero = literal(&mut f, &path, D::Float, "0").await;
+    let negative = literal(&mut f, &path, D::Float, "-0").await;
+    let rounded = literal(&mut f, &path, D::Double, "9007199254740992.5").await;
+    let same = literal(&mut f, &path, D::Double, "9007199254740991.5").await;
+    let access = payloads::Access {
+        terms: &f.access,
+        directory: &path,
+        cancel: f.store.inner.cancel_signal.as_ref().unwrap().clone(),
+    };
+    let u = |n| NonZeroU32::new(n).unwrap();
+    let matching = EntailmentLimits::new(u(16), u(16), u(32), NonZeroU64::new(10000).unwrap());
+    let values = NumericValueLimits::new(64, 4096).unwrap();
+    let selected = [D::Float, D::Double];
+    let search = NumericProofSearch::new(&selected, matching, values).unwrap();
+    let config = source_support::config();
+    let fragment = Rdfs12FragmentEntailment::new(Rdfs12FragmentLimits::new(
+        config.traversal,
+        matching,
+        config.iri_bytes,
+    ));
+    let selection = NumericDatatypeSelection::try_new(&selected).unwrap();
+    let db = open(&path.join("db")).await;
+    row(&db, "urn:zero", [a, p, zero], true).await;
+    row(&db, "urn:negative", [a, p, negative], true).await;
+    row(&db, "urn:rounded", [a, p, rounded], true).await;
+    row(&db, "urn:same", [a, p, same], true).await;
+    close(db).await;
+    let db = open(&path.join("db")).await;
+    let graph = |name: &str| graph::Graph::new(&db, graph::name(name));
+    assert!(matches!(
+        search
+            .check(&graph("urn:zero"), &graph("urn:negative"), &access)
+            .await
+            .unwrap(),
+        NumericProofOutcome::Unsupported(_)
+    ));
+    assert!(matches!(
+        fragment
+            .check_numeric(
+                &graph("urn:zero"),
+                &graph("urn:negative"),
+                &access,
+                selection,
+                values
+            )
+            .await
+            .unwrap(),
+        Rdfs12FragmentOutcome::NotEntailed {
+            refutation: Rdfs12FragmentRefutation::OrdinaryProjection,
+            ..
+        }
+    ));
+    assert!(matches!(
+        search
+            .check(&graph("urn:rounded"), &graph("urn:same"), &access)
+            .await
+            .unwrap(),
+        NumericProofOutcome::Proved(_)
+    ));
+    assert!(matches!(
+        fragment
+            .check_numeric(
+                &graph("urn:rounded"),
+                &graph("urn:same"),
+                &access,
+                selection,
+                values
+            )
+            .await
+            .unwrap(),
+        Rdfs12FragmentOutcome::Entailed(_)
+    ));
+    fs::remove_file(path.join(format!("{negative}.literal")))
+        .await
+        .unwrap();
+    assert!(
+        fragment
+            .check_numeric(
+                &graph("urn:zero"),
+                &graph("urn:negative"),
+                &access,
+                selection,
+                values
+            )
+            .await
+            .is_err()
+    );
+    assert!(f.store.inner.asserted.is_empty());
+    assert!(f.store.inner.inferred.is_empty());
+    close(db).await;
+    fs::remove_dir_all(path).await.unwrap();
+}

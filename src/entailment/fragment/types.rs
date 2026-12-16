@@ -1,5 +1,5 @@
 use crate::{
-    entailment::{EntailmentError, EntailmentLimits},
+    entailment::{EntailmentError, EntailmentLimits, NumericValueError},
     reasoning::{
         LiteralError, LiteralOccurrence, LiteralRole, LiteralTypingError, OccurrenceError,
         OccurrenceLimits, ReasoningError, TermOccurrence,
@@ -58,6 +58,9 @@ pub enum Rdfs12FragmentRestriction {
     UnresolvedStandardConstraint,
     /// A generalized position occurs: blank predicate or non-object triple term.
     GeneralizedPosition,
+    /// A selected numeric literal's complete lexical form has no prescribed value.
+    /// In the source this means no selected D-interpretation satisfies the graph.
+    IllTypedLiteral,
 }
 
 /// A complete decision only after both graphs satisfy all admission conditions.
@@ -179,6 +182,15 @@ pub enum Rdfs12FragmentError<T, E> {
     CounterOverflow,
     /// Complete selected numeric/default literal inspection failed; no semantic verdict.
     NumericLiteral(LiteralTypingError<T, E>),
+    /// A selected numeric value read or interpretation failed; never ill-typed evidence.
+    NumericValue {
+        /// Exact admitted literal appearance.
+        occurrence: TermOccurrence<T>,
+        /// Storage, metadata, UTF-8, capacity, budget or cancellation failure.
+        error: NumericValueError<E>,
+    },
+    /// Value-aware ordinary-projection matching did not complete.
+    NumericSearch(EntailmentError<NumericValueError<E>>),
 }
 impl<T, E: fmt::Display> fmt::Display for Rdfs12FragmentError<T, E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -203,6 +215,8 @@ impl<T, E: fmt::Display> fmt::Display for Rdfs12FragmentError<T, E> {
             Self::Cancelled => f.write_str("RDFS fragment decision cancelled"),
             Self::CounterOverflow => f.write_str("RDFS fragment work counter overflow"),
             Self::NumericLiteral(error) => error.fmt(f),
+            Self::NumericValue { error, .. } => error.fmt(f),
+            Self::NumericSearch(error) => error.fmt(f),
         }
     }
 }
@@ -215,6 +229,8 @@ impl<T: fmt::Debug, E: Error + 'static> Error for Rdfs12FragmentError<T, E> {
             Self::Core(error) => Some(error),
             Self::Literal { error, .. } => Some(error),
             Self::NumericLiteral(error) => error.source(),
+            Self::NumericValue { error, .. } => Some(error),
+            Self::NumericSearch(error) => Some(error),
             _ => None,
         }
     }

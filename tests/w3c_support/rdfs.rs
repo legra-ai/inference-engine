@@ -211,8 +211,8 @@ pub(super) async fn numeric_decide(
 ) -> Result<Decision, String> {
     use inference_engine::{
         entailment::{
-            NumericProofOutcome, NumericProofSearch, NumericValueLimits,
-            Rdfs12NumericConsistencyOutcome,
+            NumericDatatypeSelection, NumericProofOutcome, NumericProofSearch, NumericValueLimits,
+            Rdfs12FragmentRestriction, Rdfs12NumericConsistencyOutcome,
         },
         reasoning::{
             LiteralRole, NumericLiteralTyper, Rdf12LiteralOccurrences, Rdfs12NumericSource,
@@ -221,15 +221,20 @@ pub(super) async fn numeric_decide(
     };
     use rdf_reasoning::RdfNumericLiteralRuleId as N;
     use xsd_datatypes::XsdNumericDatatype as D;
-    // bounded: the request validator admits exactly these two keys.
+    // bounded: the request validator admits at most four implemented datatypes.
     let ids: Vec<_> = selected
         .iter()
-        .map(|d| match d {
-            D::Integer => Ok(N::Integer),
-            D::Decimal => Ok(N::Decimal),
-            _ => Err("unsupported numeric datatype in semantic adapter".to_owned()),
+        .filter_map(|d| match d {
+            D::Integer => Some(N::Integer),
+            D::Decimal => Some(N::Decimal),
+            _ => None,
         })
-        .collect::<Result<_, _>>()?;
+        .collect();
+    // The shared RDFS literal-typing, class and conflict clauses exist only for
+    // integer and decimal; floating RDFS requests have no shared semantic model.
+    if rdfs && ids.len() != selected.len() {
+        return Ok(Decision::Unsupported);
+    }
     let config = source_support::config();
     let values = NumericValueLimits::new(32768, 1_000_000).unwrap();
     let work = NonZeroU64::new(2_000_000).unwrap();
@@ -259,6 +264,38 @@ pub(super) async fn numeric_decide(
                 return Ok(Decision::Inconsistent);
             }
             Rdfs12NumericConsistencyOutcome::Unsupported { .. } => {}
+        }
+    }
+    if !rdfs && let Target::Graph(target) = &target {
+        // Only a completed countermodel or a refused source form transfers to RDF.
+        let goal = source_support::MemoryStore::new(convert(&mut parser, target.clone(), 1).await?)
+            .snapshot()
+            .await
+            .map_err(|e| e.to_string())?;
+        let fragment = Rdfs12FragmentLimits::new(config.traversal, limits(), config.iri_bytes);
+        match Rdfs12FragmentEntailment::new(fragment)
+            .check_numeric(
+                &original,
+                &goal,
+                &parser.fixture.access,
+                NumericDatatypeSelection::try_new(selected).map_err(|e| e.to_string())?,
+                values,
+            )
+            .await
+            .map_err(|e| e.to_string())?
+        {
+            Rdfs12FragmentOutcome::NotEntailed { .. } => return Ok(Decision::Proved(false)),
+            Rdfs12FragmentOutcome::Unsupported {
+                restriction: Rdfs12FragmentRestriction::IllTypedLiteral,
+                occurrence,
+            } => {
+                return Ok(if occurrence.role == LiteralRole::Source {
+                    Decision::Inconsistent
+                } else {
+                    Decision::Unsupported
+                });
+            }
+            Rdfs12FragmentOutcome::Entailed(_) | Rdfs12FragmentOutcome::Unsupported { .. } => {}
         }
     }
     if rdfs {
