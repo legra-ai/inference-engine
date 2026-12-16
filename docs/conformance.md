@@ -38,7 +38,7 @@ for snapshot identity, on-demand reads and bounded working state.
 | Pinned W3C RDF cases requesting extra datatypes | 8 unsupported | This runner has not yet qualified its expanded-map partition. Separate inherited cases exercise selected integer, decimal, float and double APIs; JSON recognition remains unsupported. No verdict is reported for these eight cases. |
 | Inherited W3C main semantic manifest, measured under RDF 1.2/default and selected numeric value operations | 39 pass; 9 unsupported | All 48 active entries have recorded outcomes, including literal-bearing source consistency, class/property consistency and RDF/RDFS reification non-entailment. The [per-case matrix](rdfs-inherited.md) separates datatype, regime, negative-decision and consistency gaps. |
 | Authored RDF 1.2 regressions, revision 4 | All 24 pass: 16 positive and 8 negative decisions | The covered source/context, triple-term, blank-node and countermodel behavior. These are project-authored cases, separate from official W3C conformance. |
-| Persisted Oxigraph/RocksDB fixtures | 17 pass | Selected-graph isolation, durable reopen, and changes after inserting or deleting relevant source facts in the test adapter, including consistency and reification checks over frozen sources. |
+| Persisted Oxigraph/RocksDB fixtures | 21 pass | Selected-graph isolation, durable reopen, and changes after inserting or deleting relevant source facts in the test adapter, including numeric and float/double consistency and reification checks over frozen sources. |
 
 The W3C harness dispatches by each manifest entry's regime and datatype-map
 request. The two RDFS cases are counted separately from simple entailment;

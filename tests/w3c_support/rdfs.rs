@@ -220,19 +220,12 @@ pub(super) async fn numeric_decide(
         },
     };
     use rdf_reasoning::RdfNumericLiteralRuleId as N;
-    use xsd_datatypes::XsdNumericDatatype as D;
     // bounded: the request validator admits at most four implemented datatypes.
     let ids: Vec<_> = selected
         .iter()
-        .filter_map(|d| match d {
-            D::Integer => Some(N::Integer),
-            D::Decimal => Some(N::Decimal),
-            _ => None,
-        })
+        .filter_map(|d| N::from_xsd_datatype(*d))
         .collect();
-    // The shared RDFS literal-typing, class and conflict clauses exist only for
-    // integer and decimal; floating RDFS requests have no shared semantic model.
-    if rdfs && ids.len() != selected.len() {
+    if ids.len() != selected.len() {
         return Ok(Decision::Unsupported);
     }
     let config = source_support::config();

@@ -9,7 +9,8 @@ use crate::{
     },
     reasoning::{
         Evidence, Inference, LexicalViolation, Limit, LiteralReader, Rdf12LiteralValidator,
-        ReasoningError, ReasoningStore, plan::NumericLiteralClause,
+        ReasoningError, ReasoningStore, numeric_selection::NumericRuleSelection,
+        plan::NumericLiteralClause,
     },
 };
 use rdf_reasoning::RdfNumericLiteralRuleId;
@@ -56,14 +57,14 @@ pub struct NumericLiteralReport<T> {
     /// First lexical violation, retained only after complete phase EOF.
     pub first_diagnostic: Option<NumericLiteralDiagnostic<T>>,
 }
-/// Execute selected shared integer/decimal GrdfD1 metadata clauses.
+/// Execute selected shared integer/decimal/float/double GrdfD1 metadata clauses.
 ///
 /// Inspects every supplied payload, including mandatory and opaque literals.
 /// It stages only validated selected numeric typing facts, with exact occurrence
 /// provenance. A nonzero diagnostic count prevents publication of the attempt.
 /// This operation does not assert or decide overall source consistency.
 pub struct NumericLiteralTyper {
-    selected: [Option<RdfNumericLiteralRuleId>; 2],
+    selected: NumericRuleSelection,
     limits: LiteralTypingLimits,
     maximum_literal: usize,
     maximum_work: NonZeroU64,
@@ -80,16 +81,8 @@ impl NumericLiteralTyper {
         role: LiteralRole,
     ) -> Result<Self, NumericConfigurationError> {
         NumericValueLimits::new(maximum_literal, limits.bytes)?;
-        let mut operations = [None, None];
-        for id in selected {
-            let slot = match id {
-                RdfNumericLiteralRuleId::Integer => 0,
-                RdfNumericLiteralRuleId::Decimal => 1,
-            };
-            operations[slot] = Some(*id);
-        }
         Ok(Self {
-            selected: operations,
+            selected: NumericRuleSelection::new(selected),
             limits,
             maximum_literal,
             maximum_work,
@@ -112,9 +105,9 @@ impl NumericLiteralTyper {
         C: LiteralOccurrenceCursor<Term = S::Term, Error = S::Error>,
     {
         Self::cancel(store)?;
-        // bounded: exactly two possible native clauses, independent of graph size.
-        let mut clauses = Vec::with_capacity(2);
-        for id in self.selected.into_iter().flatten() {
+        // bounded: at most the four shared numeric clauses, independent of graph size.
+        let mut clauses = Vec::with_capacity(RdfNumericLiteralRuleId::ALL.len());
+        for id in self.selected.iter() {
             clauses.push(
                 NumericLiteralClause::compile(id, store)
                     .await
@@ -218,7 +211,7 @@ impl NumericLiteralTyper {
 
 // Shared complete lexical inspection for typing and source-model admission.
 pub(crate) struct NumericInspection {
-    selected: [Option<RdfNumericLiteralRuleId>; 2],
+    selected: NumericRuleSelection,
     pub budget: LexicalBudget,
     pub work: Work,
 }
@@ -230,7 +223,7 @@ pub(crate) type InspectedNumeric<T> = (
 );
 impl NumericInspection {
     pub fn new(
-        selected: [Option<RdfNumericLiteralRuleId>; 2],
+        selected: NumericRuleSelection,
         limits: NumericValueLimits,
         maximum_work: u64,
     ) -> Self {
@@ -247,20 +240,15 @@ impl NumericInspection {
     ) -> Result<InspectedNumeric<T>, LiteralTypingError<T, R::Error>> {
         let declared = {
             let metadata = reader.metadata();
-            self.selected
-                .into_iter()
-                .flatten()
-                .find(|id| id.datatype_iri() == metadata.datatype().as_str())
+            self.selected.find_iri(metadata.datatype().as_str())
         };
         let before = self.budget.bytes;
         let selected = self.selected;
         let inspected = values::inspect(
             reader,
             move |d| {
-                selected
-                    .into_iter()
-                    .flatten()
-                    .any(|id| id.datatype_iri() == d.iri())
+                RdfNumericLiteralRuleId::from_xsd_datatype(d)
+                    .is_some_and(|id| selected.contains(id))
             },
             &mut self.budget,
             &mut self.work,

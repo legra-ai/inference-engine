@@ -63,13 +63,7 @@ impl IriKind {
             Self::Datatype(datatype)
         } else if Rdf12ContainerProperty::try_new(iri).is_ok() {
             Self::ContainerProperty
-        } else if let Some(id) = [
-            rdf_reasoning::RdfNumericLiteralRuleId::Integer,
-            rdf_reasoning::RdfNumericLiteralRuleId::Decimal,
-        ]
-        .into_iter()
-        .find(|id| id.datatype_iri() == iri)
-        {
+        } else if let Some(id) = rdf_reasoning::RdfNumericLiteralRuleId::from_datatype_iri(iri) {
             Self::Numeric(id)
         } else if iri == "http://www.w3.org/2000/01/rdf-schema#Datatype" {
             Self::DatatypeClass

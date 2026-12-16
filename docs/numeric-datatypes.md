@@ -88,16 +88,18 @@ See [the architecture decision](adr/0006-selected-numeric-values.md) and
 
 ## Selected typing and contradictions
 
-`NumericLiteralTyper` executes the shared integer/decimal `GrdfD1` clauses from
+`NumericLiteralTyper` executes the shared integer, decimal, float and double
+`GrdfD1` clauses from
 validated metadata. It reads all supplied literal occurrences through EOF and
 retains original keys, roots, paths and source/target roles in inference evidence.
 Encountered or graph-declared datatypes never select an operation implicitly.
 A retained lexical diagnostic prevents promotion of the attempt.
 
 `NumericDatatypeConflictChecker` executes the selected shared two-premise
-contradiction clauses on a source-only closure. Integer and decimal classes are
-disjoint from each mandatory string class. Integer and decimal overlap, so their
-joint membership is not a contradiction. A diagnostic retains the exact member
+contradiction clauses on a source-only closure. Every selected numeric class is
+disjoint from each mandatory string class. Decimal, float and double are distinct
+XSD value spaces, so a member of two of them (`NumericDatatypeConflictId::Numeric`)
+is a contradiction. Integer and decimal overlap, so their joint membership is not. A diagnostic retains the exact member
 and both original premises. Zero diagnostics do not establish consistency.
 
 ## Source consistency
@@ -107,6 +109,8 @@ against a separate model theorem. Supply selected `RdfNumericLiteralRuleId` keys
 and `NumericValueLimits`. It accepts the existing ordinary-schema grammar plus
 selected numeric datatype/Literal declarations, numeric self-subclass edges and
 an asserted integer-subclass-decimal edge when both meanings are selected.
+Subclass edges between different value spaces, such as float to double, are not
+admitted.
 It reads root and nested object literals through EOF without constructing a
 closure. `Consistent` means this admitted source has a model; `Inconsistent`
 retains a fully inspected lexical witness. Other source forms return `Unsupported`.
@@ -115,7 +119,8 @@ The fragment's step budget bounds native inspection, separately from byte bounds
 For source graphs outside that model grammar, `Rdfs12NumericSource` composes
 selected typing, shared numeric class axioms, the existing source preparation and
 numeric/default contradiction checks. For example, a string object on a property
-whose range is selected integer yields a disjoint-membership witness. Its
+whose range is selected integer, or a selected decimal object on a property whose
+range is selected float, yields a disjoint-membership witness. Its
 `Prepared` outcome means the supported checks completed; it does not establish
 consistency. Both operations retain original RDF identities and require immutable
 term metadata and payloads for the whole attempt.
@@ -130,7 +135,7 @@ Integer/decimal value-space overlap never creates an RDF subclass assertion.
 Numeric ranges such as a known nonintegral decimal constrained to integer need
 additional value-membership checks and remain outside the current consistency
 model. Complete numeric non-entailment, other XSD maps and automatic numeric CLI
-profiles remain future work. The shared `rdf-reasoning` catalog defines literal
-typing, class and conflict clauses only for integer and decimal, so selected
-float/double typing, RDFS source consistency and datatype conflicts remain
-unsupported; RDFS requests that select them are reported as unsupported.
+profiles remain future work. Selected float and double literal typing, RDFS source
+consistency and datatype conflicts use the shared `rdf-reasoning` clauses;
+`+0`/`-0` stay distinct values, each floating space has one NaN and `INF`,
+`+INF` and `-INF` are valid lexical forms.

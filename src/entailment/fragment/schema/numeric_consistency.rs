@@ -9,7 +9,7 @@ use crate::{
     entailment::{IriTermAccess, NumericValueLimits},
     reasoning::{
         LiteralOccurrence, LiteralRole, LiteralTermAccess, NumericInspection,
-        NumericLiteralDiagnostic, TermOccurrence, TermPosition, TripleSource,
+        NumericLiteralDiagnostic, NumericRuleSelection, TermOccurrence, TermPosition, TripleSource,
     },
 };
 use rdf_reasoning::RdfNumericLiteralRuleId as N;
@@ -71,7 +71,8 @@ where
 }
 impl Rdfs12SchemaEntailment {
     /// Certify source consistency in the ordinary-schema model with explicitly
-    /// selected integer/decimal meanings in addition to the mandatory default map.
+    /// selected integer/decimal/float/double meanings in addition to the mandatory
+    /// default map.
     ///
     /// This adds only selected numeric self-subclass, datatype/Literal declarations
     /// and an asserted integer-subclass-decimal edge to the existing source grammar.
@@ -100,11 +101,10 @@ impl Rdfs12SchemaEntailment {
         S: TripleSource,
         A: IriTermAccess<Term = S::Term, Error = S::Error> + LiteralTermAccess,
     {
-        let integer = selected.contains(&N::Integer);
-        let decimal = selected.contains(&N::Decimal);
+        let selection = NumericRuleSelection::new(selected);
         let mut model = NumericModel {
             inspection: NumericInspection::new(
-                [integer.then_some(N::Integer), decimal.then_some(N::Decimal)],
+                selection,
                 values,
                 self.fragment.limits.search.steps.get(),
             ),
@@ -117,7 +117,7 @@ impl Rdfs12SchemaEntailment {
                 source,
                 access,
                 LiteralRole::Source,
-                SourceGrammar::NumericSchema { integer, decimal },
+                SourceGrammar::NumericSchema(selection),
                 &mut model,
             )
             .await?;

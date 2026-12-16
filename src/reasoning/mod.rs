@@ -9,6 +9,8 @@ mod engine;
 mod joins;
 mod literal;
 mod literal_typing;
+mod numeric_conflict_id;
+mod numeric_selection;
 mod numeric_source;
 mod occurrence;
 mod occurrence_typing;
@@ -22,7 +24,7 @@ mod types;
 pub use conflict::{
     DatatypeConflict, DatatypeConflictError, DatatypeConflictLimits, DatatypeConflictReport,
     DatatypeConflictSink, NumericDatatypeConflict, NumericDatatypeConflictChecker,
-    NumericDatatypeConflictId, NumericDatatypeConflictSink, Rdf12DatatypeConflictChecker,
+    NumericDatatypeConflictSink, Rdf12DatatypeConflictChecker,
 };
 pub use context::{
     Rdfs12Context, Rdfs12ContextConfig, Rdfs12ContextError, Rdfs12ContextOutcome,
@@ -40,6 +42,8 @@ pub use literal_typing::{
     NumericLiteralDiagnostic, NumericLiteralReport, NumericLiteralTyper, Rdf12LiteralOccurrences,
     Rdf12LiteralTyper,
 };
+pub use numeric_conflict_id::NumericDatatypeConflictId;
+pub(crate) use numeric_selection::NumericRuleSelection;
 pub use occurrence::{
     OccurrenceError, OccurrenceLimits, OccurrencePath, Rdf12OccurrenceCursor, TermOccurrence,
     TermPosition,

@@ -1,6 +1,7 @@
 use super::evidence::IriKind::{Class, Ordinary, Property, Proposition, Resource, SubClass, Type};
 use super::evidence::{Inspection, IriKind, TargetEvidence, is_reserved_iri};
 use super::{Rdfs12FragmentEntailment, Rdfs12FragmentError, Rdfs12FragmentRestriction};
+use crate::reasoning::NumericRuleSelection;
 use crate::{
     entailment::IriTermAccess,
     reasoning::{LiteralRole, Rdf12OccurrenceCursor, TermOccurrence, TermPosition, TripleSource},
@@ -31,16 +32,13 @@ impl<A: IriTermAccess> AdmissionInspection<A> for RejectLiterals {
 pub(super) enum SourceGrammar {
     Restricted,
     OrdinarySchema,
-    NumericSchema { integer: bool, decimal: bool },
+    NumericSchema(NumericRuleSelection),
 }
 impl SourceGrammar {
     fn allows(self, root: [Option<IriKind>; 3]) -> bool {
-        if let Self::NumericSchema { integer, decimal } = self {
+        if let Self::NumericSchema(selection) = self {
             use rdf_reasoning::RdfNumericLiteralRuleId::{Decimal, Integer};
-            let selected = |id| match id {
-                Integer => integer,
-                Decimal => decimal,
-            };
+            let selected = |id| selection.contains(id);
             let numeric = match root {
                 [
                     Some(IriKind::Numeric(a)),
