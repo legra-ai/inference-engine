@@ -9,6 +9,7 @@ mod engine;
 mod joins;
 mod literal;
 mod literal_typing;
+mod numeric_source;
 mod occurrence;
 mod occurrence_typing;
 mod plan;
@@ -32,6 +33,7 @@ pub use literal::{
     LexicalViolation, LiteralError, LiteralInspection, LiteralReader, LiteralReport,
     Rdf12LiteralValidator,
 };
+pub(crate) use literal_typing::numeric::NumericInspection;
 pub use literal_typing::{
     LiteralCursorError, LiteralOccurrence, LiteralOccurrenceCursor, LiteralOccurrenceRead,
     LiteralRole, LiteralTermAccess, LiteralTypingError, LiteralTypingLimits, LiteralTypingReport,
@@ -164,3 +166,8 @@ pub trait Rdf12TripleTermStore: ReasoningStore {
         triple: [Self::Term; 3],
     ) -> impl Future<Output = Result<Self::Term, Self::Error>> + Send;
 }
+
+pub use numeric_source::{
+    NumericSourceDiagnostic, Rdfs12NumericSource, Rdfs12NumericSourceOutcome,
+    Rdfs12NumericSourceReport,
+};

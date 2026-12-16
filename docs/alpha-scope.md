@@ -64,6 +64,11 @@ The lower-level Rust APIs also support parts of RDF 1.2 reasoning:
   object literals under the mandatory default datatype map. Recognized invalid
   literals retain a source diagnostic; unrecognized datatypes stay opaque.
 
+Selected integer/decimal APIs also compare exact values, type validated numeric
+literals and detect supported numeric/string contradictions. Source consistency
+is decided only inside a separately checked grammar. See [numeric datatypes](numeric-datatypes.md);
+the CLI profiles do not implicitly enable this map.
+
 These parts do not yet form a complete RDFS decision procedure. Their individual
 contracts matter when integrating a database adapter.
 

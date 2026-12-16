@@ -14,8 +14,8 @@ use admission::Admission;
 use evidence::is_reserved_iri;
 pub use schema::Rdfs12SchemaEntailment;
 pub use schema_types::{
-    Rdfs12SchemaConsistencyOutcome, Rdfs12SchemaConsistencyReport, Rdfs12SchemaOutcome,
-    Rdfs12SchemaRefutation, Rdfs12SchemaRelation, Rdfs12SchemaReport,
+    Rdfs12NumericConsistencyOutcome, Rdfs12SchemaConsistencyOutcome, Rdfs12SchemaConsistencyReport,
+    Rdfs12SchemaOutcome, Rdfs12SchemaRefutation, Rdfs12SchemaRelation, Rdfs12SchemaReport,
 };
 pub use types::{
     Rdfs12FragmentError, Rdfs12FragmentLimits, Rdfs12FragmentOutcome, Rdfs12FragmentRefutation,

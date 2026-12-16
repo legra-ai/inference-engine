@@ -201,37 +201,140 @@ async fn convert(
     Ok(rows)
 }
 
-// Only positive value proofs transfer here; no RDFS-only seeds or negative rules.
-pub(super) async fn numeric_proof(
+// Only RDF-native positive phases transfer to RDF requests. RDFS source core is
+// used only when the manifest actually requests RDFS.
+pub(super) async fn numeric_decide(
     input: Vec<Triple>,
-    target: Vec<Triple>,
+    target: Target,
     selected: &[xsd_datatypes::XsdNumericDatatype],
-) -> Result<bool, String> {
-    use inference_engine::entailment::{
-        NumericProofOutcome, NumericProofSearch, NumericValueLimits,
+    rdfs: bool,
+) -> Result<Decision, String> {
+    use inference_engine::{
+        entailment::{
+            NumericProofOutcome, NumericProofSearch, NumericValueLimits,
+            Rdfs12NumericConsistencyOutcome,
+        },
+        reasoning::{
+            LiteralRole, NumericLiteralTyper, Rdf12LiteralOccurrences, Rdfs12NumericSource,
+            Rdfs12NumericSourceOutcome, TripleSource,
+        },
     };
+    use rdf_reasoning::RdfNumericLiteralRuleId as N;
+    use xsd_datatypes::XsdNumericDatatype as D;
+    // bounded: the request validator admits exactly these two keys.
+    let ids: Vec<_> = selected
+        .iter()
+        .map(|d| match d {
+            D::Integer => Ok(N::Integer),
+            D::Decimal => Ok(N::Decimal),
+            _ => Err("unsupported numeric datatype in semantic adapter".to_owned()),
+        })
+        .collect::<Result<_, _>>()?;
+    let config = source_support::config();
+    let values = NumericValueLimits::new(32768, 1_000_000).unwrap();
+    let work = NonZeroU64::new(2_000_000).unwrap();
     let mut parser = Parser::new();
-    let source = source_support::MemoryStore::new(convert(&mut parser, input, 0).await?)
+    let source = convert(&mut parser, input, 0).await?;
+    parser.fixture.store.inner.asserted.extend(source);
+    let original = parser
+        .fixture
+        .store
         .snapshot()
         .await
         .map_err(|e| e.to_string())?;
+    if matches!(target, Target::Inconsistency) {
+        if !rdfs {
+            return Ok(Decision::Unsupported);
+        }
+        let fragment = Rdfs12FragmentLimits::new(config.traversal, limits(), config.iri_bytes);
+        match Rdfs12SchemaEntailment::new(fragment, config.structural)
+            .check_numeric_consistency(&original, &parser.fixture.access, &ids, values)
+            .await
+            .map_err(|e| e.to_string())?
+        {
+            Rdfs12NumericConsistencyOutcome::Consistent { .. } => {
+                return Ok(Decision::Proved(false));
+            }
+            Rdfs12NumericConsistencyOutcome::Inconsistent { .. } => {
+                return Ok(Decision::Inconsistent);
+            }
+            Rdfs12NumericConsistencyOutcome::Unsupported { .. } => {}
+        }
+    }
+    if rdfs {
+        if matches!(
+            Rdfs12NumericSource::new(&ids, config, values, work)
+                .run(&mut parser.fixture.store, &parser.fixture.access)
+                .await
+                .map_err(|e| e.to_string())?,
+            Rdfs12NumericSourceOutcome::Conflicting { .. }
+        ) {
+            return Ok(Decision::Inconsistent);
+        }
+    } else {
+        let mut cursor = Rdf12LiteralOccurrences::new(
+            original
+                .scan([None, None, None])
+                .await
+                .map_err(|e| e.to_string())?,
+            &parser.fixture.access,
+            LiteralRole::Source,
+            config.traversal,
+        );
+        let inspected =
+            NumericLiteralTyper::new(&ids, config.literals, 32768, work, LiteralRole::Source)
+                .map_err(|e| e.to_string())?
+                .run(&mut parser.fixture.store, &mut cursor)
+                .await
+                .map_err(|e| e.to_string())?;
+        if inspected.diagnostics != 0 {
+            return Ok(Decision::Inconsistent);
+        }
+    }
+    let Target::Graph(target) = target else {
+        return Ok(Decision::Unsupported);
+    };
     let target = source_support::MemoryStore::new(convert(&mut parser, target, 1).await?)
         .snapshot()
         .await
         .map_err(|e| e.to_string())?;
-    let search = NumericProofSearch::new(
-        selected,
-        limits(),
-        NumericValueLimits::new(32768, 1_000_000).unwrap(),
+    let mut cursor = Rdf12LiteralOccurrences::new(
+        target
+            .scan([None, None, None])
+            .await
+            .map_err(|e| e.to_string())?,
+        &parser.fixture.access,
+        LiteralRole::TargetContext,
+        config.traversal,
+    );
+    let inspected = NumericLiteralTyper::new(
+        &ids,
+        config.literals,
+        32768,
+        work,
+        LiteralRole::TargetContext,
     )
+    .map_err(|e| e.to_string())?
+    .run(&mut parser.fixture.store, &mut cursor)
+    .await
     .map_err(|e| e.to_string())?;
-    match search
+    if inspected.diagnostics != 0 {
+        return Ok(Decision::Unsupported);
+    }
+    let source = parser
+        .fixture
+        .store
+        .snapshot()
+        .await
+        .map_err(|e| e.to_string())?;
+    match NumericProofSearch::new(selected, limits(), values)
+        .map_err(|e| e.to_string())?
         .check(&source, &target, &parser.fixture.access)
         .await
         .map_err(|e| e.to_string())?
     {
-        NumericProofOutcome::Proved(_) => Ok(true),
-        NumericProofOutcome::Unsupported(_) => Ok(false),
+        NumericProofOutcome::Proved(_) => Ok(Decision::Proved(true)),
+        NumericProofOutcome::Unsupported(_) => Ok(Decision::Unsupported),
     }
 }
 

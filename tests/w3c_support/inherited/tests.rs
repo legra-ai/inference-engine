@@ -111,3 +111,35 @@ fn numeric_requests_select_only_explicit_supported_operations() {
         assert!(r.numeric_selection().is_none());
     }
 }
+
+#[tokio::test]
+async fn requested_integer_and_decimal_cases_have_real_decisions() {
+    let report = super::run().await;
+    let numeric = [
+        "http://www.w3.org/2001/XMLSchema#integer",
+        "http://www.w3.org/2001/XMLSchema#decimal",
+    ];
+    // Request descriptors select the tested partition; expected booleans only
+    // grade actual executor observations inside run(), never choose its phases.
+    let selected: Vec<_> = report
+        .cases
+        .iter()
+        .filter(|row| {
+            !row.recognized.is_empty()
+                && row
+                    .recognized
+                    .iter()
+                    .all(|iri| numeric.contains(&iri.as_str()))
+        })
+        .collect();
+    assert_eq!(selected.len(), 7);
+    let unresolved: Vec<_> = selected
+        .iter()
+        .filter(|row| !matches!(row.result, super::Status::Pass { .. }))
+        .map(|row| (&row.name, &row.result))
+        .collect();
+    assert!(
+        unresolved.is_empty(),
+        "actual numerical decisions: {unresolved:?}"
+    );
+}

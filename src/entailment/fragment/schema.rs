@@ -1,4 +1,5 @@
 mod consistency;
+mod numeric_consistency;
 
 use super::{
     Rdfs12FragmentEntailment, Rdfs12FragmentError, Rdfs12FragmentLimits, Rdfs12FragmentRestriction,

@@ -167,3 +167,125 @@ async fn persisted_numeric_reads_preserve_scope_frozen_views_reopen_and_missing_
     close(db).await;
     fs::remove_dir_all(path).await.unwrap();
 }
+
+#[tokio::test]
+async fn persisted_numeric_consistency_uses_only_selected_literals_through_reopen() {
+    use inference_engine::{
+        entailment::{
+            Rdfs12FragmentLimits, Rdfs12NumericConsistencyOutcome, Rdfs12SchemaEntailment,
+        },
+        reasoning::NumericLiteralDiagnostic,
+    };
+    use rdf_reasoning::RdfNumericLiteralRuleId as N;
+    let path = std::env::temp_dir().join(format!(
+        "numeric-model-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&path).await.unwrap();
+    let mut f = source_support::Fixture::new();
+    let a = f.iri("urn:disk:a");
+    let p = f.iri("urn:disk:p");
+    let good = literal(&mut f, &path, D::Integer, "01").await;
+    let bad = literal(&mut f, &path, D::Integer, "flargh").await;
+    let access = payloads::Access {
+        terms: &f.access,
+        directory: &path,
+        cancel: f.store.inner.cancel_signal.as_ref().unwrap().clone(),
+    };
+    let db = open(&path.join("db")).await;
+    row(&db, "urn:selected", [a, p, good], true).await;
+    row(&db, "urn:frozen", [a, p, good], true).await;
+    row(&db, "urn:foreign", [a, p, bad], true).await;
+    let config = source_support::config();
+    let u = |n| NonZeroU32::new(n).unwrap();
+    let checker = Rdfs12SchemaEntailment::new(
+        Rdfs12FragmentLimits::new(
+            config.traversal,
+            EntailmentLimits::new(u(8), u(8), u(16), NonZeroU64::new(100000).unwrap()),
+            config.iri_bytes,
+        ),
+        config.structural,
+    );
+    let values = NumericValueLimits::new(64, 4096).unwrap();
+    for name in ["urn:selected", "urn:frozen"] {
+        assert!(matches!(
+            checker
+                .check_numeric_consistency(
+                    &graph::Graph::new(&db, graph::name(name)),
+                    &access,
+                    &[N::Integer],
+                    values
+                )
+                .await
+                .unwrap(),
+            Rdfs12NumericConsistencyOutcome::Consistent { .. }
+        ));
+    }
+    row(&db, "urn:selected", [a, p, bad], true).await;
+    let result = checker
+        .check_numeric_consistency(
+            &graph::Graph::new(&db, graph::name("urn:selected")),
+            &access,
+            &[N::Integer],
+            values,
+        )
+        .await
+        .unwrap();
+    let Rdfs12NumericConsistencyOutcome::Inconsistent {
+        diagnostic: NumericLiteralDiagnostic::NumericLexical { occurrence, .. },
+        ..
+    } = result
+    else {
+        panic!("persisted numeric lexical witness")
+    };
+    assert_eq!(occurrence.root, [a, p, bad]);
+    assert!(matches!(
+        checker
+            .check_numeric_consistency(
+                &graph::Graph::new(&db, graph::name("urn:frozen")),
+                &access,
+                &[N::Integer],
+                values
+            )
+            .await
+            .unwrap(),
+        Rdfs12NumericConsistencyOutcome::Consistent { .. }
+    ));
+    row(&db, "urn:selected", [a, p, bad], false).await;
+    close(db).await;
+    let db = open(&path.join("db")).await;
+    assert!(matches!(
+        checker
+            .check_numeric_consistency(
+                &graph::Graph::new(&db, graph::name("urn:selected")),
+                &access,
+                &[N::Integer],
+                values
+            )
+            .await
+            .unwrap(),
+        Rdfs12NumericConsistencyOutcome::Consistent { .. }
+    ));
+    fs::remove_file(path.join(format!("{good}.literal")))
+        .await
+        .unwrap();
+    assert!(
+        checker
+            .check_numeric_consistency(
+                &graph::Graph::new(&db, graph::name("urn:selected")),
+                &access,
+                &[N::Integer],
+                values
+            )
+            .await
+            .is_err()
+    );
+    assert!(f.store.inner.asserted.is_empty());
+    assert!(f.store.inner.inferred.is_empty());
+    close(db).await;
+    fs::remove_dir_all(path).await.unwrap();
+}

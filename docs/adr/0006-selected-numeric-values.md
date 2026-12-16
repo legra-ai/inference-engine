@@ -68,3 +68,44 @@ source consistency, non-entailment or completeness of a datatype map. Source
 consistency and inferred-fact publication require their own completed procedures.
 Reports retain work observations; callers retain graph/snapshot identity and
 implementation identity. Deserialized reports do not independently validate proofs.
+
+## Numeric source consistency
+
+Affirmative source consistency requires an explicit extension of the
+ordinary-schema model from [ADR 0005](0005-default-map-source-consistency.md).
+Selected integer and decimal class extensions are their prescribed exact value
+spaces; the integer space is contained in the decimal space. The datatype class
+contains the selected datatype denotations as well as the mandatory three.
+Literal values include these spaces and fresh atoms for opaque literals, chosen
+outside every fixed recognized space. Valid recognized lexical forms receive
+prescribed values; an invalid recognized lexical form has no interpretation.
+Ordinary class extensions remain universal and ordinary predicate extensions
+contain the admitted source data and their allowed subproperty consequences.
+The free triple-term interpretation extends to these values without asserting
+quoted contents. All other standard vocabulary conditions retain the established
+completion.
+
+Source admission adds only selected datatype declarations, selected self-subclass
+edges, selected subclass-of-Literal edges, and an asserted integer-subclass-decimal
+edge when both meanings are selected. These asserted edges are actual generators
+of the subclass relation. Their extension inclusions justify their consistency;
+inclusion alone never asserts a subclass edge. Transitive paths through Literal
+and Resource preserve the required inclusions. The reverse decimal-subclass-integer
+edge, numeric range restrictions and other fixed-class constraints are outside
+this theorem. Entailment and negative-decision admissions are not broadened.
+
+Complete recursive source admission and all inspected payloads must reach EOF
+before returning a consistency verdict. The shared lexical inspection operation
+is reused by model admission and numeric typing. Native interpretation-capacity
+failures are execution errors, never evidence of an ill-typed literal. The model
+procedure retains one diagnostic and one capped lexical buffer, with cumulative
+work and byte limits, and neither materializes a graph nor runs a closure.
+
+Source-only preparation is a separate composition: validate original literals,
+execute selected shared metadata clauses, seed shared numeric class declarations,
+complete the existing source rules, and execute shared numeric/default
+contradiction clauses. Numeric spaces overlap one another but are disjoint from
+the mandatory string spaces. Target context cannot participate in this source
+check. A completed contradiction scan with zero diagnostics is inconclusive
+outside the model-admission theorem. Every intermediate write remains unpublished
+caller-owned scratch; any failure invalidates the attempt.

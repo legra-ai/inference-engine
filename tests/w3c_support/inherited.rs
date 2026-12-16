@@ -284,21 +284,32 @@ async fn execute(fixtures: &Fixtures, request: &Request) -> Observation {
         let Some(selected) = request.numeric_selection() else {
             return Observation::Unsupported(Reason::DatatypeMap);
         };
-        if request.regime != Regime::Rdf {
-            return Observation::Unsupported(Reason::DatatypeMap);
+        if !matches!(request.regime, Regime::Rdf | Regime::Rdfs) {
+            return Observation::Unsupported(Reason::Regime);
         }
-        let Query::Graph(target) = &request.query else {
-            return Observation::Unsupported(Reason::CompleteConsistency);
+        let target = match &request.query {
+            Query::Graph(path) => rdfs::Target::Graph(fixtures.parse(path).await),
+            Query::Inconsistency => rdfs::Target::Inconsistency,
         };
-        return match rdfs::numeric_proof(
+        return match rdfs::numeric_decide(
             fixtures.parse(&request.input).await,
-            fixtures.parse(target).await,
+            target,
             &selected,
+            request.regime == Regime::Rdfs,
         )
         .await
         {
-            Ok(true) => Observation::Decided(true),
-            Ok(false) => Observation::Unsupported(Reason::CompleteDecision),
+            Ok(rdfs::Decision::Proved(value)) => Observation::Decided(value),
+            Ok(rdfs::Decision::Inconsistent) if matches!(request.query, Query::Inconsistency) => {
+                Observation::Decided(true)
+            }
+            Ok(rdfs::Decision::Inconsistent) => {
+                Observation::Unsupported(Reason::SourceConflictPolicy)
+            }
+            Ok(rdfs::Decision::Unsupported) => Observation::Unsupported(match request.query {
+                Query::Inconsistency => Reason::CompleteConsistency,
+                Query::Graph(_) => Reason::CompleteDecision,
+            }),
             Err(error) => Observation::Error(error),
         };
     }

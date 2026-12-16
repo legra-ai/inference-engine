@@ -11,8 +11,8 @@ async fn inherited_semantic_suite_is_packaged_for_execution() {
     assert_eq!(report.total(), 48);
     assert_eq!(report.failed(), 0);
     assert_eq!(report.errors(), 0);
-    assert_eq!(report.passed(), 26);
-    assert_eq!(report.unsupported(), 22);
+    assert_eq!(report.passed(), 31);
+    assert_eq!(report.unsupported(), 17);
     assert_eq!(report.passed() + report.unsupported(), 48);
     let baseline = serde_json::from_str(include_str!("rdf11-inherited-baseline.json")).unwrap();
     assert_eq!(
@@ -21,7 +21,7 @@ async fn inherited_semantic_suite_is_packaged_for_execution() {
     );
     assert_eq!(
         report.rdf_positive_proofs(),
-        5,
+        6,
         "a simple proof also proves an RDF entailment"
     );
 }

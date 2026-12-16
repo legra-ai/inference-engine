@@ -119,6 +119,25 @@ impl Rdf12AxiomSeeder {
         .await
     }
 
+    /// Stage the two checked class declarations for one explicitly selected numeric datatype.
+    /// Value-space inclusion does not add a subclass relationship between datatypes.
+    ///
+    /// # Errors
+    /// Storage, cancellation, unsupported shared shape and cumulative output limits
+    /// abort the entire unpublished attempt, including all prior seeds.
+    pub async fn seed_numeric<S: ReasoningStore>(
+        &mut self,
+        store: &mut S,
+        id: rdf_reasoning::RdfNumericLiteralRuleId,
+    ) -> Result<(), ReasoningError<S::Error>> {
+        Self::check_cancelled(store)?;
+        for rule in id.class_definitions() {
+            self.seed_rule(store, &rule, AxiomFamily::Numeric(id))
+                .await?;
+        }
+        Self::check_cancelled(store)
+    }
+
     async fn seed_rule<S: ReasoningStore>(
         &mut self,
         store: &mut S,

@@ -127,18 +127,20 @@ impl NumericLiteralTyper {
             diagnostics: 0,
             first_diagnostic: None,
         };
-        let mut budget = LexicalBudget {
-            maximum_literal: self.maximum_literal,
-            maximum_total: self.limits.bytes,
-            bytes: 0,
-        };
-        let mut work = Work::new(self.maximum_work.get());
+        let mut inspection = NumericInspection::new(
+            self.selected,
+            NumericValueLimits {
+                maximum_literal: self.maximum_literal,
+                maximum_total: self.limits.bytes,
+            },
+            self.maximum_work.get(),
+        );
         loop {
             Self::cancel(store)?;
             let next = cursor.next().await.map_err(LiteralTypingError::Cursor)?;
             Self::cancel(store)?;
             let Some((occurrence, mut reader)) = next else {
-                report.value_steps = work.used;
+                report.value_steps = inspection.work.used;
                 return Ok(report);
             };
             if occurrence.role != self.role {
@@ -153,70 +155,11 @@ impl NumericLiteralTyper {
             report.typing.occurrences += 1;
             crate::cooperative::checkpoint(report.typing.occurrences).await;
             Self::cancel(store)?;
-            let declared = {
-                let metadata = reader.metadata();
-                self.selected
-                    .into_iter()
-                    .flatten()
-                    .find(|id| id.datatype_iri() == metadata.datatype().as_str())
-            };
-            let before = budget.bytes;
-            let selected = self.selected;
-            let inspected = values::inspect(
-                &mut reader,
-                move |d| {
-                    selected
-                        .into_iter()
-                        .flatten()
-                        .any(|id| id.datatype_iri() == d.iri())
-                },
-                &mut budget,
-                &mut work,
-            )
-            .await;
+            let inspected = inspection.inspect(&mut reader, &occurrence).await?;
             Self::cancel(store)?;
-            let mut valid = None;
-            let diagnostic = match inspected {
-                Ok(Some(_)) => {
-                    valid = declared;
-                    None
-                }
-                Ok(None) => {
-                    let inspected = Rdf12LiteralValidator::new(self.limits.bytes - budget.bytes)
-                        .inspect(&mut reader)
-                        .await
-                        .map_err(|error| LiteralTypingError::Literal {
-                            occurrence: occurrence.clone(),
-                            error,
-                        })?;
-                    Self::cancel(store)?;
-                    budget.bytes += inspected.report.bytes;
-                    if inspected.report.datatype.is_none() {
-                        report.typing.opaque += 1;
-                    }
-                    inspected
-                        .violation
-                        .map(|violation| NumericLiteralDiagnostic::DefaultLexical {
-                            occurrence: occurrence.clone(),
-                            lexical_bytes: inspected.report.bytes,
-                            violation,
-                        })
-                }
-                Err(ValueError::Lexical(error)) => {
-                    let rule = declared.ok_or_else(|| LiteralTypingError::NumericValue {
-                        occurrence: occurrence.clone(),
-                        error: ValueError::ReadContract,
-                    })?;
-                    Some(NumericLiteralDiagnostic::NumericLexical {
-                        rule,
-                        occurrence: occurrence.clone(),
-                        lexical_bytes: budget.bytes - before,
-                        error,
-                    })
-                }
-                Err(error) => return Err(LiteralTypingError::NumericValue { occurrence, error }),
-            };
-            report.typing.bytes = budget.bytes;
+            let (valid, diagnostic, lexical_bytes, opaque) = inspected;
+            report.typing.opaque += u64::from(opaque);
+            report.typing.bytes = inspection.budget.bytes;
             if let Some(diagnostic) = diagnostic {
                 report.diagnostics += 1;
                 if report.first_diagnostic.is_none() {
@@ -252,7 +195,7 @@ impl NumericLiteralTyper {
                 evidence: Evidence::NumericLiteral {
                     rule: id,
                     occurrence,
-                    lexical_bytes: budget.bytes - before,
+                    lexical_bytes,
                 },
             };
             if store
@@ -270,5 +213,123 @@ impl NumericLiteralTyper {
         } else {
             Ok(())
         }
+    }
+}
+
+// Shared complete lexical inspection for typing and source-model admission.
+pub(crate) struct NumericInspection {
+    selected: [Option<RdfNumericLiteralRuleId>; 2],
+    pub budget: LexicalBudget,
+    pub work: Work,
+}
+pub(crate) type InspectedNumeric<T> = (
+    Option<RdfNumericLiteralRuleId>,
+    Option<NumericLiteralDiagnostic<T>>,
+    u64,
+    bool,
+);
+impl NumericInspection {
+    pub fn new(
+        selected: [Option<RdfNumericLiteralRuleId>; 2],
+        limits: NumericValueLimits,
+        maximum_work: u64,
+    ) -> Self {
+        Self {
+            selected,
+            budget: LexicalBudget {
+                maximum_literal: limits.maximum_literal,
+                maximum_total: limits.maximum_total,
+                bytes: 0,
+            },
+            work: Work::new(maximum_work),
+        }
+    }
+    pub async fn inspect<T: Clone, R: LiteralReader>(
+        &mut self,
+        reader: &mut R,
+        occurrence: &LiteralOccurrence<T>,
+    ) -> Result<InspectedNumeric<T>, LiteralTypingError<T, R::Error>> {
+        let declared = {
+            let metadata = reader.metadata();
+            self.selected
+                .into_iter()
+                .flatten()
+                .find(|id| id.datatype_iri() == metadata.datatype().as_str())
+        };
+        let before = self.budget.bytes;
+        let selected = self.selected;
+        let inspected = values::inspect(
+            reader,
+            move |d| {
+                selected
+                    .into_iter()
+                    .flatten()
+                    .any(|id| id.datatype_iri() == d.iri())
+            },
+            &mut self.budget,
+            &mut self.work,
+        )
+        .await;
+        if reader.is_cancelled() {
+            return Err(LiteralTypingError::NumericValue {
+                occurrence: occurrence.clone(),
+                error: ValueError::Cancelled,
+            });
+        }
+        let mut valid = None;
+        let mut opaque = false;
+        let diagnostic = match inspected {
+            Ok(Some(_)) => {
+                valid = declared;
+                None
+            }
+            Ok(None) => {
+                let inspected =
+                    Rdf12LiteralValidator::new(self.budget.maximum_total - self.budget.bytes)
+                        .inspect(reader)
+                        .await
+                        .map_err(|error| LiteralTypingError::Literal {
+                            occurrence: occurrence.clone(),
+                            error,
+                        })?;
+                if reader.is_cancelled() {
+                    return Err(LiteralTypingError::NumericValue {
+                        occurrence: occurrence.clone(),
+                        error: ValueError::Cancelled,
+                    });
+                }
+                self.budget.bytes += inspected.report.bytes;
+                if inspected.report.datatype.is_none() {
+                    opaque = true;
+                }
+                inspected
+                    .violation
+                    .map(|violation| NumericLiteralDiagnostic::DefaultLexical {
+                        occurrence: occurrence.clone(),
+                        lexical_bytes: inspected.report.bytes,
+                        violation,
+                    })
+            }
+            Err(ValueError::Lexical(error)) => {
+                let rule = declared.ok_or_else(|| LiteralTypingError::NumericValue {
+                    occurrence: occurrence.clone(),
+                    error: ValueError::ReadContract,
+                })?;
+                Some(NumericLiteralDiagnostic::NumericLexical {
+                    rule,
+                    occurrence: occurrence.clone(),
+                    lexical_bytes: self.budget.bytes - before,
+                    error,
+                })
+            }
+            Err(error) => {
+                return Err(LiteralTypingError::NumericValue {
+                    occurrence: occurrence.clone(),
+                    error,
+                });
+            }
+        };
+
+        Ok((valid, diagnostic, self.budget.bytes - before, opaque))
     }
 }

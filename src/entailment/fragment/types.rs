@@ -1,8 +1,8 @@
 use crate::{
     entailment::{EntailmentError, EntailmentLimits},
     reasoning::{
-        LiteralError, LiteralOccurrence, LiteralRole, OccurrenceError, OccurrenceLimits,
-        ReasoningError, TermOccurrence,
+        LiteralError, LiteralOccurrence, LiteralRole, LiteralTypingError, OccurrenceError,
+        OccurrenceLimits, ReasoningError, TermOccurrence,
     },
 };
 use rdf_reasoning::Rdf12Datatype;
@@ -177,6 +177,8 @@ pub enum Rdfs12FragmentError<T, E> {
     Cancelled,
     /// Work counters cannot represent a completed traversal.
     CounterOverflow,
+    /// Complete selected numeric/default literal inspection failed; no semantic verdict.
+    NumericLiteral(LiteralTypingError<T, E>),
 }
 impl<T, E: fmt::Display> fmt::Display for Rdfs12FragmentError<T, E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -200,6 +202,7 @@ impl<T, E: fmt::Display> fmt::Display for Rdfs12FragmentError<T, E> {
             }
             Self::Cancelled => f.write_str("RDFS fragment decision cancelled"),
             Self::CounterOverflow => f.write_str("RDFS fragment work counter overflow"),
+            Self::NumericLiteral(error) => error.fmt(f),
         }
     }
 }
@@ -211,6 +214,7 @@ impl<T: fmt::Debug, E: Error + 'static> Error for Rdfs12FragmentError<T, E> {
             Self::Search(error) => Some(error),
             Self::Core(error) => Some(error),
             Self::Literal { error, .. } => Some(error),
+            Self::NumericLiteral(error) => error.source(),
             _ => None,
         }
     }

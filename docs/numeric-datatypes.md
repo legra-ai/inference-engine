@@ -66,3 +66,35 @@ contradiction clauses on a source-only closure. Integer and decimal classes are
 disjoint from each mandatory string class. Integer and decimal overlap, so their
 joint membership is not a contradiction. A diagnostic retains the exact member
 and both original premises. Zero diagnostics do not establish consistency.
+
+## Source consistency
+
+`Rdfs12SchemaEntailment::check_numeric_consistency` checks an immutable source
+against a separate model theorem. Supply selected `RdfNumericLiteralRuleId` keys
+and `NumericValueLimits`. It accepts the existing ordinary-schema grammar plus
+selected numeric datatype/Literal declarations, numeric self-subclass edges and
+an asserted integer-subclass-decimal edge when both meanings are selected.
+It reads root and nested object literals through EOF without constructing a
+closure. `Consistent` means this admitted source has a model; `Inconsistent`
+retains a fully inspected lexical witness. Other source forms return `Unsupported`.
+The fragment's step budget bounds native inspection, separately from byte bounds.
+
+For source graphs outside that model grammar, `Rdfs12NumericSource` composes
+selected typing, shared numeric class axioms, the existing source preparation and
+numeric/default contradiction checks. For example, a string object on a property
+whose range is selected integer yields a disjoint-membership witness. Its
+`Prepared` outcome means the supported checks completed; it does not establish
+consistency. Both operations retain original RDF identities and require immutable
+term metadata and payloads for the whole attempt.
+
+The controller starts with exactly the selected assertions in fresh unpublished
+scratch. Its configuration bounds each stated phase; storage adapters also enforce
+attempt-wide storage and I/O bounds. It retains at most one diagnostic while
+checkers exhaust their selected phases. Discard all staged results after any error
+or `Conflicting` outcome. Add target context only after source checking.
+
+Integer/decimal value-space overlap never creates an RDF subclass assertion.
+Numeric ranges such as a known nonintegral decimal constrained to integer need
+additional value-membership checks and remain outside the current consistency
+model. Complete numeric non-entailment, other XSD maps and automatic numeric CLI
+profiles remain future work.

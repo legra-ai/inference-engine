@@ -12,8 +12,8 @@
       "unrecognized": [],
       "expected": false,
       "result": {
-        "status": "unsupported",
-        "reason": "datatype-map"
+        "status": "pass",
+        "observed": false
       }
     },
     {
@@ -42,8 +42,8 @@
       "unrecognized": [],
       "expected": true,
       "result": {
-        "status": "unsupported",
-        "reason": "datatype-map"
+        "status": "pass",
+        "observed": true
       }
     },
     {
@@ -104,8 +104,8 @@
       "unrecognized": [],
       "expected": true,
       "result": {
-        "status": "unsupported",
-        "reason": "datatype-map"
+        "status": "pass",
+        "observed": true
       }
     },
     {
@@ -147,8 +147,8 @@
       "unrecognized": [],
       "expected": true,
       "result": {
-        "status": "unsupported",
-        "reason": "datatype-map"
+        "status": "pass",
+        "observed": true
       }
     },
     {
@@ -192,7 +192,7 @@
       "expected": false,
       "result": {
         "status": "unsupported",
-        "reason": "datatype-map"
+        "reason": "complete-decision"
       }
     },
     {
@@ -555,8 +555,8 @@
       "unrecognized": [],
       "expected": true,
       "result": {
-        "status": "unsupported",
-        "reason": "complete-decision"
+        "status": "pass",
+        "observed": true
       }
     },
     {

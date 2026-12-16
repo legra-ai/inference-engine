@@ -128,3 +128,34 @@ pub enum Rdfs12SchemaOutcome<T> {
         occurrence: TermOccurrence<T>,
     },
 }
+
+/// Source-only consistency for the explicit mandatory-plus-selected numeric map.
+/// Keep the map, immutable snapshot, term domain and implementation identity with
+/// this observation; deserializing it does not independently validate a model.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum Rdfs12NumericConsistencyOutcome<T> {
+    /// The completely admitted source has the specified numeric standard completion.
+    Consistent {
+        /// Complete source traversal and literal-read counters.
+        report: Rdfs12SchemaConsistencyReport,
+        /// Native inspection work charged to the fragment search budget.
+        value_steps: u64,
+    },
+    /// This source is outside the proven grammar; no consistency verdict follows.
+    Unsupported {
+        /// First unsupported source condition.
+        restriction: Rdfs12FragmentRestriction,
+        /// Original selected appearance.
+        occurrence: TermOccurrence<T>,
+    },
+    /// One completely read selected/default literal has no prescribed value.
+    Inconsistent {
+        /// Complete source traversal and literal-read counters.
+        report: Rdfs12SchemaConsistencyReport,
+        /// Native inspection work charged to the fragment search budget.
+        value_steps: u64,
+        /// First lexical witness, retained only after successful source EOF.
+        diagnostic: crate::reasoning::NumericLiteralDiagnostic<T>,
+    },
+}

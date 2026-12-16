@@ -9,7 +9,7 @@ grapharch:
 
 The pinned W3C RDF 1.1 main semantic manifest supplies 48 active cases. Running the
 selected procedures under the RDF 1.2 mandatory map and explicit integer/decimal
-value requests currently gives **26 passes and 22 unsupported cases**, with no wrong verdicts or
+value requests currently gives **31 passes and 17 unsupported cases**, with no wrong verdicts or
 execution errors. Unsupported cases are not passes.
 
 This is measured compatibility evidence for the selected RDF 1.2 procedures,
@@ -37,8 +37,10 @@ strings. A request for a subset of those mandatory types is compatible.
 Explicitly unrecognized types must lie outside that mandatory map. Extra
 recognition outside the implemented integer/decimal value operations or disabling a
 mandatory datatype is unsupported. Integer/decimal graph requests can use the
-shared matcher with exact values from `xsd-datatypes`; this positive search does
-not establish numeric source consistency or non-entailment.
+shared matcher with exact values from `xsd-datatypes` and validated shared literal-typing clauses.
+Selected numeric consistency has a separate checked model admission; supported
+source contradictions are detected after source-only closure. A failed proof
+search never establishes non-entailment.
 
 Simple requests use the existing matcher. RDF requests can receive a positive
 simple proof or a checked RDFS countermodel for the same datatype map. Every
@@ -57,10 +59,10 @@ supported diagnostics do not prove consistency. Runtime failures remain errors.
 
 | Group | Cases | Meaning |
 | --- | ---: | --- |
-| Passing decisions | 26 | Existing APIs return the expected proof, checked negative decision or model-existence result. |
-| Extra datatype maps | 17 | The requested recognition extends the mandatory default map. |
+| Passing decisions | 31 | Existing APIs return the expected proof, checked negative decision or model-existence result. |
+| Extra datatype maps | 12 | The requested recognition extends the mandatory default map. |
 | RDF-only decisions | 4 | No selected procedure can decide these remaining RDF requests. |
-| Selected numeric membership | 1 | Value comparison alone does not supply a literal-typing clause. |
+| Selected numeric negative decision | 1 | No complete countermodel procedure covers the remaining numeric subproperty question. |
 
 The literal-bearing consistency case is covered by complete source admission and
 streamed literal validation. Its integer datatype is unrecognized under the default
@@ -75,21 +77,21 @@ approval or endorsement of this engine.
 
 | Case | Regime | Approval | Query | Result |
 | --- | --- | --- | --- | --- |
-| `datatypes-intensional-xsd-integer-decimal-compatible` | RDFS | Approved | Inconsistency | Unsupported: datatype map |
+| `datatypes-intensional-xsd-integer-decimal-compatible` | RDFS | Approved | Inconsistency | Pass: consistent |
 | `datatypes-non-well-formed-literal-1` | RDFS | Approved | Inconsistency | Pass: consistent |
-| `datatypes-non-well-formed-literal-2` | RDFS | Approved | Inconsistency | Unsupported: datatype map |
+| `datatypes-non-well-formed-literal-2` | RDFS | Approved | Inconsistency | Pass: inconsistent |
 | `datatypes-semantic-equivalence-within-type-1` | RDF | Approved | Graph | Pass: entailed |
 | `datatypes-semantic-equivalence-within-type-2` | RDF | Approved | Graph | Pass: entailed |
 | `datatypes-semantic-equivalence-between-datatypes` | RDF | Approved | Graph | Pass: entailed |
-| `datatypes-range-clash` | RDFS | Approved | Inconsistency | Unsupported: datatype map |
+| `datatypes-range-clash` | RDFS | Approved | Inconsistency | Pass: inconsistent |
 | `datatypes-test008` | simple | Approved | Graph | Pass: entailed |
 | `datatypes-test009` | simple | Approved | Graph | Pass: not entailed |
-| `datatypes-test010` | RDFS | Approved | Inconsistency | Unsupported: datatype map |
+| `datatypes-test010` | RDFS | Approved | Inconsistency | Pass: inconsistent |
 | `datatypes-plain-literal-and-xsd-string` | RDFS | Approved | Graph | Pass: entailed |
 | `horst-01-subClassOf-intensional` | RDFS | Approved | Graph | Pass: not entailed |
-| `horst-01-subPropertyOf-intensional` | RDFS | Approved | Graph | Unsupported: datatype map |
-| `rdf-charmod-uris-test003` | RDF | Approved | Graph | Unsupported: RDF decision |
-| `rdf-charmod-uris-test004` | RDF | Approved | Graph | Unsupported: RDF decision |
+| `horst-01-subPropertyOf-intensional` | RDFS | Approved | Graph | Unsupported: complete decision |
+| `rdf-charmod-uris-test003` | RDF | Approved | Graph | Unsupported: regime |
+| `rdf-charmod-uris-test004` | RDF | Approved | Graph | Unsupported: regime |
 | `rdfms-seq-representation-test002` | RDFS | Approved | Graph | Pass: entailed |
 | `rdfms-seq-representation-test003` | RDFS | Approved | Graph | Pass: entailed |
 | `rdfms-seq-representation-test004` | RDFS | Approved | Graph | Pass: entailed |
@@ -106,15 +108,15 @@ approval or endorsement of this engine.
 | `rdfs-subClassOf-a-Property-test001` | RDFS | Approved | Inconsistency | Pass: consistent |
 | `rdfs-subPropertyOf-semantics-test001` | RDFS | Approved | Graph | Pass: entailed |
 | `statement-entailment-test001` | RDF | Approved | Graph | Pass: not entailed |
-| `statement-entailment-test002` | RDF | Approved | Graph | Unsupported: RDF decision |
+| `statement-entailment-test002` | RDF | Approved | Graph | Unsupported: regime |
 | `statement-entailment-test003` | RDFS | Approved | Graph | Pass: not entailed |
-| `statement-entailment-test004` | RDF | Approved | Graph | Unsupported: RDF decision |
+| `statement-entailment-test004` | RDF | Approved | Graph | Unsupported: regime |
 | `tex-01-language-tag-case-1` | RDF | Approved | Graph | Pass: entailed |
 | `tex-01-language-tag-case-2` | RDF | Approved | Graph | Pass: entailed |
 | `xmlsch-02-whitespace-facet-1` | RDFS | Approved | Graph | Unsupported: datatype map |
 | `xmlsch-02-whitespace-facet-2` | RDFS | Approved | Inconsistency | Unsupported: datatype map |
 | `xmlsch-02-whitespace-facet-4` | RDFS | Approved | Inconsistency | Unsupported: datatype map |
-| `literal-type` | RDF | NotClassified | Graph | Unsupported: complete decision |
+| `literal-type` | RDF | NotClassified | Graph | Pass: entailed |
 | `float-zero` | RDF | NotClassified | Graph | Unsupported: datatype map |
 | `float-round-different` | RDF | NotClassified | Graph | Unsupported: datatype map |
 | `float-round-same` | RDF | NotClassified | Graph | Unsupported: datatype map |

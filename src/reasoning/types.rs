@@ -122,6 +122,8 @@ pub enum AxiomFamily {
     Rdf12Container,
     /// Nonempty-class requirement, realized by a fresh scoped blank witness.
     Rdf12Existential(Rdf12ExistentialAxiomId),
+    /// Explicitly selected shared numeric class declarations.
+    Numeric(RdfNumericLiteralRuleId),
 }
 
 /// Exact derivation authority, distinguishing premises from ground axioms.

@@ -213,3 +213,92 @@ async fn source_eof_failure_and_cancellation_dominate_a_pending_inconsistency() 
         assert_eq!(graph.scans.load(Ordering::Relaxed), 1);
     }
 }
+
+fn numeric_checker() -> Rdfs12SchemaEntailment {
+    let config = source_support::config();
+    let u = |n| NonZeroU32::new(n).unwrap();
+    Rdfs12SchemaEntailment::new(
+        Rdfs12FragmentLimits::new(
+            config.traversal,
+            EntailmentLimits::new(u(8), u(8), u(16), NonZeroU64::new(100000).unwrap()),
+            config.iri_bytes,
+        ),
+        config.structural,
+    )
+}
+fn numeric_fixture() -> (Fixture, u64) {
+    let mut f = Fixture::new();
+    let a = f.iri("urn:numeric-fault:a");
+    let p = f.iri("urn:numeric-fault:p");
+    let metadata = rdf_structural_model::Literal::typed(
+        "",
+        iri_rfc3987::Iri::parse("http://www.w3.org/2001/XMLSchema#integer")
+            .unwrap()
+            .into(),
+    )
+    .unwrap();
+    let bad = f.literal_metadata("flargh", metadata.metadata().clone());
+    let late = f.literal_metadata("01", metadata.metadata().clone());
+    f.store.inner.asserted.extend([[a, p, bad], [a, p, late]]);
+    (f, late)
+}
+#[tokio::test]
+async fn selected_numeric_model_keeps_late_metadata_payload_and_cancellation_errors_fatal() {
+    use inference_engine::entailment::NumericValueLimits;
+    use rdf_reasoning::RdfNumericLiteralRuleId as N;
+    for fault in [
+        Fault::Open,
+        Fault::Missing,
+        Fault::Eof,
+        Fault::Utf8,
+        Fault::ReadContract,
+        Fault::CancelAtEof,
+    ] {
+        let (mut f, key) = numeric_fixture();
+        let source = f.store.snapshot().await.unwrap();
+        let access = FaultAccess {
+            inner: &f.access,
+            key,
+            fault,
+            cancel: Arc::new(AtomicBool::new(false)),
+        };
+        assert!(
+            numeric_checker()
+                .check_numeric_consistency(
+                    &source,
+                    &access,
+                    &[N::Integer],
+                    NumericValueLimits::new(32768, 1000000).unwrap()
+                )
+                .await
+                .is_err()
+        );
+        assert!(f.store.inner.inferred.is_empty());
+    }
+}
+#[tokio::test]
+async fn selected_numeric_model_requires_source_eof_after_a_pending_lexical_witness() {
+    use inference_engine::entailment::NumericValueLimits;
+    use rdf_reasoning::RdfNumericLiteralRuleId as N;
+    for failure in [false, true] {
+        let (mut f, _) = numeric_fixture();
+        let graph = schema_fault_support::Graph::new(
+            f.store.snapshot().await.unwrap(),
+            1,
+            failure,
+            (!failure).then(|| f.store.inner.cancel_signal.as_ref().unwrap().clone()),
+        );
+        assert!(
+            numeric_checker()
+                .check_numeric_consistency(
+                    &graph,
+                    &f.access,
+                    &[N::Integer],
+                    NumericValueLimits::new(32768, 1000000).unwrap()
+                )
+                .await
+                .is_err()
+        );
+        assert_eq!(graph.scans.load(Ordering::Relaxed), 1);
+    }
+}
