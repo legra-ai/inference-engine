@@ -1,17 +1,40 @@
 use super::{
-    NumericProofSearch,
+    NumericDatatypeSelection,
     values::{self, LexicalBudget, ValueError, Work},
 };
 use crate::{
-    entailment::matcher::{EqualityResult, MatchingEquality},
+    entailment::{
+        EntailmentLimits,
+        matcher::{EqualityResult, MatchingEquality},
+    },
     reasoning::LiteralTermAccess,
 };
-use xsd_datatypes::{XsdNumericDatatype as D, XsdNumericValue};
+use xsd_datatypes::XsdNumericValue;
 
-pub(super) struct Comparison<'a, A> {
-    pub access: &'a A,
-    pub budget: LexicalBudget,
-    pub engine: &'a NumericProofSearch,
+// Exact selected-value equality for the shared matcher; XSD identity, not IEEE `==`.
+pub(in crate::entailment) struct Comparison<'a, A> {
+    access: &'a A,
+    budget: LexicalBudget,
+    selected: NumericDatatypeSelection,
+    matching: EntailmentLimits,
+}
+impl<'a, A> Comparison<'a, A> {
+    pub(in crate::entailment) fn new(
+        access: &'a A,
+        selected: NumericDatatypeSelection,
+        budget: LexicalBudget,
+        matching: EntailmentLimits,
+    ) -> Self {
+        Self {
+            access,
+            budget,
+            selected,
+            matching,
+        }
+    }
+    pub(in crate::entailment) fn lexical_bytes(&self) -> u64 {
+        self.budget.bytes
+    }
 }
 impl<A: LiteralTermAccess> MatchingEquality<A::Term, ValueError<A::Error>> for Comparison<'_, A> {
     fn identity_probes(&self) -> bool {
@@ -61,7 +84,7 @@ impl<A: LiteralTermAccess> Comparison<'_, A> {
             self.cancelled()?;
             match (l, r) {
                 (Some(l), Some(r)) => {
-                    if pending.len().saturating_add(3) > self.engine.matching.terms.get() as usize {
+                    if pending.len().saturating_add(3) > self.matching.terms.get() as usize {
                         return Err(ValueError::Terms);
                     }
                     pending.extend(l.into_iter().zip(r).rev());
@@ -98,14 +121,10 @@ impl<A: LiteralTermAccess> Comparison<'_, A> {
         let Some(mut reader) = reader else {
             return Ok(None);
         };
-        let selected = self.engine.selected;
+        let selected = self.selected;
         let value = values::inspect(
             &mut reader,
-            move |d| match d {
-                D::Integer => selected[0],
-                D::Decimal => selected[1],
-                _ => false,
-            },
+            move |d| selected.contains(d),
             &mut self.budget,
             work,
         )

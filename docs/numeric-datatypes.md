@@ -8,8 +8,9 @@ grapharch:
 # Selected numeric value proofs
 
 `NumericProofSearch` can prove a graph target using explicitly recognized
-`xsd:integer` and `xsd:decimal` values. For example, it can match the object
-`"+001"^^xsd:integer` to `"1.00"^^xsd:decimal` when both datatypes are selected.
+`xsd:integer`, `xsd:decimal`, `xsd:float` and `xsd:double` values. For example,
+it can match the object `"+001"^^xsd:integer` to `"1.00"^^xsd:decimal` when both
+datatypes are selected, or `"1E400"^^xsd:float` to `"INF"^^xsd:float`.
 It reuses `xsd-datatypes` for strict parsing and exact values, and the graph
 matcher for one consistent target blank-node assignment.
 
@@ -18,11 +19,43 @@ that is not selected has no numeric value operation, even when its lexical form
 looks numeric. Unsupported requested operations fail when constructing the search.
 The mandatory RDF 1.2 datatype map is independent of this selection.
 
+## Floating values
+
+`xsd:float` and `xsd:double` use the XML Schema 1.1 value spaces as implemented by
+`xsd-datatypes`. A lexical form is rounded directly to binary32 or binary64 with
+round-half-to-even, so `"16777206.5"` and `"16777205.5"` denote the same float
+while `"16777207.5"` does not. Out-of-range forms such as `"1E400"` denote the
+signed infinity. Values compare by datatype value identity, not IEEE `==`:
+
+- positive and negative zero are distinct values;
+- each floating space has exactly one NaN, equal to itself as a value identity;
+- float, double and decimal value spaces are disjoint, so `"1"^^xsd:float`,
+  `"1"^^xsd:double` and `"1"^^xsd:decimal` denote three different values.
+
+## Negative decisions
+
+`Rdfs12FragmentEntailment::check_numeric` extends the restricted literal-free
+fragment with selected numeric literals in root object positions. Every admitted
+selected literal is read through EOF and strictly interpreted; in the countermodel
+it denotes exactly its prescribed value. Ordinary-projection matching then uses
+the same exact value comparison. `NotEntailed` with `OrdinaryProjection` is a
+checked RDFS countermodel, and therefore also an RDF countermodel for the same
+datatype map. It decides, for example, that `"0"^^xsd:float` does not entail
+`"-0"^^xsd:float`.
+
+Opaque, mandatory-map and unselected literals, and literals inside triple terms,
+remain `Unsupported` with the `Literal` restriction. A selected literal whose
+lexical form has no value yields `IllTypedLiteral`; in the source this means no
+interpretation satisfies the graph, so it is never used as a countermodel.
+Admission and matching share one cumulative lexical-byte budget.
+
 ## Rust API
 
 Construct `NumericProofSearch` with a finite selection of
 `xsd_datatypes::XsdNumericDatatype`, `EntailmentLimits` and
-`NumericValueLimits`. Its asynchronous `check` takes immutable `TripleSource`
+`NumericValueLimits`. `NumericDatatypeSelection::try_new` validates the same
+selection for `check_numeric`; any datatype other than integer, decimal, float
+and double is refused before execution. Its asynchronous `check` takes immutable `TripleSource`
 views and the same `LiteralTermAccess` dictionary for both graphs.
 
 `NumericProofOutcome::Proved` records a positive proof search result.
@@ -97,4 +130,7 @@ Integer/decimal value-space overlap never creates an RDF subclass assertion.
 Numeric ranges such as a known nonintegral decimal constrained to integer need
 additional value-membership checks and remain outside the current consistency
 model. Complete numeric non-entailment, other XSD maps and automatic numeric CLI
-profiles remain future work.
+profiles remain future work. The shared `rdf-reasoning` catalog defines literal
+typing, class and conflict clauses only for integer and decimal, so selected
+float/double typing, RDFS source consistency and datatype conflicts remain
+unsupported; RDFS requests that select them are reported as unsupported.

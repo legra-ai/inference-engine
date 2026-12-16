@@ -67,6 +67,15 @@ pub(crate) struct LexicalBudget {
     pub maximum_total: u64,
     pub bytes: u64,
 }
+impl LexicalBudget {
+    pub const fn new(limits: super::NumericValueLimits) -> Self {
+        Self {
+            maximum_literal: limits.maximum_literal,
+            maximum_total: limits.maximum_total,
+            bytes: 0,
+        }
+    }
+}
 pub(crate) struct Work {
     maximum: u64,
     pub used: u64,
@@ -117,7 +126,8 @@ pub(crate) async fn inspect<R: LiteralReader>(
         let metadata = reader.metadata();
         metadata.validate_standard().map_err(ValueError::Metadata)?;
         match D::try_from_iri(metadata.datatype().as_str()) {
-            Ok(d) if matches!(d, D::Integer | D::Decimal) && selected(d) => d,
+            // The caller's explicit selection is the only recognition gate.
+            Ok(d) if selected(d) => d,
             _ => return Ok(None),
         }
     };

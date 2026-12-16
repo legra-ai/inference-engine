@@ -226,3 +226,29 @@ fn interpreter_capacity_failures_are_not_ill_typed_evidence() {
         ));
     }
 }
+
+#[tokio::test]
+async fn selected_floating_values_keep_signed_zero_and_width_identities() {
+    async fn value(datatype: D, lexical: &str) -> Option<XsdNumericValue> {
+        inspect(
+            &mut reader(datatype, lexical),
+            |d| matches!(d, D::Float | D::Double),
+            &mut LexicalBudget {
+                maximum_literal: 100,
+                maximum_total: 100,
+                bytes: 0,
+            },
+            &mut Work::new(100),
+        )
+        .await
+        .unwrap()
+    }
+    assert_eq!(
+        value(D::Float, "-0").await,
+        Some(XsdNumericValue::from_float(-0.0))
+    );
+    assert_ne!(value(D::Float, "0").await, value(D::Float, "-0").await);
+    assert_ne!(value(D::Float, "1").await, value(D::Double, "1").await);
+    assert_eq!(value(D::Double, "NaN").await, value(D::Double, "NaN").await);
+    assert_eq!(value(D::Integer, "1").await, None);
+}

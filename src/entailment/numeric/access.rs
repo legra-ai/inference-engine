@@ -4,7 +4,7 @@ use crate::{
     reasoning::{TripleCursor, TripleSource},
 };
 
-pub(super) struct Access<'a, A>(pub &'a A);
+pub(in crate::entailment) struct Access<'a, A>(pub &'a A);
 impl<A: EntailmentTerms> EntailmentTerms for Access<'_, A> {
     type Term = A::Term;
     type Error = ValueError<A::Error>;
@@ -18,8 +18,8 @@ impl<A: EntailmentTerms> EntailmentTerms for Access<'_, A> {
         self.0.is_cancelled()
     }
 }
-pub(super) struct Graph<'a, S>(pub &'a S);
-pub(super) struct Cursor<C>(C);
+pub(in crate::entailment) struct Graph<'a, S>(pub &'a S);
+pub(in crate::entailment) struct Cursor<C>(C);
 impl<C: TripleCursor> TripleCursor for Cursor<C> {
     type Term = C::Term;
     type Error = ValueError<C::Error>;

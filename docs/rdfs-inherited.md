@@ -8,9 +8,9 @@ grapharch:
 # Inherited semantic test matrix
 
 The pinned W3C RDF 1.1 main semantic manifest supplies 48 active cases. Running the
-selected procedures under the RDF 1.2 mandatory map and explicit integer/decimal
-value requests currently gives **31 passes and 17 unsupported cases**, with no wrong verdicts or
-execution errors. Unsupported cases are not passes.
+selected procedures under the RDF 1.2 mandatory map and explicit integer, decimal,
+float and double value requests currently gives **39 passes and 9 unsupported cases**, with no
+wrong verdicts or execution errors. Unsupported cases are not passes.
 
 This is measured compatibility evidence for the selected RDF 1.2 procedures,
 rather than a claim of full RDF 1.1 or RDF 1.2 conformance. The separate proposed
@@ -35,9 +35,12 @@ answers only grade its returned observation.
 The default map recognizes strings, language strings and directional language
 strings. A request for a subset of those mandatory types is compatible.
 Explicitly unrecognized types must lie outside that mandatory map. Extra
-recognition outside the implemented integer/decimal value operations or disabling a
-mandatory datatype is unsupported. Integer/decimal graph requests can use the
-shared matcher with exact values from `xsd-datatypes` and validated shared literal-typing clauses.
+recognition outside the implemented integer, decimal, float and double value
+operations or disabling a mandatory datatype is unsupported. Numeric graph requests
+can use the shared matcher with exact values from `xsd-datatypes`; integer/decimal
+requests also use validated shared literal-typing clauses. RDF requests can be
+refuted by the selected-value fragment countermodel. Floating RDFS requests are
+unsupported because the shared clause catalog has no float/double definitions.
 Selected numeric consistency has a separate checked model admission; supported
 source contradictions are detected after source-only closure. A failed proof
 search never establishes non-entailment.
@@ -59,8 +62,8 @@ supported diagnostics do not prove consistency. Runtime failures remain errors.
 
 | Group | Cases | Meaning |
 | --- | ---: | --- |
-| Passing decisions | 31 | Existing APIs return the expected proof, checked negative decision or model-existence result. |
-| Extra datatype maps | 12 | The requested recognition extends the mandatory default map. |
+| Passing decisions | 39 | Existing APIs return the expected proof, checked negative decision or model-existence result. |
+| Extra datatype maps | 4 | The requested recognition (`rdf:XMLLiteral`, `xsd:int`) has no implemented value operation. |
 | RDF-only decisions | 4 | No selected procedure can decide these remaining RDF requests. |
 | Selected numeric negative decision | 1 | No complete countermodel procedure covers the remaining numeric subproperty question. |
 
@@ -117,18 +120,18 @@ approval or endorsement of this engine.
 | `xmlsch-02-whitespace-facet-2` | RDFS | Approved | Inconsistency | Unsupported: datatype map |
 | `xmlsch-02-whitespace-facet-4` | RDFS | Approved | Inconsistency | Unsupported: datatype map |
 | `literal-type` | RDF | NotClassified | Graph | Pass: entailed |
-| `float-zero` | RDF | NotClassified | Graph | Unsupported: datatype map |
-| `float-round-different` | RDF | NotClassified | Graph | Unsupported: datatype map |
-| `float-round-same` | RDF | NotClassified | Graph | Unsupported: datatype map |
-| `float-infinity` | RDF | NotClassified | Graph | Unsupported: datatype map |
-| `double-zero` | RDF | NotClassified | Graph | Unsupported: datatype map |
-| `double-round-different` | RDF | NotClassified | Graph | Unsupported: datatype map |
-| `double-round-same` | RDF | NotClassified | Graph | Unsupported: datatype map |
-| `double-infinity` | RDF | NotClassified | Graph | Unsupported: datatype map |
+| `float-zero` | RDF | NotClassified | Graph | Pass: not entailed |
+| `float-round-different` | RDF | NotClassified | Graph | Pass: not entailed |
+| `float-round-same` | RDF | NotClassified | Graph | Pass: entailed |
+| `float-infinity` | RDF | NotClassified | Graph | Pass: entailed |
+| `double-zero` | RDF | NotClassified | Graph | Pass: not entailed |
+| `double-round-different` | RDF | NotClassified | Graph | Pass: not entailed |
+| `double-round-same` | RDF | NotClassified | Graph | Pass: entailed |
+| `double-infinity` | RDF | NotClassified | Graph | Pass: entailed |
 
 The manifest contains 39 Approved and nine NotClassified active entries. Every
-NotClassified entry in this snapshot requests an additional datatype map and is
-reported unsupported. The serialized baseline retains each original approval
+NotClassified entry in this snapshot requests an additional datatype map; all
+nine now receive the expected decision. The serialized baseline retains each original approval
 IRI, requested map, expected answer and observed status.
 
 ## Reproducing the matrix

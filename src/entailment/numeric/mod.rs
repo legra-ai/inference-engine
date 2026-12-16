@@ -1,16 +1,20 @@
 //! Positive datatype proofs through the shared matcher and exact native values.
-mod access;
-mod compare;
+pub(super) mod access;
+pub(super) mod compare;
+mod selection;
 pub(crate) mod values;
 
 use super::{EntailmentError, EntailmentLimits, SimpleEntailment};
 use crate::reasoning::{LiteralTermAccess, TripleSource};
+pub use selection::NumericDatatypeSelection;
 use serde::{Deserialize, Serialize};
 use std::{error::Error, fmt};
 pub use values::ValueError as NumericValueError;
 use xsd_datatypes::{XSD_NUMERIC_INTERPRETATION_MAX_BYTES, XsdNumericDatatype};
 
 /// Configuration outside the currently implemented native value operations.
+///
+/// Integer, decimal, float and double have native value operations.
 #[derive(Debug, Eq, PartialEq)]
 pub enum NumericConfigurationError {
     /// This datatype has no value operation in this execution slice.
@@ -73,7 +77,8 @@ pub enum NumericProofOutcome {
     /// No proof was found by this procedure; this never asserts non-entailment.
     Unsupported(NumericProofReport),
 }
-/// Reuse the bounded graph matcher with explicitly selected integer/decimal values.
+/// Reuse the bounded graph matcher with explicitly selected integer, decimal,
+/// float and double values.
 ///
 /// Terms keep their exact RDF identities. Values are interpreted by `xsd-datatypes`
 /// on demand and compared exactly. The default datatype map is not expanded by
@@ -82,7 +87,7 @@ pub enum NumericProofOutcome {
 pub struct NumericProofSearch {
     matching: EntailmentLimits,
     values: NumericValueLimits,
-    selected: [bool; 2],
+    selected: NumericDatatypeSelection,
 }
 impl NumericProofSearch {
     /// Select the implemented native operations explicitly and retain finite budgets.
@@ -92,18 +97,10 @@ impl NumericProofSearch {
         matching: EntailmentLimits,
         values: NumericValueLimits,
     ) -> Result<Self, NumericConfigurationError> {
-        let mut operations = [false; 2];
-        for datatype in selected {
-            match datatype {
-                XsdNumericDatatype::Integer => operations[0] = true,
-                XsdNumericDatatype::Decimal => operations[1] = true,
-                other => return Err(NumericConfigurationError::UnsupportedDatatype(*other)),
-            }
-        }
         Ok(Self {
             matching,
             values,
-            selected: operations,
+            selected: NumericDatatypeSelection::try_new(selected)?,
         })
     }
     /// Search the immutable selected graph for one consistent target substitution.
@@ -132,15 +129,12 @@ impl NumericProofSearch {
         Q: TripleSource<Term = S::Term, Error = S::Error>,
         A: LiteralTermAccess<Term = S::Term, Error = S::Error>,
     {
-        let mut comparison = compare::Comparison {
+        let mut comparison = compare::Comparison::new(
             access,
-            budget: values::LexicalBudget {
-                maximum_literal: self.values.maximum_literal,
-                maximum_total: self.values.maximum_total,
-                bytes: 0,
-            },
-            engine: self,
-        };
+            self.selected,
+            values::LexicalBudget::new(self.values),
+            self.matching,
+        );
         let report = SimpleEntailment::new(self.matching)
             .check_equivalent(
                 &access::Graph(source),
@@ -152,7 +146,7 @@ impl NumericProofSearch {
         let observation = NumericProofReport {
             target_triples: report.target_triples,
             steps: report.steps,
-            lexical_bytes: comparison.budget.bytes,
+            lexical_bytes: comparison.lexical_bytes(),
         };
         Ok(if report.entailed {
             NumericProofOutcome::Proved(observation)
