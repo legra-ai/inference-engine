@@ -1,4 +1,5 @@
 //! Source-only composition of shared numeric metadata, axioms, core and diagnostics.
+use super::numeric_selection::NumericRuleSelection;
 use super::{
     DatatypeConflictReport, LiteralRole, LiteralTermAccess, LiteralTypingLimits,
     NumericDatatypeConflict, NumericDatatypeConflictChecker, NumericDatatypeConflictSink,
@@ -54,7 +55,7 @@ pub enum Rdfs12NumericSourceOutcome<T> {
 /// owns attempt-wide scratch/dictionary/I/O limits and atomic promotion or abort.
 /// This operation adds no CLI profile and does not certify full RDFS consistency.
 pub struct Rdfs12NumericSource {
-    selected: [Option<N>; 2],
+    selected: NumericRuleSelection,
     config: Rdfs12SourceConfig,
     values: NumericValueLimits,
     work: NonZeroU64,
@@ -68,10 +69,7 @@ impl Rdfs12NumericSource {
         maximum_work: NonZeroU64,
     ) -> Self {
         Self {
-            selected: [
-                selected.contains(&N::Integer).then_some(N::Integer),
-                selected.contains(&N::Decimal).then_some(N::Decimal),
-            ],
+            selected: NumericRuleSelection::new(selected),
             config,
             values,
             work: maximum_work,
@@ -93,8 +91,8 @@ impl Rdfs12NumericSource {
         S: Rdf12WitnessStore + Rdf12TripleTermStore,
         A: LiteralTermAccess<Term = S::Term, Error = S::Error> + Rdf12ContainerAccess,
     {
-        // bounded: exactly two optional datatype keys, never a graph/value catalogue.
-        let selected: Vec<_> = self.selected.into_iter().flatten().collect();
+        // bounded: at most four shared datatype keys, never a graph/value catalogue.
+        let selected: Vec<_> = self.selected.iter().collect();
         let source = store.snapshot().await.map_err(ReasoningError::Storage)?;
         let roots = source
             .scan([None, None, None])

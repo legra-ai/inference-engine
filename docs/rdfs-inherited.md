@@ -37,10 +37,10 @@ strings. A request for a subset of those mandatory types is compatible.
 Explicitly unrecognized types must lie outside that mandatory map. Extra
 recognition outside the implemented integer, decimal, float and double value
 operations or disabling a mandatory datatype is unsupported. Numeric graph requests
-can use the shared matcher with exact values from `xsd-datatypes`; integer/decimal
-requests also use validated shared literal-typing clauses. RDF requests can be
-refuted by the selected-value fragment countermodel. Floating RDFS requests are
-unsupported because the shared clause catalog has no float/double definitions.
+can use the shared matcher with exact values from `xsd-datatypes`; RDFS requests
+also use validated shared literal-typing clauses. RDF requests can be
+refuted by the selected-value fragment countermodel. RDFS requests selecting
+float or double use the shared floating typing, class and conflict clauses.
 Selected numeric consistency has a separate checked model admission; supported
 source contradictions are detected after source-only closure. A failed proof
 search never establishes non-entailment.

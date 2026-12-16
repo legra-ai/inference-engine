@@ -86,15 +86,17 @@ unselected literals, and literals inside triple terms, remain outside the fragme
 A refused selected lexical form leaves the fragment and is never a countermodel.
 
 The shared clause catalog defines literal typing, numeric classes and conflicts
-only for integer and decimal. Floating typing, source consistency and conflict
-checks therefore remain unsupported until those clauses exist there.
+for integer, decimal, float and double. Floating typing, source consistency and
+conflict checks use those clauses; the shared disjointness pairs report a member
+of two distinct value spaces among decimal, float and double.
 
 ## Numeric source consistency
 
 Affirmative source consistency requires an explicit extension of the
 ordinary-schema model from [ADR 0005](0005-default-map-source-consistency.md).
-Selected integer and decimal class extensions are their prescribed exact value
-spaces; the integer space is contained in the decimal space. The datatype class
+Selected integer, decimal, float and double class extensions are their prescribed
+value spaces; the integer space is contained in the decimal space, and the
+decimal, float and double spaces are pairwise disjoint. The datatype class
 contains the selected datatype denotations as well as the mandatory three.
 Literal values include these spaces and fresh atoms for opaque literals, chosen
 outside every fixed recognized space. Valid recognized lexical forms receive
@@ -107,7 +109,7 @@ completion.
 
 Source admission adds only selected datatype declarations, selected self-subclass
 edges, selected subclass-of-Literal edges, and an asserted integer-subclass-decimal
-edge when both meanings are selected. These asserted edges are actual generators
+edge when both meanings are selected. Cross-space subclass edges are not admitted. These asserted edges are actual generators
 of the subclass relation. Their extension inclusions justify their consistency;
 inclusion alone never asserts a subclass edge. Transitive paths through Literal
 and Resource preserve the required inclusions. The reverse decimal-subclass-integer

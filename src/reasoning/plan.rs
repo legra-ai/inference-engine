@@ -408,11 +408,8 @@ impl<T: Clone + Eq + Send + Sync> NumericConflictClause<T> {
         id: NumericDatatypeConflictId,
         store: &mut S,
     ) -> Result<Self, ReasoningError<S::Error>> {
-        let rule = id
-            .numeric
-            .conflict_definition(id.default, id.witness_relation());
         let ConflictPatterns { body, head } = ConflictPatterns::compile(
-            rule,
+            id.definition(),
             id.witness_relation(),
             DefinitionId::NumericConflict(id),
             store,

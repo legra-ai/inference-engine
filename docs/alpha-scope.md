@@ -65,9 +65,9 @@ The lower-level Rust APIs also support parts of RDF 1.2 reasoning:
   literals retain a source diagnostic; unrecognized datatypes stay opaque.
 
 Selected integer, decimal, float and double APIs compare exact values and refute
-ordinary-projection targets in a checked countermodel. Selected integer/decimal
-APIs also type validated numeric literals and detect supported numeric/string
-contradictions. Source consistency
+ordinary-projection targets in a checked countermodel. The same selected APIs
+also type validated numeric literals and detect supported numeric/string
+contradictions and float/double/decimal value-space disjointness. Source consistency
 is decided only inside a separately checked grammar. See [numeric datatypes](numeric-datatypes.md);
 the CLI profiles do not implicitly enable this map.
 
