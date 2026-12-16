@@ -24,7 +24,7 @@ documentation = "https://docs.rs/inference-engine"
 keywords = ["rdf", "rdfs", "owl", "datalog", "reasoning"]
 categories = ["science", "data-structures"]
 build = "build.rs"
-include = ["/Cargo.toml", "/Cargo.lock", "/build.rs", "/README.md", "/LICENSE-APACHE", "/LICENSE-MIT", "/src/**/*.rs", "/tests/**", "/docs/install.md", "/docs/cli.md", "/docs/alpha-scope.md", "/docs/conformance.md", "/docs/rdfs-inherited.md", "/docs/rdfs-subclass.md", "/docs/rdfs-source.md", "/docs/rdfs-context.md", "/docs/shacl12.md", "/docs/rdfs-targets.md", "/docs/rdfs-ground.md", "/docs/rdfs-schema.md", "/docs/adr/0001-datalog-kernel-storage-and-graph-scope.md", "/docs/adr/0002-rdf-graph-inspection.md", "/docs/adr/0003-rdf-isomorphism-search.md", "/docs/isomorphism.md", "/docs/adr/0004-rdf-set-admission.md", "/docs/adr/0005-default-map-source-consistency.md", "/docs/set-admission.md", "!**/__pycache__/**", "!**/*.pyc"]
+include = ["/Cargo.toml", "/Cargo.lock", "/build.rs", "/README.md", "/LICENSE-APACHE", "/LICENSE-MIT", "/src/**/*.rs", "/tests/**", "/docs/install.md", "/docs/cli.md", "/docs/alpha-scope.md", "/docs/conformance.md", "/docs/rdfs-inherited.md", "/docs/rdfs-subclass.md", "/docs/rdfs-source.md", "/docs/rdfs-context.md", "/docs/shacl12.md", "/docs/rdfs-targets.md", "/docs/rdfs-ground.md", "/docs/rdfs-schema.md", "/docs/adr/0001-datalog-kernel-storage-and-graph-scope.md", "/docs/adr/0002-rdf-graph-inspection.md", "/docs/adr/0003-rdf-isomorphism-search.md", "/docs/isomorphism.md", "/docs/adr/0004-rdf-set-admission.md", "/docs/adr/0005-default-map-source-consistency.md", "/docs/adr/0006-selected-numeric-values.md", "/docs/numeric-datatypes.md", "/docs/set-admission.md", "!**/__pycache__/**", "!**/*.pyc"]
 
 [dependencies]
 anyhow = { version = "1", optional = true }
@@ -39,10 +39,11 @@ tempfile = { version = "3", optional = true }
 tokio = { version = "1.54.1", features = ["rt"], optional = true }
 url = { version = "2.5", optional = true }
 datalog-structural-model = "3.2.43"
-rdf-reasoning = "2.23.7"
+rdf-reasoning = "2.23.8"
 rdf-structural-model = "0.7.31"
 serde = { version = "1", features = ["derive"] }
 shacl-structural-model = "6.5.23"
+xsd-datatypes = "0.1.0-alpha.5"
 
 [build-dependencies]
 rhusky = "2.0.21"

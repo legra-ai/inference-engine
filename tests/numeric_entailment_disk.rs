@@ -1,0 +1,169 @@
+//! Numeric value proofs use the selected persisted relation and payload readers.
+#![cfg(feature = "oxigraph-disk-tests")]
+#[path = "schema_disk_support/graph.rs"]
+#[allow(dead_code)]
+mod graph;
+#[path = "disk_literal_support/mod.rs"]
+mod payloads;
+#[allow(dead_code)]
+mod source_support;
+use inference_engine::entailment::{
+    EntailmentLimits, NumericProofOutcome, NumericProofSearch, NumericValueLimits,
+};
+use iri_rfc3987::Iri;
+use oxigraph::store::Store;
+use rdf_structural_model::Literal;
+use std::{
+    io,
+    num::{NonZeroU32, NonZeroU64},
+    path::Path,
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
+use tokio::{fs, task};
+use xsd_datatypes::XsdNumericDatatype as D;
+
+async fn open(path: &Path) -> Arc<Store> {
+    let path = path.to_owned();
+    Arc::new(
+        task::spawn_blocking(move || Store::open(path))
+            .await
+            .unwrap()
+            .unwrap(),
+    )
+}
+async fn row(db: &Arc<Store>, name: &str, row: [u64; 3], present: bool) {
+    let db = db.clone();
+    let quad = graph::quad(row, &graph::name(name));
+    task::spawn_blocking(move || {
+        if present {
+            db.insert(&quad)?
+        } else {
+            db.remove(&quad)?
+        };
+        db.flush()
+    })
+    .await
+    .unwrap()
+    .unwrap();
+}
+async fn close(db: Arc<Store>) {
+    task::spawn_blocking(move || {
+        assert_eq!(Arc::strong_count(&db), 1);
+        db.flush()?;
+        drop(db);
+        Ok::<_, io::Error>(())
+    })
+    .await
+    .unwrap()
+    .unwrap();
+}
+async fn literal(f: &mut source_support::Fixture, path: &Path, d: D, text: &str) -> u64 {
+    assert!(text.len() <= 64);
+    let l = Literal::typed(String::new(), Iri::parse_owned(d.iri().to_owned()).unwrap()).unwrap();
+    // This fixture dictionary supplies bounded classification only; payload reads use files.
+    let id = f.literal_metadata("", l.metadata().clone());
+    fs::write(
+        path.join(format!("{id}.json")),
+        serde_json::to_vec(l.metadata()).unwrap(),
+    )
+    .await
+    .unwrap();
+    fs::write(path.join(format!("{id}.literal")), text)
+        .await
+        .unwrap();
+    id
+}
+fn search() -> NumericProofSearch {
+    let u = |n| NonZeroU32::new(n).unwrap();
+    NumericProofSearch::new(
+        &[D::Integer, D::Decimal],
+        EntailmentLimits::new(u(16), u(16), u(32), NonZeroU64::new(10000).unwrap()),
+        NumericValueLimits::new(64, 4096).unwrap(),
+    )
+    .unwrap()
+}
+async fn proof(
+    db: &Arc<Store>,
+    source: &str,
+    target: &str,
+    access: &payloads::Access<'_>,
+) -> NumericProofOutcome {
+    search()
+        .check(
+            &graph::Graph::new(db, graph::name(source)),
+            &graph::Graph::new(db, graph::name(target)),
+            access,
+        )
+        .await
+        .unwrap()
+}
+#[tokio::test]
+async fn persisted_numeric_reads_preserve_scope_frozen_views_reopen_and_missing_payload_errors() {
+    let path = std::env::temp_dir().join(format!(
+        "numeric-proof-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&path).await.unwrap();
+    let mut f = source_support::Fixture::new();
+    let a = f.iri("urn:disk:a");
+    let p = f.iri("urn:disk:p");
+    let one = literal(&mut f, &path, D::Integer, "01").await;
+    let decimal = literal(&mut f, &path, D::Decimal, "1.0").await;
+    let two = literal(&mut f, &path, D::Integer, "2").await;
+    let access = payloads::Access {
+        terms: &f.access,
+        directory: &path,
+        cancel: f.store.inner.cancel_signal.as_ref().unwrap().clone(),
+    };
+    let db = open(&path.join("db")).await;
+    row(&db, "urn:selected", [a, p, two], true).await;
+    row(&db, "urn:foreign", [a, p, one], true).await;
+    row(&db, "urn:target", [a, p, decimal], true).await;
+    row(&db, "urn:frozen", [a, p, two], true).await; // A stable bounded persisted fixture epoch.
+    assert!(matches!(
+        proof(&db, "urn:selected", "urn:target", &access).await,
+        NumericProofOutcome::Unsupported(_)
+    ));
+    assert!(matches!(
+        proof(&db, "urn:foreign", "urn:target", &access).await,
+        NumericProofOutcome::Proved(_)
+    ));
+    row(&db, "urn:selected", [a, p, one], true).await;
+    assert!(matches!(
+        proof(&db, "urn:frozen", "urn:target", &access).await,
+        NumericProofOutcome::Unsupported(_)
+    ));
+    assert!(matches!(
+        proof(&db, "urn:selected", "urn:target", &access).await,
+        NumericProofOutcome::Proved(_)
+    ));
+    row(&db, "urn:selected", [a, p, one], false).await;
+    close(db).await;
+    let db = open(&path.join("db")).await;
+    assert!(matches!(
+        proof(&db, "urn:selected", "urn:target", &access).await,
+        NumericProofOutcome::Unsupported(_)
+    ));
+    row(&db, "urn:selected", [a, p, one], true).await;
+    assert!(matches!(
+        proof(&db, "urn:selected", "urn:target", &access).await,
+        NumericProofOutcome::Proved(_)
+    ));
+    fs::remove_file(path.join(format!("{one}.literal")))
+        .await
+        .unwrap();
+    let source = graph::Graph::new(&db, graph::name("urn:selected"));
+    let target = graph::Graph::new(&db, graph::name("urn:target"));
+    assert!(search().check(&source, &target, &access).await.is_err());
+    drop(source);
+    drop(target);
+    assert!(f.store.inner.asserted.is_empty());
+    assert!(f.store.inner.inferred.is_empty());
+    close(db).await;
+    fs::remove_dir_all(path).await.unwrap();
+}

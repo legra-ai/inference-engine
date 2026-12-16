@@ -28,7 +28,7 @@ fn mandatory_subsets_and_explicit_opaque_requests_fit_the_default_map() {
     assert!(request(vec![Rdf12Datatype::String.iri().to_owned()], vec![]).default_map());
 }
 #[test]
-fn extra_recognition_and_disabling_a_mandatory_datatype_are_unsupported() {
+fn the_default_map_excludes_numeric_recognition_and_cannot_disable_mandatory_types() {
     assert!(
         !request(
             vec!["http://www.w3.org/2001/XMLSchema#integer".to_owned()],
@@ -83,4 +83,31 @@ async fn an_rdfs_positive_proof_cannot_be_promoted_to_an_rdf_positive_proof() {
         graph_decision(Regime::Rdf, source, target).await,
         Observation::Unsupported(Reason::Regime)
     ));
+}
+
+#[test]
+fn numeric_requests_select_only_explicit_supported_operations() {
+    use xsd_datatypes::XsdNumericDatatype as D;
+    assert_eq!(
+        request(vec![D::Integer.iri().into()], vec![D::Decimal.iri().into()]).numeric_selection(),
+        Some(vec![D::Integer])
+    );
+    assert_eq!(
+        request(
+            vec![D::Decimal.iri().into(), D::Integer.iri().into()],
+            vec![]
+        )
+        .numeric_selection(),
+        Some(vec![D::Integer, D::Decimal])
+    );
+    for r in [
+        request(vec![D::Float.iri().into()], vec![]),
+        request(vec![D::Integer.iri().into()], vec![D::Integer.iri().into()]),
+        request(
+            vec![D::Integer.iri().into()],
+            vec![Rdf12Datatype::String.iri().into()],
+        ),
+    ] {
+        assert!(r.numeric_selection().is_none());
+    }
 }

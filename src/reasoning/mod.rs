@@ -20,7 +20,8 @@ mod types;
 
 pub use conflict::{
     DatatypeConflict, DatatypeConflictError, DatatypeConflictLimits, DatatypeConflictReport,
-    DatatypeConflictSink, Rdf12DatatypeConflictChecker,
+    DatatypeConflictSink, NumericDatatypeConflict, NumericDatatypeConflictChecker,
+    NumericDatatypeConflictId, NumericDatatypeConflictSink, Rdf12DatatypeConflictChecker,
 };
 pub use context::{
     Rdfs12Context, Rdfs12ContextConfig, Rdfs12ContextError, Rdfs12ContextOutcome,
@@ -34,7 +35,8 @@ pub use literal::{
 pub use literal_typing::{
     LiteralCursorError, LiteralOccurrence, LiteralOccurrenceCursor, LiteralOccurrenceRead,
     LiteralRole, LiteralTermAccess, LiteralTypingError, LiteralTypingLimits, LiteralTypingReport,
-    Rdf12LiteralOccurrences, Rdf12LiteralTyper,
+    NumericLiteralDiagnostic, NumericLiteralReport, NumericLiteralTyper, Rdf12LiteralOccurrences,
+    Rdf12LiteralTyper,
 };
 pub use occurrence::{
     OccurrenceError, OccurrenceLimits, OccurrencePath, Rdf12OccurrenceCursor, TermOccurrence,

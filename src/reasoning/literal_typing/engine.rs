@@ -96,16 +96,10 @@ impl Rdf12LiteralTyper {
                 .ok_or_else(|| {
                     LiteralTypingError::Reasoning(ReasoningError::UnsupportedLiteralRule(id))
                 })?;
-            let metadata = [occurrence.literal.clone(), clause.datatype.clone()];
-            let bindings = clause
-                .body
-                .bind(&metadata, std::array::from_fn(|_| None))
-                .ok_or_else(|| {
-                    LiteralTypingError::Reasoning(ReasoningError::UnsupportedLiteralRule(id))
-                })?;
-            let triple = clause.head.ground(&bindings).ok_or_else(|| {
-                LiteralTypingError::Reasoning(ReasoningError::UnsupportedLiteralRule(id))
-            })?;
+            let triple = clause
+                .metadata
+                .ground(&occurrence.literal)
+                .map_err(LiteralTypingError::Reasoning)?;
             if store
                 .contains(&triple)
                 .await

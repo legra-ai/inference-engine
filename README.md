@@ -34,6 +34,7 @@ their limits and the work still needed for complete standards support.
 
 - [Install](docs/install.md) — uv, pip, pipx, Homebrew, standalone downloads, Cargo and npm.
 - [Command line](docs/cli.md)
+- [Selected numeric value proofs](docs/numeric-datatypes.md)
 - [Alpha capabilities](docs/alpha-scope.md)
 - [Conformance and testing](docs/conformance.md)
 - [Inherited semantic test matrix](docs/rdfs-inherited.md)

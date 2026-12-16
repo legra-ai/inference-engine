@@ -4,11 +4,48 @@ use std::future::{Future, Ready};
 
 type Unfiltered<T, E> = fn([T; 3]) -> Ready<Result<bool, EntailmentError<E>>>;
 
+// A native equality service is explicit to the stronger-regime controller.
+// Identity-only simple entailment and checked negative fragments never opt in.
+pub(crate) struct EqualityResult {
+    pub(crate) same: bool,
+    pub(crate) steps: u64,
+}
+pub(crate) trait MatchingEquality<T, E>: Send {
+    fn identity_probes(&self) -> bool;
+    fn equivalent(
+        &mut self,
+        left: &T,
+        right: &T,
+        maximum_steps: u64,
+    ) -> impl Future<Output = Result<EqualityResult, E>> + Send;
+}
+struct IdentityEquality;
+impl<T: Eq, E: Send> MatchingEquality<T, E> for IdentityEquality {
+    fn identity_probes(&self) -> bool {
+        true
+    }
+    fn equivalent(
+        &mut self,
+        left: &T,
+        right: &T,
+        _: u64,
+    ) -> impl Future<Output = Result<EqualityResult, E>> + Send {
+        std::future::ready(Ok(EqualityResult {
+            same: left == right,
+            steps: 0,
+        }))
+    }
+}
+
 /// Source-to-target simple entailment by consistent existential graph matching.
 pub struct SimpleEntailment {
     limits: EntailmentLimits,
 }
 
+struct Selection<F> {
+    predicate: Option<F>,
+    initial_steps: u64,
+}
 struct Frame<C> {
     cursor: C,
     checkpoint: usize,
@@ -62,7 +99,7 @@ impl SimpleEntailment {
         source: &S,
         target: &Q,
         terms: &A,
-        mut select: Option<F>,
+        select: Option<F>,
         initial_steps: u64,
     ) -> Result<EntailmentReport, EntailmentError<S::Error>>
     where
@@ -72,6 +109,63 @@ impl SimpleEntailment {
         F: FnMut([S::Term; 3]) -> Fut,
         Fut: Future<Output = Result<bool, EntailmentError<S::Error>>>,
     {
+        self.check_selected_by(
+            source,
+            target,
+            terms,
+            Selection {
+                predicate: select,
+                initial_steps,
+            },
+            &mut IdentityEquality,
+        )
+        .await
+    }
+
+    pub(crate) async fn check_equivalent<S, Q, A>(
+        &self,
+        source: &S,
+        target: &Q,
+        terms: &A,
+        equality: &mut impl MatchingEquality<S::Term, S::Error>,
+    ) -> Result<EntailmentReport, EntailmentError<S::Error>>
+    where
+        S: TripleSource,
+        Q: TripleSource<Term = S::Term, Error = S::Error>,
+        A: EntailmentTerms<Term = S::Term, Error = S::Error>,
+    {
+        self.check_selected_by(
+            source,
+            target,
+            terms,
+            Selection {
+                predicate: None::<Unfiltered<S::Term, S::Error>>,
+                initial_steps: 0,
+            },
+            equality,
+        )
+        .await
+    }
+
+    async fn check_selected_by<S, Q, A, F, Fut>(
+        &self,
+        source: &S,
+        target: &Q,
+        terms: &A,
+        selection: Selection<F>,
+        equality: &mut impl MatchingEquality<S::Term, S::Error>,
+    ) -> Result<EntailmentReport, EntailmentError<S::Error>>
+    where
+        S: TripleSource,
+        Q: TripleSource<Term = S::Term, Error = S::Error>,
+        A: EntailmentTerms<Term = S::Term, Error = S::Error>,
+        F: FnMut([S::Term; 3]) -> Fut,
+        Fut: Future<Output = Result<bool, EntailmentError<S::Error>>>,
+    {
+        let Selection {
+            predicate: mut select,
+            initial_steps,
+        } = selection;
         if initial_steps > self.limits.steps.get() {
             return Err(EntailmentError::StepLimit);
         }
@@ -114,7 +208,9 @@ impl SimpleEntailment {
         let mut bindings = Vec::new();
         // bounded: one owned cursor per capped target pattern; no source relation is collected.
         let mut frames = Vec::new();
-        let probe = state.probe(&patterns[0], &bindings, terms).await?;
+        let probe = state
+            .probe_by(&patterns[0], &bindings, terms, equality)
+            .await?;
         state.step(terms).await?;
         frames.push(Frame {
             cursor: source.scan(probe).await.map_err(EntailmentError::Storage)?,
@@ -135,7 +231,7 @@ impl SimpleEntailment {
             };
             let index = frames.len() - 1;
             if !state
-                .bind(&patterns[index], &tuple, &mut bindings, terms)
+                .bind_by(&patterns[index], &tuple, &mut bindings, terms, equality)
                 .await?
             {
                 continue;
@@ -143,7 +239,9 @@ impl SimpleEntailment {
             if index + 1 == patterns.len() {
                 return Ok(state.report(true, patterns.len() as u32));
             }
-            let probe = state.probe(&patterns[index + 1], &bindings, terms).await?;
+            let probe = state
+                .probe_by(&patterns[index + 1], &bindings, terms, equality)
+                .await?;
             state.step(terms).await?;
             frames.push(Frame {
                 cursor: source.scan(probe).await.map_err(EntailmentError::Storage)?,
@@ -212,12 +310,38 @@ impl State {
         }
         Ok(probe)
     }
+    async fn probe_by<A: EntailmentTerms>(
+        &mut self,
+        pattern: &[A::Term; 3],
+        bindings: &[(A::Term, A::Term)],
+        terms: &A,
+        equality: &impl MatchingEquality<A::Term, A::Error>,
+    ) -> Result<[Option<A::Term>; 3], EntailmentError<A::Error>> {
+        if equality.identity_probes() {
+            self.probe(pattern, bindings, terms).await
+        } else {
+            // No identity-only index may hide a distinct term with equal value.
+            self.step(terms).await?;
+            Ok([None, None, None])
+        }
+    }
     pub(super) async fn bind<A: EntailmentTerms>(
         &mut self,
         pattern: &[A::Term; 3],
         tuple: &[A::Term; 3],
         bindings: &mut Vec<(A::Term, A::Term)>,
         terms: &A,
+    ) -> Result<bool, EntailmentError<A::Error>> {
+        self.bind_by(pattern, tuple, bindings, terms, &mut IdentityEquality)
+            .await
+    }
+    async fn bind_by<A: EntailmentTerms>(
+        &mut self,
+        pattern: &[A::Term; 3],
+        tuple: &[A::Term; 3],
+        bindings: &mut Vec<(A::Term, A::Term)>,
+        terms: &A,
+        equality: &mut impl MatchingEquality<A::Term, A::Error>,
     ) -> Result<bool, EntailmentError<A::Error>> {
         // bounded: limits.terms caps pending pairs, including the initial three slots.
         let mut pending = Vec::new();
@@ -230,7 +354,9 @@ impl State {
                 .map_err(EntailmentError::Storage)?
             {
                 if let Some((_, value)) = bindings.iter().find(|(key, _)| key == &target) {
-                    if value != &candidate {
+                    let same = self.compare(value, &candidate, terms, equality).await?;
+                    self.cancel(terms)?;
+                    if !same {
                         return Ok(false);
                     }
                 } else {
@@ -252,12 +378,35 @@ impl State {
                     return Ok(false);
                 };
                 self.push_pairs(&mut pending, &target, &candidate)?;
-            } else if target != candidate {
-                return Ok(false);
+            } else {
+                let same = self.compare(&target, &candidate, terms, equality).await?;
+                self.cancel(terms)?;
+                if !same {
+                    return Ok(false);
+                }
             }
             self.cancel(terms)?;
         }
         Ok(true)
+    }
+    async fn compare<A: EntailmentTerms>(
+        &mut self,
+        left: &A::Term,
+        right: &A::Term,
+        terms: &A,
+        equality: &mut impl MatchingEquality<A::Term, A::Error>,
+    ) -> Result<bool, EntailmentError<A::Error>> {
+        let remaining = self.limits.steps.get() - self.steps;
+        let result = equality
+            .equivalent(left, right, remaining)
+            .await
+            .map_err(EntailmentError::Storage)?;
+        self.cancel(terms)?;
+        if result.steps > remaining {
+            return Err(EntailmentError::StepLimit);
+        }
+        self.steps += result.steps;
+        Ok(result.same)
     }
     fn push_pairs<T: Clone, E>(
         &self,
@@ -274,3 +423,7 @@ impl State {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "matcher_tests.rs"]
+mod tests;

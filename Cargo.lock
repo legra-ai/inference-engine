@@ -725,6 +725,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "url",
+ "xsd-datatypes",
 ]
 
 [[package]]
@@ -1330,9 +1331,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-reasoning"
-version = "2.23.7"
+version = "2.23.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97bfb50319da8b1b7b5313c25ec3d1d72bbc4b1c6717e461539c0194757fd14f"
+checksum = "da2c6551883f1c80b7c1ea3a7f9875469eb7e19736e444c3b4bb875b18c25bb1"
 dependencies = [
  "datalog-structural-model",
  "iri-rfc3987",
@@ -1948,9 +1949,9 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xsd-datatypes"
-version = "0.1.0-alpha.4"
+version = "0.1.0-alpha.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4884eb24b5e9bdc5011ed3b6a29a041b0734546d3ac5b0b4f2a9fb4d04936b1e"
+checksum = "5dd6510057b07580a6f8bc9fdd5051f046649611888e92d7b0a53800cc5d10ed"
 dependencies = [
  "num-bigint",
  "rhusky",

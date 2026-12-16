@@ -51,6 +51,25 @@ struct Request {
     query: Query,
 }
 impl Request {
+    fn numeric_selection(&self) -> Option<Vec<xsd_datatypes::XsdNumericDatatype>> {
+        use xsd_datatypes::XsdNumericDatatype as D;
+        if self.recognized.iter().any(|iri| {
+            Rdf12Datatype::recognize_iri(iri).is_none()
+                && ![D::Integer, D::Decimal].iter().any(|d| d.iri() == iri)
+        }) || self
+            .unrecognized
+            .iter()
+            .any(|iri| Rdf12Datatype::recognize_iri(iri).is_some() || self.recognized.contains(iri))
+        {
+            return None;
+        }
+        // bounded: the two implemented native operations, independent of graph size.
+        let selected: Vec<_> = [D::Integer, D::Decimal]
+            .into_iter()
+            .filter(|d| self.recognized.iter().any(|iri| iri == d.iri()))
+            .collect();
+        (!selected.is_empty()).then_some(selected)
+    }
     fn default_map(&self) -> bool {
         self.recognized
             .iter()
@@ -262,7 +281,26 @@ pub async fn run() -> Report {
 
 async fn execute(fixtures: &Fixtures, request: &Request) -> Observation {
     if !request.default_map() {
-        return Observation::Unsupported(Reason::DatatypeMap);
+        let Some(selected) = request.numeric_selection() else {
+            return Observation::Unsupported(Reason::DatatypeMap);
+        };
+        if request.regime != Regime::Rdf {
+            return Observation::Unsupported(Reason::DatatypeMap);
+        }
+        let Query::Graph(target) = &request.query else {
+            return Observation::Unsupported(Reason::CompleteConsistency);
+        };
+        return match rdfs::numeric_proof(
+            fixtures.parse(&request.input).await,
+            fixtures.parse(target).await,
+            &selected,
+        )
+        .await
+        {
+            Ok(true) => Observation::Decided(true),
+            Ok(false) => Observation::Unsupported(Reason::CompleteDecision),
+            Err(error) => Observation::Error(error),
+        };
     }
     if !matches!(request.regime, Regime::Rdfs) && matches!(request.query, Query::Inconsistency) {
         return Observation::Unsupported(Reason::CompleteConsistency);

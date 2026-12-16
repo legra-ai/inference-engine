@@ -201,6 +201,40 @@ async fn convert(
     Ok(rows)
 }
 
+// Only positive value proofs transfer here; no RDFS-only seeds or negative rules.
+pub(super) async fn numeric_proof(
+    input: Vec<Triple>,
+    target: Vec<Triple>,
+    selected: &[xsd_datatypes::XsdNumericDatatype],
+) -> Result<bool, String> {
+    use inference_engine::entailment::{
+        NumericProofOutcome, NumericProofSearch, NumericValueLimits,
+    };
+    let mut parser = Parser::new();
+    let source = source_support::MemoryStore::new(convert(&mut parser, input, 0).await?)
+        .snapshot()
+        .await
+        .map_err(|e| e.to_string())?;
+    let target = source_support::MemoryStore::new(convert(&mut parser, target, 1).await?)
+        .snapshot()
+        .await
+        .map_err(|e| e.to_string())?;
+    let search = NumericProofSearch::new(
+        selected,
+        limits(),
+        NumericValueLimits::new(32768, 1_000_000).unwrap(),
+    )
+    .map_err(|e| e.to_string())?;
+    match search
+        .check(&source, &target, &parser.fixture.access)
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        NumericProofOutcome::Proved(_) => Ok(true),
+        NumericProofOutcome::Unsupported(_) => Ok(false),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Decision, Target, check, decide};

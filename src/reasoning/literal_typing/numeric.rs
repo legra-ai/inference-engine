@@ -1,0 +1,274 @@
+use super::{
+    LiteralOccurrence, LiteralOccurrenceCursor, LiteralRole, LiteralTypingError,
+    LiteralTypingLimits, LiteralTypingReport,
+};
+use crate::{
+    entailment::{
+        NumericConfigurationError, NumericValueLimits,
+        numeric::values::{self, LexicalBudget, ValueError, Work},
+    },
+    reasoning::{
+        Evidence, Inference, LexicalViolation, Limit, LiteralReader, Rdf12LiteralValidator,
+        ReasoningError, ReasoningStore, plan::NumericLiteralClause,
+    },
+};
+use rdf_reasoning::RdfNumericLiteralRuleId;
+use serde::{Deserialize, Serialize};
+use std::num::NonZeroU64;
+use xsd_datatypes::NumericLexicalError;
+
+/// One completely inspected lexical violation, with its original semantic phase.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum NumericLiteralDiagnostic<T> {
+    /// A mandatory default literal has no prescribed value.
+    DefaultLexical {
+        /// Exact key, root, position and semantic role.
+        occurrence: LiteralOccurrence<T>,
+        /// Complete lexical byte count.
+        lexical_bytes: u64,
+        /// Shared lexical violation observed through successful EOF.
+        violation: LexicalViolation,
+    },
+    /// An explicitly selected numeric literal has no prescribed value.
+    NumericLexical {
+        /// Selected shared clause whose metadata premise could not be established.
+        rule: RdfNumericLiteralRuleId,
+        /// Exact key, root, position and semantic role.
+        occurrence: LiteralOccurrence<T>,
+        /// Complete lexical byte count.
+        lexical_bytes: u64,
+        /// Shared invalid grammar/range evidence; interpreter capacity failures are errors.
+        error: NumericLexicalError,
+    },
+}
+/// Completed bounded numeric metadata phase, with at most one retained diagnostic.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NumericLiteralReport<T> {
+    /// All examined literal appearances and bytes, and novel numeric typing tuples.
+    pub typing: LiteralTypingReport,
+    /// Numeric-service metadata, read and interpretation operations.
+    /// Default/opaque streaming inspection has its own aggregate byte bound.
+    pub value_steps: u64,
+    /// Number of fully inspected lexical violations; zero is not a consistency proof.
+    pub diagnostics: u64,
+    /// First lexical violation, retained only after complete phase EOF.
+    pub first_diagnostic: Option<NumericLiteralDiagnostic<T>>,
+}
+/// Execute selected shared integer/decimal GrdfD1 metadata clauses.
+///
+/// Inspects every supplied payload, including mandatory and opaque literals.
+/// It stages only validated selected numeric typing facts, with exact occurrence
+/// provenance. A nonzero diagnostic count prevents publication of the attempt.
+/// This operation does not assert or decide overall source consistency.
+pub struct NumericLiteralTyper {
+    selected: [Option<RdfNumericLiteralRuleId>; 2],
+    limits: LiteralTypingLimits,
+    maximum_literal: usize,
+    maximum_work: NonZeroU64,
+    role: LiteralRole,
+}
+impl NumericLiteralTyper {
+    /// Select finite clauses, aggregate occurrence/output/byte bounds, per-numeric
+    /// lexical storage, native work and one explicit source/target-context role.
+    pub fn new(
+        selected: &[RdfNumericLiteralRuleId],
+        limits: LiteralTypingLimits,
+        maximum_literal: usize,
+        maximum_work: NonZeroU64,
+        role: LiteralRole,
+    ) -> Result<Self, NumericConfigurationError> {
+        NumericValueLimits::new(maximum_literal, limits.bytes)?;
+        let mut operations = [None, None];
+        for id in selected {
+            let slot = match id {
+                RdfNumericLiteralRuleId::Integer => 0,
+                RdfNumericLiteralRuleId::Decimal => 1,
+            };
+            operations[slot] = Some(*id);
+        }
+        Ok(Self {
+            selected: operations,
+            limits,
+            maximum_literal,
+            maximum_work,
+            role,
+        })
+    }
+    /// Read the supplied immutable semantic occurrences through EOF and stage
+    /// generalized typing facts using the common checked metadata-clause compiler.
+    /// No graph, dictionary or value index is collected. One first diagnostic is
+    /// retained while all later occurrences and payloads are inspected. Any later
+    /// storage, invalid UTF-8/metadata, cancellation or budget error aborts the
+    /// phase and invalidates staged facts and diagnostic observations.
+    pub async fn run<S, C>(
+        &self,
+        store: &mut S,
+        cursor: &mut C,
+    ) -> Result<NumericLiteralReport<S::Term>, LiteralTypingError<S::Term, S::Error>>
+    where
+        S: ReasoningStore,
+        C: LiteralOccurrenceCursor<Term = S::Term, Error = S::Error>,
+    {
+        Self::cancel(store)?;
+        // bounded: exactly two possible native clauses, independent of graph size.
+        let mut clauses = Vec::with_capacity(2);
+        for id in self.selected.into_iter().flatten() {
+            clauses.push(
+                NumericLiteralClause::compile(id, store)
+                    .await
+                    .map_err(LiteralTypingError::Reasoning)?,
+            );
+        }
+        let mut report = NumericLiteralReport {
+            typing: LiteralTypingReport::default(),
+            value_steps: 0,
+            diagnostics: 0,
+            first_diagnostic: None,
+        };
+        let mut budget = LexicalBudget {
+            maximum_literal: self.maximum_literal,
+            maximum_total: self.limits.bytes,
+            bytes: 0,
+        };
+        let mut work = Work::new(self.maximum_work.get());
+        loop {
+            Self::cancel(store)?;
+            let next = cursor.next().await.map_err(LiteralTypingError::Cursor)?;
+            Self::cancel(store)?;
+            let Some((occurrence, mut reader)) = next else {
+                report.value_steps = work.used;
+                return Ok(report);
+            };
+            if occurrence.role != self.role {
+                return Err(LiteralTypingError::RoleMismatch {
+                    expected: self.role,
+                    occurrence,
+                });
+            }
+            if report.typing.occurrences == self.limits.occurrences.get() {
+                return Err(LiteralTypingError::OccurrenceLimit);
+            }
+            report.typing.occurrences += 1;
+            crate::cooperative::checkpoint(report.typing.occurrences).await;
+            Self::cancel(store)?;
+            let declared = {
+                let metadata = reader.metadata();
+                self.selected
+                    .into_iter()
+                    .flatten()
+                    .find(|id| id.datatype_iri() == metadata.datatype().as_str())
+            };
+            let before = budget.bytes;
+            let selected = self.selected;
+            let inspected = values::inspect(
+                &mut reader,
+                move |d| {
+                    selected
+                        .into_iter()
+                        .flatten()
+                        .any(|id| id.datatype_iri() == d.iri())
+                },
+                &mut budget,
+                &mut work,
+            )
+            .await;
+            Self::cancel(store)?;
+            let mut valid = None;
+            let diagnostic = match inspected {
+                Ok(Some(_)) => {
+                    valid = declared;
+                    None
+                }
+                Ok(None) => {
+                    let inspected = Rdf12LiteralValidator::new(self.limits.bytes - budget.bytes)
+                        .inspect(&mut reader)
+                        .await
+                        .map_err(|error| LiteralTypingError::Literal {
+                            occurrence: occurrence.clone(),
+                            error,
+                        })?;
+                    Self::cancel(store)?;
+                    budget.bytes += inspected.report.bytes;
+                    if inspected.report.datatype.is_none() {
+                        report.typing.opaque += 1;
+                    }
+                    inspected
+                        .violation
+                        .map(|violation| NumericLiteralDiagnostic::DefaultLexical {
+                            occurrence: occurrence.clone(),
+                            lexical_bytes: inspected.report.bytes,
+                            violation,
+                        })
+                }
+                Err(ValueError::Lexical(error)) => {
+                    let rule = declared.ok_or_else(|| LiteralTypingError::NumericValue {
+                        occurrence: occurrence.clone(),
+                        error: ValueError::ReadContract,
+                    })?;
+                    Some(NumericLiteralDiagnostic::NumericLexical {
+                        rule,
+                        occurrence: occurrence.clone(),
+                        lexical_bytes: budget.bytes - before,
+                        error,
+                    })
+                }
+                Err(error) => return Err(LiteralTypingError::NumericValue { occurrence, error }),
+            };
+            report.typing.bytes = budget.bytes;
+            if let Some(diagnostic) = diagnostic {
+                report.diagnostics += 1;
+                if report.first_diagnostic.is_none() {
+                    report.first_diagnostic = Some(diagnostic);
+                }
+            }
+            let Some(id) = valid else { continue };
+            let clause = clauses
+                .iter()
+                .find(|clause| clause.id == id)
+                .ok_or_else(|| {
+                    LiteralTypingError::Reasoning(ReasoningError::UnsupportedNumericLiteralRule(id))
+                })?;
+            let triple = clause
+                .metadata
+                .ground(&occurrence.literal)
+                .map_err(LiteralTypingError::Reasoning)?;
+            if store
+                .contains(&triple)
+                .await
+                .map_err(|e| LiteralTypingError::Reasoning(ReasoningError::Storage(e)))?
+            {
+                continue;
+            }
+            Self::cancel(store)?;
+            if report.typing.inferred == self.limits.inferred.get() {
+                return Err(LiteralTypingError::Reasoning(
+                    ReasoningError::LimitExceeded(Limit::Inferred),
+                ));
+            }
+            let inference = Inference {
+                triple,
+                evidence: Evidence::NumericLiteral {
+                    rule: id,
+                    occurrence,
+                    lexical_bytes: budget.bytes - before,
+                },
+            };
+            if store
+                .insert_inferred(inference)
+                .await
+                .map_err(|e| LiteralTypingError::Reasoning(ReasoningError::Storage(e)))?
+            {
+                report.typing.inferred += 1;
+            }
+        }
+    }
+    fn cancel<S: ReasoningStore>(store: &S) -> Result<(), LiteralTypingError<S::Term, S::Error>> {
+        if store.is_cancelled() {
+            Err(LiteralTypingError::Reasoning(ReasoningError::Cancelled))
+        } else {
+            Ok(())
+        }
+    }
+}

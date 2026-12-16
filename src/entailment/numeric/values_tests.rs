@@ -1,0 +1,228 @@
+use super::*;
+use iri_rfc3987::Iri;
+use rdf_structural_model::{Literal, LiteralMetadata};
+use std::{
+    io,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+struct Reader {
+    metadata: LiteralMetadata,
+    bytes: Vec<u8>,
+    offset: usize,
+    late_error: bool,
+    cancel_at_eof: bool,
+    cancelled: Arc<AtomicBool>,
+}
+impl LiteralReader for Reader {
+    type Error = io::Error;
+    fn metadata(&self) -> LiteralMetadata<&str> {
+        self.metadata.as_ref()
+    }
+    async fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if self.offset == self.bytes.len() {
+            if self.late_error {
+                return Err(io::Error::other("late payload EOF failure"));
+            }
+            if self.cancel_at_eof {
+                self.cancelled.store(true, Ordering::Relaxed);
+            }
+            return Ok(0);
+        }
+        let n = out.len().min(1);
+        out[..n].copy_from_slice(&self.bytes[self.offset..self.offset + n]);
+        self.offset += n;
+        Ok(n)
+    }
+    fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Relaxed)
+    }
+}
+fn reader(datatype: D, lexical: &str) -> Reader {
+    let literal = Literal::typed(
+        String::new(),
+        Iri::parse_owned(datatype.iri().to_owned()).unwrap(),
+    )
+    .unwrap();
+    Reader {
+        metadata: literal.metadata().clone(),
+        bytes: lexical.as_bytes().to_vec(),
+        offset: 0,
+        late_error: false,
+        cancel_at_eof: false,
+        cancelled: Arc::new(AtomicBool::new(false)),
+    }
+}
+fn selected(d: D) -> bool {
+    matches!(d, D::Integer | D::Decimal)
+}
+#[tokio::test]
+async fn exact_numeric_values_compare_across_lexical_forms_and_datatypes() {
+    let mut bytes = LexicalBudget {
+        maximum_literal: 100,
+        maximum_total: 100,
+        bytes: 0,
+    };
+    let mut work = Work::new(1000);
+    let integer = inspect(
+        &mut reader(D::Integer, "+001"),
+        selected,
+        &mut bytes,
+        &mut work,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let decimal = inspect(
+        &mut reader(D::Decimal, "1.00"),
+        selected,
+        &mut bytes,
+        &mut work,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(integer, decimal);
+    assert_eq!(bytes.bytes, 8);
+    let zero = inspect(
+        &mut reader(D::Decimal, "-0.0"),
+        selected,
+        &mut bytes,
+        &mut work,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let positive_zero = inspect(
+        &mut reader(D::Integer, "0"),
+        selected,
+        &mut bytes,
+        &mut work,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(zero, positive_zero);
+}
+#[tokio::test]
+async fn invalid_numeric_lexical_forms_are_not_normalized_or_treated_as_opaque() {
+    for (d, s) in [
+        (D::Integer, " 1"),
+        (D::Integer, "1.0"),
+        (D::Decimal, "1e0"),
+        (D::Decimal, "Ⅹ"),
+    ] {
+        assert!(matches!(
+            inspect(
+                &mut reader(d, s),
+                selected,
+                &mut LexicalBudget {
+                    maximum_literal: 100,
+                    maximum_total: 100,
+                    bytes: 0
+                },
+                &mut Work::new(1000)
+            )
+            .await,
+            Err(ValueError::Lexical(_))
+        ));
+    }
+}
+#[tokio::test]
+async fn pending_values_require_successful_payload_eof_and_final_cancellation_check() {
+    for cancel in [false, true] {
+        let mut r = reader(D::Integer, "1");
+        r.late_error = !cancel;
+        r.cancel_at_eof = cancel;
+        let result = inspect(
+            &mut r,
+            selected,
+            &mut LexicalBudget {
+                maximum_literal: 100,
+                maximum_total: 100,
+                bytes: 0,
+            },
+            &mut Work::new(1000),
+        )
+        .await;
+        if cancel {
+            assert!(matches!(result, Err(ValueError::Cancelled)))
+        } else {
+            assert!(matches!(result, Err(ValueError::Storage(_))))
+        }
+    }
+}
+#[tokio::test]
+async fn aggregate_and_per_literal_and_work_limits_abort() {
+    for (per, total, steps) in [(1, 100, 100), (100, 1, 100), (100, 100, 1)] {
+        let result = inspect(
+            &mut reader(D::Integer, "123"),
+            selected,
+            &mut LexicalBudget {
+                maximum_literal: per,
+                maximum_total: total,
+                bytes: 0,
+            },
+            &mut Work::new(steps),
+        )
+        .await;
+        assert!(matches!(result, Err(ValueError::Bytes | ValueError::Steps)));
+    }
+    let mut budget = LexicalBudget {
+        maximum_literal: 10,
+        maximum_total: 2,
+        bytes: 0,
+    };
+    inspect(
+        &mut reader(D::Integer, "01"),
+        selected,
+        &mut budget,
+        &mut Work::new(100),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        inspect(
+            &mut reader(D::Integer, "1"),
+            selected,
+            &mut budget,
+            &mut Work::new(100)
+        )
+        .await,
+        Err(ValueError::Bytes)
+    ));
+}
+#[tokio::test]
+async fn unselected_datatypes_never_silently_acquire_numeric_meaning() {
+    let mut r = reader(D::Integer, "flargh");
+    r.late_error = true;
+    let result = inspect(
+        &mut r,
+        |_| false,
+        &mut LexicalBudget {
+            maximum_literal: 0,
+            maximum_total: 0,
+            bytes: 0,
+        },
+        &mut Work::new(100),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result, None);
+    assert_eq!(r.offset, 0);
+}
+
+#[test]
+fn interpreter_capacity_failures_are_not_ill_typed_evidence() {
+    for error in [
+        NumericLexicalError::RepresentationOverflow,
+        NumericLexicalError::UnsupportedDatatype,
+    ] {
+        assert!(matches!(
+            lexical_error::<io::Error>(error),
+            ValueError::Interpretation(_)
+        ));
+    }
+}

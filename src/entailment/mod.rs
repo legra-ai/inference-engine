@@ -8,6 +8,7 @@
 mod fragment;
 mod iri;
 mod matcher;
+pub(crate) mod numeric;
 mod partial;
 pub use fragment::{
     Rdfs12FragmentEntailment, Rdfs12FragmentError, Rdfs12FragmentLimits, Rdfs12FragmentOutcome,
@@ -17,6 +18,10 @@ pub use fragment::{
 };
 pub use iri::IriTermAccess;
 pub use matcher::SimpleEntailment;
+pub use numeric::{
+    NumericConfigurationError, NumericProofOutcome, NumericProofReport, NumericProofSearch,
+    NumericValueError, NumericValueLimits,
+};
 pub(crate) use partial::PartialMatches;
 
 use serde::{Deserialize, Serialize};

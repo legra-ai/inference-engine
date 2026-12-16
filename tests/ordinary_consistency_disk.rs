@@ -5,6 +5,8 @@
 mod graph;
 #[path = "ordinary_consistency_disk/literals.rs"]
 mod literals;
+#[path = "disk_literal_support/mod.rs"]
+mod payloads;
 #[allow(dead_code)]
 mod source_support;
 #[allow(dead_code)]
