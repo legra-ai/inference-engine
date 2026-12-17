@@ -124,6 +124,8 @@ pub enum AxiomFamily {
     Rdf12Existential(Rdf12ExistentialAxiomId),
     /// Explicitly selected shared numeric class declarations.
     Numeric(RdfNumericLiteralRuleId),
+    /// Explicitly selected shared `rdf:XMLLiteral` class declarations.
+    XmlLiteral(rdf_reasoning::RdfXmlLiteralRuleId),
 }
 
 /// Exact derivation authority, distinguishing premises from ground axioms.
@@ -162,10 +164,11 @@ pub enum Evidence<T> {
         /// Property, subject-resource and object-resource evidence in definition order.
         premises: [[T; 3]; 3],
     },
-    /// A selected shared numeric GrdfD1 clause consumed validated metadata.
+    /// A selected shared numeric or `rdf:XMLLiteral` GrdfD1 clause consumed
+    /// validated metadata.
     NumericLiteral {
         /// Exact explicitly selected shared clause.
-        rule: RdfNumericLiteralRuleId,
+        rule: super::SelectedLiteralRule,
         /// Original exact key, root, path and semantic phase.
         occurrence: LiteralOccurrence<T>,
         /// Complete validated lexical byte count.
@@ -228,8 +231,8 @@ pub enum ReasoningError<E> {
     UnsupportedDatatypeConflict(Rdf12DatatypeConflictId),
     /// Shared occurrence clause has an unsupported virtual-premise or head shape.
     UnsupportedOccurrenceRule(Rdf12OccurrenceRuleId),
-    /// A selected numeric metadata clause has an unsupported shape.
-    UnsupportedNumericLiteralRule(RdfNumericLiteralRuleId),
+    /// A selected optional metadata clause has an unsupported shape.
+    UnsupportedNumericLiteralRule(super::SelectedLiteralRule),
     /// A selected numeric/default diagnostic has an unsupported clause shape.
     UnsupportedNumericDatatypeConflict(NumericDatatypeConflictId),
 }

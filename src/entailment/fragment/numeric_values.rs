@@ -51,10 +51,9 @@ where
                 occurrence: occurrence.clone(),
             })?;
         Rdfs12FragmentEntailment::cancelled(access)?;
-        let selected = self.selected;
         let inspected = values::inspect(
             &mut reader,
-            move |d| selected.contains(d),
+            self.selected.rules(),
             &mut self.budget,
             &mut self.work,
         )
@@ -65,9 +64,9 @@ where
             // Opaque, mandatory-map and unselected literals have no value operation here.
             Ok(None) => Ok(inspection),
             // A complete strict mapping refused the form: no D-interpretation satisfies it.
-            Err(NumericValueError::Lexical(_)) => Ok(Inspection::non_iri(Some(
-                Rdfs12FragmentRestriction::IllTypedLiteral,
-            ))),
+            Err(NumericValueError::Lexical(_) | NumericValueError::XmlLexical(_)) => Ok(
+                Inspection::non_iri(Some(Rdfs12FragmentRestriction::IllTypedLiteral)),
+            ),
             Err(error) => Err(Rdfs12FragmentError::NumericValue {
                 occurrence: occurrence.clone(),
                 error,

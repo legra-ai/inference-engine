@@ -2,7 +2,7 @@
 use super::{MF, RDF, fixtures::Fixtures, graph::Terms, literal, named, object, rdfs};
 use inference_engine::entailment::{EntailmentLimits, SimpleEntailment};
 use oxrdf::{NamedOrBlankNode, Term, Triple};
-use rdf_reasoning::Rdf12Datatype;
+use rdf_reasoning::{Rdf12Datatype, RdfXmlLiteralRuleId};
 use serde::{Deserialize, Serialize};
 use std::num::{NonZeroU32, NonZeroU64};
 use xsd_datatypes::XsdNumericDatatype;
@@ -51,17 +51,25 @@ struct Request {
     input: String,
     query: Query,
 }
+/// Explicitly requested optional value operations beyond the mandatory map.
+#[derive(Debug, Eq, PartialEq)]
+pub(super) struct Selection {
+    pub numeric: Vec<XsdNumericDatatype>,
+    pub xml_literal: bool,
+}
 impl Request {
-    const NUMERIC: [XsdNumericDatatype; 4] = [
+    const NUMERIC: [XsdNumericDatatype; 5] = [
         XsdNumericDatatype::Integer,
         XsdNumericDatatype::Decimal,
         XsdNumericDatatype::Float,
         XsdNumericDatatype::Double,
+        XsdNumericDatatype::Int,
     ];
-    fn numeric_selection(&self) -> Option<Vec<XsdNumericDatatype>> {
+    fn numeric_selection(&self) -> Option<Selection> {
         if self.recognized.iter().any(|iri| {
             Rdf12Datatype::recognize_iri(iri).is_none()
                 && !Self::NUMERIC.iter().any(|d| d.iri() == iri)
+                && RdfXmlLiteralRuleId::from_datatype_iri(iri).is_none()
         }) || self
             .unrecognized
             .iter()
@@ -69,12 +77,19 @@ impl Request {
         {
             return None;
         }
-        // bounded: the four implemented native operations, independent of graph size.
-        let selected: Vec<_> = Self::NUMERIC
+        // bounded: the five implemented numeric operations, independent of graph size.
+        let numeric: Vec<_> = Self::NUMERIC
             .into_iter()
             .filter(|d| self.recognized.iter().any(|iri| iri == d.iri()))
             .collect();
-        (!selected.is_empty()).then_some(selected)
+        let xml_literal = self
+            .recognized
+            .iter()
+            .any(|iri| RdfXmlLiteralRuleId::from_datatype_iri(iri).is_some());
+        (!numeric.is_empty() || xml_literal).then_some(Selection {
+            numeric,
+            xml_literal,
+        })
     }
     fn default_map(&self) -> bool {
         self.recognized

@@ -206,7 +206,7 @@ async fn convert(
 pub(super) async fn numeric_decide(
     input: Vec<Triple>,
     target: Target,
-    selected: &[xsd_datatypes::XsdNumericDatatype],
+    selected: &super::inherited::Selection,
     rdfs: bool,
 ) -> Result<Decision, String> {
     use inference_engine::{
@@ -215,18 +215,26 @@ pub(super) async fn numeric_decide(
             Rdfs12FragmentRestriction, Rdfs12NumericConsistencyOutcome,
         },
         reasoning::{
-            LiteralRole, NumericLiteralTyper, Rdf12LiteralOccurrences, Rdfs12NumericSource,
-            Rdfs12NumericSourceOutcome, TripleSource,
+            LiteralRole, LiteralRuleSelection, NumericLiteralTyper, Rdf12LiteralOccurrences,
+            Rdfs12NumericSource, Rdfs12NumericSourceOutcome, TripleSource,
         },
     };
-    use rdf_reasoning::RdfNumericLiteralRuleId as N;
-    // bounded: the request validator admits at most four implemented datatypes.
+    use rdf_reasoning::{RdfNumericLiteralRuleId as N, RdfXmlLiteralRuleId as X};
+    // bounded: the request validator admits at most five numeric datatypes.
     let ids: Vec<_> = selected
+        .numeric
         .iter()
         .filter_map(|d| N::from_xsd_datatype(*d))
         .collect();
-    if ids.len() != selected.len() {
+    if ids.len() != selected.numeric.len() {
         return Ok(Decision::Unsupported);
+    }
+    let mut rules = LiteralRuleSelection::new(&ids);
+    let mut values_selection =
+        NumericDatatypeSelection::try_new(&selected.numeric).map_err(|e| e.to_string())?;
+    if selected.xml_literal {
+        rules = rules.with_xml_literal(X::GrdfD1);
+        values_selection = values_selection.with_xml_literal(X::GrdfD1);
     }
     let config = source_support::config();
     let values = NumericValueLimits::new(32768, 1_000_000).unwrap();
@@ -240,13 +248,14 @@ pub(super) async fn numeric_decide(
         .snapshot()
         .await
         .map_err(|e| e.to_string())?;
+    let fragment = Rdfs12FragmentLimits::new(config.traversal, limits(), config.iri_bytes);
+    let schema = Rdfs12SchemaEntailment::new(fragment, config.structural);
     if matches!(target, Target::Inconsistency) {
         if !rdfs {
             return Ok(Decision::Unsupported);
         }
-        let fragment = Rdfs12FragmentLimits::new(config.traversal, limits(), config.iri_bytes);
-        match Rdfs12SchemaEntailment::new(fragment, config.structural)
-            .check_numeric_consistency(&original, &parser.fixture.access, &ids, values)
+        match schema
+            .check_numeric_consistency(&original, &parser.fixture.access, rules, values)
             .await
             .map_err(|e| e.to_string())?
         {
@@ -259,19 +268,58 @@ pub(super) async fn numeric_decide(
             Rdfs12NumericConsistencyOutcome::Unsupported { .. } => {}
         }
     }
+    if let Target::Graph(target) = &target {
+        // A target with an ill-typed selected literal has no model in this datatype
+        // map; a source with a checked RDFS model (also an RDF model) does not entail it.
+        let goal = source_support::MemoryStore::new(convert(&mut parser, target.clone(), 1).await?)
+            .snapshot()
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut cursor = Rdf12LiteralOccurrences::new(
+            goal.scan([None, None, None])
+                .await
+                .map_err(|e| e.to_string())?,
+            &parser.fixture.access,
+            LiteralRole::TargetContext,
+            config.traversal,
+        );
+        // Discarded scratch: only the completed lexical diagnostics count is used.
+        let mut scratch = source_support::MemoryStore::new([]);
+        let inspected = NumericLiteralTyper::new(
+            rules,
+            config.literals,
+            32768,
+            work,
+            LiteralRole::TargetContext,
+        )
+        .map_err(|e| e.to_string())?
+        .run(&mut scratch, &mut cursor)
+        .await
+        .map_err(|e| e.to_string())?;
+        if inspected.diagnostics != 0
+            && matches!(
+                schema
+                    .check_numeric_consistency(&original, &parser.fixture.access, rules, values)
+                    .await
+                    .map_err(|e| e.to_string())?,
+                Rdfs12NumericConsistencyOutcome::Consistent { .. }
+            )
+        {
+            return Ok(Decision::Proved(false));
+        }
+    }
     if !rdfs && let Target::Graph(target) = &target {
         // Only a completed countermodel or a refused source form transfers to RDF.
         let goal = source_support::MemoryStore::new(convert(&mut parser, target.clone(), 1).await?)
             .snapshot()
             .await
             .map_err(|e| e.to_string())?;
-        let fragment = Rdfs12FragmentLimits::new(config.traversal, limits(), config.iri_bytes);
         match Rdfs12FragmentEntailment::new(fragment)
             .check_numeric(
                 &original,
                 &goal,
                 &parser.fixture.access,
-                NumericDatatypeSelection::try_new(selected).map_err(|e| e.to_string())?,
+                values_selection,
                 values,
             )
             .await
@@ -293,7 +341,7 @@ pub(super) async fn numeric_decide(
     }
     if rdfs {
         if matches!(
-            Rdfs12NumericSource::new(&ids, config, values, work)
+            Rdfs12NumericSource::new(rules, config, values, work)
                 .run(&mut parser.fixture.store, &parser.fixture.access)
                 .await
                 .map_err(|e| e.to_string())?,
@@ -312,7 +360,7 @@ pub(super) async fn numeric_decide(
             config.traversal,
         );
         let inspected =
-            NumericLiteralTyper::new(&ids, config.literals, 32768, work, LiteralRole::Source)
+            NumericLiteralTyper::new(rules, config.literals, 32768, work, LiteralRole::Source)
                 .map_err(|e| e.to_string())?
                 .run(&mut parser.fixture.store, &mut cursor)
                 .await
@@ -338,7 +386,7 @@ pub(super) async fn numeric_decide(
         config.traversal,
     );
     let inspected = NumericLiteralTyper::new(
-        &ids,
+        rules,
         config.literals,
         32768,
         work,
@@ -357,8 +405,12 @@ pub(super) async fn numeric_decide(
         .snapshot()
         .await
         .map_err(|e| e.to_string())?;
-    match NumericProofSearch::new(selected, limits(), values)
-        .map_err(|e| e.to_string())?
+    let mut search =
+        NumericProofSearch::new(&selected.numeric, limits(), values).map_err(|e| e.to_string())?;
+    if selected.xml_literal {
+        search = search.with_xml_literal(X::GrdfD1);
+    }
+    match search
         .check(&source, &target, &parser.fixture.access)
         .await
         .map_err(|e| e.to_string())?

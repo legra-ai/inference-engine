@@ -9,7 +9,8 @@ grapharch:
 
 The pinned W3C RDF 1.1 main semantic manifest supplies 48 active cases. Running the
 selected procedures under the RDF 1.2 mandatory map and explicit integer, decimal,
-float and double value requests currently gives **39 passes and 9 unsupported cases**, with no
+float, double, int and XMLLiteral value requests currently gives **43 passes and 5
+unsupported cases**, with no
 wrong verdicts or execution errors. Unsupported cases are not passes.
 
 This is measured compatibility evidence for the selected RDF 1.2 procedures,
@@ -35,12 +36,15 @@ answers only grade its returned observation.
 The default map recognizes strings, language strings and directional language
 strings. A request for a subset of those mandatory types is compatible.
 Explicitly unrecognized types must lie outside that mandatory map. Extra
-recognition outside the implemented integer, decimal, float and double value
-operations or disabling a mandatory datatype is unsupported. Numeric graph requests
+recognition outside the implemented integer, decimal, float, double, int and
+`rdf:XMLLiteral` value operations or disabling a mandatory datatype is unsupported. Numeric graph requests
 can use the shared matcher with exact values from `xsd-datatypes`; RDFS requests
 also use validated shared literal-typing clauses. RDF requests can be
 refuted by the selected-value fragment countermodel. RDFS requests selecting
-float or double use the shared floating typing, class and conflict clauses.
+float, double, int or XMLLiteral use the shared typing, class and conflict clauses.
+A graph request whose target contains an ill-typed selected literal has no model
+under the requested map; when the source has a checked model, the target is
+decided not entailed.
 Selected numeric consistency has a separate checked model admission; supported
 source contradictions are detected after source-only closure. A failed proof
 search never establishes non-entailment.
@@ -62,8 +66,7 @@ supported diagnostics do not prove consistency. Runtime failures remain errors.
 
 | Group | Cases | Meaning |
 | --- | ---: | --- |
-| Passing decisions | 39 | Existing APIs return the expected proof, checked negative decision or model-existence result. |
-| Extra datatype maps | 4 | The requested recognition (`rdf:XMLLiteral`, `xsd:int`) has no implemented value operation. |
+| Passing decisions | 43 | Existing APIs return the expected proof, checked negative decision or model-existence result. |
 | RDF-only decisions | 4 | No selected procedure can decide these remaining RDF requests. |
 | Selected numeric negative decision | 1 | No complete countermodel procedure covers the remaining numeric subproperty question. |
 
@@ -71,6 +74,13 @@ The literal-bearing consistency case is covered by complete source admission and
 streamed literal validation. Its integer datatype is unrecognized under the default
 map, so its numeric-looking lexical form is opaque. This does not establish a
 complete RDFS decision procedure for arbitrary graphs.
+
+The `xmlsch-02` cases select `xsd:int`, a type derived from `xsd:integer` whose
+values are integer values. Its lexical space has no leading or trailing
+whitespace and RDF applies no whitespace facet to lexical forms, so `" 3 "^^xsd:int`
+is ill-typed: that source is inconsistent, and the consistent `"3"^^xsd:int`
+source does not entail it. `rdfs-entailment-test001` selects `rdf:XMLLiteral`;
+`"<"` is not self-contained XML content, so the source is inconsistent.
 
 ## Per-case results
 
@@ -104,7 +114,7 @@ approval or endorsement of this engine.
 | `rdfs-container-membership-superProperty-test001` | RDFS | Approved | Graph | Pass: not entailed |
 | `rdfs-domain-and-range-intensionality-range` | RDFS | Approved | Graph | Pass: not entailed |
 | `rdfs-domain-and-range-intensionality-domain` | RDFS | Approved | Graph | Pass: not entailed |
-| `rdfs-entailment-test001` | RDFS | Approved | Inconsistency | Unsupported: datatype map |
+| `rdfs-entailment-test001` | RDFS | Approved | Inconsistency | Pass: inconsistent |
 | `rdfs-entailment-test002` | RDFS | Approved | Inconsistency | Pass: inconsistent |
 | `rdfs-no-cycles-in-subClassOf-test001` | RDFS | Approved | Graph | Pass: entailed |
 | `rdfs-no-cycles-in-subPropertyOf-test001` | RDFS | Approved | Graph | Pass: entailed |
@@ -116,9 +126,9 @@ approval or endorsement of this engine.
 | `statement-entailment-test004` | RDF | Approved | Graph | Unsupported: regime |
 | `tex-01-language-tag-case-1` | RDF | Approved | Graph | Pass: entailed |
 | `tex-01-language-tag-case-2` | RDF | Approved | Graph | Pass: entailed |
-| `xmlsch-02-whitespace-facet-1` | RDFS | Approved | Graph | Unsupported: datatype map |
-| `xmlsch-02-whitespace-facet-2` | RDFS | Approved | Inconsistency | Unsupported: datatype map |
-| `xmlsch-02-whitespace-facet-4` | RDFS | Approved | Inconsistency | Unsupported: datatype map |
+| `xmlsch-02-whitespace-facet-1` | RDFS | Approved | Graph | Pass: not entailed |
+| `xmlsch-02-whitespace-facet-2` | RDFS | Approved | Inconsistency | Pass: inconsistent |
+| `xmlsch-02-whitespace-facet-4` | RDFS | Approved | Inconsistency | Pass: inconsistent |
 | `literal-type` | RDF | NotClassified | Graph | Pass: entailed |
 | `float-zero` | RDF | NotClassified | Graph | Pass: not entailed |
 | `float-round-different` | RDF | NotClassified | Graph | Pass: not entailed |

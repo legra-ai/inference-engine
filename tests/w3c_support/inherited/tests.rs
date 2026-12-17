@@ -85,12 +85,19 @@ async fn an_rdfs_positive_proof_cannot_be_promoted_to_an_rdf_positive_proof() {
     ));
 }
 
+const XML: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#XMLLiteral";
+fn numeric(numeric: Vec<xsd_datatypes::XsdNumericDatatype>) -> super::Selection {
+    super::Selection {
+        numeric,
+        xml_literal: false,
+    }
+}
 #[test]
 fn numeric_requests_select_only_explicit_supported_operations() {
     use xsd_datatypes::XsdNumericDatatype as D;
     assert_eq!(
         request(vec![D::Integer.iri().into()], vec![D::Decimal.iri().into()]).numeric_selection(),
-        Some(vec![D::Integer])
+        Some(numeric(vec![D::Integer]))
     );
     assert_eq!(
         request(
@@ -98,16 +105,29 @@ fn numeric_requests_select_only_explicit_supported_operations() {
             vec![]
         )
         .numeric_selection(),
-        Some(vec![D::Integer, D::Decimal])
+        Some(numeric(vec![D::Integer, D::Decimal]))
     );
     assert_eq!(
         request(vec![D::Double.iri().into(), D::Float.iri().into()], vec![]).numeric_selection(),
-        Some(vec![D::Float, D::Double])
+        Some(numeric(vec![D::Float, D::Double]))
+    );
+    assert_eq!(
+        request(vec![D::Int.iri().into()], vec![]).numeric_selection(),
+        Some(numeric(vec![D::Int]))
+    );
+    assert_eq!(
+        request(vec![XML.into()], vec![]).numeric_selection(),
+        Some(super::Selection {
+            numeric: vec![],
+            xml_literal: true
+        })
     );
     for r in [
         request(vec![D::Long.iri().into()], vec![]),
         request(vec![D::Float.iri().into()], vec![D::Float.iri().into()]),
         request(vec![D::Integer.iri().into()], vec![D::Integer.iri().into()]),
+        request(vec![XML.into()], vec![XML.into()]),
+        request(vec![D::Short.iri().into()], vec![]),
         request(
             vec![D::Integer.iri().into()],
             vec![Rdf12Datatype::String.iri().into()],
@@ -125,6 +145,8 @@ async fn requested_numeric_cases_have_real_decisions() {
         "http://www.w3.org/2001/XMLSchema#decimal",
         "http://www.w3.org/2001/XMLSchema#float",
         "http://www.w3.org/2001/XMLSchema#double",
+        "http://www.w3.org/2001/XMLSchema#int",
+        XML,
     ];
     // Request descriptors select the tested partition; expected booleans only
     // grade actual executor observations inside run(), never choose its phases.
@@ -139,7 +161,7 @@ async fn requested_numeric_cases_have_real_decisions() {
                     .all(|iri| numeric.contains(&iri.as_str()))
         })
         .collect();
-    assert_eq!(selected.len(), 15);
+    assert_eq!(selected.len(), 19);
     let unresolved: Vec<_> = selected
         .iter()
         .filter(|row| !matches!(row.result, super::Status::Pass { .. }))

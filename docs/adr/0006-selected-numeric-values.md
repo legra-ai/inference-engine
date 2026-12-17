@@ -86,15 +86,40 @@ unselected literals, and literals inside triple terms, remain outside the fragme
 A refused selected lexical form leaves the fragment and is never a countermodel.
 
 The shared clause catalog defines literal typing, numeric classes and conflicts
-for integer, decimal, float and double. Floating typing, source consistency and
-conflict checks use those clauses; the shared disjointness pairs report a member
+for integer, decimal, float, double and int; a separate shared catalog defines
+them for XMLLiteral. Floating typing, source consistency and conflict checks use
+those clauses; the shared disjointness pairs report a member
 of two distinct value spaces among decimal, float and double.
+
+## Int and XMLLiteral values
+
+Selected `xsd:int` uses the shared `xsd-datatypes` mapping. It is derived from
+`xsd:integer`, so each valid form denotes an integer value: `"3"^^xsd:int`,
+`"3"^^xsd:integer` and `"3.0"^^xsd:decimal` are one value, and int, integer and
+decimal never conflict. Forms outside -2147483648 through 2147483647, and forms
+with leading or trailing whitespace, are ill-typed; no XML whitespace facet is
+applied to RDF lexical forms. The decimal-space disjointness from float and double
+covers int through the shared int/float and int/double clauses.
+
+Selected `rdf:XMLLiteral` uses the shared `rdf-reasoning` XMLLiteral interpretation.
+Values are normalized DOM fragments compared by DOM identity, so equal fragments
+with different attribute order or quoting are one value. Only invalid XML content
+is ill-typed; byte, depth and node refusals are execution errors, never evidence.
+The XMLLiteral space is disjoint from the mandatory string spaces and every
+numeric space; the shared XMLLiteral conflict clauses report a member of both.
+One interpreted XMLLiteral value is bounded by the shared byte, depth and node
+limits, and at most two values are retained during comparison.
+
+`LiteralRuleSelection` carries the explicit numeric and XMLLiteral selection
+through typing, source preparation, conflicts and model admission;
+`NumericDatatypeSelection` and `NumericProofSearch` select XMLLiteral for value
+comparison and checked refutation. Encountering either datatype never selects it.
 
 ## Numeric source consistency
 
 Affirmative source consistency requires an explicit extension of the
 ordinary-schema model from [ADR 0005](0005-default-map-source-consistency.md).
-Selected integer, decimal, float and double class extensions are their prescribed
+Selected integer, decimal, float, double and int class extensions are their prescribed
 value spaces; the integer space is contained in the decimal space, and the
 decimal, float and double spaces are pairwise disjoint. The datatype class
 contains the selected datatype denotations as well as the mandatory three.
@@ -108,8 +133,11 @@ quoted contents. All other standard vocabulary conditions retain the established
 completion.
 
 Source admission adds only selected datatype declarations, selected self-subclass
-edges, selected subclass-of-Literal edges, and an asserted integer-subclass-decimal
-edge when both meanings are selected. Cross-space subclass edges are not admitted. These asserted edges are actual generators
+edges, selected subclass-of-Literal edges, and asserted integer-subclass-decimal,
+int-subclass-integer and int-subclass-decimal edges when both meanings are
+selected. A selected XMLLiteral class extension is the DOM-fragment value space,
+disjoint from every other fixed space; only its declarations, self-subclass and
+subclass-of-Literal edges are admitted. Cross-space subclass edges are not admitted. These asserted edges are actual generators
 of the subclass relation. Their extension inclusions justify their consistency;
 inclusion alone never asserts a subclass edge. Transitive paths through Literal
 and Resource preserve the required inclusions. The reverse decimal-subclass-integer

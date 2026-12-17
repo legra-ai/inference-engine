@@ -10,8 +10,7 @@ use datalog_structural_model::{Atom, Literal, Term, VariableSymbol};
 pub(super) use occurrence::OccurrenceClause;
 use rdf_reasoning::{
     RDF12_LITERAL_DATATYPE_RELATION, Rdf12DatatypeConflictId, Rdf12LiteralRuleId,
-    Rdf12OccurrenceRuleId, Rdf12PropositionRuleId, RdfNumericLiteralRuleId, RuleId,
-    TRIPLE_RELATION,
+    Rdf12OccurrenceRuleId, Rdf12PropositionRuleId, RuleId, TRIPLE_RELATION,
 };
 
 const VARIABLES: usize = 6;
@@ -26,7 +25,7 @@ pub(super) struct Pattern<T, const N: usize = 3>([Slot<T>; N]);
 enum DefinitionId {
     Rdf(RuleId),
     Literal(Rdf12LiteralRuleId),
-    NumericLiteral(RdfNumericLiteralRuleId),
+    NumericLiteral(super::SelectedLiteralRule),
     Proposition(Rdf12PropositionRuleId),
     Conflict(Rdf12DatatypeConflictId),
     NumericConflict(NumericDatatypeConflictId),
@@ -327,12 +326,12 @@ impl<T: Clone + Eq + Send + Sync> LiteralClause<T> {
     }
 }
 pub(super) struct NumericLiteralClause<T> {
-    pub id: RdfNumericLiteralRuleId,
+    pub id: super::SelectedLiteralRule,
     pub metadata: MetadataClause<T>,
 }
 impl<T: Clone + Eq + Send + Sync> NumericLiteralClause<T> {
     pub async fn compile<S: ReasoningStore<Term = T>>(
-        id: RdfNumericLiteralRuleId,
+        id: super::SelectedLiteralRule,
         store: &mut S,
     ) -> Result<Self, ReasoningError<S::Error>> {
         Ok(Self {
