@@ -10,6 +10,7 @@ mod iri;
 mod matcher;
 pub(crate) mod numeric;
 mod partial;
+mod rdf;
 pub use fragment::{
     Rdfs12FragmentEntailment, Rdfs12FragmentError, Rdfs12FragmentLimits, Rdfs12FragmentOutcome,
     Rdfs12FragmentRefutation, Rdfs12FragmentReport, Rdfs12FragmentRestriction,
@@ -24,6 +25,10 @@ pub use numeric::{
     NumericProofSearch, NumericValueError, NumericValueLimits,
 };
 pub(crate) use partial::PartialMatches;
+pub use rdf::{
+    Rdf12Entailment, Rdf12EntailmentConfig, Rdf12EntailmentError, Rdf12EntailmentOutcome,
+    Rdf12EntailmentReport, Rdf12Refutation, Rdf12Restriction,
+};
 
 use serde::{Deserialize, Serialize};
 use std::{

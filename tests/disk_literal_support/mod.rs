@@ -2,8 +2,9 @@
 use crate::source_support;
 use inference_engine::{
     entailment::{EntailmentTerms, IriTermAccess},
-    reasoning::{LiteralReader, LiteralTermAccess},
+    reasoning::{LiteralReader, LiteralTermAccess, Rdf12ContainerAccess},
 };
+use rdf_reasoning::Rdf12ContainerProperty;
 use rdf_structural_model::LiteralMetadata;
 use std::{
     fs::File,
@@ -99,5 +100,18 @@ impl LiteralTermAccess for Access<'_> {
         })
         .await
         .map_err(io::Error::other)?
+    }
+}
+impl Rdf12ContainerAccess for Access<'_> {
+    type ContainerIri<'a>
+        = Arc<str>
+    where
+        Self: 'a;
+    async fn container_property<'a>(
+        &'a self,
+        key: &u64,
+        maximum: NonZeroU32,
+    ) -> io::Result<Option<Rdf12ContainerProperty<Arc<str>>>> {
+        self.terms.container_property(key, maximum).await
     }
 }

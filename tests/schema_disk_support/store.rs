@@ -1,8 +1,9 @@
 use super::graph::{self, Graph};
 use crate::source_support;
-use inference_engine::reasoning::{Inference, ReasoningStore};
+use inference_engine::reasoning::{Inference, Rdf12WitnessStore, ReasoningStore};
 use oxigraph::{sparql::SparqlEvaluator, store::Store};
 use oxrdf::NamedNode;
+use rdf_reasoning::Rdf12ExistentialAxiomId;
 use std::{io, sync::Arc};
 use tokio::task;
 
@@ -105,5 +106,11 @@ impl ReasoningStore for Scratch {
     }
     fn is_cancelled(&self) -> bool {
         self.metadata.is_cancelled()
+    }
+}
+impl Rdf12WitnessStore for Scratch {
+    async fn resolve_existential_blank(&mut self, id: Rdf12ExistentialAxiomId) -> io::Result<u64> {
+        // The capped metadata dictionary allocates the scoped blank; facts stay on disk.
+        self.metadata.resolve_existential_blank(id).await
     }
 }

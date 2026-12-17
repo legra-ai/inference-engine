@@ -73,12 +73,29 @@ impl<E: Error + 'static> Error for OccurrenceTypingError<E> {
 pub struct Rdf12OccurrenceTyper {
     inferred: NonZeroU64,
     role: LiteralRole,
+    resource_typing: bool,
 }
 impl Rdf12OccurrenceTyper {
     /// Select strict novel-output cap and one explicit source/target-context role.
     /// The cursor independently bounds traversal, depth and inspected work.
     pub const fn new(inferred: NonZeroU64, role: LiteralRole) -> Self {
-        Self { inferred, role }
+        Self {
+            inferred,
+            role,
+            resource_typing: true,
+        }
+    }
+
+    /// Select only source `rdfD2` for the RDF entailment regime.
+    ///
+    /// RDF interpretations need not satisfy RDFS `rdfs4`, so RDF closure must not
+    /// stage `rdfs:Resource` membership. Target context has no RDF typing clause.
+    pub const fn rdf_source(inferred: NonZeroU64) -> Self {
+        Self {
+            inferred,
+            role: LiteralRole::Source,
+            resource_typing: false,
+        }
     }
 
     /// Stage typing facts with exact structural occurrence evidence.
@@ -111,7 +128,9 @@ impl Rdf12OccurrenceTyper {
         // bounded: source selects two clauses; target context selects one.
         let mut clauses = Vec::with_capacity(2);
         for &id in Rdf12OccurrenceRuleId::ALL {
-            if self.role == LiteralRole::TargetContext && id == Rdf12OccurrenceRuleId::RdfD2 {
+            if self.role == LiteralRole::TargetContext && id == Rdf12OccurrenceRuleId::RdfD2
+                || !self.resource_typing && id == Rdf12OccurrenceRuleId::Rdfs4
+            {
                 continue;
             }
             clauses.push(OccurrenceClause::compile(id, store).await?);

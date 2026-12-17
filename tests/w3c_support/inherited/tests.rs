@@ -1,4 +1,4 @@
-use super::{Observation, Query, Reason, Regime, Request, graph_decision};
+use super::{Observation, Query, Regime, Request, graph_decision};
 use oxrdf::{NamedNode, Triple};
 use rdf_reasoning::Rdf12Datatype;
 
@@ -46,7 +46,7 @@ fn triple(s: &str, p: &str, o: &str) -> Triple {
     )
 }
 #[tokio::test]
-async fn a_checked_rdfs_countermodel_can_refute_an_rdf_request() {
+async fn the_rdf_canonical_model_refutes_an_unmatched_target() {
     let source = vec![triple("urn:source:a", "urn:source:p", "urn:source:b")];
     let target = vec![triple("urn:source:other", "urn:source:p", "urn:source:b")];
     assert!(matches!(
@@ -55,7 +55,7 @@ async fn a_checked_rdfs_countermodel_can_refute_an_rdf_request() {
     ));
 }
 #[tokio::test]
-async fn an_rdfs_positive_proof_cannot_be_promoted_to_an_rdf_positive_proof() {
+async fn an_rdfs_positive_proof_is_refuted_under_rdf_semantics() {
     let source = vec![
         triple(
             "urn:source:a",
@@ -81,7 +81,7 @@ async fn an_rdfs_positive_proof_cannot_be_promoted_to_an_rdf_positive_proof() {
     );
     assert!(matches!(
         graph_decision(Regime::Rdf, source, target).await,
-        Observation::Unsupported(Reason::Regime)
+        Observation::Decided(false)
     ));
 }
 

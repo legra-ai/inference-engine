@@ -363,11 +363,19 @@ async fn execute(fixtures: &Fixtures, request: &Request) -> Observation {
 }
 
 async fn graph_decision(regime: Regime, input: Vec<Triple>, target: Vec<Triple>) -> Observation {
-    // bounded: original syntax fixtures have at most 1024 rows per file; copies
-    // retain the capped parser input for a second, independently scoped procedure.
+    if regime == Regime::Rdf {
+        return match rdfs::rdf_decide(input, target).await {
+            Ok(rdfs::Decision::Proved(value)) => Observation::Decided(value),
+            Ok(rdfs::Decision::Inconsistent) => {
+                Observation::Unsupported(Reason::SourceConflictPolicy)
+            }
+            Ok(rdfs::Decision::Unsupported) => Observation::Unsupported(Reason::Regime),
+            Err(error) => Observation::Error(error),
+        };
+    }
     let mut terms = Terms::default();
-    let source = terms.graph(input.clone(), 0);
-    let goal = terms.graph(target.clone(), 1);
+    let source = terms.graph(input, 0);
+    let goal = terms.graph(target, 1);
     let limits = EntailmentLimits::new(
         NonZeroU32::new(1024).unwrap(),
         NonZeroU32::new(4096).unwrap(),
@@ -378,17 +386,7 @@ async fn graph_decision(regime: Regime, input: Vec<Triple>, target: Vec<Triple>)
         .check(&source, &goal, &terms)
         .await
     {
-        // A simple proof remains a proof in RDF; absence alone is inconclusive there.
-        Ok(result) if result.entailed || matches!(regime, Regime::Simple) => {
-            Observation::Decided(result.entailed)
-        }
-        Ok(_) => match rdfs::refute(input, target).await {
-            // Every RDFS interpretation is an RDF interpretation for the same map.
-            // Only a completed countermodel transfers; an RDFS positive proof does not.
-            Ok(true) => Observation::Decided(false),
-            Ok(false) => Observation::Unsupported(Reason::Regime),
-            Err(error) => Observation::Error(error),
-        },
+        Ok(result) => Observation::Decided(result.entailed),
         Err(error) => Observation::Error(error.to_string()),
     }
 }
