@@ -68,7 +68,7 @@ impl Rdfs12FragmentEntailment {
             }
             if !matches!(
                 predicate,
-                IriKind::Domain | IriKind::Range | IriKind::SubClass
+                IriKind::Domain | IriKind::Range | IriKind::SubClass | IriKind::SubProperty
             ) {
                 continue;
             }
@@ -86,9 +86,10 @@ impl Rdfs12FragmentEntailment {
             if object != Some(IriKind::Ordinary) {
                 continue;
             }
-            let absent = if predicate == IriKind::SubClass {
-                // The chosen model makes every resource a class: every diagonal
-                // SC pair holds even when the structural core does not prove it.
+            let path = matches!(predicate, IriKind::SubClass | IriKind::SubProperty);
+            let absent = if path {
+                // Diagonal pairs are outside the certificate: the model makes every
+                // resource a class and may need a reflexive property pair.
                 if root[0] == root[2] {
                     continue;
                 }
@@ -100,6 +101,8 @@ impl Rdfs12FragmentEntailment {
                 let occurrence = root_occurrence(&root, TermPosition::Predicate);
                 refutation = Some(if predicate == IriKind::SubClass {
                     Rdfs12SchemaRefutation::AbsentSubclassPath { occurrence }
+                } else if predicate == IriKind::SubProperty {
+                    Rdfs12SchemaRefutation::AbsentSubpropertyPath { occurrence }
                 } else {
                     Rdfs12SchemaRefutation::AbsentDeclaration {
                         relation: if predicate == IriKind::Domain {

@@ -342,6 +342,28 @@ pub(super) async fn numeric_decide(
             return Ok(Decision::Proved(false));
         }
     }
+    if rdfs && let Target::Graph(target) = &target {
+        // The checked schema model under the selected map; literal-free inputs only.
+        let goal = source_support::MemoryStore::new(convert(&mut parser, target.clone(), 1).await?)
+            .snapshot()
+            .await
+            .map_err(|e| e.to_string())?;
+        match schema
+            .run_selected(
+                &original,
+                &mut parser.fixture.store,
+                &goal,
+                &parser.fixture.access,
+                rules,
+            )
+            .await
+            .map_err(|e| e.to_string())?
+        {
+            Rdfs12SchemaOutcome::Entailed(_) => return Ok(Decision::Proved(true)),
+            Rdfs12SchemaOutcome::NotEntailed { .. } => return Ok(Decision::Proved(false)),
+            Rdfs12SchemaOutcome::Unsupported { .. } => {}
+        }
+    }
     if !rdfs && let Target::Graph(target) = &target {
         // Only a completed countermodel or a refused source form transfers to RDF.
         let goal = source_support::MemoryStore::new(convert(&mut parser, target.clone(), 1).await?)

@@ -4,7 +4,7 @@ mod source_support;
 use inference_engine::{
     entailment::{
         EntailmentLimits, Rdfs12FragmentLimits, Rdfs12FragmentRestriction, Rdfs12SchemaEntailment,
-        Rdfs12SchemaOutcome,
+        Rdfs12SchemaOutcome, Rdfs12SchemaRefutation,
     },
     reasoning::{OccurrenceLimits, ReasoningStore},
 };
@@ -50,11 +50,24 @@ async fn reserved_schema_endpoints_remain_outside_the_countermodel_grammar() {
             });
             let source = f.store.snapshot().await.unwrap();
             let goal = target([[a, p, b]]).await;
+            let outcome = checker()
+                .run(&source, &mut f.store, &goal, &f.access)
+                .await
+                .unwrap();
+            if !subject && matches!(schema, "domain" | "range") {
+                // A fixed-datatype declaration of an unused property holds in the
+                // model with an empty extension; the ordinary projection then fails.
+                assert!(matches!(
+                    outcome,
+                    Rdfs12SchemaOutcome::NotEntailed {
+                        refutation: Rdfs12SchemaRefutation::OrdinaryProjection,
+                        ..
+                    }
+                ));
+                continue;
+            }
             assert!(matches!(
-                checker()
-                    .run(&source, &mut f.store, &goal, &f.access)
-                    .await
-                    .unwrap(),
+                outcome,
                 Rdfs12SchemaOutcome::Unsupported {
                     restriction: Rdfs12FragmentRestriction::UnsupportedSourceSchema,
                     ..

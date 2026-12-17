@@ -1,4 +1,5 @@
 mod consistency;
+mod datatype_extension;
 mod numeric_consistency;
 
 use super::{
@@ -10,8 +11,8 @@ use super::{
 use crate::{
     entailment::{EntailmentError, IriTermAccess, matcher::State},
     reasoning::{
-        ExecutionProfile, LiteralRole, Reasoner, ReasoningStore, RunLimits, TripleCursor,
-        TripleSource,
+        ExecutionProfile, LiteralRole, LiteralRuleSelection, Reasoner, ReasoningStore, RunLimits,
+        TripleCursor, TripleSource,
     },
 };
 
@@ -83,6 +84,43 @@ impl Rdfs12SchemaEntailment {
         E: TripleSource<Term = S::Term, Error = S::Error>,
         A: IriTermAccess<Term = S::Term, Error = S::Error>,
     {
+        self.run_selected(source, scratch, target, access, &[])
+            .await
+    }
+
+    /// Decide like [`Self::run`] under an explicitly selected datatype map.
+    ///
+    /// The selection adds its numeric and XMLLiteral datatypes to the mandatory
+    /// map. Besides the ordinary schema grammar, the source may declare the
+    /// selected datatypes as in `check_numeric_consistency`, and may declare
+    /// `rdfs:domain` or `rdfs:range` of an ordinary property into a fixed
+    /// datatype class: a default or selected datatype, or `rdfs:Literal`. Such a
+    /// declaration is decided only when the property's closed extension is
+    /// empty, as with disjoint ranges that make every use inconsistent; it then
+    /// holds in the model without remapping any resource to a literal value.
+    /// A nonempty extension is `DatatypeRestrictedExtension`, never a verdict.
+    /// Sources and targets remain literal-free.
+    ///
+    /// A missing subproperty path between distinct ordinary named properties is
+    /// checked against the completed closure, as for subclass paths.
+    ///
+    /// # Errors
+    /// As for [`Self::run`].
+    pub async fn run_selected<S, D, E, A>(
+        &self,
+        source: &S,
+        scratch: &mut D,
+        target: &E,
+        access: &A,
+        selected: impl Into<LiteralRuleSelection>,
+    ) -> Result<Rdfs12SchemaOutcome<S::Term>, Rdfs12FragmentError<S::Term, S::Error>>
+    where
+        S: TripleSource,
+        D: ReasoningStore<Term = S::Term, Error = S::Error>,
+        E: TripleSource<Term = S::Term, Error = S::Error>,
+        A: IriTermAccess<Term = S::Term, Error = S::Error>,
+    {
+        let selection = selected.into();
         Self::cancelled(scratch, access)?;
         let source_occurrences = match self
             .fragment
@@ -90,7 +128,7 @@ impl Rdfs12SchemaEntailment {
                 source,
                 access,
                 LiteralRole::Source,
-                SourceGrammar::OrdinarySchema,
+                SourceGrammar::DatatypeSchema(selection),
             )
             .await?
         {
@@ -159,6 +197,22 @@ impl Rdfs12SchemaEntailment {
                 role: LiteralRole::Source,
                 error,
             })?;
+        Self::cancelled(scratch, access)?;
+        let mut extension_work = State {
+            limits: self.fragment.limits.search,
+            steps: initial_state_steps,
+        };
+        if let Some(occurrence) = self
+            .fragment
+            .datatype_extension(&closure, access, &mut extension_work, scratch)
+            .await?
+        {
+            return Ok(Rdfs12SchemaOutcome::Unsupported {
+                restriction: Rdfs12FragmentRestriction::DatatypeRestrictedExtension,
+                occurrence,
+            });
+        }
+        let initial_state_steps = extension_work.steps;
         Self::cancelled(scratch, access)?;
         let matching = self
             .fragment
