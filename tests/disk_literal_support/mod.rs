@@ -107,8 +107,8 @@ impl Rdf12ContainerAccess for Access<'_> {
         = Arc<str>
     where
         Self: 'a;
-    async fn container_property<'a>(
-        &'a self,
+    async fn container_property(
+        &self,
         key: &u64,
         maximum: NonZeroU32,
     ) -> io::Result<Option<Rdf12ContainerProperty<Arc<str>>>> {
