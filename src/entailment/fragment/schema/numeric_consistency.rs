@@ -8,11 +8,10 @@ use super::Rdfs12SchemaEntailment;
 use crate::{
     entailment::{IriTermAccess, NumericValueLimits},
     reasoning::{
-        LiteralOccurrence, LiteralRole, LiteralTermAccess, NumericInspection,
-        NumericLiteralDiagnostic, NumericRuleSelection, TermOccurrence, TermPosition, TripleSource,
+        LiteralOccurrence, LiteralRole, LiteralRuleSelection, LiteralTermAccess, NumericInspection,
+        NumericLiteralDiagnostic, TermOccurrence, TermPosition, TripleSource,
     },
 };
-use rdf_reasoning::RdfNumericLiteralRuleId as N;
 struct NumericModel<T> {
     inspection: NumericInspection,
     literal_occurrences: u64,
@@ -71,11 +70,12 @@ where
 }
 impl Rdfs12SchemaEntailment {
     /// Certify source consistency in the ordinary-schema model with explicitly
-    /// selected integer/decimal/float/double meanings in addition to the mandatory
-    /// default map.
+    /// selected integer/decimal/float/double/int and XMLLiteral meanings in
+    /// addition to the mandatory default map.
     ///
-    /// This adds only selected numeric self-subclass, datatype/Literal declarations
-    /// and an asserted integer-subclass-decimal edge to the existing source grammar.
+    /// This adds only selected self-subclass, datatype/Literal declarations and
+    /// asserted integer-subclass-decimal, int-subclass-integer and
+    /// int-subclass-decimal edges to the existing source grammar.
     /// The reverse edge, numeric range constraints and arbitrary fixed-class schema
     /// remain unsupported. Value-space inclusion never invents an RDF schema edge.
     /// Opaque literals receive unconstrained denotations; selected valid literals
@@ -94,14 +94,14 @@ impl Rdfs12SchemaEntailment {
         &self,
         source: &S,
         access: &A,
-        selected: &[N],
+        selected: impl Into<LiteralRuleSelection>,
         values: NumericValueLimits,
     ) -> Result<Rdfs12NumericConsistencyOutcome<S::Term>, Rdfs12FragmentError<S::Term, S::Error>>
     where
         S: TripleSource,
         A: IriTermAccess<Term = S::Term, Error = S::Error> + LiteralTermAccess,
     {
-        let selection = NumericRuleSelection::new(selected);
+        let selection = selected.into();
         let mut model = NumericModel {
             inspection: NumericInspection::new(
                 selection,

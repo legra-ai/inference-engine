@@ -4,7 +4,7 @@ mod source_support;
 use inference_engine::reasoning::{
     Evidence, LiteralOccurrenceCursor, LiteralOccurrenceRead, LiteralReader, LiteralRole,
     LiteralTypingError, NumericLiteralDiagnostic, NumericLiteralTyper, Rdf12LiteralOccurrences,
-    ReasoningStore, TripleSource,
+    ReasoningStore, SelectedLiteralRule, TripleSource,
 };
 use iri_rfc3987::Iri;
 use rdf_reasoning::RdfNumericLiteralRuleId as N;
@@ -66,7 +66,8 @@ async fn compiled_metadata_clauses_preserve_original_nested_occurrences_and_shar
         assert_eq!(evidence.triple[0], occurrence.literal);
         assert!(matches!(
             (rule, *lexical_bytes),
-            (N::Integer, 2) | (N::Decimal, 3)
+            (SelectedLiteralRule::Numeric(N::Integer), 2)
+                | (SelectedLiteralRule::Numeric(N::Decimal), 3)
         ));
         let bytes = postcard::to_allocvec(&evidence.evidence).unwrap();
         assert_eq!(

@@ -349,8 +349,8 @@
       "unrecognized": [],
       "expected": true,
       "result": {
-        "status": "unsupported",
-        "reason": "datatype-map"
+        "status": "pass",
+        "observed": true
       }
     },
     {
@@ -510,8 +510,8 @@
       "unrecognized": [],
       "expected": false,
       "result": {
-        "status": "unsupported",
-        "reason": "datatype-map"
+        "status": "pass",
+        "observed": false
       }
     },
     {
@@ -525,8 +525,8 @@
       "unrecognized": [],
       "expected": true,
       "result": {
-        "status": "unsupported",
-        "reason": "datatype-map"
+        "status": "pass",
+        "observed": true
       }
     },
     {
@@ -540,8 +540,8 @@
       "unrecognized": [],
       "expected": true,
       "result": {
-        "status": "unsupported",
-        "reason": "datatype-map"
+        "status": "pass",
+        "observed": true
       }
     },
     {

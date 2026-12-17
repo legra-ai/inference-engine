@@ -14,7 +14,7 @@ use xsd_datatypes::{XSD_NUMERIC_INTERPRETATION_MAX_BYTES, XsdNumericDatatype};
 
 /// Configuration outside the currently implemented native value operations.
 ///
-/// Integer, decimal, float and double have native value operations.
+/// Integer, decimal, float, double and int have native value operations.
 #[derive(Debug, Eq, PartialEq)]
 pub enum NumericConfigurationError {
     /// This datatype has no value operation in this execution slice.
@@ -78,7 +78,7 @@ pub enum NumericProofOutcome {
     Unsupported(NumericProofReport),
 }
 /// Reuse the bounded graph matcher with explicitly selected integer, decimal,
-/// float and double values.
+/// float, double, int and `rdf:XMLLiteral` values.
 ///
 /// Terms keep their exact RDF identities. Values are interpreted by `xsd-datatypes`
 /// on demand and compared exactly. The default datatype map is not expanded by
@@ -102,6 +102,13 @@ impl NumericProofSearch {
             values,
             selected: NumericDatatypeSelection::try_new(selected)?,
         })
+    }
+    /// Also select the `rdf:XMLLiteral` value mapping: equal normalized DOM
+    /// fragments are equal values, and no XMLLiteral equals a numeric value.
+    #[must_use]
+    pub const fn with_xml_literal(mut self, id: rdf_reasoning::RdfXmlLiteralRuleId) -> Self {
+        self.selected = self.selected.with_xml_literal(id);
+        self
     }
     /// Search the immutable selected graph for one consistent target substitution.
     ///

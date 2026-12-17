@@ -21,6 +21,7 @@ pub(super) enum IriKind {
     Domain,
     Range,
     Numeric(rdf_reasoning::RdfNumericLiteralRuleId),
+    XmlLiteral,
     DatatypeClass,
     LiteralClass,
     Reserved,
@@ -65,6 +66,8 @@ impl IriKind {
             Self::ContainerProperty
         } else if let Some(id) = rdf_reasoning::RdfNumericLiteralRuleId::from_datatype_iri(iri) {
             Self::Numeric(id)
+        } else if rdf_reasoning::RdfXmlLiteralRuleId::from_datatype_iri(iri).is_some() {
+            Self::XmlLiteral
         } else if iri == "http://www.w3.org/2000/01/rdf-schema#Datatype" {
             Self::DatatypeClass
         } else if iri == "http://www.w3.org/2000/01/rdf-schema#Literal" {

@@ -1,5 +1,5 @@
 //! Source-only composition of shared numeric metadata, axioms, core and diagnostics.
-use super::numeric_selection::NumericRuleSelection;
+use super::literal_selection::LiteralRuleSelection;
 use super::{
     DatatypeConflictReport, LiteralRole, LiteralTermAccess, LiteralTypingLimits,
     NumericDatatypeConflict, NumericDatatypeConflictChecker, NumericDatatypeConflictSink,
@@ -10,7 +10,6 @@ use super::{
     TripleSource,
 };
 use crate::entailment::NumericValueLimits;
-use rdf_reasoning::RdfNumericLiteralRuleId as N;
 use serde::{Deserialize, Serialize};
 use std::{error::Error, marker::PhantomData, num::NonZeroU64};
 
@@ -55,7 +54,7 @@ pub enum Rdfs12NumericSourceOutcome<T> {
 /// owns attempt-wide scratch/dictionary/I/O limits and atomic promotion or abort.
 /// This operation adds no CLI profile and does not certify full RDFS consistency.
 pub struct Rdfs12NumericSource {
-    selected: NumericRuleSelection,
+    selected: LiteralRuleSelection,
     config: Rdfs12SourceConfig,
     values: NumericValueLimits,
     work: NonZeroU64,
@@ -63,13 +62,13 @@ pub struct Rdfs12NumericSource {
 impl Rdfs12NumericSource {
     /// Select optional meanings explicitly; encountering datatype IRIs never selects them.
     pub fn new(
-        selected: &[N],
+        selected: impl Into<LiteralRuleSelection>,
         config: Rdfs12SourceConfig,
         values: NumericValueLimits,
         maximum_work: NonZeroU64,
     ) -> Self {
         Self {
-            selected: NumericRuleSelection::new(selected),
+            selected: selected.into(),
             config,
             values,
             work: maximum_work,
@@ -91,8 +90,6 @@ impl Rdfs12NumericSource {
         S: Rdf12WitnessStore + Rdf12TripleTermStore,
         A: LiteralTermAccess<Term = S::Term, Error = S::Error> + Rdf12ContainerAccess,
     {
-        // bounded: at most four shared datatype keys, never a graph/value catalogue.
-        let selected: Vec<_> = self.selected.iter().collect();
         let source = store.snapshot().await.map_err(ReasoningError::Storage)?;
         let roots = source
             .scan([None, None, None])
@@ -106,7 +103,7 @@ impl Rdfs12NumericSource {
             self.values.maximum_total,
         );
         let literals = NumericLiteralTyper::new(
-            &selected,
+            self.selected,
             limits,
             self.values.maximum_literal,
             self.work,
@@ -128,8 +125,8 @@ impl Rdfs12NumericSource {
             });
         }
         let mut seeds = Rdf12AxiomSeeder::new(self.config.axioms);
-        for id in &selected {
-            seeds.seed_numeric(store, *id).await?;
+        for rule in self.selected.rules() {
+            seeds.seed_selected(store, rule).await?;
         }
         let mut first = First::<S::Term, S::Error> {
             value: None,
@@ -149,7 +146,7 @@ impl Rdfs12NumericSource {
             Rdfs12SourceOutcome::Prepared(source) => report.source = Some(source),
         }
         report.conflicts = Some(
-            NumericDatatypeConflictChecker::new(&selected, self.config.conflicts)
+            NumericDatatypeConflictChecker::new(self.selected, self.config.conflicts)
                 .run(store, LiteralRole::Source, &mut first)
                 .await
                 .map_err(Rdfs12SourceError::Conflicts)?,

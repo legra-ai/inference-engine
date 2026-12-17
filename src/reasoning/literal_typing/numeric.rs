@@ -9,11 +9,11 @@ use crate::{
     },
     reasoning::{
         Evidence, Inference, LexicalViolation, Limit, LiteralReader, Rdf12LiteralValidator,
-        ReasoningError, ReasoningStore, numeric_selection::NumericRuleSelection,
-        plan::NumericLiteralClause,
+        ReasoningError, ReasoningStore, SelectedLiteralRule,
+        literal_selection::LiteralRuleSelection, plan::NumericLiteralClause,
     },
 };
-use rdf_reasoning::RdfNumericLiteralRuleId;
+use rdf_reasoning::{RdfNumericLiteralRuleId, RdfXmlLiteralError, RdfXmlLiteralRuleId};
 use serde::{Deserialize, Serialize};
 use std::num::NonZeroU64;
 use xsd_datatypes::NumericLexicalError;
@@ -42,6 +42,17 @@ pub enum NumericLiteralDiagnostic<T> {
         /// Shared invalid grammar/range evidence; interpreter capacity failures are errors.
         error: NumericLexicalError,
     },
+    /// An explicitly selected `rdf:XMLLiteral` is not valid self-contained XML content.
+    XmlLiteralLexical {
+        /// Selected shared clause whose metadata premise could not be established.
+        rule: RdfXmlLiteralRuleId,
+        /// Exact key, root, position and semantic role.
+        occurrence: LiteralOccurrence<T>,
+        /// Complete lexical byte count.
+        lexical_bytes: u64,
+        /// Always the shared lexical refusal; resource refusals are errors.
+        error: RdfXmlLiteralError,
+    },
 }
 /// Completed bounded numeric metadata phase, with at most one retained diagnostic.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -57,14 +68,15 @@ pub struct NumericLiteralReport<T> {
     /// First lexical violation, retained only after complete phase EOF.
     pub first_diagnostic: Option<NumericLiteralDiagnostic<T>>,
 }
-/// Execute selected shared integer/decimal/float/double GrdfD1 metadata clauses.
+/// Execute selected shared integer/decimal/float/double/int and `rdf:XMLLiteral`
+/// GrdfD1 metadata clauses.
 ///
 /// Inspects every supplied payload, including mandatory and opaque literals.
 /// It stages only validated selected numeric typing facts, with exact occurrence
 /// provenance. A nonzero diagnostic count prevents publication of the attempt.
 /// This operation does not assert or decide overall source consistency.
 pub struct NumericLiteralTyper {
-    selected: NumericRuleSelection,
+    selected: LiteralRuleSelection,
     limits: LiteralTypingLimits,
     maximum_literal: usize,
     maximum_work: NonZeroU64,
@@ -74,7 +86,7 @@ impl NumericLiteralTyper {
     /// Select finite clauses, aggregate occurrence/output/byte bounds, per-numeric
     /// lexical storage, native work and one explicit source/target-context role.
     pub fn new(
-        selected: &[RdfNumericLiteralRuleId],
+        selected: impl Into<LiteralRuleSelection>,
         limits: LiteralTypingLimits,
         maximum_literal: usize,
         maximum_work: NonZeroU64,
@@ -82,7 +94,7 @@ impl NumericLiteralTyper {
     ) -> Result<Self, NumericConfigurationError> {
         NumericValueLimits::new(maximum_literal, limits.bytes)?;
         Ok(Self {
-            selected: NumericRuleSelection::new(selected),
+            selected: selected.into(),
             limits,
             maximum_literal,
             maximum_work,
@@ -105,9 +117,9 @@ impl NumericLiteralTyper {
         C: LiteralOccurrenceCursor<Term = S::Term, Error = S::Error>,
     {
         Self::cancel(store)?;
-        // bounded: at most the four shared numeric clauses, independent of graph size.
-        let mut clauses = Vec::with_capacity(RdfNumericLiteralRuleId::ALL.len());
-        for id in self.selected.iter() {
+        // bounded: at most the shared numeric clauses and XMLLiteral, independent of graph size.
+        let mut clauses = Vec::with_capacity(RdfNumericLiteralRuleId::ALL.len() + 1);
+        for id in self.selected.rules() {
             clauses.push(
                 NumericLiteralClause::compile(id, store)
                     .await
@@ -211,19 +223,19 @@ impl NumericLiteralTyper {
 
 // Shared complete lexical inspection for typing and source-model admission.
 pub(crate) struct NumericInspection {
-    selected: NumericRuleSelection,
+    selected: LiteralRuleSelection,
     pub budget: LexicalBudget,
     pub work: Work,
 }
 pub(crate) type InspectedNumeric<T> = (
-    Option<RdfNumericLiteralRuleId>,
+    Option<SelectedLiteralRule>,
     Option<NumericLiteralDiagnostic<T>>,
     u64,
     bool,
 );
 impl NumericInspection {
     pub fn new(
-        selected: NumericRuleSelection,
+        selected: LiteralRuleSelection,
         limits: NumericValueLimits,
         maximum_work: u64,
     ) -> Self {
@@ -240,20 +252,11 @@ impl NumericInspection {
     ) -> Result<InspectedNumeric<T>, LiteralTypingError<T, R::Error>> {
         let declared = {
             let metadata = reader.metadata();
-            self.selected.find_iri(metadata.datatype().as_str())
+            self.selected.find_rule(metadata.datatype().as_str())
         };
         let before = self.budget.bytes;
-        let selected = self.selected;
-        let inspected = values::inspect(
-            reader,
-            move |d| {
-                RdfNumericLiteralRuleId::from_xsd_datatype(d)
-                    .is_some_and(|id| selected.contains(id))
-            },
-            &mut self.budget,
-            &mut self.work,
-        )
-        .await;
+        let inspected =
+            values::inspect(reader, self.selected, &mut self.budget, &mut self.work).await;
         if reader.is_cancelled() {
             return Err(LiteralTypingError::NumericValue {
                 occurrence: occurrence.clone(),
@@ -295,11 +298,27 @@ impl NumericInspection {
                     })
             }
             Err(ValueError::Lexical(error)) => {
-                let rule = declared.ok_or_else(|| LiteralTypingError::NumericValue {
-                    occurrence: occurrence.clone(),
-                    error: ValueError::ReadContract,
-                })?;
+                let Some(SelectedLiteralRule::Numeric(rule)) = declared else {
+                    return Err(LiteralTypingError::NumericValue {
+                        occurrence: occurrence.clone(),
+                        error: ValueError::ReadContract,
+                    });
+                };
                 Some(NumericLiteralDiagnostic::NumericLexical {
+                    rule,
+                    occurrence: occurrence.clone(),
+                    lexical_bytes: self.budget.bytes - before,
+                    error,
+                })
+            }
+            Err(ValueError::XmlLexical(error)) => {
+                let Some(SelectedLiteralRule::XmlLiteral(rule)) = declared else {
+                    return Err(LiteralTypingError::NumericValue {
+                        occurrence: occurrence.clone(),
+                        error: ValueError::ReadContract,
+                    });
+                };
+                Some(NumericLiteralDiagnostic::XmlLiteralLexical {
                     rule,
                     occurrence: occurrence.clone(),
                     lexical_bytes: self.budget.bytes - before,

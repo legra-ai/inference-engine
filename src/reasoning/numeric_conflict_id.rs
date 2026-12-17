@@ -1,7 +1,10 @@
-//! Selected numeric disjointness identities shared with `rdf-reasoning`.
-use super::numeric_selection::NumericRuleSelection;
+//! Selected numeric and XMLLiteral disjointness identities shared with `rdf-reasoning`.
+use super::literal_selection::LiteralRuleSelection;
 use datalog_structural_model::Rule;
-use rdf_reasoning::{Rdf12Datatype, RdfNumericDatatypeConflictId, RdfNumericLiteralRuleId as N};
+use rdf_reasoning::{
+    Rdf12Datatype, RdfNumericDatatypeConflictId, RdfNumericLiteralRuleId as N,
+    RdfXmlLiteralRuleId as X,
+};
 use serde::{Deserialize, Serialize};
 
 /// Exact selected disjointness pair, independent of RDF graph predicates.
@@ -16,10 +19,24 @@ pub enum NumericDatatypeConflictId {
     },
     /// Two selected numeric datatypes whose XSD value spaces are disjoint.
     Numeric(RdfNumericDatatypeConflictId),
+    /// Selected `rdf:XMLLiteral` and a mandatory default datatype.
+    XmlLiteralDefault {
+        /// Explicitly selected XMLLiteral clause.
+        xml_literal: X,
+        /// Mandatory default datatype disjoint from the XMLLiteral space.
+        default: Rdf12Datatype,
+    },
+    /// Selected `rdf:XMLLiteral` and a selected numeric datatype.
+    XmlLiteralNumeric {
+        /// Explicitly selected XMLLiteral clause.
+        xml_literal: X,
+        /// Explicitly selected numeric datatype disjoint from the XMLLiteral space.
+        numeric: N,
+    },
 }
 impl NumericDatatypeConflictId {
     /// Every pair whose datatypes are all selected, in canonical shared order.
-    pub(super) fn selected(selection: NumericRuleSelection) -> impl Iterator<Item = Self> {
+    pub(super) fn selected(selection: LiteralRuleSelection) -> impl Iterator<Item = Self> {
         let defaults = selection.iter().flat_map(|numeric| {
             Rdf12Datatype::ALL.iter().map(move |default| Self::Default {
                 numeric,
@@ -30,11 +47,30 @@ impl NumericDatatypeConflictId {
             .into_iter()
             .filter(move |id| id.datatypes().into_iter().all(|d| selection.contains(d)))
             .map(Self::Numeric);
-        defaults.chain(numeric)
+        let xml = selection
+            .xml_literal()
+            .into_iter()
+            .flat_map(move |xml_literal| {
+                let defaults =
+                    Rdf12Datatype::ALL
+                        .iter()
+                        .map(move |default| Self::XmlLiteralDefault {
+                            xml_literal,
+                            default: *default,
+                        });
+                let numeric = selection
+                    .iter()
+                    .map(move |numeric| Self::XmlLiteralNumeric {
+                        xml_literal,
+                        numeric,
+                    });
+                defaults.chain(numeric)
+            });
+        defaults.chain(numeric).chain(xml)
     }
     /// Dedicated auxiliary diagnostic relation for this one shared definition.
     pub const fn witness_relation(self) -> &'static str {
-        use N::{Decimal, Double, Float, Integer};
+        use N::{Decimal, Double, Float, Int, Integer};
         use Rdf12Datatype::{DirLangString, LangString, String};
         match self {
             Self::Numeric(id) => id.witness_relation(),
@@ -51,6 +87,21 @@ impl NumericDatatypeConflictId {
                 (Double, String) => "urn:inference-engine:conflict:double:string",
                 (Double, LangString) => "urn:inference-engine:conflict:double:lang-string",
                 (Double, DirLangString) => "urn:inference-engine:conflict:double:dir-lang-string",
+                (Int, String) => "urn:inference-engine:conflict:int:string",
+                (Int, LangString) => "urn:inference-engine:conflict:int:lang-string",
+                (Int, DirLangString) => "urn:inference-engine:conflict:int:dir-lang-string",
+            },
+            Self::XmlLiteralDefault { default, .. } => match default {
+                String => "urn:inference-engine:conflict:xml-literal:string",
+                LangString => "urn:inference-engine:conflict:xml-literal:lang-string",
+                DirLangString => "urn:inference-engine:conflict:xml-literal:dir-lang-string",
+            },
+            Self::XmlLiteralNumeric { numeric, .. } => match numeric {
+                Integer => "urn:inference-engine:conflict:xml-literal:integer",
+                Decimal => "urn:inference-engine:conflict:xml-literal:decimal",
+                Float => "urn:inference-engine:conflict:xml-literal:float",
+                Double => "urn:inference-engine:conflict:xml-literal:double",
+                Int => "urn:inference-engine:conflict:xml-literal:int",
             },
         }
     }
@@ -61,6 +112,14 @@ impl NumericDatatypeConflictId {
                 numeric.conflict_definition(default, self.witness_relation())
             }
             Self::Numeric(id) => id.definition(),
+            Self::XmlLiteralDefault {
+                xml_literal,
+                default,
+            } => xml_literal.conflict_definition(default, self.witness_relation()),
+            Self::XmlLiteralNumeric {
+                xml_literal,
+                numeric,
+            } => xml_literal.numeric_conflict_definition(numeric, self.witness_relation()),
         }
     }
 }

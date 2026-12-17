@@ -54,8 +54,8 @@ Admission and matching share one cumulative lexical-byte budget.
 Construct `NumericProofSearch` with a finite selection of
 `xsd_datatypes::XsdNumericDatatype`, `EntailmentLimits` and
 `NumericValueLimits`. `NumericDatatypeSelection::try_new` validates the same
-selection for `check_numeric`; any datatype other than integer, decimal, float
-and double is refused before execution. Its asynchronous `check` takes immutable `TripleSource`
+selection for `check_numeric`; any datatype other than integer, decimal, float,
+double and int is refused before execution. Its asynchronous `check` takes immutable `TripleSource`
 views and the same `LiteralTermAccess` dictionary for both graphs.
 
 `NumericProofOutcome::Proved` records a positive proof search result.
@@ -86,10 +86,26 @@ adapters are test evidence and do not qualify arbitrary production databases.
 See [the architecture decision](adr/0006-selected-numeric-values.md) and
 [the measured conformance matrix](rdfs-inherited.md).
 
+## Int and XMLLiteral values
+
+`xsd:int` is derived from `xsd:integer`: its valid forms denote integer values,
+so `"+003"^^xsd:int` proves `"3"^^xsd:integer` and `"3.00"^^xsd:decimal` when
+those types are selected. `" 3 "^^xsd:int` and `"2147483648"^^xsd:int` are
+ill-typed. Int/float and int/double are disjoint; int/integer and int/decimal are not.
+
+Add `rdf:XMLLiteral` with `NumericProofSearch::with_xml_literal`,
+`NumericDatatypeSelection::with_xml_literal` or
+`LiteralRuleSelection::with_xml_literal`. `"<a b='1' c='2'/>"` and
+`"<a c='2' b='1'></a>"` are the same XMLLiteral value; `"<"` is ill-typed
+(`NumericLiteralDiagnostic::XmlLiteralLexical`). XML depth, node and byte refusals
+are errors (`NumericValueError::XmlInterpretation`). XMLLiteral values are disjoint
+from string and numeric values, reported by
+`NumericDatatypeConflictId::XmlLiteralDefault` and `XmlLiteralNumeric`.
+
 ## Selected typing and contradictions
 
-`NumericLiteralTyper` executes the shared integer, decimal, float and double
-`GrdfD1` clauses from
+`NumericLiteralTyper` executes the shared integer, decimal, float, double, int
+and XMLLiteral `GrdfD1` clauses from
 validated metadata. It reads all supplied literal occurrences through EOF and
 retains original keys, roots, paths and source/target roles in inference evidence.
 Encountered or graph-declared datatypes never select an operation implicitly.

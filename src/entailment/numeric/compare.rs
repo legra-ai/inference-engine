@@ -9,7 +9,6 @@ use crate::{
     },
     reasoning::LiteralTermAccess,
 };
-use xsd_datatypes::XsdNumericValue;
 
 // Exact selected-value equality for the shared matcher; XSD identity, not IEEE `==`.
 pub(in crate::entailment) struct Comparison<'a, A> {
@@ -110,7 +109,7 @@ impl<A: LiteralTermAccess> Comparison<'_, A> {
         &mut self,
         key: &A::Term,
         work: &mut Work,
-    ) -> Result<Option<XsdNumericValue>, ValueError<A::Error>> {
+    ) -> Result<Option<values::SelectedValue>, ValueError<A::Error>> {
         work.step(|| self.access.is_cancelled()).await?;
         let reader = self
             .access
@@ -121,14 +120,8 @@ impl<A: LiteralTermAccess> Comparison<'_, A> {
         let Some(mut reader) = reader else {
             return Ok(None);
         };
-        let selected = self.selected;
-        let value = values::inspect(
-            &mut reader,
-            move |d| selected.contains(d),
-            &mut self.budget,
-            work,
-        )
-        .await?;
+        let value =
+            values::inspect(&mut reader, self.selected.rules(), &mut self.budget, work).await?;
         self.cancelled()?;
         Ok(value)
     }

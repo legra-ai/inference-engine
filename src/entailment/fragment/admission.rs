@@ -1,7 +1,7 @@
 use super::evidence::IriKind::{Class, Ordinary, Property, Proposition, Resource, SubClass, Type};
 use super::evidence::{Inspection, IriKind, TargetEvidence, is_reserved_iri};
 use super::{Rdfs12FragmentEntailment, Rdfs12FragmentError, Rdfs12FragmentRestriction};
-use crate::reasoning::NumericRuleSelection;
+use crate::reasoning::LiteralRuleSelection;
 use crate::{
     entailment::IriTermAccess,
     reasoning::{LiteralRole, Rdf12OccurrenceCursor, TermOccurrence, TermPosition, TripleSource},
@@ -32,19 +32,23 @@ impl<A: IriTermAccess> AdmissionInspection<A> for RejectLiterals {
 pub(super) enum SourceGrammar {
     Restricted,
     OrdinarySchema,
-    NumericSchema(NumericRuleSelection),
+    NumericSchema(LiteralRuleSelection),
 }
 impl SourceGrammar {
     fn allows(self, root: [Option<IriKind>; 3]) -> bool {
         if let Self::NumericSchema(selection) = self {
-            use rdf_reasoning::RdfNumericLiteralRuleId::{Decimal, Integer};
+            use rdf_reasoning::RdfNumericLiteralRuleId::{Decimal, Int, Integer};
             let selected = |id| selection.contains(id);
             let numeric = match root {
                 [
                     Some(IriKind::Numeric(a)),
                     Some(SubClass),
                     Some(IriKind::Numeric(b)),
-                ] => selected(a) && selected(b) && (a == b || (a == Integer && b == Decimal)),
+                ] => {
+                    selected(a)
+                        && selected(b)
+                        && (a == b || matches!((a, b), (Integer | Int, Decimal) | (Int, Integer)))
+                }
                 [
                     Some(IriKind::Numeric(a)),
                     Some(Type),
@@ -55,6 +59,16 @@ impl SourceGrammar {
                     Some(SubClass),
                     Some(IriKind::LiteralClass),
                 ] => selected(a),
+                [
+                    Some(IriKind::XmlLiteral),
+                    Some(Type),
+                    Some(IriKind::DatatypeClass),
+                ]
+                | [
+                    Some(IriKind::XmlLiteral),
+                    Some(SubClass),
+                    Some(IriKind::LiteralClass | IriKind::XmlLiteral),
+                ] => selection.xml_literal().is_some(),
                 _ => false,
             };
             return numeric || Self::OrdinarySchema.allows(root);

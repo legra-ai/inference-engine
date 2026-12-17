@@ -8,9 +8,9 @@ mod context;
 mod engine;
 mod joins;
 mod literal;
+mod literal_selection;
 mod literal_typing;
 mod numeric_conflict_id;
-mod numeric_selection;
 mod numeric_source;
 mod occurrence;
 mod occurrence_typing;
@@ -35,6 +35,7 @@ pub use literal::{
     LexicalViolation, LiteralError, LiteralInspection, LiteralReader, LiteralReport,
     Rdf12LiteralValidator,
 };
+pub use literal_selection::{LiteralRuleSelection, SelectedLiteralRule};
 pub(crate) use literal_typing::numeric::NumericInspection;
 pub use literal_typing::{
     LiteralCursorError, LiteralOccurrence, LiteralOccurrenceCursor, LiteralOccurrenceRead,
@@ -43,7 +44,6 @@ pub use literal_typing::{
     Rdf12LiteralTyper,
 };
 pub use numeric_conflict_id::NumericDatatypeConflictId;
-pub(crate) use numeric_selection::NumericRuleSelection;
 pub use occurrence::{
     OccurrenceError, OccurrenceLimits, OccurrencePath, Rdf12OccurrenceCursor, TermOccurrence,
     TermPosition,

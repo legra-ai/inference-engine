@@ -1,10 +1,18 @@
-use crate::reasoning::LiteralReader;
+use crate::reasoning::{LiteralReader, LiteralRuleSelection, SelectedLiteralRule};
+use rdf_reasoning::{RdfXmlLiteralError, RdfXmlLiteralValue};
 use rdf_structural_model::ModelError;
 use std::{error::Error, fmt};
-use xsd_datatypes::{
-    NumericLexicalError, XSD_NUMERIC_INTERPRETATION_MAX_BYTES, XsdNumericDatatype as D,
-    XsdNumericValue,
-};
+use xsd_datatypes::{NumericLexicalError, XSD_NUMERIC_INTERPRETATION_MAX_BYTES, XsdNumericValue};
+
+/// One exact value of an explicitly selected optional datatype.
+///
+/// Distinct variants never compare equal: every numeric value space is disjoint
+/// from the `rdf:XMLLiteral` space of normalized DOM fragments.
+#[derive(Debug, PartialEq)]
+pub(crate) enum SelectedValue {
+    Numeric(XsdNumericValue),
+    XmlLiteral(RdfXmlLiteralValue),
+}
 
 /// A native value operation failed; it supplies no entailment or inconsistency verdict.
 #[derive(Debug)]
@@ -17,6 +25,10 @@ pub enum ValueError<E> {
     Lexical(NumericLexicalError),
     /// The shared interpreter cannot represent or execute this operation; never ill-typed evidence.
     Interpretation(NumericLexicalError),
+    /// A selected `rdf:XMLLiteral` has no value: its content is not valid XML.
+    XmlLexical(RdfXmlLiteralError),
+    /// The XMLLiteral interpreter refused a resource bound; never ill-typed evidence.
+    XmlInterpretation(RdfXmlLiteralError),
     /// The inspected numeric payload is not UTF-8.
     Utf8,
     /// A per-literal or cumulative attempt lexical-byte budget was exhausted.
@@ -39,6 +51,10 @@ impl<E: fmt::Display> fmt::Display for ValueError<E> {
             Self::Metadata(e) => write!(f, "invalid datatype metadata: {e}"),
             Self::Lexical(e) => write!(f, "invalid selected numeric literal: {e}"),
             Self::Interpretation(e) => write!(f, "numeric interpretation did not complete: {e}"),
+            Self::XmlLexical(e) => write!(f, "invalid selected XMLLiteral: {e}"),
+            Self::XmlInterpretation(e) => {
+                write!(f, "XMLLiteral interpretation did not complete: {e}")
+            }
             Self::Utf8 => f.write_str("invalid numeric literal UTF-8"),
             Self::Bytes => f.write_str("datatype lexical byte limit exceeded"),
             Self::Steps => f.write_str("datatype work limit exceeded"),
@@ -57,6 +73,7 @@ impl<E: Error + 'static> Error for ValueError<E> {
             Self::Storage(e) => Some(e),
             Self::Metadata(e) => Some(e),
             Self::Lexical(e) | Self::Interpretation(e) => Some(e),
+            Self::XmlLexical(e) | Self::XmlInterpretation(e) => Some(e),
             _ => None,
         }
     }
@@ -114,21 +131,21 @@ impl Work {
 // The temporary lexical buffer is explicitly capped; no graph-sized cache exists.
 pub(crate) async fn inspect<R: LiteralReader>(
     reader: &mut R,
-    selected: impl Fn(D) -> bool + Send,
+    selected: LiteralRuleSelection,
     budget: &mut LexicalBudget,
     work: &mut Work,
-) -> Result<Option<XsdNumericValue>, ValueError<R::Error>> {
+) -> Result<Option<SelectedValue>, ValueError<R::Error>> {
     if budget.maximum_literal > XSD_NUMERIC_INTERPRETATION_MAX_BYTES {
         return Err(ValueError::Configuration);
     }
     work.reader(reader).await?;
-    let datatype = {
+    let rule = {
         let metadata = reader.metadata();
         metadata.validate_standard().map_err(ValueError::Metadata)?;
-        match D::try_from_iri(metadata.datatype().as_str()) {
-            // The caller's explicit selection is the only recognition gate.
-            Ok(d) if selected(d) => d,
-            _ => return Ok(None),
+        // The caller's explicit selection is the only recognition gate.
+        match selected.find_rule(metadata.datatype().as_str()) {
+            Some(rule) => rule,
+            None => return Ok(None),
         }
     };
     // bounded: one configured lexical form, at most the shared 1 MiB limit.
@@ -160,11 +177,30 @@ pub(crate) async fn inspect<R: LiteralReader>(
     }
     let text = std::str::from_utf8(&lexical).map_err(|_| ValueError::Utf8)?;
     work.reader(reader).await?;
-    let value = datatype.parse_lexical(text).map_err(lexical_error)?;
+    let value = match rule {
+        SelectedLiteralRule::Numeric(id) => id
+            .xsd_datatype()
+            .parse_lexical(text)
+            .map(SelectedValue::Numeric)
+            .map_err(lexical_error)?,
+        SelectedLiteralRule::XmlLiteral(id) => id
+            .interpret(text)
+            .map(SelectedValue::XmlLiteral)
+            .map_err(xml_error)?,
+    };
     if reader.is_cancelled() {
         return Err(ValueError::Cancelled);
     }
     Ok(Some(value))
+}
+
+fn xml_error<E>(error: RdfXmlLiteralError) -> ValueError<E> {
+    match error {
+        RdfXmlLiteralError::InvalidLexical => ValueError::XmlLexical(error),
+        RdfXmlLiteralError::InputTooLarge
+        | RdfXmlLiteralError::TooDeep
+        | RdfXmlLiteralError::TooManyNodes => ValueError::XmlInterpretation(error),
+    }
 }
 
 fn lexical_error<E>(error: NumericLexicalError) -> ValueError<E> {

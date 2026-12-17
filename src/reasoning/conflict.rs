@@ -3,8 +3,8 @@ use super::{
     joins::JoinCursor,
     plan::{ConflictClause, NumericConflictClause},
 };
-use super::{NumericDatatypeConflictId, numeric_selection::NumericRuleSelection};
-use rdf_reasoning::{Rdf12DatatypeConflictId, RdfNumericLiteralRuleId};
+use super::{NumericDatatypeConflictId, literal_selection::LiteralRuleSelection};
+use rdf_reasoning::Rdf12DatatypeConflictId;
 use serde::{Deserialize, Serialize};
 use std::{error::Error, fmt, future::Future, num::NonZeroU64};
 
@@ -202,14 +202,14 @@ pub trait NumericDatatypeConflictSink: Send {
 /// Execute optional numeric/default disjointness clauses over a completed source closure.
 /// Zero supported diagnostics is not a source consistency verdict.
 pub struct NumericDatatypeConflictChecker {
-    selected: NumericRuleSelection,
+    selected: LiteralRuleSelection,
     limits: DatatypeConflictLimits,
 }
 impl NumericDatatypeConflictChecker {
     /// Select shared numeric keys and strict cumulative limits.
-    pub fn new(selected: &[RdfNumericLiteralRuleId], limits: DatatypeConflictLimits) -> Self {
+    pub fn new(selected: impl Into<LiteralRuleSelection>, limits: DatatypeConflictLimits) -> Self {
         Self {
-            selected: NumericRuleSelection::new(selected),
+            selected: selected.into(),
             limits,
         }
     }
