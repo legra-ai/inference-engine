@@ -45,6 +45,11 @@ outside the RDF, RDFS and XSD namespaces. Source roots may contain:
   and type assertions into `rdf:Statement`.
 - Literal-free `rdfs:member` assertions.
 - An additional `rdfs:domain` for `rdf:type`, naming an ordinary class.
+- A domain or range declaration from an ordinary named property into a fixed
+  datatype class: `xsd:string`, `rdf:langString`, `rdf:dirLangString`,
+  `rdfs:Literal`, or a datatype selected through `run_selected`. It is decided
+  only when the property's closed extension is empty; otherwise the result is
+  `Unsupported` with `DatatypeRestrictedExtension`.
 
 Other asserted standard schema remains unsupported. In particular, custom schema
 edges into reserved classes or properties are not admitted. Quoted declarations
@@ -62,8 +67,8 @@ fails. It can also be disproved by a ground domain/range declaration with ordina
 named endpoints that is absent from the asserted source, as explained below.
 It can also disprove any target root with a canonical numbered membership
 predicate such as `rdf:_1`, including roots with blank-node endpoints.
-A missing subclass path between distinct ordinary named endpoints can also
-disprove the target, after checking the completed structural closure.
+A missing subclass or subproperty path between distinct ordinary named endpoints
+can also disprove the target, after checking the completed structural closure.
 Other standard constraints with a matching projection return `Unsupported`.
 Later source/context procedures can still supply a positive
 proof; an unsupported result is never a negative answer.
@@ -302,6 +307,41 @@ In particular, actual admitted subclass pairs are included in the model's
 subclass relation; merely making class extensions universal would not establish
 those asserted pairs. The fixed datatype, Literal and Proposition extensions
 retain their specified meanings, rather than becoming universal ordinary classes.
+
+### Subproperty paths
+
+The model's subproperty relation is the reflexive/transitive completion of the
+admitted ordinary subproperty edges and the standard pairs. Admission excludes
+custom edges into or out of reserved properties, so the only path between two
+distinct ordinary named properties goes through asserted ordinary edges. The
+completed `rdfs-core` closure contains every such path. If an exact closure probe
+finds no pair, the target pair is false in the model. Self-pairs are outside this
+certificate, as with subclass pairs. Subproperty semantics are intensional: an
+empty or included extension never adds a pair. For example, the source
+
+```turtle
+:p a rdf:Property ; rdfs:range xsd:integer, xsd:string .
+:q a rdf:Property .
+```
+
+gives `:p` an empty extension under a map that recognizes both disjoint
+datatypes, but `:p rdfs:subPropertyOf :q` is not entailed.
+
+### Fixed-datatype declarations
+
+A domain or range declaration into a fixed datatype class constrains the
+subjects or objects of the property's pairs to that datatype's value space.
+In this model, an ordinary property's extension is exactly its asserted pairs
+propagated along subproperty paths. Every such pair is in the closure. After
+closure, `run_selected` scans the declarations into fixed datatype classes and
+probes the closure for one pair of each declared property. An empty extension
+satisfies the declaration, together with every other declaration into any fixed
+class, without changing any interpretation. The declaration still belongs to
+the domain or range relation, and the property and class keep their
+standard memberships. A nonempty extension would require some resource to
+denote a literal value, so that case remains unsupported.
+Disjoint ranges, as in the example above, make every use of the property
+inconsistent. That is why an unused property is the decided case.
 
 ## Failures, limits and testing
 

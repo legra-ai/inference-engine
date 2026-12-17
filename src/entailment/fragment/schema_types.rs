@@ -104,6 +104,14 @@ pub enum Rdfs12SchemaRefutation<T> {
         /// Original target root-predicate occurrence, including both named endpoints.
         occurrence: TermOccurrence<T>,
     },
+    /// No asserted subproperty path connects two distinct ordinary named endpoints.
+    /// The model's subproperty relation is the reflexive/transitive completion of
+    /// asserted ordinary edges and standard pairs; reserved paths cannot reach an
+    /// ordinary endpoint, so the off-diagonal pair absent from the closure is false.
+    AbsentSubpropertyPath {
+        /// Original target root-predicate occurrence, including both named endpoints.
+        occurrence: TermOccurrence<T>,
+    },
 }
 
 /// An RDFS decision restricted to the admitted ordinary-schema source grammar.

@@ -61,6 +61,9 @@ pub enum Rdfs12FragmentRestriction {
     /// A selected numeric literal's complete lexical form has no prescribed value.
     /// In the source this means no selected D-interpretation satisfies the graph.
     IllTypedLiteral,
+    /// A domain/range declaration into a fixed datatype class names a property
+    /// whose closed extension is nonempty; the model would need value remapping.
+    DatatypeRestrictedExtension,
 }
 
 /// A complete decision only after both graphs satisfy all admission conditions.

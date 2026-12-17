@@ -33,9 +33,26 @@ pub(super) enum SourceGrammar {
     Restricted,
     OrdinarySchema,
     NumericSchema(LiteralRuleSelection),
+    /// Numeric-schema roots plus domain/range declarations into a fixed datatype
+    /// class of the selected map; only entailment checks the empty extension.
+    DatatypeSchema(LiteralRuleSelection),
 }
 impl SourceGrammar {
     fn allows(self, root: [Option<IriKind>; 3]) -> bool {
+        if let Self::DatatypeSchema(selection) = self {
+            let fixed = match root[2] {
+                Some(IriKind::Datatype(_) | IriKind::LiteralClass) => true,
+                Some(IriKind::Numeric(id)) => selection.contains(id),
+                Some(IriKind::XmlLiteral) => selection.xml_literal().is_some(),
+                _ => false,
+            };
+            return fixed
+                && matches!(
+                    root[..2],
+                    [Some(Ordinary), Some(IriKind::Domain | IriKind::Range)]
+                )
+                || Self::NumericSchema(selection).allows(root);
+        }
         if let Self::NumericSchema(selection) = self {
             use rdf_reasoning::RdfNumericLiteralRuleId::{Decimal, Int, Integer};
             let selected = |id| selection.contains(id);

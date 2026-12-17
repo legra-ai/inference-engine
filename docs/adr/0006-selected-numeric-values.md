@@ -159,3 +159,22 @@ the mandatory string spaces. Target context cannot participate in this source
 check. A completed contradiction scan with zero diagnostics is inconclusive
 outside the model-admission theorem. Every intermediate write remains unpublished
 caller-owned scratch; any failure invalidates the attempt.
+
+## Selected-map schema decisions
+
+`Rdfs12SchemaEntailment::run_selected` decides literal-free RDFS requests under
+a selected map with the [schema model](../rdfs-schema.md). The source may use
+the selected-datatype declarations admitted for numeric consistency. It may
+also declare `rdfs:domain` or `rdfs:range` from an ordinary property into a
+fixed datatype class. The completed closure must show that the property's
+extension is empty. An empty extension satisfies every such declaration and
+leaves every interpretation unchanged. A nonempty extension would need a
+resource to denote a literal value, so the result is unsupported with
+`DatatypeRestrictedExtension`.
+
+Subproperty is intensional. A missing closure path between distinct ordinary
+named properties is false in the model, even when the extensions are included
+in each other. With `xsd:integer` and `xsd:string` selected, disjoint ranges
+make `:p` empty, but `:p rdfs:subPropertyOf :q` is still not entailed. This
+decides `horst-01-subPropertyOf-intensional`, and the inherited matrix is
+48 of 48.

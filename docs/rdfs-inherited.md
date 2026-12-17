@@ -9,8 +9,8 @@ grapharch:
 
 The pinned W3C RDF 1.1 main semantic manifest supplies 48 active cases. Running the
 selected procedures under the RDF 1.2 mandatory map and explicit integer, decimal,
-float, double, int and XMLLiteral value requests currently gives **47 passes and 1
-unsupported case**, with no
+float, double, int and XMLLiteral value requests currently gives **48 passes and no
+unsupported cases**, with no
 wrong verdicts or execution errors. Unsupported cases are not passes.
 
 This is measured compatibility evidence for the selected RDF 1.2 procedures,
@@ -42,6 +42,11 @@ can use the shared matcher with exact values from `xsd-datatypes`; RDFS requests
 also use validated shared literal-typing clauses. RDF requests can be
 refuted by the selected-value fragment countermodel. RDFS requests selecting
 float, double, int or XMLLiteral use the shared typing, class and conflict clauses.
+RDFS graph requests with a selected map first try the
+[schema model](rdfs-schema.md) under that map. That model decides
+`horst-01-subPropertyOf-intensional`: the disjoint `xsd:integer` and
+`xsd:string` ranges leave `:p` with an empty extension, and the closure has no
+`:p rdfs:subPropertyOf :q` path.
 A graph request whose target contains an ill-typed selected literal has no model
 under the requested map; when the source has a checked model, the target is
 decided not entailed.
@@ -65,8 +70,7 @@ supported diagnostics do not prove consistency. Runtime failures remain errors.
 
 | Group | Cases | Meaning |
 | --- | ---: | --- |
-| Passing decisions | 47 | Existing APIs return the expected proof, checked negative decision or model-existence result. |
-| Selected numeric negative decision | 1 | No complete countermodel procedure covers the remaining numeric subproperty question. |
+| Passing decisions | 48 | Existing APIs return the expected proof, checked negative decision or model-existence result. |
 
 The literal-bearing consistency case is covered by complete source admission and
 streamed literal validation. Its integer datatype is unrecognized under the default
@@ -100,7 +104,7 @@ approval or endorsement of this engine.
 | `datatypes-test010` | RDFS | Approved | Inconsistency | Pass: inconsistent |
 | `datatypes-plain-literal-and-xsd-string` | RDFS | Approved | Graph | Pass: entailed |
 | `horst-01-subClassOf-intensional` | RDFS | Approved | Graph | Pass: not entailed |
-| `horst-01-subPropertyOf-intensional` | RDFS | Approved | Graph | Unsupported: complete decision |
+| `horst-01-subPropertyOf-intensional` | RDFS | Approved | Graph | Pass: not entailed |
 | `rdf-charmod-uris-test003` | RDF | Approved | Graph | Pass: not entailed |
 | `rdf-charmod-uris-test004` | RDF | Approved | Graph | Pass: not entailed |
 | `rdfms-seq-representation-test002` | RDFS | Approved | Graph | Pass: entailed |
