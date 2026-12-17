@@ -204,8 +204,8 @@
       "unrecognized": [],
       "expected": false,
       "result": {
-        "status": "unsupported",
-        "reason": "regime"
+        "status": "pass",
+        "observed": false
       }
     },
     {
@@ -217,8 +217,8 @@
       "unrecognized": [],
       "expected": false,
       "result": {
-        "status": "unsupported",
-        "reason": "regime"
+        "status": "pass",
+        "observed": false
       }
     },
     {
@@ -443,8 +443,8 @@
       "unrecognized": [],
       "expected": false,
       "result": {
-        "status": "unsupported",
-        "reason": "regime"
+        "status": "pass",
+        "observed": false
       }
     },
     {
@@ -469,8 +469,8 @@
       "unrecognized": [],
       "expected": false,
       "result": {
-        "status": "unsupported",
-        "reason": "regime"
+        "status": "pass",
+        "observed": false
       }
     },
     {

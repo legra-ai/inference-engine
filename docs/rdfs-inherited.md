@@ -9,8 +9,8 @@ grapharch:
 
 The pinned W3C RDF 1.1 main semantic manifest supplies 48 active cases. Running the
 selected procedures under the RDF 1.2 mandatory map and explicit integer, decimal,
-float, double, int and XMLLiteral value requests currently gives **43 passes and 5
-unsupported cases**, with no
+float, double, int and XMLLiteral value requests currently gives **47 passes and 1
+unsupported case**, with no
 wrong verdicts or execution errors. Unsupported cases are not passes.
 
 This is measured compatibility evidence for the selected RDF 1.2 procedures,
@@ -49,13 +49,12 @@ Selected numeric consistency has a separate checked model admission; supported
 source contradictions are detected after source-only closure. A failed proof
 search never establishes non-entailment.
 
-Simple requests use the existing matcher. RDF requests can receive a positive
-simple proof or a checked RDFS countermodel for the same datatype map. Every
-RDFS interpretation satisfies the RDF conditions, so its countermodel also
-disproves RDF entailment. Positive RDFS proofs do not transfer in this direction.
-A failed simple match alone remains inconclusive for RDF. RDFS graph
-requests use the checked source/schema fragments, then context preparation and
-positive matching where needed. Unresolved targets remain unsupported.
+Simple requests use the existing matcher. RDF requests under the default map use
+the complete [RDF entailment procedure](adr/0007-rdf-entailment-regime.md): the
+source closure towards the target is matched, and a failed match is a verified
+canonical countermodel. RDFS proofs and RDFS countermodels are never used for RDF
+requests. RDFS graph requests use the checked source/schema fragments, then context
+preparation and positive matching where needed. Unresolved targets remain unsupported.
 
 A Boolean `false` manifest result requests a consistency decision, rather than
 a file. Complete admission to the ordinary-schema model with streamed object literals can prove
@@ -66,8 +65,7 @@ supported diagnostics do not prove consistency. Runtime failures remain errors.
 
 | Group | Cases | Meaning |
 | --- | ---: | --- |
-| Passing decisions | 43 | Existing APIs return the expected proof, checked negative decision or model-existence result. |
-| RDF-only decisions | 4 | No selected procedure can decide these remaining RDF requests. |
+| Passing decisions | 47 | Existing APIs return the expected proof, checked negative decision or model-existence result. |
 | Selected numeric negative decision | 1 | No complete countermodel procedure covers the remaining numeric subproperty question. |
 
 The literal-bearing consistency case is covered by complete source admission and
@@ -103,8 +101,8 @@ approval or endorsement of this engine.
 | `datatypes-plain-literal-and-xsd-string` | RDFS | Approved | Graph | Pass: entailed |
 | `horst-01-subClassOf-intensional` | RDFS | Approved | Graph | Pass: not entailed |
 | `horst-01-subPropertyOf-intensional` | RDFS | Approved | Graph | Unsupported: complete decision |
-| `rdf-charmod-uris-test003` | RDF | Approved | Graph | Unsupported: regime |
-| `rdf-charmod-uris-test004` | RDF | Approved | Graph | Unsupported: regime |
+| `rdf-charmod-uris-test003` | RDF | Approved | Graph | Pass: not entailed |
+| `rdf-charmod-uris-test004` | RDF | Approved | Graph | Pass: not entailed |
 | `rdfms-seq-representation-test002` | RDFS | Approved | Graph | Pass: entailed |
 | `rdfms-seq-representation-test003` | RDFS | Approved | Graph | Pass: entailed |
 | `rdfms-seq-representation-test004` | RDFS | Approved | Graph | Pass: entailed |
@@ -121,9 +119,9 @@ approval or endorsement of this engine.
 | `rdfs-subClassOf-a-Property-test001` | RDFS | Approved | Inconsistency | Pass: consistent |
 | `rdfs-subPropertyOf-semantics-test001` | RDFS | Approved | Graph | Pass: entailed |
 | `statement-entailment-test001` | RDF | Approved | Graph | Pass: not entailed |
-| `statement-entailment-test002` | RDF | Approved | Graph | Unsupported: regime |
+| `statement-entailment-test002` | RDF | Approved | Graph | Pass: not entailed |
 | `statement-entailment-test003` | RDFS | Approved | Graph | Pass: not entailed |
-| `statement-entailment-test004` | RDF | Approved | Graph | Unsupported: regime |
+| `statement-entailment-test004` | RDF | Approved | Graph | Pass: not entailed |
 | `tex-01-language-tag-case-1` | RDF | Approved | Graph | Pass: entailed |
 | `tex-01-language-tag-case-2` | RDF | Approved | Graph | Pass: entailed |
 | `xmlsch-02-whitespace-facet-1` | RDFS | Approved | Graph | Pass: not entailed |

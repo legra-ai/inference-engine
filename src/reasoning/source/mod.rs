@@ -7,9 +7,11 @@ use super::{
     DatatypeConflictLimits, LiteralTypingLimits, OccurrenceLimits, PropositionLimits, RunLimits,
 };
 use crate::entailment::EntailmentTerms;
+pub(crate) use diagnostic::ConflictSink;
 pub use diagnostic::{Rdf12SourceDiagnostic, Rdf12SourceDiagnosticSink, SourceLiteralLimits};
 pub use engine::Rdfs12Source;
 pub use error::Rdfs12SourceError;
+pub(crate) use literals::Rdf12LiteralPreflight;
 use rdf_reasoning::Rdf12ContainerProperty;
 use serde::{Deserialize, Serialize};
 use std::{

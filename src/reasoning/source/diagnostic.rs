@@ -56,7 +56,7 @@ impl SourceLiteralLimits {
     }
 }
 
-pub(super) struct ConflictSink<'a, D>(pub &'a mut D);
+pub(crate) struct ConflictSink<'a, D>(pub &'a mut D);
 impl<D: Rdf12SourceDiagnosticSink> DatatypeConflictSink for ConflictSink<'_, D> {
     type Term = D::Term;
     type Error = D::Error;

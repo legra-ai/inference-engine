@@ -122,8 +122,14 @@ async fn run(input: Vec<Triple>, target: Target, search: Search) -> Result<Decis
 }
 type SelectedSnapshot = <source_support::MemoryStore as ReasoningStore>::Snapshot;
 
-// No positive-context search participates in this stronger-model negative proof.
-pub(super) async fn refute(input: Vec<Triple>, target: Vec<Triple>) -> Result<bool, String> {
+/// Complete RDF-regime decision for triple-term-free graphs under the default map.
+pub(super) async fn rdf_decide(
+    input: Vec<Triple>,
+    target: Vec<Triple>,
+) -> Result<Decision, String> {
+    use inference_engine::entailment::{
+        Rdf12Entailment, Rdf12EntailmentConfig, Rdf12EntailmentOutcome,
+    };
     let mut parser = Parser::new();
     let source = convert(&mut parser, input, 0).await?;
     parser.fixture.store.inner.asserted.extend(source);
@@ -131,7 +137,35 @@ pub(super) async fn refute(input: Vec<Triple>, target: Vec<Triple>) -> Result<bo
         .snapshot()
         .await
         .map_err(|e| format!("target snapshot: {e}"))?;
-    Ok(checked_fragments(&mut parser, &target).await? == Some(false))
+    let source = source_support::config();
+    let config = Rdf12EntailmentConfig {
+        axioms: source.axioms,
+        traversal: source.traversal,
+        inspection: source.inspection,
+        literals: source.literals,
+        properties: NonZeroU64::new(3000).unwrap(),
+        conflicts: source.conflicts,
+        search: limits(),
+        iri_bytes: source.iri_bytes,
+    };
+    let mut diagnostics = source_support::Diagnostics::default();
+    Ok(
+        match Rdf12Entailment::new(config)
+            .run(
+                &mut parser.fixture.store,
+                &target,
+                &parser.fixture.access,
+                &mut diagnostics,
+            )
+            .await
+            .map_err(|e| format!("RDF entailment: {e}"))?
+        {
+            Rdf12EntailmentOutcome::Entailed(_) => Decision::Proved(true),
+            Rdf12EntailmentOutcome::NotEntailed { .. } => Decision::Proved(false),
+            Rdf12EntailmentOutcome::Inconsistent(_) => Decision::Inconsistent,
+            Rdf12EntailmentOutcome::Unsupported { .. } => Decision::Unsupported,
+        },
+    )
 }
 
 async fn checked_fragments(

@@ -83,6 +83,27 @@ impl Rdf12AxiomSeeder {
         Self::check_cancelled(store)
     }
 
+    /// Stage only the RDF axiom `rdf:_n rdf:type rdf:Property` for one container IRI.
+    ///
+    /// The RDF entailment regime uses this without the three RDFS container axioms.
+    ///
+    /// # Errors
+    /// Storage failure, cancellation or exhausted output budget abort the attempt.
+    pub async fn seed_rdf_container<S: ReasoningStore, I: AsRef<str>>(
+        &mut self,
+        store: &mut S,
+        container: &Rdf12ContainerProperty<I>,
+    ) -> Result<(), ReasoningError<S::Error>> {
+        Self::check_cancelled(store)?;
+        self.seed_rule(
+            store,
+            &container.rdf_definition(),
+            AxiomFamily::Rdf12Container,
+        )
+        .await?;
+        Self::check_cancelled(store)
+    }
+
     /// Stage one shared nonempty-class membership using a caller-owned blank.
     ///
     /// RDF uses the three `rdfD1a` descriptors; RDFS also uses `rdfs14a`.
