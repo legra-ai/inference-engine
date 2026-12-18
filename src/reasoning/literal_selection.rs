@@ -4,7 +4,7 @@ use rdf_reasoning::{RdfSelectedDatatype as D, RdfSelectedDatatypeConflictId, Rdf
 /// Explicitly selected optional datatypes; graph IRIs never select one.
 ///
 /// The selection extends the mandatory RDF 1.2 map with any of the shared
-/// [`D`] catalogue: every XSD 1.1 datatype usable in D-entailment, `rdf:XMLLiteral`
+/// `rdf_reasoning::RdfSelectedDatatype` catalogue: every XSD 1.1 datatype usable in D-entailment, `rdf:XMLLiteral`
 /// and `rdf:JSON`. Duplicates are idempotent, as a datatype map is a set.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LiteralRuleSelection {

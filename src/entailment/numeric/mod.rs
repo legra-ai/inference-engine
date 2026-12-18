@@ -72,10 +72,10 @@ pub enum NumericProofOutcome {
 }
 /// Reuse the bounded graph matcher with the values of explicitly selected datatypes.
 ///
-/// Any datatype of the shared [`rdf_reasoning::RdfSelectedDatatype`] catalogue can
+/// Any datatype of the shared `rdf_reasoning::RdfSelectedDatatype` catalogue can
 /// be selected: every XSD 1.1 datatype usable in D-entailment, `rdf:XMLLiteral`
 /// and `rdf:JSON`. Terms keep their exact RDF identities. Values are interpreted
-/// on demand and compared by XSD 1.1 value identity ([`rdf_reasoning::RdfSelectedValue`]):
+/// on demand and compared by XSD 1.1 value identity (`rdf_reasoning::RdfSelectedValue`):
 /// derived datatypes share their primitive's values, primitive spaces are disjoint
 /// and calendar identity keeps timezone offsets. When a string-derived datatype is
 /// selected, mandatory `xsd:string` literals join its value space. The default
