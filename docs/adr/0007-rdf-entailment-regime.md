@@ -76,6 +76,42 @@ of it. An unnamed value occurs in exactly one triple, its datatype typing. The
 is therefore a verified countermodel, and a found match is a proof from sound
 rules.
 
+## Selected datatype maps
+
+`Rdf12Entailment::with_selected` extends the map with any `Rdf12SelectedMap`
+of the [catalogued datatypes](0008-selected-datatype-catalogue.md),
+including `rdf:JSON`. The procedure changes as follows:
+
+- Before admission, every source literal, nested triple-term literals included,
+  is read through EOF. An ill-typed default or selected literal makes the source
+  inconsistent, because RDF 1.2 gives every literal occurrence a denotation.
+- Step 3 also seeds one `rdfD1a` witness (`SelectedRdfD1a`) per selected
+  datatype.
+- Step 4 also applies the datatype iff-condition to source literals: a literal
+  is typed by every selected datatype, and by `xsd:string`, whose value space
+  contains its value (`"01"^^xsd:byte` is an `xsd:integer`; an `xsd:token` is an
+  `xsd:string`).
+- Step 5 also checks every disjoint pair of selected and mapped datatypes.
+- Step 6 also treats an ill-typed selected target literal as unsatisfiable.
+- Step 7 compares recognized literals by value identity.
+
+The countermodel above uses a fresh value for a non-literal typed by a
+datatype, and a single typing for unnamed values. Selected value spaces may be
+finite (`xsd:boolean`, bounded integers) or overlap, so a typed resource may be
+forced to equal a named value or to be in several datatypes, and a target blank
+typed by a selected datatype may need a value in an intersection. Those inputs
+are `SelectedDatatypeMember` (source resource typed by a selected datatype,
+after the contradiction check) and `SelectedDatatypeVariable` (target blank typed by a
+selected datatype). Elsewhere, every literal in C has exactly its value's
+typings, each unnamed value occurs only in typing triples, and the
+`rdfD1a` witness of each datatype matches a single typing, so the
+argument above still applies.
+
+Measured on the pinned RDF 1.2 semantics suite: all 8 RDF-regime cases that
+request extra datatypes (7 `rdf:JSON`, and `malformed-literal` with
+`xsd:integer`) pass, and the simple-regime `opaque-literal` case passes
+through `NumericProofSearch`, which compares literals inside triple terms.
+
 ## Resources and failures
 
 Graphs are streamed through scans. Retained state is the traversal stack, one

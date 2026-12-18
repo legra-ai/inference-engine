@@ -77,6 +77,14 @@ impl LiteralTypingLimits {
             bytes,
         }
     }
+    /// Examined occurrence cap.
+    pub(crate) const fn occurrences(&self) -> NonZeroU64 {
+        self.occurrences
+    }
+    /// Novel inferred tuple cap.
+    pub(crate) const fn inferred(&self) -> NonZeroU64 {
+        self.inferred
+    }
 }
 
 /// Completed literal-typing counters, returned only after successful cursor EOF.

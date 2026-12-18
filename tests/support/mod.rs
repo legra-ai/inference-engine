@@ -169,12 +169,21 @@ impl Rdf12WitnessStore for Store {
             return Ok(*key);
         }
         assert!(self.witness_scope < 16, "bounded fixture scope exhausted");
-        let index = Rdf12ExistentialAxiomId::ALL
-            .iter()
-            .position(|candidate| *candidate == id)
-            .unwrap() as u64;
-        let blank = 100 + 4 * self.witness_scope + index;
-        assert!(self.witnesses.len() < 4);
+        let blank = match id {
+            // Selected-datatype witnesses use their own key range.
+            Rdf12ExistentialAxiomId::SelectedRdfD1a(datatype) => {
+                5000 + 64 * self.witness_scope + datatype.index() as u64
+            }
+            _ => {
+                let index = Rdf12ExistentialAxiomId::ALL
+                    .iter()
+                    .position(|candidate| *candidate == id)
+                    .unwrap() as u64;
+                100 + 4 * self.witness_scope + index
+            }
+        };
+        // bounded: four default witnesses plus one per selectable datatype.
+        assert!(self.witnesses.len() < 44);
         self.witnesses.insert(id, blank);
         Ok(blank)
     }

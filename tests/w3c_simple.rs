@@ -30,14 +30,10 @@ async fn inherited_semantic_suite_is_packaged_for_execution() {
 async fn w3c_rdf12_simple_entailment() {
     let report = w3c_support::run_simple().await;
     assert_eq!(
-        report.passed, 18,
+        report.passed, 19,
         "the pinned supported partition must not shrink"
     );
-    assert_eq!(
-        report.unsupported_datatypes,
-        ["opaque-literal"],
-        "additional datatype recognition must be explicit"
-    );
+    assert!(report.unsupported_datatypes.is_empty());
     assert!(report.unsupported_decisions.is_empty());
 }
 
@@ -53,9 +49,9 @@ async fn w3c_rdf12_default_map_rdfs_entailment() {
 }
 
 #[tokio::test]
-async fn w3c_rdf12_extra_datatype_maps_are_explicitly_unsupported() {
+async fn w3c_rdf12_extra_datatype_maps() {
     let report = w3c_support::run_rdf().await;
-    assert_eq!(report.passed, 0);
-    assert_eq!(report.unsupported_datatypes.len(), 8);
+    assert_eq!(report.passed, 8, "rdf:JSON and xsd:integer selected maps");
+    assert!(report.unsupported_datatypes.is_empty());
     assert!(report.unsupported_decisions.is_empty());
 }

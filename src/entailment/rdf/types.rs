@@ -1,3 +1,4 @@
+use super::Rdf12SelectedReport;
 use crate::{
     entailment::{EntailmentLimits, EntailmentReport},
     reasoning::{
@@ -5,6 +6,7 @@ use crate::{
         OccurrenceLimits, SourceLiteralLimits, TermOccurrence,
     },
 };
+use rdf_reasoning::{RdfSelectedDatatype, RdfSelectedValueError};
 use serde::{Deserialize, Serialize};
 use std::num::{NonZeroU32, NonZeroU64};
 
@@ -48,6 +50,8 @@ pub struct Rdf12EntailmentReport {
     pub inferred: u64,
     /// Final consistent matching counters, when matching ran.
     pub matching: Option<EntailmentReport>,
+    /// Selected-datatype counters; zero when only the mandatory map is used.
+    pub selected: Rdf12SelectedReport,
 }
 
 /// Why the source does not RDF-entail the target.
@@ -64,6 +68,16 @@ pub enum Rdf12Refutation<T> {
         /// First violation reported by the shared lexical semantics.
         violation: LexicalViolation,
     },
+    /// A selected target literal has no value, so no model satisfies the target
+    /// while the consistent source has a model.
+    IllTypedSelectedTargetLiteral {
+        /// Selected datatype whose lexical space excludes the form.
+        rule: RdfSelectedDatatype,
+        /// Exact target literal occurrence.
+        occurrence: LiteralOccurrence<T>,
+        /// Shared ill-typed lexical evidence.
+        error: RdfSelectedValueError,
+    },
 }
 
 /// Input outside the graphs this procedure decides.
@@ -73,9 +87,15 @@ pub enum Rdf12Restriction {
     TripleTerm,
     /// A literal subject or non-IRI predicate is generalized RDF, not RDF.
     GeneralizedPosition,
+    /// A source resource is typed by a selected datatype; finite and overlapping
+    /// value spaces can force it to equal a named value.
+    SelectedDatatypeMember,
+    /// A target blank node is typed by a selected datatype; it may require a
+    /// value in an intersection of overlapping value spaces.
+    SelectedDatatypeVariable,
 }
 
-/// Completed RDF entailment decision under the mandatory default map.
+/// Completed RDF entailment decision under the mandatory map and any selected datatypes.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Rdf12EntailmentOutcome<T> {

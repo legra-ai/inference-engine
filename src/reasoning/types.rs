@@ -1,8 +1,8 @@
 use super::{LiteralOccurrence, TermOccurrence};
 use rdf_reasoning::{
     Exclusion, Preset, Rdf12AxiomId, Rdf12DatatypeConflictId, Rdf12ExistentialAxiomId,
-    Rdf12LiteralRuleId, Rdf12OccurrenceRuleId, Rdf12PropositionRuleId, RdfSelectedDatatype,
-    RdfSelectedDatatypeConflictId, RuleId,
+    Rdf12LiteralRuleId, Rdf12OccurrenceRuleId, Rdf12PropositionRuleId, RdfMappedDatatype,
+    RdfSelectedDatatype, RdfSelectedDatatypeConflictId, RuleId,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -166,6 +166,16 @@ pub enum Evidence<T> {
     SelectedLiteral {
         /// Exact explicitly selected shared datatype.
         rule: RdfSelectedDatatype,
+        /// Original exact key, root, path and semantic phase.
+        occurrence: LiteralOccurrence<T>,
+        /// Complete validated lexical byte count.
+        lexical_bytes: u64,
+    },
+    /// The datatype iff-condition: the literal's value is in this mandatory or
+    /// selected datatype's value space.
+    SelectedValue {
+        /// Datatype whose value space contains the literal's value.
+        datatype: RdfMappedDatatype,
         /// Original exact key, root, path and semantic phase.
         occurrence: LiteralOccurrence<T>,
         /// Complete validated lexical byte count.

@@ -4,9 +4,13 @@ mod inherited;
 mod rdfs;
 use fixtures::Fixtures;
 use graph::Terms;
-use inference_engine::entailment::{EntailmentLimits, SimpleEntailment};
+use inference_engine::{
+    entailment::{EntailmentLimits, SimpleEntailment},
+    reasoning::LiteralRuleSelection,
+};
 pub use inherited::run as run_inherited;
 use oxrdf::{NamedNode, NamedOrBlankNode, Term, Triple};
+use rdf_reasoning::{Rdf12Datatype, RdfSelectedDatatype};
 use std::num::{NonZeroU32, NonZeroU64};
 
 const MF: &str = "http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#";
@@ -27,6 +31,43 @@ fn literal(term: &Term) -> &str {
         panic!("expected manifest literal");
     };
     literal.value()
+}
+
+/// The manifest's extended datatype map, or `None` when it is outside the
+/// selectable catalogue or contradicts the mandatory map.
+fn selection(manifest: &[Triple], entry: &NamedOrBlankNode) -> Option<LiteralRuleSelection> {
+    let datatypes = |property: &str| {
+        let mut current = object(manifest, entry, &format!("{MF}{property}")).clone();
+        let nil = named(&format!("{RDF}nil"));
+        // bounded: manifest datatype lists are capped at 16 entries.
+        let mut iris = Vec::new();
+        while current != nil {
+            assert!(iris.len() < 16, "bounded manifest datatype list exhausted");
+            let node = NamedOrBlankNode::try_from(current).expect("datatype list node");
+            let Term::NamedNode(iri) = object(manifest, &node, &format!("{RDF}first")) else {
+                panic!("datatype list member must be an IRI");
+            };
+            iris.push(iri.as_str().to_owned());
+            current = object(manifest, &node, &format!("{RDF}rest")).clone();
+        }
+        iris
+    };
+    let recognized = datatypes("recognizedDatatypes");
+    let unrecognized = datatypes("unrecognizedDatatypes");
+    if unrecognized
+        .iter()
+        .any(|iri| Rdf12Datatype::recognize_iri(iri).is_some() || recognized.contains(iri))
+    {
+        return None;
+    }
+    let mut selection = LiteralRuleSelection::default();
+    for iri in &recognized {
+        if Rdf12Datatype::recognize_iri(iri).is_some() {
+            continue;
+        }
+        selection = selection.with(RdfSelectedDatatype::from_iri(iri)?);
+    }
+    Some(selection)
 }
 
 pub struct SuiteReport {
@@ -76,10 +117,13 @@ async fn run_regime(requested: &str) -> SuiteReport {
             other => panic!("unclassified entailment regime: {other}"),
         }
         let name = literal(object(&manifest, &entry, &format!("{MF}name")));
-        if *object(&manifest, &entry, &format!("{MF}recognizedDatatypes")) != nil
-            || *object(&manifest, &entry, &format!("{MF}unrecognizedDatatypes")) != nil
-        {
-            eprintln!("UNSUPPORTED W3C {requested}: {name} requests a different datatype map");
+        let Some(selected) = selection(&manifest, &entry) else {
+            eprintln!("UNSUPPORTED W3C {requested}: {name} requests an unsupported datatype map");
+            unsupported_datatypes.push(name.to_owned());
+            continue;
+        };
+        if requested == "RDFS" && !selected.is_empty() {
+            eprintln!("UNSUPPORTED W3C {requested}: {name} requests an RDFS extended map");
             unsupported_datatypes.push(name.to_owned());
             continue;
         }
@@ -93,9 +137,53 @@ async fn run_regime(requested: &str) -> SuiteReport {
         let input = fixtures
             .parse(fixtures.filename(object(&manifest, &entry, &format!("{MF}action"))))
             .await;
-        let target = fixtures
-            .parse(fixtures.filename(object(&manifest, &entry, &format!("{MF}result"))))
-            .await;
+        let result = object(&manifest, &entry, &format!("{MF}result"));
+        if requested == "RDF" {
+            let target = match result {
+                Term::Literal(value) if value.value() == "false" => rdfs::Target::Inconsistency,
+                result => rdfs::Target::Graph(fixtures.parse(fixtures.filename(result)).await),
+            };
+            let inconsistency = matches!(target, rdfs::Target::Inconsistency);
+            match rdfs::rdf_decide(input, target, selected).await {
+                Ok(rdfs::Decision::Proved(observed)) if !inconsistency => {
+                    assert_eq!(observed, expected, "W3C {requested}: {name}");
+                    eprintln!("PASS W3C {requested}: {name}");
+                    passed += 1;
+                }
+                Ok(rdfs::Decision::Inconsistent) => {
+                    assert!(expected, "W3C {requested}: {name} is consistent");
+                    eprintln!("PASS W3C {requested}: {name}");
+                    passed += 1;
+                }
+                Ok(rdfs::Decision::Proved(_)) => {
+                    assert!(!expected, "W3C {requested}: {name} must be inconsistent");
+                    eprintln!("PASS W3C {requested}: {name}");
+                    passed += 1;
+                }
+                Ok(rdfs::Decision::Unsupported) => {
+                    eprintln!("UNSUPPORTED W3C {requested}: {name} has no complete decision");
+                    unsupported_decisions.push(name.to_owned());
+                }
+                Err(error) => panic!("W3C {requested}: {name}: {error}"),
+            }
+            continue;
+        }
+        let target = fixtures.parse(fixtures.filename(result)).await;
+        if !selected.is_empty() {
+            match rdfs::simple_numeric_prove(input, target, selected).await {
+                Ok(Some(observed)) => {
+                    assert_eq!(observed, expected, "W3C {requested}: {name}");
+                    eprintln!("PASS W3C {requested}: {name}");
+                    passed += 1;
+                }
+                Ok(None) => {
+                    eprintln!("UNSUPPORTED W3C {requested}: {name} has no datatype proof");
+                    unsupported_decisions.push(name.to_owned());
+                }
+                Err(error) => panic!("W3C {requested}: {name}: {error}"),
+            }
+            continue;
+        }
         if requested == "RDFS" {
             match rdfs::check(input, target).await {
                 Ok(Some(observed)) => {

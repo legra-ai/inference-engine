@@ -10,11 +10,16 @@ mod source_support;
 #[path = "schema_disk_support/store.rs"]
 #[allow(dead_code)]
 mod store;
-use inference_engine::entailment::{
-    EntailmentLimits, Rdf12Entailment, Rdf12EntailmentConfig, Rdf12EntailmentOutcome,
+use inference_engine::{
+    entailment::{
+        EntailmentLimits, NumericValueLimits, Rdf12Entailment, Rdf12EntailmentConfig,
+        Rdf12EntailmentOutcome, Rdf12SelectedMap,
+    },
+    reasoning::LiteralRuleSelection,
 };
 use iri_rfc3987::Iri;
 use oxigraph::store::Store;
+use rdf_reasoning::{RdfSelectedDatatype as N, XsdDatatype as D};
 use rdf_structural_model::Literal;
 use std::{
     io,
@@ -83,6 +88,7 @@ fn settings() -> Rdf12EntailmentConfig {
 /// Freeze the selected source into fresh scratch and decide against a frozen target.
 async fn decide(
     db: &Arc<Store>,
+    selected: &[N],
     epoch: u32,
     source: &str,
     target: &str,
@@ -100,6 +106,11 @@ async fn decide(
     let mut scratch = store::Scratch::new(db, active, metadata.take().unwrap());
     let mut diagnostics = source_support::Diagnostics::default();
     let outcome = Rdf12Entailment::new(settings())
+        .with_selected(Rdf12SelectedMap::new(
+            LiteralRuleSelection::new(selected),
+            NumericValueLimits::new(64, 4096).unwrap(),
+            NonZeroU64::new(100_000).unwrap(),
+        ))
         .run(
             &mut scratch,
             &graph::Graph::new(db, frozen),
@@ -177,20 +188,56 @@ async fn persisted_rdf_decisions_follow_the_selected_source_through_reopen() {
         matches!(outcome, Rdf12EntailmentOutcome::NotEntailed { .. })
     };
     let source = "urn:source";
-    let outcome = decide(&db, 1, source, "urn:reification", &mut metadata, &access).await;
+    let outcome = decide(
+        &db,
+        &[],
+        1,
+        source,
+        "urn:reification",
+        &mut metadata,
+        &access,
+    )
+    .await;
     assert!(not_entailed(&outcome));
-    let outcome = decide(&db, 2, source, "urn:charmod", &mut metadata, &access).await;
+    let outcome = decide(&db, &[], 2, source, "urn:charmod", &mut metadata, &access).await;
     assert!(not_entailed(&outcome));
     row(&db, source, [s, ty, statement], true).await;
     row(&db, source, [s, subject, s], true).await;
-    let outcome = decide(&db, 3, source, "urn:reification", &mut metadata, &access).await;
+    let outcome = decide(
+        &db,
+        &[],
+        3,
+        source,
+        "urn:reification",
+        &mut metadata,
+        &access,
+    )
+    .await;
     assert!(matches!(outcome, Rdf12EntailmentOutcome::Entailed(_)));
     close(db).await;
     let db = open(&path.join("db")).await;
-    let outcome = decide(&db, 4, source, "urn:reification", &mut metadata, &access).await;
+    let outcome = decide(
+        &db,
+        &[],
+        4,
+        source,
+        "urn:reification",
+        &mut metadata,
+        &access,
+    )
+    .await;
     assert!(matches!(outcome, Rdf12EntailmentOutcome::Entailed(_)));
     row(&db, source, [s, subject, s], false).await;
-    let outcome = decide(&db, 5, source, "urn:reification", &mut metadata, &access).await;
+    let outcome = decide(
+        &db,
+        &[],
+        5,
+        source,
+        "urn:reification",
+        &mut metadata,
+        &access,
+    )
+    .await;
     assert!(not_entailed(&outcome));
     fs::remove_file(path.join(format!("{amount}.literal")))
         .await
@@ -220,6 +267,130 @@ async fn persisted_rdf_decisions_follow_the_selected_source_through_reopen() {
     };
     assert!(metadata.inner.asserted.is_empty());
     assert!(metadata.inner.inferred.is_empty());
+    drop(access);
+    close(db).await;
+    fs::remove_dir_all(path).await.unwrap();
+}
+
+async fn payload(f: &mut source_support::Fixture, path: &Path, iri: &str, text: &str) -> u64 {
+    let l = Literal::typed(String::new(), Iri::parse_owned(iri.to_owned()).unwrap()).unwrap();
+    let id = f.literal_metadata("", l.metadata().clone());
+    fs::write(
+        path.join(format!("{id}.json")),
+        serde_json::to_vec(l.metadata()).unwrap(),
+    )
+    .await
+    .unwrap();
+    fs::write(path.join(format!("{id}.literal")), text)
+        .await
+        .unwrap();
+    id
+}
+
+#[tokio::test]
+async fn persisted_selected_maps_decide_values_and_inconsistency_through_reopen() {
+    let path = std::env::temp_dir().join(format!(
+        "rdf-selected-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&path).await.unwrap();
+    let mut f = source_support::Fixture::new();
+    let (a, b) = (f.iri("urn:disk:a"), f.iri("urn:disk:b"));
+    let object = payload(&mut f, &path, N::JSON_IRI, "{ \"a\":0, \"b\":1 }").await;
+    let reordered = payload(&mut f, &path, N::JSON_IRI, "{ \"b\":1, \"a\":0 }").await;
+    let zeros = payload(&mut f, &path, N::JSON_IRI, "[ -0, 0 ]").await;
+    let swapped = payload(&mut f, &path, N::JSON_IRI, "[ 0, -0 ]").await;
+    let bad = payload(&mut f, &path, N::Xsd(D::Integer).iri(), "c").await;
+    let source_support::Fixture {
+        store: metadata,
+        access: terms,
+    } = f;
+    let mut metadata = Some(metadata);
+    let access = payloads::Access {
+        terms: &terms,
+        directory: &path,
+        cancel: metadata
+            .as_ref()
+            .unwrap()
+            .inner
+            .cancel_signal
+            .as_ref()
+            .unwrap()
+            .clone(),
+    };
+    let db = open(&path.join("db")).await;
+    row(&db, "urn:object", [a, b, object], true).await;
+    row(&db, "urn:reordered", [a, b, reordered], true).await;
+    row(&db, "urn:zeros", [a, b, zeros], true).await;
+    row(&db, "urn:swapped", [a, b, swapped], true).await;
+    close(db).await;
+    let db = open(&path.join("db")).await;
+    let json = [N::Json];
+    let outcome = decide(
+        &db,
+        &json,
+        1,
+        "urn:object",
+        "urn:reordered",
+        &mut metadata,
+        &access,
+    )
+    .await;
+    assert!(
+        matches!(outcome, Rdf12EntailmentOutcome::Entailed(_)),
+        "{outcome:?}"
+    );
+    let outcome = decide(
+        &db,
+        &json,
+        2,
+        "urn:zeros",
+        "urn:swapped",
+        &mut metadata,
+        &access,
+    )
+    .await;
+    assert!(
+        matches!(outcome, Rdf12EntailmentOutcome::NotEntailed { .. }),
+        "{outcome:?}"
+    );
+    // Unselected, the two JSON literals are distinct opaque terms.
+    let outcome = decide(
+        &db,
+        &[],
+        3,
+        "urn:object",
+        "urn:reordered",
+        &mut metadata,
+        &access,
+    )
+    .await;
+    assert!(
+        matches!(outcome, Rdf12EntailmentOutcome::NotEntailed { .. }),
+        "{outcome:?}"
+    );
+    row(&db, "urn:object", [a, b, bad], true).await;
+    let integer = [N::Json, N::Xsd(D::Integer)];
+    let outcome = decide(
+        &db,
+        &integer,
+        4,
+        "urn:object",
+        "urn:reordered",
+        &mut metadata,
+        &access,
+    )
+    .await;
+    assert!(
+        matches!(outcome, Rdf12EntailmentOutcome::Inconsistent(_)),
+        "{outcome:?}"
+    );
+    let metadata = metadata.take().unwrap();
+    assert!(metadata.inner.asserted.is_empty());
     drop(access);
     close(db).await;
     fs::remove_dir_all(path).await.unwrap();
