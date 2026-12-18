@@ -67,8 +67,8 @@ impl Rdf12Entailment {
     /// selected datatype gets one `rdfD1a` witness; members of two disjoint
     /// spaces are contradictions; and target matching compares literal values.
     /// A source resource or target blank typed by a selected datatype is
-    /// [`Rdf12Restriction::SelectedDatatypeMember`] or
-    /// [`Rdf12Restriction::SelectedDatatypeVariable`]: the fresh-value model
+    /// `Rdf12Restriction::SelectedDatatypeMember` or
+    /// `Rdf12Restriction::SelectedDatatypeVariable`: the fresh-value model
     /// below cannot represent finite or overlapping value spaces there.
     #[must_use]
     pub fn with_selected(mut self, selected: Rdf12SelectedMap) -> Self {
