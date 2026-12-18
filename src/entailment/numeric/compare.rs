@@ -51,6 +51,17 @@ impl<A: LiteralTermAccess> MatchingEquality<A::Term, ValueError<A::Error>> for C
     }
 }
 impl<A: LiteralTermAccess> Comparison<'_, A> {
+    /// The selected value of a recognized literal, with the work it used.
+    pub(in crate::entailment) async fn value_of(
+        &mut self,
+        term: &A::Term,
+        maximum_steps: u64,
+    ) -> Result<(Option<rdf_reasoning::RdfSelectedValue>, u64), ValueError<A::Error>> {
+        let mut work = Work::new(maximum_steps);
+        let value = self.value(term, &mut work).await?;
+        Ok((value, work.used))
+    }
+
     async fn compare(
         &mut self,
         left: &A::Term,

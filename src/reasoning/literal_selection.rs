@@ -42,7 +42,11 @@ impl LiteralRuleSelection {
     pub fn rules(self) -> impl Iterator<Item = D> {
         D::ALL.into_iter().filter(move |id| self.contains(*id))
     }
-    /// The selected datatype declaring exactly this IRI.
+    /// The mandatory datatypes plus the selected ones.
+    pub fn mapped(self) -> rdf_reasoning::RdfMappedDatatypeSet {
+        rdf_reasoning::RdfMappedDatatypeSet::with_defaults(self.rules())
+    }
+    /// The selected datatype with this exact IRI, if any.
     pub fn find_rule(self, iri: &str) -> Option<D> {
         D::from_iri(iri).filter(|id| self.contains(*id))
     }

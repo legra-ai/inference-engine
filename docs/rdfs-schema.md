@@ -47,9 +47,9 @@ outside the RDF, RDFS and XSD namespaces. Source roots may contain:
 - An additional `rdfs:domain` for `rdf:type`, naming an ordinary class.
 - A domain or range declaration from an ordinary named property into a fixed
   datatype class: `xsd:string`, `rdf:langString`, `rdf:dirLangString`,
-  `rdfs:Literal`, or a datatype selected through `run_selected`. It is decided
-  only when the property's closed extension is empty; otherwise the result is
-  `Unsupported` with `DatatypeRestrictedExtension`.
+  `rdfs:Literal`, or a datatype selected through `run_selected`. Resources it
+  types denote literal values (see below); forced equalities and case splits
+  are `Unsupported` with `DatatypeRestrictedExtension`.
 
 Other asserted standard schema remains unsupported. In particular, custom schema
 edges into reserved classes or properties are not admitted. Quoted declarations
@@ -333,15 +333,29 @@ A domain or range declaration into a fixed datatype class constrains the
 subjects or objects of the property's pairs to that datatype's value space.
 In this model, an ordinary property's extension is exactly its asserted pairs
 propagated along subproperty paths. Every such pair is in the closure. After
-closure, `run_selected` scans the declarations into fixed datatype classes and
-probes the closure for one pair of each declared property. An empty extension
-satisfies the declaration, together with every other declaration into any fixed
-class, without changing any interpretation. The declaration still belongs to
+closure, `run_selected` scans every closure resource typed by a mapped
+datatype. An empty extension satisfies the declaration, together with every
+other declaration into any fixed class, without changing any interpretation. The declaration still belongs to
 the domain or range relation, and the property and class keep their
-standard memberships. A nonempty extension would require some resource to
-denote a literal value, so that case remains unsupported.
+standard memberships.
+
+A used declaration types resources of the closure by datatypes. Each such
+resource is reinterpreted as a fresh literal value, distinct from every other
+element: a value of the profile region holding exactly the datatypes that
+contain all values its typing allows (ADR 0007). Those typings are entailed and
+staged, and the closure is completed again, so superclasses follow. The
+reinterpretation is injective, so every other relation of the model is
+unchanged, and ordinary classes, being universal, contain the value. Typings
+sharing no value, or a typed datatype IRI, make the source `Inconsistent`.
+When no distinct value of that region exists for every resource — three objects
+of an `xsd:boolean` range, or `xsd:integer` with `negativeInteger` and
+`nonNegativeInteger` selected — the result is `DatatypeRestrictedExtension`.
+A resource typed only by `rdfs:Literal` keeps its own denotation: RDF 1.2
+defines LV as `ICEXT(I(rdfs:Literal))`, which may contain it.
 Disjoint ranges, as in the example above, make every use of the property
-inconsistent. That is why an unused property is the decided case.
+inconsistent; an unused property stays decided as before.
+Target typings into datatype classes remain standard constraints and stay
+`UnresolvedStandardConstraint`.
 
 ## Failures, limits and testing
 

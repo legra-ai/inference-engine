@@ -61,8 +61,10 @@ pub enum Rdfs12FragmentRestriction {
     /// A selected numeric literal's complete lexical form has no prescribed value.
     /// In the source this means no selected D-interpretation satisfies the graph.
     IllTypedLiteral,
-    /// A domain/range declaration into a fixed datatype class names a property
-    /// whose closed extension is nonempty; the model would need value remapping.
+    /// A resource typed by datatypes through a used domain/range declaration
+    /// cannot take a distinct value of a single minimal region: a finite region
+    /// is too small for its resources, or no region holds exactly the entailed
+    /// datatypes. The model would need forced value equalities or case analysis.
     DatatypeRestrictedExtension,
 }
 
@@ -194,6 +196,8 @@ pub enum Rdfs12FragmentError<T, E> {
     },
     /// Value-aware ordinary-projection matching did not complete.
     NumericSearch(EntailmentError<NumericValueError<E>>),
+    /// Giving datatype-typed resources literal values failed or hit a budget.
+    ValueModels(crate::entailment::ValueModelError<E>),
 }
 impl<T, E: fmt::Display> fmt::Display for Rdfs12FragmentError<T, E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -220,6 +224,7 @@ impl<T, E: fmt::Display> fmt::Display for Rdfs12FragmentError<T, E> {
             Self::NumericLiteral(error) => error.fmt(f),
             Self::NumericValue { error, .. } => error.fmt(f),
             Self::NumericSearch(error) => error.fmt(f),
+            Self::ValueModels(error) => error.fmt(f),
         }
     }
 }
@@ -234,7 +239,17 @@ impl<T: fmt::Debug, E: Error + 'static> Error for Rdfs12FragmentError<T, E> {
             Self::NumericLiteral(error) => error.source(),
             Self::NumericValue { error, .. } => Some(error),
             Self::NumericSearch(error) => Some(error),
+            Self::ValueModels(error) => Some(error),
             _ => None,
+        }
+    }
+}
+
+impl<T, E> From<crate::entailment::ValueModelError<E>> for Rdfs12FragmentError<T, E> {
+    fn from(error: crate::entailment::ValueModelError<E>) -> Self {
+        match error {
+            crate::entailment::ValueModelError::Cancelled => Self::Cancelled,
+            error => Self::ValueModels(error),
         }
     }
 }

@@ -31,7 +31,7 @@ struct Dictionary {
     iris: BTreeMap<u64, Arc<str>>,
     // bounded: at most 1024 fixture constructor entries, enforced by inner Store.
     quoted: BTreeMap<u64, [u64; 3]>,
-    // bounded: at most 128 parsed fixture blanks plus 44 standard and selected witnesses.
+    // bounded: at most 128 parsed fixture blanks plus 128 standard, selected and region witnesses.
     blanks: BTreeSet<u64>,
     // bounded: at most 128 scoped blank labels per fixture pair.
     #[allow(dead_code)] // Shared by the authored-manifest binary.
@@ -156,7 +156,7 @@ impl Rdf12WitnessStore for Store {
     async fn resolve_existential_blank(&mut self, id: Rdf12ExistentialAxiomId) -> io::Result<u64> {
         let key = self.inner.resolve_existential_blank(id).await?;
         let mut dictionary = self.dictionary.lock().unwrap();
-        assert!(dictionary.blanks.len() < 172 || dictionary.blanks.contains(&key));
+        assert!(dictionary.blanks.len() < 256 || dictionary.blanks.contains(&key));
         dictionary.blanks.insert(key);
         Ok(key)
     }

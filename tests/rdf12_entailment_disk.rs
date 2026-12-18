@@ -13,7 +13,7 @@ mod store;
 use inference_engine::{
     entailment::{
         EntailmentLimits, NumericValueLimits, Rdf12Entailment, Rdf12EntailmentConfig,
-        Rdf12EntailmentOutcome, Rdf12SelectedMap,
+        Rdf12EntailmentOutcome, Rdf12SelectedMap, ValueModelLimits,
     },
     reasoning::LiteralRuleSelection,
 };
@@ -110,6 +110,12 @@ async fn decide(
             LiteralRuleSelection::new(selected),
             NumericValueLimits::new(64, 4096).unwrap(),
             NonZeroU64::new(100_000).unwrap(),
+            ValueModelLimits::new(
+                NonZeroU32::new(256).unwrap(),
+                NonZeroU32::new(256).unwrap(),
+                NonZeroU64::new(4096).unwrap(),
+                NonZeroU64::new(100_000).unwrap(),
+            ),
         ))
         .run(
             &mut scratch,
@@ -387,6 +393,94 @@ async fn persisted_selected_maps_decide_values_and_inconsistency_through_reopen(
     .await;
     assert!(
         matches!(outcome, Rdf12EntailmentOutcome::Inconsistent(_)),
+        "{outcome:?}"
+    );
+    let metadata = metadata.take().unwrap();
+    assert!(metadata.inner.asserted.is_empty());
+    drop(access);
+    close(db).await;
+    fs::remove_dir_all(path).await.unwrap();
+}
+
+#[tokio::test]
+async fn persisted_boolean_resources_exhaust_named_truth_values_through_reopen() {
+    let path = std::env::temp_dir().join(format!(
+        "rdf-values-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&path).await.unwrap();
+    let mut f = source_support::Fixture::new();
+    let (s, t, p, a) = (
+        f.iri("urn:disk:s"),
+        f.iri("urn:disk:t"),
+        f.iri("urn:disk:p"),
+        f.iri("urn:disk:a"),
+    );
+    let ty = f.iri(&format!("{RDF}type"));
+    let boolean = f.iri(N::Xsd(D::Boolean).iri());
+    let x = f.blank(1, "x").unwrap();
+    let yes = payload(&mut f, &path, N::Xsd(D::Boolean).iri(), "true").await;
+    let no = payload(&mut f, &path, N::Xsd(D::Boolean).iri(), "0").await;
+    let source_support::Fixture {
+        store: metadata,
+        access: terms,
+    } = f;
+    let mut metadata = Some(metadata);
+    let access = payloads::Access {
+        terms: &terms,
+        directory: &path,
+        cancel: metadata
+            .as_ref()
+            .unwrap()
+            .inner
+            .cancel_signal
+            .as_ref()
+            .unwrap()
+            .clone(),
+    };
+    let db = open(&path.join("db")).await;
+    for triple in [[s, p, a], [a, ty, boolean], [t, p, yes], [t, p, no]] {
+        row(&db, "urn:source", triple, true).await;
+    }
+    row(&db, "urn:target", [t, p, x], true).await;
+    row(&db, "urn:target", [s, p, x], true).await;
+    close(db).await;
+    let db = open(&path.join("db")).await;
+    let boolean_map = [N::Xsd(D::Boolean)];
+    let outcome = decide(
+        &db,
+        &boolean_map,
+        1,
+        "urn:source",
+        "urn:target",
+        &mut metadata,
+        &access,
+    )
+    .await;
+    assert!(
+        matches!(&outcome, Rdf12EntailmentOutcome::Entailed(report) if report.selected.models == 2),
+        "{outcome:?}"
+    );
+    // Without `false` named, `ex:a` may be the unnamed truth value.
+    row(&db, "urn:source", [t, p, no], false).await;
+    close(db).await;
+    let db = open(&path.join("db")).await;
+    let outcome = decide(
+        &db,
+        &boolean_map,
+        2,
+        "urn:source",
+        "urn:target",
+        &mut metadata,
+        &access,
+    )
+    .await;
+    assert!(
+        matches!(outcome, Rdf12EntailmentOutcome::NotEntailed { .. }),
         "{outcome:?}"
     );
     let metadata = metadata.take().unwrap();
