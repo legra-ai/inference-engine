@@ -1,5 +1,5 @@
 use crate::{
-    entailment::EntailmentError,
+    entailment::{EntailmentError, NumericValueError},
     reasoning::{Rdfs12SourceError, TermOccurrence},
 };
 use std::{error::Error, fmt};
@@ -18,6 +18,8 @@ pub enum Rdf12EntailmentError<T, E> {
     },
     /// Consistent target matching failed or exhausted a budget.
     Search(EntailmentError<E>),
+    /// Value-aware matching under selected datatypes failed or exhausted a budget.
+    SelectedSearch(EntailmentError<NumericValueError<E>>),
     /// Counters cannot represent the bounded work.
     CounterOverflow,
 }
@@ -32,6 +34,7 @@ impl<T, E: fmt::Display> fmt::Display for Rdf12EntailmentError<T, E> {
             Self::Preparation(error) => error.fmt(f),
             Self::Metadata { error, .. } => write!(f, "RDF admission metadata failed: {error}"),
             Self::Search(error) => error.fmt(f),
+            Self::SelectedSearch(error) => error.fmt(f),
             Self::CounterOverflow => f.write_str("RDF entailment counter capacity exceeded"),
         }
     }
@@ -42,6 +45,7 @@ impl<T: fmt::Debug + 'static, E: Error + 'static> Error for Rdf12EntailmentError
             Self::Preparation(error) => Some(error),
             Self::Metadata { error, .. } => Some(error),
             Self::Search(error) => Some(error),
+            Self::SelectedSearch(error) => Some(error),
             Self::CounterOverflow => None,
         }
     }

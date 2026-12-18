@@ -1,16 +1,18 @@
 use super::{
     Rdf12EntailmentConfig, Rdf12EntailmentError, Rdf12EntailmentOutcome, Rdf12EntailmentReport,
-    Rdf12Refutation,
+    Rdf12Refutation, Rdf12SelectedMap,
     admission::{Admitted, Rdf12Admission},
+    selected::{MembershipTyper, SelectedReads, SelectedRestrictions},
 };
 use crate::{
     entailment::{IriTermAccess, SimpleEntailment},
     reasoning::{
         ConflictSink, LexicalViolation, LiteralOccurrence, LiteralRole, LiteralTermAccess,
-        Rdf12AxiomSeeder, Rdf12ContainerAccess, Rdf12DatatypeConflictChecker,
-        Rdf12LiteralOccurrences, Rdf12LiteralPreflight, Rdf12LiteralTyper, Rdf12OccurrenceCursor,
-        Rdf12OccurrenceTyper, Rdf12SourceDiagnostic, Rdf12SourceDiagnosticSink, Rdf12WitnessStore,
-        Rdfs12SourceError, Rdfs12SourceReport, ReasoningError, ReasoningStore, TripleSource,
+        NumericDatatypeConflictChecker, Rdf12AxiomSeeder, Rdf12ContainerAccess,
+        Rdf12DatatypeConflictChecker, Rdf12LiteralOccurrences, Rdf12LiteralPreflight,
+        Rdf12LiteralTyper, Rdf12OccurrenceCursor, Rdf12OccurrenceTyper, Rdf12SourceDiagnostic,
+        Rdf12SourceDiagnosticSink, Rdf12WitnessStore, Rdfs12SourceError, Rdfs12SourceReport,
+        ReasoningError, ReasoningStore, TripleSource,
     },
 };
 use rdf_reasoning::{Rdf12AxiomId, Rdf12ContainerProperty, Rdf12Datatype, Rdf12ExistentialAxiomId};
@@ -44,12 +46,34 @@ use std::{error::Error, marker::PhantomData};
 /// literal buffer; every graph is streamed and all closure facts go to the
 /// caller's spilled scratch store.
 pub struct Rdf12Entailment {
-    config: Rdf12EntailmentConfig,
+    pub(super) config: Rdf12EntailmentConfig,
+    pub(super) selected: Option<Rdf12SelectedMap>,
 }
 impl Rdf12Entailment {
-    /// Configure every phase explicitly.
+    /// Configure every phase explicitly, under the mandatory map only.
     pub const fn new(config: Rdf12EntailmentConfig) -> Self {
-        Self { config }
+        Self {
+            config,
+            selected: None,
+        }
+    }
+
+    /// Extend the datatype map with explicitly selected datatypes.
+    ///
+    /// Every selected source literal, nested triple-term literals included, is
+    /// read through EOF before admission; an ill-typed one makes the source
+    /// inconsistent. Each recognized source literal is typed by every selected
+    /// datatype, and by `xsd:string`, whose value space contains its value; each
+    /// selected datatype gets one `rdfD1a` witness; members of two disjoint
+    /// spaces are contradictions; and target matching compares literal values.
+    /// A source resource or target blank typed by a selected datatype is
+    /// `Rdf12Restriction::SelectedDatatypeMember` or
+    /// `Rdf12Restriction::SelectedDatatypeVariable`: the fresh-value model
+    /// below cannot represent finite or overlapping value spaces there.
+    #[must_use]
+    pub fn with_selected(mut self, selected: Rdf12SelectedMap) -> Self {
+        self.selected = (!selected.selection().is_empty()).then_some(selected);
+        self
     }
 
     /// Admit both graphs, check source consistency, close the source towards the
@@ -83,14 +107,32 @@ impl Rdf12Entailment {
         let source = store.snapshot().await.map_err(Self::storage)?;
         let mut seeds = Rdf12AxiomSeeder::new(config.axioms);
         let mut report = Rdf12EntailmentReport::default();
-        let admission = Rdf12Admission {
-            traversal: config.traversal,
-            iri_bytes: config.iri_bytes,
-        };
+        let mut reads = self.selected.map(SelectedReads::new);
+        // Ill-typed literals, also inside triple terms, make the source
+        // inconsistent before any admission restriction applies.
+        let inspected =
+            Rdf12LiteralPreflight::new(config.traversal, config.inspection, LiteralRole::Source)
+                .run(&source, access, sink)
+                .await?;
+        report.add_literals(&inspected)?;
+        let mut ill_typed = inspected.diagnostics != 0;
+        if let Some(reads) = reads.as_mut() {
+            ill_typed |= self
+                .inspect_selected_source(reads, &source, access, sink)
+                .await?;
+            report.selected = reads.report;
+        }
+        if ill_typed {
+            return Ok(Rdf12EntailmentOutcome::Inconsistent(report));
+        }
         for (role, count) in [
             (LiteralRole::Source, &mut report.source_occurrences),
             (LiteralRole::TargetContext, &mut report.target_occurrences),
         ] {
+            let admission = Rdf12Admission {
+                traversal: config.traversal,
+                iri_bytes: config.iri_bytes,
+            };
             let admitted = if role == LiteralRole::Source {
                 admission
                     .run(&source, role, store, access, &mut seeds)
@@ -113,24 +155,50 @@ impl Rdf12Entailment {
                 }
             }
         }
-        let inspected =
-            Rdf12LiteralPreflight::new(config.traversal, config.inspection, LiteralRole::Source)
-                .run(&source, access, sink)
-                .await?;
-        report.add_literals(&inspected)?;
-        if inspected.diagnostics != 0 {
-            report.seeded = seeds.inferred();
-            return Ok(Rdf12EntailmentOutcome::Inconsistent(report));
-        }
         self.seed(store, &mut seeds).await?;
         report.seeded = seeds.inferred();
         report.inferred = self.close(store, &source, access).await?;
+        if let Some(reads) = reads.as_mut() {
+            let typed = MembershipTyper {
+                reads,
+                traversal: config.traversal,
+                occurrences: config.literals.occurrences(),
+                inferred: config.literals.inferred(),
+            }
+            .run(store, &source, access)
+            .await?;
+            report.inferred = report
+                .inferred
+                .checked_add(typed)
+                .ok_or(Rdf12EntailmentError::CounterOverflow)?;
+            report.selected = reads.report;
+        }
         let conflicts = Rdf12DatatypeConflictChecker::new(config.conflicts)
             .run(store, LiteralRole::Source, &mut ConflictSink(sink))
             .await
             .map_err(Rdfs12SourceError::Conflicts)?;
         if conflicts.diagnostics != 0 {
             return Ok(Rdf12EntailmentOutcome::Inconsistent(report));
+        }
+        if let Some(map) = self.selected {
+            let conflicts = NumericDatatypeConflictChecker::new(map.selection(), config.conflicts)
+                .run(store, LiteralRole::Source, &mut ConflictSink(sink))
+                .await
+                .map_err(Rdfs12SourceError::Conflicts)?;
+            if conflicts.diagnostics != 0 {
+                return Ok(Rdf12EntailmentOutcome::Inconsistent(report));
+            }
+            let restrictions = SelectedRestrictions { map };
+            let restricted = match restrictions.source(store, &source).await? {
+                Some(found) => Some(found),
+                None => restrictions.target(store, target, access).await?,
+            };
+            if let Some((restriction, occurrence)) = restricted {
+                return Ok(Rdf12EntailmentOutcome::Unsupported {
+                    restriction,
+                    occurrence,
+                });
+            }
         }
         let mut target_literals = FirstViolation::default();
         let inspected = Rdf12LiteralPreflight::new(
@@ -150,11 +218,24 @@ impl Rdf12Entailment {
                 },
             });
         }
+        if let Some(reads) = reads.as_mut()
+            && let Some(refutation) = self.inspect_selected_target(reads, target, access).await?
+        {
+            report.selected = reads.report;
+            return Ok(Rdf12EntailmentOutcome::NotEntailed { report, refutation });
+        }
         let closure = store.snapshot().await.map_err(Self::storage)?;
-        let matching = SimpleEntailment::new(config.search)
-            .check(&closure, target, access)
-            .await
-            .map_err(Rdf12EntailmentError::Search)?;
+        let matching = match reads.as_mut() {
+            None => SimpleEntailment::new(config.search)
+                .check(&closure, target, access)
+                .await
+                .map_err(Rdf12EntailmentError::Search)?,
+            Some(reads) => {
+                let matching = self.match_values(reads, &closure, target, access).await?;
+                report.selected = reads.report;
+                matching
+            }
+        };
         report.matching = Some(matching);
         Ok(if matching.entailed {
             Rdf12EntailmentOutcome::Entailed(report)
@@ -166,7 +247,7 @@ impl Rdf12Entailment {
         })
     }
 
-    // RDF axioms, `rdf:_1` and one `rdfD1a` witness per default datatype.
+    // RDF axioms, `rdf:_1` and one `rdfD1a` witness per mapped datatype.
     async fn seed<S: Rdf12WitnessStore>(
         &self,
         store: &mut S,
@@ -186,6 +267,12 @@ impl Rdf12Entailment {
         for &datatype in Rdf12Datatype::ALL {
             seeds
                 .seed_existential(store, Rdf12ExistentialAxiomId::RdfD1a(datatype))
+                .await
+                .map_err(Rdfs12SourceError::from)?;
+        }
+        for datatype in self.selected.iter().flat_map(|map| map.selection().rules()) {
+            seeds
+                .seed_existential(store, Rdf12ExistentialAxiomId::SelectedRdfD1a(datatype))
                 .await
                 .map_err(Rdfs12SourceError::from)?;
         }

@@ -122,18 +122,25 @@ async fn run(input: Vec<Triple>, target: Target, search: Search) -> Result<Decis
 }
 type SelectedSnapshot = <source_support::MemoryStore as ReasoningStore>::Snapshot;
 
-/// Complete RDF-regime decision for triple-term-free graphs under the default map.
+/// Complete RDF-regime decision for triple-term-free graphs under the mandatory
+/// map extended by `selected`. An inconsistency query runs against an empty target.
 pub(super) async fn rdf_decide(
     input: Vec<Triple>,
-    target: Vec<Triple>,
+    target: Target,
+    selected: inference_engine::reasoning::LiteralRuleSelection,
 ) -> Result<Decision, String> {
     use inference_engine::entailment::{
-        Rdf12Entailment, Rdf12EntailmentConfig, Rdf12EntailmentOutcome,
+        NumericValueLimits, Rdf12Entailment, Rdf12EntailmentConfig, Rdf12EntailmentOutcome,
+        Rdf12SelectedMap,
     };
     let mut parser = Parser::new();
     let source = convert(&mut parser, input, 0).await?;
     parser.fixture.store.inner.asserted.extend(source);
-    let target = source_support::MemoryStore::new(convert(&mut parser, target, 1).await?)
+    let rows = match target {
+        Target::Graph(target) => convert(&mut parser, target, 1).await?,
+        Target::Inconsistency => Vec::new(),
+    };
+    let target = source_support::MemoryStore::new(rows)
         .snapshot()
         .await
         .map_err(|e| format!("target snapshot: {e}"))?;
@@ -148,9 +155,15 @@ pub(super) async fn rdf_decide(
         search: limits(),
         iri_bytes: source.iri_bytes,
     };
+    let map = Rdf12SelectedMap::new(
+        selected,
+        NumericValueLimits::new(32768, 1_000_000).unwrap(),
+        NonZeroU64::new(2_000_000).unwrap(),
+    );
     let mut diagnostics = source_support::Diagnostics::default();
     Ok(
         match Rdf12Entailment::new(config)
+            .with_selected(map)
             .run(
                 &mut parser.fixture.store,
                 &target,
@@ -164,6 +177,41 @@ pub(super) async fn rdf_decide(
             Rdf12EntailmentOutcome::NotEntailed { .. } => Decision::Proved(false),
             Rdf12EntailmentOutcome::Inconsistent(_) => Decision::Inconsistent,
             Rdf12EntailmentOutcome::Unsupported { .. } => Decision::Unsupported,
+        },
+    )
+}
+
+/// Positive-only datatype-aware simple matching; a missing proof is no verdict.
+pub(super) async fn simple_numeric_prove(
+    input: Vec<Triple>,
+    target: Vec<Triple>,
+    selected: inference_engine::reasoning::LiteralRuleSelection,
+) -> Result<Option<bool>, String> {
+    use inference_engine::entailment::{
+        NumericProofOutcome, NumericProofSearch, NumericValueLimits,
+    };
+    let mut parser = Parser::new();
+    let source = source_support::MemoryStore::new(convert(&mut parser, input, 0).await?)
+        .snapshot()
+        .await
+        .map_err(|e| format!("source snapshot: {e}"))?;
+    let target = source_support::MemoryStore::new(convert(&mut parser, target, 1).await?)
+        .snapshot()
+        .await
+        .map_err(|e| format!("target snapshot: {e}"))?;
+    let search = NumericProofSearch::new(
+        selected,
+        limits(),
+        NumericValueLimits::new(32768, 1_000_000).unwrap(),
+    );
+    Ok(
+        match search
+            .check(&source, &target, &parser.fixture.access)
+            .await
+            .map_err(|e| format!("datatype proof: {e}"))?
+        {
+            NumericProofOutcome::Proved(_) => Some(true),
+            NumericProofOutcome::Unsupported(_) => None,
         },
     )
 }

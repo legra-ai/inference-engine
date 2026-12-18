@@ -33,9 +33,9 @@ for snapshot identity, on-demand reads and bounded working state.
 
 | Test set | Current result | What it establishes |
 | --- | --- | --- |
-| Pinned W3C RDF 1.2 simple-entailment cases | 18 pass; 1 unsupported | The tested simple-matching behavior. The case requiring `xsd:integer` value comparison is reported as unsupported. |
+| Pinned W3C RDF 1.2 simple-entailment cases | 19 pass | The tested simple-matching behavior, including `opaque-literal`, proved by `xsd:integer` value comparison inside a triple term. |
 | Pinned W3C RDF 1.2 RDFS/default-map cases | 2 pass | Source triple-term proposition membership and the range of `rdf:reifies`, using the existing context/core executor and consistent matcher. |
-| Pinned W3C RDF cases requesting extra datatypes | 8 unsupported | This runner has not yet qualified its expanded-map partition. Separate inherited cases exercise selected integer, decimal, float, double, int and XMLLiteral APIs; JSON recognition remains unsupported. No verdict is reported for these eight cases. |
+| Pinned W3C RDF cases requesting extra datatypes | 8 pass | `Rdf12Entailment` with a selected map: seven `rdf:JSON` value decisions and the inconsistency of an ill-typed `xsd:integer` inside a triple term. |
 | Inherited W3C main semantic manifest, measured under RDF 1.2/default and selected numeric and XMLLiteral value operations | 48 pass | All 48 active entries have recorded outcomes, including literal-bearing source consistency, class/property consistency, complete RDF-regime decisions and RDF/RDFS reification non-entailment. The [per-case matrix](rdfs-inherited.md) separates datatype, regime, negative-decision and consistency gaps. |
 | Authored RDF 1.2 regressions, revision 4 | All 24 pass: 16 positive and 8 negative decisions | The covered source/context, triple-term, blank-node and countermodel behavior. These are project-authored cases, separate from official W3C conformance. |
 | Persisted Oxigraph/RocksDB fixtures | 24 pass | Selected-graph isolation, durable reopen, and changes after inserting or deleting relevant source facts in the test adapter, including numeric, float/double and int/XMLLiteral consistency, RDF-regime decisions, fixed-datatype declarations and reification checks over frozen sources. |

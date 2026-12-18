@@ -345,7 +345,13 @@ async fn execute(fixtures: &Fixtures, request: &Request) -> Observation {
 
 async fn graph_decision(regime: Regime, input: Vec<Triple>, target: Vec<Triple>) -> Observation {
     if regime == Regime::Rdf {
-        return match rdfs::rdf_decide(input, target).await {
+        return match rdfs::rdf_decide(
+            input,
+            rdfs::Target::Graph(target),
+            LiteralRuleSelection::default(),
+        )
+        .await
+        {
             Ok(rdfs::Decision::Proved(value)) => Observation::Decided(value),
             Ok(rdfs::Decision::Inconsistent) => {
                 Observation::Unsupported(Reason::SourceConflictPolicy)

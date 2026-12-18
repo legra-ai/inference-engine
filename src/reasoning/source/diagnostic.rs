@@ -1,6 +1,8 @@
 use crate::reasoning::{
     DatatypeConflict, DatatypeConflictSink, LexicalViolation, LiteralOccurrence,
+    NumericDatatypeConflict, NumericDatatypeConflictSink,
 };
+use rdf_reasoning::{RdfSelectedDatatype, RdfSelectedValueError};
 use serde::{Deserialize, Serialize};
 use std::{error::Error, future::Future, num::NonZeroU64};
 
@@ -20,6 +22,19 @@ pub enum Rdf12SourceDiagnostic<T> {
         /// First violation reported by the shared lexical semantics.
         violation: LexicalViolation,
     },
+    /// An explicitly selected literal has no value; its payload reached EOF.
+    SelectedIllTypedLiteral {
+        /// Selected datatype whose lexical space excludes the form.
+        rule: RdfSelectedDatatype,
+        /// Exact source key, original root and recursive occurrence path.
+        occurrence: LiteralOccurrence<T>,
+        /// Exact complete lexical byte count, without retaining the payload.
+        lexical_bytes: u64,
+        /// Shared ill-typed lexical evidence.
+        error: RdfSelectedValueError,
+    },
+    /// One member belongs to a selected datatype and a disjoint datatype.
+    SelectedDatatypeConflict(NumericDatatypeConflict<T>),
 }
 
 /// Caller-owned streamed/spilled source diagnostics, separate from RDF scratch.
@@ -54,9 +69,26 @@ impl SourceLiteralLimits {
             bytes,
         }
     }
+    /// Examined occurrence cap.
+    pub(crate) const fn occurrences(&self) -> NonZeroU64 {
+        self.occurrences
+    }
+    /// Semantic diagnostic cap.
+    pub(crate) const fn diagnostics(&self) -> NonZeroU64 {
+        self.diagnostics
+    }
 }
 
 pub(crate) struct ConflictSink<'a, D>(pub &'a mut D);
+impl<D: Rdf12SourceDiagnosticSink> NumericDatatypeConflictSink for ConflictSink<'_, D> {
+    type Term = D::Term;
+    type Error = D::Error;
+    async fn record(&mut self, conflict: NumericDatatypeConflict<D::Term>) -> Result<(), D::Error> {
+        self.0
+            .record(Rdf12SourceDiagnostic::SelectedDatatypeConflict(conflict))
+            .await
+    }
+}
 impl<D: Rdf12SourceDiagnosticSink> DatatypeConflictSink for ConflictSink<'_, D> {
     type Term = D::Term;
     type Error = D::Error;
