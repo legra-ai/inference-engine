@@ -10,8 +10,8 @@ mod source_support;
 mod store;
 use inference_engine::{
     entailment::{
-        EntailmentLimits, Rdfs12FragmentLimits, Rdfs12FragmentRestriction, Rdfs12SchemaEntailment,
-        Rdfs12SchemaOutcome, Rdfs12SchemaRefutation,
+        EntailmentLimits, Rdfs12FragmentLimits, Rdfs12SchemaEntailment, Rdfs12SchemaOutcome,
+        Rdfs12SchemaRefutation,
     },
     reasoning::{OccurrenceLimits, RunLimits},
 };
