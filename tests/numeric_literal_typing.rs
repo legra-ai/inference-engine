@@ -4,19 +4,16 @@ mod source_support;
 use inference_engine::reasoning::{
     Evidence, LiteralOccurrenceCursor, LiteralOccurrenceRead, LiteralReader, LiteralRole,
     LiteralTypingError, NumericLiteralDiagnostic, NumericLiteralTyper, Rdf12LiteralOccurrences,
-    ReasoningStore, SelectedLiteralRule, TripleSource,
+    ReasoningStore, TripleSource,
 };
 use iri_rfc3987::Iri;
-use rdf_reasoning::RdfNumericLiteralRuleId as N;
+use rdf_reasoning::{RdfSelectedDatatype as N, XsdDatatype as Xd};
 use rdf_structural_model::{Literal, LiteralMetadata};
 use source_support::{Fixture, config};
 use std::{io, num::NonZeroU64};
 fn literal(f: &mut Fixture, d: N, text: &str) -> u64 {
-    let metadata = Literal::typed(
-        String::new(),
-        Iri::parse_owned(d.datatype_iri().to_owned()).unwrap(),
-    )
-    .unwrap();
+    let metadata =
+        Literal::typed(String::new(), Iri::parse_owned(d.iri().to_owned()).unwrap()).unwrap();
     f.literal_metadata(text, metadata.metadata().clone())
 }
 fn typer(selected: &[N], role: LiteralRole) -> NumericLiteralTyper {
@@ -34,8 +31,8 @@ async fn compiled_metadata_clauses_preserve_original_nested_occurrences_and_shar
     let mut f = Fixture::new();
     let a = f.iri("urn:a");
     let p = f.iri("urn:p");
-    let i = literal(&mut f, N::Integer, "01");
-    let d = literal(&mut f, N::Decimal, "1.0");
+    let i = literal(&mut f, N::Xsd(Xd::Integer), "01");
+    let d = literal(&mut f, N::Xsd(Xd::Decimal), "1.0");
     let q = f.quoted([a, p, d]).await;
     f.store.inner.asserted.extend([[a, p, i], [a, p, q]]);
     let source = f.store.snapshot().await.unwrap();
@@ -45,16 +42,19 @@ async fn compiled_metadata_clauses_preserve_original_nested_occurrences_and_shar
         LiteralRole::Source,
         config().traversal,
     );
-    let report = typer(&[N::Integer, N::Decimal], LiteralRole::Source)
-        .run(&mut f.store, &mut cursor)
-        .await
-        .unwrap();
+    let report = typer(
+        &[N::Xsd(Xd::Integer), N::Xsd(Xd::Decimal)],
+        LiteralRole::Source,
+    )
+    .run(&mut f.store, &mut cursor)
+    .await
+    .unwrap();
     assert_eq!(report.typing.inferred, 2);
     assert_eq!(report.typing.bytes, 5);
     assert_eq!(report.diagnostics, 0);
     assert_eq!(f.store.inner.asserted.len(), 2);
     for evidence in &f.store.inner.evidence {
-        let Evidence::NumericLiteral {
+        let Evidence::SelectedLiteral {
             rule,
             occurrence,
             lexical_bytes,
@@ -66,8 +66,7 @@ async fn compiled_metadata_clauses_preserve_original_nested_occurrences_and_shar
         assert_eq!(evidence.triple[0], occurrence.literal);
         assert!(matches!(
             (rule, *lexical_bytes),
-            (SelectedLiteralRule::Numeric(N::Integer), 2)
-                | (SelectedLiteralRule::Numeric(N::Decimal), 3)
+            (N::Xsd(Xd::Integer), 2) | (N::Xsd(Xd::Decimal), 3)
         ));
         let bytes = postcard::to_allocvec(&evidence.evidence).unwrap();
         assert_eq!(
@@ -81,8 +80,8 @@ async fn asserted_datatype_declarations_do_not_select_numeric_meaning() {
     let mut f = Fixture::new();
     let a = f.iri("urn:a");
     let p = f.iri("urn:p");
-    let i = literal(&mut f, N::Integer, "flargh");
-    let integer = f.iri(N::Integer.datatype_iri());
+    let i = literal(&mut f, N::Xsd(Xd::Integer), "flargh");
+    let integer = f.iri(N::Xsd(Xd::Integer).iri());
     let datatype = f.iri("http://www.w3.org/2000/01/rdf-schema#Datatype");
     f.store
         .inner
@@ -108,7 +107,7 @@ async fn ill_typed_selected_literals_are_reported_after_eof_with_exact_phase() {
     let mut f = Fixture::new();
     let a = f.iri("urn:a");
     let p = f.iri("urn:p");
-    let i = literal(&mut f, N::Integer, "flargh");
+    let i = literal(&mut f, N::Xsd(Xd::Integer), "flargh");
     let root = [a, p, i];
     f.store.inner.asserted.insert(root);
     let source = f.store.snapshot().await.unwrap();
@@ -118,12 +117,12 @@ async fn ill_typed_selected_literals_are_reported_after_eof_with_exact_phase() {
         LiteralRole::Source,
         config().traversal,
     );
-    let report = typer(&[N::Integer], LiteralRole::Source)
+    let report = typer(&[N::Xsd(Xd::Integer)], LiteralRole::Source)
         .run(&mut f.store, &mut cursor)
         .await
         .unwrap();
     assert_eq!(report.diagnostics, 1);
-    let Some(NumericLiteralDiagnostic::NumericLexical {
+    let Some(NumericLiteralDiagnostic::SelectedLexical {
         rule,
         occurrence,
         lexical_bytes,
@@ -132,7 +131,7 @@ async fn ill_typed_selected_literals_are_reported_after_eof_with_exact_phase() {
     else {
         panic!("numeric lexical witness")
     };
-    assert_eq!(rule, N::Integer);
+    assert_eq!(rule, N::Xsd(Xd::Integer));
     assert_eq!(occurrence.literal, i);
     assert_eq!(occurrence.root, root);
     assert_eq!(occurrence.role, LiteralRole::Source);
@@ -188,8 +187,8 @@ async fn pending_lexical_diagnostics_do_not_survive_late_reader_or_source_eof_fa
         let mut f = Fixture::new();
         let a = f.iri("urn:a");
         let p = f.iri("urn:p");
-        let bad = literal(&mut f, N::Integer, "flargh");
-        let good = literal(&mut f, N::Integer, "01");
+        let bad = literal(&mut f, N::Xsd(Xd::Integer), "flargh");
+        let good = literal(&mut f, N::Xsd(Xd::Integer), "01");
         f.store.inner.asserted.extend([[a, p, bad], [a, p, good]]);
         f.store.inner.fail_cursor = !late_reader;
         let source = f.store.snapshot().await.unwrap();
@@ -204,7 +203,7 @@ async fn pending_lexical_diagnostics_do_not_survive_late_reader_or_source_eof_fa
             key: if late_reader { good } else { u64::MAX },
         };
         assert!(
-            typer(&[N::Integer], LiteralRole::Source)
+            typer(&[N::Xsd(Xd::Integer)], LiteralRole::Source)
                 .run(&mut f.store, &mut cursor)
                 .await
                 .is_err()
@@ -216,7 +215,7 @@ async fn role_mismatch_fails_before_reading_or_staging_numeric_metadata() {
     let mut f = Fixture::new();
     let a = f.iri("urn:a");
     let p = f.iri("urn:p");
-    let i = literal(&mut f, N::Integer, "01");
+    let i = literal(&mut f, N::Xsd(Xd::Integer), "01");
     f.store.inner.asserted.insert([a, p, i]);
     let source = f.store.snapshot().await.unwrap();
     let mut cursor = Rdf12LiteralOccurrences::new(
@@ -226,7 +225,7 @@ async fn role_mismatch_fails_before_reading_or_staging_numeric_metadata() {
         config().traversal,
     );
     assert!(matches!(
-        typer(&[N::Integer], LiteralRole::Source)
+        typer(&[N::Xsd(Xd::Integer)], LiteralRole::Source)
             .run(&mut f.store, &mut cursor)
             .await,
         Err(LiteralTypingError::RoleMismatch { .. })

@@ -7,20 +7,22 @@ use super::{
 };
 use crate::{
     entailment::{
-        EntailmentError, IriTermAccess, NumericDatatypeSelection, NumericValueError,
-        NumericValueLimits, SimpleEntailment,
+        EntailmentError, IriTermAccess, NumericValueError, NumericValueLimits, SimpleEntailment,
         numeric::{
             access::{Access, Graph},
             compare::Comparison,
             values::{self, LexicalBudget, Work},
         },
     },
-    reasoning::{LiteralRole, LiteralTermAccess, TermOccurrence, TermPosition, TripleSource},
+    reasoning::{
+        LiteralRole, LiteralRuleSelection, LiteralTermAccess, TermOccurrence, TermPosition,
+        TripleSource,
+    },
 };
 
 // Root-object literals of a selected datatype become exact values; others stay restricted.
 struct SelectedValues {
-    selected: NumericDatatypeSelection,
+    selected: LiteralRuleSelection,
     budget: LexicalBudget,
     work: Work,
 }
@@ -53,7 +55,8 @@ where
         Rdfs12FragmentEntailment::cancelled(access)?;
         let inspected = values::inspect(
             &mut reader,
-            self.selected.rules(),
+            self.selected,
+            values::Recognition::Selected,
             &mut self.budget,
             &mut self.work,
         )
@@ -64,9 +67,9 @@ where
             // Opaque, mandatory-map and unselected literals have no value operation here.
             Ok(None) => Ok(inspection),
             // A complete strict mapping refused the form: no D-interpretation satisfies it.
-            Err(NumericValueError::Lexical(_) | NumericValueError::XmlLexical(_)) => Ok(
-                Inspection::non_iri(Some(Rdfs12FragmentRestriction::IllTypedLiteral)),
-            ),
+            Err(NumericValueError::Lexical(_)) => Ok(Inspection::non_iri(Some(
+                Rdfs12FragmentRestriction::IllTypedLiteral,
+            ))),
             Err(error) => Err(Rdfs12FragmentError::NumericValue {
                 occurrence: occurrence.clone(),
                 error,
@@ -102,7 +105,7 @@ impl Rdfs12FragmentEntailment {
         source: &S,
         target: &E,
         access: &A,
-        selected: NumericDatatypeSelection,
+        selected: impl Into<LiteralRuleSelection>,
         values: NumericValueLimits,
     ) -> Result<Rdfs12FragmentOutcome<S::Term>, Rdfs12FragmentError<S::Term, S::Error>>
     where
@@ -110,6 +113,7 @@ impl Rdfs12FragmentEntailment {
         E: TripleSource<Term = S::Term, Error = S::Error>,
         A: IriTermAccess<Term = S::Term, Error = S::Error> + LiteralTermAccess,
     {
+        let selected = selected.into();
         let mut inspection = SelectedValues {
             selected,
             budget: LexicalBudget::new(values),

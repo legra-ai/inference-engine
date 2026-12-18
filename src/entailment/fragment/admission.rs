@@ -42,8 +42,7 @@ impl SourceGrammar {
         if let Self::DatatypeSchema(selection) = self {
             let fixed = match root[2] {
                 Some(IriKind::Datatype(_) | IriKind::LiteralClass) => true,
-                Some(IriKind::Numeric(id)) => selection.contains(id),
-                Some(IriKind::XmlLiteral) => selection.xml_literal().is_some(),
+                Some(IriKind::Selected(id)) => selection.contains(id),
                 _ => false,
             };
             return fixed
@@ -54,38 +53,24 @@ impl SourceGrammar {
                 || Self::NumericSchema(selection).allows(root);
         }
         if let Self::NumericSchema(selection) = self {
-            use rdf_reasoning::RdfNumericLiteralRuleId::{Decimal, Int, Integer};
             let selected = |id| selection.contains(id);
             let numeric = match root {
+                // Only true value-space inclusions; the reverse edge has no model.
                 [
-                    Some(IriKind::Numeric(a)),
+                    Some(IriKind::Selected(a)),
                     Some(SubClass),
-                    Some(IriKind::Numeric(b)),
-                ] => {
-                    selected(a)
-                        && selected(b)
-                        && (a == b || matches!((a, b), (Integer | Int, Decimal) | (Int, Integer)))
-                }
+                    Some(IriKind::Selected(b)),
+                ] => selected(a) && selected(b) && a.is_subset_of(b),
                 [
-                    Some(IriKind::Numeric(a)),
+                    Some(IriKind::Selected(a)),
                     Some(Type),
                     Some(IriKind::DatatypeClass),
                 ]
                 | [
-                    Some(IriKind::Numeric(a)),
+                    Some(IriKind::Selected(a)),
                     Some(SubClass),
                     Some(IriKind::LiteralClass),
                 ] => selected(a),
-                [
-                    Some(IriKind::XmlLiteral),
-                    Some(Type),
-                    Some(IriKind::DatatypeClass),
-                ]
-                | [
-                    Some(IriKind::XmlLiteral),
-                    Some(SubClass),
-                    Some(IriKind::LiteralClass | IriKind::XmlLiteral),
-                ] => selection.xml_literal().is_some(),
                 _ => false,
             };
             return numeric || Self::OrdinarySchema.allows(root);

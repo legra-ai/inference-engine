@@ -21,8 +21,8 @@ pub use fragment::{
 pub use iri::IriTermAccess;
 pub use matcher::SimpleEntailment;
 pub use numeric::{
-    NumericConfigurationError, NumericDatatypeSelection, NumericProofOutcome, NumericProofReport,
-    NumericProofSearch, NumericValueError, NumericValueLimits,
+    NumericConfigurationError, NumericProofOutcome, NumericProofReport, NumericProofSearch,
+    NumericValueError, NumericValueLimits,
 };
 pub(crate) use partial::PartialMatches;
 pub use rdf::{

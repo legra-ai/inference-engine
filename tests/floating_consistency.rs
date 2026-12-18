@@ -8,14 +8,12 @@ use inference_engine::{
     },
     reasoning::{
         DatatypeConflictLimits, LiteralRole, NumericDatatypeConflict,
-        NumericDatatypeConflictChecker, NumericDatatypeConflictId, NumericDatatypeConflictSink,
-        NumericLiteralDiagnostic, NumericSourceDiagnostic, Rdfs12NumericSource,
-        Rdfs12NumericSourceOutcome, ReasoningStore,
+        NumericDatatypeConflictChecker, NumericDatatypeConflictSink, NumericLiteralDiagnostic,
+        NumericSourceDiagnostic, Rdfs12NumericSource, Rdfs12NumericSourceOutcome, ReasoningStore,
     },
 };
-use rdf_reasoning::{
-    Rdf12Datatype, RdfNumericDatatypeConflictId as P, RdfNumericLiteralRuleId as N,
-};
+use rdf_reasoning::{Rdf12Datatype, RdfSelectedDatatype as N, XsdDatatype as Xd};
+use rdf_reasoning::{RdfMappedDatatype as M, RdfSelectedDatatypeConflictId as C};
 use rdf_structural_model::Literal;
 use source_support::{Fixture, config};
 use std::{
@@ -29,11 +27,7 @@ fn values() -> NumericValueLimits {
     NumericValueLimits::new(32768, 1000000).unwrap()
 }
 fn literal(f: &mut Fixture, d: N, text: &str) -> u64 {
-    let l = Literal::typed(
-        "",
-        iri_rfc3987::Iri::parse(d.datatype_iri()).unwrap().into(),
-    )
-    .unwrap();
+    let l = Literal::typed("", iri_rfc3987::Iri::parse(d.iri()).unwrap().into()).unwrap();
     f.literal_metadata(text, l.metadata().clone())
 }
 fn schema() -> Rdfs12SchemaEntailment {
@@ -76,11 +70,11 @@ impl NumericDatatypeConflictSink for Sink {
 
 #[tokio::test]
 async fn special_floating_forms_and_declarations_have_a_selected_model() {
-    for d in [N::Float, N::Double] {
+    for d in [N::Xsd(Xd::Float), N::Xsd(Xd::Double)] {
         let mut f = Fixture::new();
         let a = f.iri("urn:a");
         let p = f.iri("urn:p");
-        let class = f.iri(d.datatype_iri());
+        let class = f.iri(d.iri());
         let datatype = f.iri("http://www.w3.org/2000/01/rdf-schema#Datatype");
         let literal_class = f.iri("http://www.w3.org/2000/01/rdf-schema#Literal");
         f.store.inner.asserted.extend([
@@ -103,7 +97,7 @@ async fn special_floating_forms_and_declarations_have_a_selected_model() {
 
 #[tokio::test]
 async fn ill_typed_selected_floating_literals_are_inconsistent() {
-    for d in [N::Float, N::Double] {
+    for d in [N::Xsd(Xd::Float), N::Xsd(Xd::Double)] {
         for text in ["flargh", "inf", "Infinity", " 1", "1e", "", "0x1p3"] {
             let mut f = Fixture::new();
             let a = f.iri("urn:a");
@@ -112,7 +106,7 @@ async fn ill_typed_selected_floating_literals_are_inconsistent() {
             f.store.inner.asserted.insert([a, p, bad]);
             let Rdfs12NumericConsistencyOutcome::Inconsistent {
                 diagnostic:
-                    NumericLiteralDiagnostic::NumericLexical {
+                    NumericLiteralDiagnostic::SelectedLexical {
                         rule, occurrence, ..
                     },
                 ..
@@ -123,7 +117,7 @@ async fn ill_typed_selected_floating_literals_are_inconsistent() {
             assert_eq!((rule, occurrence.literal), (d, bad));
             // Unselected, the same literal is opaque and therefore satisfiable.
             assert!(matches!(
-                consistency(&mut f, &[N::Integer, N::Decimal]).await,
+                consistency(&mut f, &[N::Xsd(Xd::Integer), N::Xsd(Xd::Decimal)]).await,
                 Rdfs12NumericConsistencyOutcome::Consistent { .. }
             ));
         }
@@ -133,13 +127,13 @@ async fn ill_typed_selected_floating_literals_are_inconsistent() {
 #[tokio::test]
 async fn cross_space_subclass_edges_are_not_admitted_to_the_model() {
     for (a, b) in [
-        (N::Float, N::Double),
-        (N::Decimal, N::Float),
-        (N::Double, N::Integer),
+        (N::Xsd(Xd::Float), N::Xsd(Xd::Double)),
+        (N::Xsd(Xd::Decimal), N::Xsd(Xd::Float)),
+        (N::Xsd(Xd::Double), N::Xsd(Xd::Integer)),
     ] {
         let mut f = Fixture::new();
-        let x = f.iri(a.datatype_iri());
-        let y = f.iri(b.datatype_iri());
+        let x = f.iri(a.iri());
+        let y = f.iri(b.iri());
         f.store.inner.asserted.insert([x, SUBCLASS, y]);
         assert!(matches!(
             consistency(&mut f, &[a, b]).await,
@@ -150,13 +144,15 @@ async fn cross_space_subclass_edges_are_not_admitted_to_the_model() {
 
 #[tokio::test]
 async fn disjoint_selected_spaces_witness_one_shared_member() {
-    for pair in P::ALL {
-        let [first, second] = pair.datatypes();
+    for pair in C::selected(&N::ALL) {
+        let [M::Selected(first), M::Selected(second)] = pair.datatypes() else {
+            continue;
+        };
         let mut f = Fixture::new();
         let member = f.iri("urn:member");
         let other = f.iri("urn:other");
-        let x = f.iri(first.datatype_iri());
-        let y = f.iri(second.datatype_iri());
+        let x = f.iri(first.iri());
+        let y = f.iri(second.iri());
         f.store
             .inner
             .asserted
@@ -178,7 +174,7 @@ async fn disjoint_selected_spaces_witness_one_shared_member() {
             .await
             .unwrap();
         assert_eq!(sink.0.len(), 1, "{pair:?}");
-        assert_eq!(sink.0[0].id, NumericDatatypeConflictId::Numeric(pair));
+        assert_eq!(sink.0[0].id, pair);
         assert_eq!(sink.0[0].member, member);
         assert_eq!(sink.0[0].premises, [[member, TYPE, x], [member, TYPE, y]]);
         // Selecting only one side never manufactures the pair.
@@ -193,10 +189,10 @@ async fn disjoint_selected_spaces_witness_one_shared_member() {
 
 #[tokio::test]
 async fn floating_and_default_spaces_are_disjoint() {
-    for d in [N::Float, N::Double] {
+    for d in [N::Xsd(Xd::Float), N::Xsd(Xd::Double)] {
         let mut f = Fixture::new();
         let member = f.iri("urn:member");
-        let x = f.iri(d.datatype_iri());
+        let x = f.iri(d.iri());
         let s = f.iri(Rdf12Datatype::String.iri());
         f.store
             .inner
@@ -215,10 +211,7 @@ async fn floating_and_default_spaces_are_disjoint() {
         .unwrap();
         assert_eq!(
             sink.0.iter().map(|c| c.id).collect::<Vec<_>>(),
-            [NumericDatatypeConflictId::Default {
-                numeric: d,
-                default: Rdf12Datatype::String
-            }]
+            [C::try_new(d, M::Default(Rdf12Datatype::String)).unwrap()]
         );
     }
 }
@@ -226,17 +219,17 @@ async fn floating_and_default_spaces_are_disjoint() {
 #[tokio::test]
 async fn source_preparation_types_floats_and_detects_cross_space_ranges() {
     for (value, range) in [
-        (N::Decimal, N::Float),
-        (N::Float, N::Double),
-        (N::Double, N::Integer),
-        (N::Float, N::Decimal),
+        (N::Xsd(Xd::Decimal), N::Xsd(Xd::Float)),
+        (N::Xsd(Xd::Float), N::Xsd(Xd::Double)),
+        (N::Xsd(Xd::Double), N::Xsd(Xd::Integer)),
+        (N::Xsd(Xd::Float), N::Xsd(Xd::Decimal)),
     ] {
         let mut f = Fixture::new();
         let a = f.iri("urn:a");
         let p = f.iri("urn:p");
         let rdfs_range = f.iri("http://www.w3.org/2000/01/rdf-schema#range");
-        let range_class = f.iri(range.datatype_iri());
-        let value_class = f.iri(value.datatype_iri());
+        let range_class = f.iri(range.iri());
+        let value_class = f.iri(value.iri());
         let l = literal(&mut f, value, "1");
         f.store
             .inner
@@ -254,10 +247,7 @@ async fn source_preparation_types_floats_and_detects_cross_space_ranges() {
             panic!("{value:?}/{range:?} disjointness: {result:?}")
         };
         assert_eq!(witness.member, l);
-        assert_eq!(
-            witness.id,
-            NumericDatatypeConflictId::Numeric(P::try_new(value, range).unwrap())
-        );
+        assert_eq!(witness.id, C::try_new(value, M::Selected(range)).unwrap());
         assert!(witness.premises.contains(&[l, TYPE, value_class]));
         assert!(witness.premises.contains(&[l, TYPE, range_class]));
     }
@@ -265,12 +255,12 @@ async fn source_preparation_types_floats_and_detects_cross_space_ranges() {
 
 #[tokio::test]
 async fn source_preparation_accepts_same_space_floating_ranges() {
-    for d in [N::Float, N::Double] {
+    for d in [N::Xsd(Xd::Float), N::Xsd(Xd::Double)] {
         let mut f = Fixture::new();
         let a = f.iri("urn:a");
         let p = f.iri("urn:p");
         let rdfs_range = f.iri("http://www.w3.org/2000/01/rdf-schema#range");
-        let class = f.iri(d.datatype_iri());
+        let class = f.iri(d.iri());
         let zero = literal(&mut f, d, "-0");
         let nan = literal(&mut f, d, "NaN");
         f.store
@@ -293,7 +283,7 @@ async fn source_preparation_accepts_same_space_floating_ranges() {
             source(&[d]).run(&mut f.store, &f.access).await.unwrap(),
             Rdfs12NumericSourceOutcome::Conflicting {
                 diagnostic: NumericSourceDiagnostic::Literal(
-                    NumericLiteralDiagnostic::NumericLexical { .. }
+                    NumericLiteralDiagnostic::SelectedLexical { .. }
                 ),
                 ..
             }

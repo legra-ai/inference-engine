@@ -7,7 +7,8 @@ grapharch:
 ---
 # ADR 0006: Selected numeric values
 
-Status: Accepted
+Status: Accepted. The selection catalogue is superseded by
+[ADR 0008](0008-selected-datatype-catalogue.md).
 
 ## Decision
 
@@ -112,7 +113,7 @@ limits, and at most two values are retained during comparison.
 
 `LiteralRuleSelection` carries the explicit numeric and XMLLiteral selection
 through typing, source preparation, conflicts and model admission;
-`NumericDatatypeSelection` and `NumericProofSearch` select XMLLiteral for value
+`NumericProofSearch` selects XMLLiteral for value
 comparison and checked refutation. Encountering either datatype never selects it.
 
 ## Numeric source consistency

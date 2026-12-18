@@ -1,6 +1,7 @@
 use super::{Observation, Query, Regime, Request, graph_decision};
+use inference_engine::reasoning::LiteralRuleSelection;
 use oxrdf::{NamedNode, Triple};
-use rdf_reasoning::Rdf12Datatype;
+use rdf_reasoning::{Rdf12Datatype, RdfSelectedDatatype};
 
 fn request(recognized: Vec<String>, unrecognized: Vec<String>) -> Request {
     Request {
@@ -86,15 +87,15 @@ async fn an_rdfs_positive_proof_is_refuted_under_rdf_semantics() {
 }
 
 const XML: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#XMLLiteral";
-fn numeric(numeric: Vec<xsd_datatypes::XsdNumericDatatype>) -> super::Selection {
-    super::Selection {
-        numeric,
-        xml_literal: false,
-    }
+fn numeric(numeric: Vec<rdf_reasoning::XsdDatatype>) -> LiteralRuleSelection {
+    numeric
+        .into_iter()
+        .map(|d| RdfSelectedDatatype::from_xsd(d).unwrap())
+        .fold(LiteralRuleSelection::default(), LiteralRuleSelection::with)
 }
 #[test]
-fn numeric_requests_select_only_explicit_supported_operations() {
-    use xsd_datatypes::XsdNumericDatatype as D;
+fn requests_select_every_explicit_selectable_datatype() {
+    use rdf_reasoning::XsdDatatype as D;
     assert_eq!(
         request(vec![D::Integer.iri().into()], vec![D::Decimal.iri().into()]).numeric_selection(),
         Some(numeric(vec![D::Integer]))
@@ -108,26 +109,18 @@ fn numeric_requests_select_only_explicit_supported_operations() {
         Some(numeric(vec![D::Integer, D::Decimal]))
     );
     assert_eq!(
-        request(vec![D::Double.iri().into(), D::Float.iri().into()], vec![]).numeric_selection(),
-        Some(numeric(vec![D::Float, D::Double]))
-    );
-    assert_eq!(
-        request(vec![D::Int.iri().into()], vec![]).numeric_selection(),
-        Some(numeric(vec![D::Int]))
+        request(vec![D::Long.iri().into(), D::Boolean.iri().into()], vec![]).numeric_selection(),
+        Some(numeric(vec![D::Boolean, D::Long]))
     );
     assert_eq!(
         request(vec![XML.into()], vec![]).numeric_selection(),
-        Some(super::Selection {
-            numeric: vec![],
-            xml_literal: true
-        })
+        Some(LiteralRuleSelection::default().with(RdfSelectedDatatype::XmlLiteral))
     );
     for r in [
-        request(vec![D::Long.iri().into()], vec![]),
         request(vec![D::Float.iri().into()], vec![D::Float.iri().into()]),
         request(vec![D::Integer.iri().into()], vec![D::Integer.iri().into()]),
         request(vec![XML.into()], vec![XML.into()]),
-        request(vec![D::Short.iri().into()], vec![]),
+        request(vec!["http://example.org/opaque".into()], vec![]),
         request(
             vec![D::Integer.iri().into()],
             vec![Rdf12Datatype::String.iri().into()],

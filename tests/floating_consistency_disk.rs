@@ -16,7 +16,7 @@ use inference_engine::{
 };
 use iri_rfc3987::Iri;
 use oxigraph::store::Store;
-use rdf_reasoning::RdfNumericLiteralRuleId as N;
+use rdf_reasoning::{RdfSelectedDatatype as N, XsdDatatype as Xd};
 use rdf_structural_model::Literal;
 use std::{
     io,
@@ -63,11 +63,7 @@ async fn close(db: Arc<Store>) {
     .unwrap();
 }
 async fn literal(f: &mut source_support::Fixture, path: &Path, d: N, text: &str) -> u64 {
-    let l = Literal::typed(
-        String::new(),
-        Iri::parse_owned(d.datatype_iri().to_owned()).unwrap(),
-    )
-    .unwrap();
+    let l = Literal::typed(String::new(), Iri::parse_owned(d.iri().to_owned()).unwrap()).unwrap();
     // This fixture dictionary supplies bounded classification only; payload reads use files.
     let id = f.literal_metadata("", l.metadata().clone());
     fs::write(
@@ -96,9 +92,9 @@ async fn persisted_floating_consistency_uses_selected_payloads_through_reopen() 
     let mut f = source_support::Fixture::new();
     let a = f.iri("urn:disk:a");
     let p = f.iri("urn:disk:p");
-    let zero = literal(&mut f, &path, N::Float, "-0").await;
-    let inf = literal(&mut f, &path, N::Double, "INF").await;
-    let bad = literal(&mut f, &path, N::Double, "infinity").await;
+    let zero = literal(&mut f, &path, N::Xsd(Xd::Float), "-0").await;
+    let inf = literal(&mut f, &path, N::Xsd(Xd::Double), "INF").await;
+    let bad = literal(&mut f, &path, N::Xsd(Xd::Double), "infinity").await;
     let access = payloads::Access {
         terms: &f.access,
         directory: &path,
@@ -120,7 +116,7 @@ async fn persisted_floating_consistency_uses_selected_payloads_through_reopen() 
         config.structural,
     );
     let values = NumericValueLimits::new(64, 4096).unwrap();
-    let selected = [N::Float, N::Double];
+    let selected = [N::Xsd(Xd::Float), N::Xsd(Xd::Double)];
     let check = async |db: &Arc<Store>, name: &str| {
         checker
             .check_numeric_consistency(
@@ -140,7 +136,7 @@ async fn persisted_floating_consistency_uses_selected_payloads_through_reopen() 
     row(&db, "urn:selected", [a, p, bad], true).await;
     let Rdfs12NumericConsistencyOutcome::Inconsistent {
         diagnostic:
-            NumericLiteralDiagnostic::NumericLexical {
+            NumericLiteralDiagnostic::SelectedLexical {
                 rule, occurrence, ..
             },
         ..
@@ -148,7 +144,7 @@ async fn persisted_floating_consistency_uses_selected_payloads_through_reopen() 
     else {
         panic!("persisted floating lexical witness")
     };
-    assert_eq!((rule, occurrence.root), (N::Double, [a, p, bad]));
+    assert_eq!((rule, occurrence.root), (N::Xsd(Xd::Double), [a, p, bad]));
     assert!(matches!(
         check(&db, "urn:frozen").await.unwrap(),
         Rdfs12NumericConsistencyOutcome::Consistent { .. }

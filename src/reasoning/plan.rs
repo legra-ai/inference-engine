@@ -5,13 +5,14 @@ mod join_tests;
 mod occurrence;
 #[cfg(test)]
 mod streaming_join_tests;
-use super::{NumericDatatypeConflictId, ReasoningError, ReasoningStore};
+use super::{ReasoningError, ReasoningStore};
 use datalog_structural_model::{Atom, Literal, Term, VariableSymbol};
 pub(super) use occurrence::OccurrenceClause;
 use rdf_reasoning::{
     RDF12_LITERAL_DATATYPE_RELATION, Rdf12DatatypeConflictId, Rdf12LiteralRuleId,
     Rdf12OccurrenceRuleId, Rdf12PropositionRuleId, RuleId, TRIPLE_RELATION,
 };
+use rdf_reasoning::{RdfSelectedDatatype, RdfSelectedDatatypeConflictId};
 
 const VARIABLES: usize = 6;
 pub(super) type Bindings<T> = [Option<T>; VARIABLES];
@@ -25,10 +26,10 @@ pub(super) struct Pattern<T, const N: usize = 3>([Slot<T>; N]);
 enum DefinitionId {
     Rdf(RuleId),
     Literal(Rdf12LiteralRuleId),
-    NumericLiteral(super::SelectedLiteralRule),
+    SelectedLiteral(RdfSelectedDatatype),
     Proposition(Rdf12PropositionRuleId),
     Conflict(Rdf12DatatypeConflictId),
-    NumericConflict(NumericDatatypeConflictId),
+    SelectedConflict(RdfSelectedDatatypeConflictId),
     Occurrence(Rdf12OccurrenceRuleId),
 }
 impl DefinitionId {
@@ -36,10 +37,10 @@ impl DefinitionId {
         match self {
             Self::Rdf(id) => ReasoningError::UnsupportedRule(id),
             Self::Literal(id) => ReasoningError::UnsupportedLiteralRule(id),
-            Self::NumericLiteral(id) => ReasoningError::UnsupportedNumericLiteralRule(id),
+            Self::SelectedLiteral(id) => ReasoningError::UnsupportedSelectedLiteralRule(id),
             Self::Proposition(id) => ReasoningError::UnsupportedPropositionRule(id),
             Self::Conflict(id) => ReasoningError::UnsupportedDatatypeConflict(id),
-            Self::NumericConflict(id) => ReasoningError::UnsupportedNumericDatatypeConflict(id),
+            Self::SelectedConflict(id) => ReasoningError::UnsupportedSelectedDatatypeConflict(id),
             Self::Occurrence(id) => ReasoningError::UnsupportedOccurrenceRule(id),
         }
     }
@@ -325,21 +326,21 @@ impl<T: Clone + Eq + Send + Sync> LiteralClause<T> {
         })
     }
 }
-pub(super) struct NumericLiteralClause<T> {
-    pub id: super::SelectedLiteralRule,
+pub(super) struct SelectedLiteralClause<T> {
+    pub id: RdfSelectedDatatype,
     pub metadata: MetadataClause<T>,
 }
-impl<T: Clone + Eq + Send + Sync> NumericLiteralClause<T> {
+impl<T: Clone + Eq + Send + Sync> SelectedLiteralClause<T> {
     pub async fn compile<S: ReasoningStore<Term = T>>(
-        id: super::SelectedLiteralRule,
+        id: RdfSelectedDatatype,
         store: &mut S,
     ) -> Result<Self, ReasoningError<S::Error>> {
         Ok(Self {
             id,
             metadata: MetadataClause::compile(
                 id.definition(),
-                id.datatype_iri(),
-                DefinitionId::NumericLiteral(id),
+                id.iri(),
+                DefinitionId::SelectedLiteral(id),
                 store,
             )
             .await?,
@@ -398,19 +399,19 @@ impl<T: Clone + Eq + Send + Sync> ConflictClause<T> {
         Ok(Self { id, body, head })
     }
 }
-pub(super) struct NumericConflictClause<T> {
+pub(super) struct SelectedConflictClause<T> {
     pub body: [Pattern<T>; 2],
     pub head: Pattern<T, 1>,
 }
-impl<T: Clone + Eq + Send + Sync> NumericConflictClause<T> {
+impl<T: Clone + Eq + Send + Sync> SelectedConflictClause<T> {
     pub async fn compile<S: ReasoningStore<Term = T>>(
-        id: NumericDatatypeConflictId,
+        id: RdfSelectedDatatypeConflictId,
         store: &mut S,
     ) -> Result<Self, ReasoningError<S::Error>> {
         let ConflictPatterns { body, head } = ConflictPatterns::compile(
             id.definition(),
-            id.witness_relation(),
-            DefinitionId::NumericConflict(id),
+            &id.witness_relation(),
+            DefinitionId::SelectedConflict(id),
             store,
         )
         .await?;

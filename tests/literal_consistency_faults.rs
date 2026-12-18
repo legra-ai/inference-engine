@@ -245,7 +245,7 @@ fn numeric_fixture() -> (Fixture, u64) {
 #[tokio::test]
 async fn selected_numeric_model_keeps_late_metadata_payload_and_cancellation_errors_fatal() {
     use inference_engine::entailment::NumericValueLimits;
-    use rdf_reasoning::RdfNumericLiteralRuleId as N;
+    use rdf_reasoning::{RdfSelectedDatatype as N, XsdDatatype as Xd};
     for fault in [
         Fault::Open,
         Fault::Missing,
@@ -267,7 +267,7 @@ async fn selected_numeric_model_keeps_late_metadata_payload_and_cancellation_err
                 .check_numeric_consistency(
                     &source,
                     &access,
-                    &[N::Integer],
+                    &[N::Xsd(Xd::Integer)],
                     NumericValueLimits::new(32768, 1000000).unwrap()
                 )
                 .await
@@ -279,7 +279,7 @@ async fn selected_numeric_model_keeps_late_metadata_payload_and_cancellation_err
 #[tokio::test]
 async fn selected_numeric_model_requires_source_eof_after_a_pending_lexical_witness() {
     use inference_engine::entailment::NumericValueLimits;
-    use rdf_reasoning::RdfNumericLiteralRuleId as N;
+    use rdf_reasoning::{RdfSelectedDatatype as N, XsdDatatype as Xd};
     for failure in [false, true] {
         let (mut f, _) = numeric_fixture();
         let graph = schema_fault_support::Graph::new(
@@ -293,7 +293,7 @@ async fn selected_numeric_model_requires_source_eof_after_a_pending_lexical_witn
                 .check_numeric_consistency(
                     &graph,
                     &f.access,
-                    &[N::Integer],
+                    &[N::Xsd(Xd::Integer)],
                     NumericValueLimits::new(32768, 1000000).unwrap()
                 )
                 .await

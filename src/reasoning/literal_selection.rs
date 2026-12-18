@@ -1,140 +1,83 @@
-//! Finite explicit selection of shared optional literal clauses.
-use datalog_structural_model::Rule;
-use rdf_reasoning::{RdfNumericLiteralRuleId as N, RdfXmlLiteralRuleId as X};
-use serde::{Deserialize, Serialize};
+//! Finite explicit selection of shared optional datatypes.
+use rdf_reasoning::{RdfSelectedDatatype as D, RdfSelectedDatatypeConflictId, RdfValueSpace};
 
-/// One explicitly selected shared optional literal-typing clause.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
-pub enum SelectedLiteralRule {
-    /// A selected XSD numeric datatype.
-    Numeric(N),
-    /// Selected `rdf:XMLLiteral`.
-    XmlLiteral(X),
-}
-impl SelectedLiteralRule {
-    /// The exact selected datatype IRI.
-    pub const fn datatype_iri(self) -> &'static str {
-        match self {
-            Self::Numeric(id) => id.datatype_iri(),
-            Self::XmlLiteral(id) => id.datatype_iri(),
-        }
-    }
-    /// The shared GrdfD1 definition over validated metadata.
-    pub fn definition(self) -> Rule {
-        match self {
-            Self::Numeric(id) => id.definition(),
-            Self::XmlLiteral(id) => id.definition(),
-        }
-    }
-    /// The shared datatype class declarations.
-    pub fn class_definitions(self) -> [Rule; 2] {
-        match self {
-            Self::Numeric(id) => id.class_definitions(),
-            Self::XmlLiteral(id) => id.class_definitions(),
-        }
-    }
-}
-impl From<N> for SelectedLiteralRule {
-    fn from(id: N) -> Self {
-        Self::Numeric(id)
-    }
-}
-impl From<X> for SelectedLiteralRule {
-    fn from(id: X) -> Self {
-        Self::XmlLiteral(id)
-    }
-}
-
-/// Explicitly selected shared optional literal clauses; graph IRIs never select one.
+/// Explicitly selected optional datatypes; graph IRIs never select one.
 ///
-/// The numeric clauses and `rdf:XMLLiteral` extend the mandatory RDF 1.2 map.
-/// Duplicates are idempotent, as a datatype map is a set.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+/// The selection extends the mandatory RDF 1.2 map with any of the shared
+/// `rdf_reasoning::RdfSelectedDatatype` catalogue: every XSD 1.1 datatype usable in D-entailment, `rdf:XMLLiteral`
+/// and `rdf:JSON`. Duplicates are idempotent, as a datatype map is a set.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LiteralRuleSelection {
-    // bounded: one flag per shared numeric clause, indexed by `N::ALL`.
-    numeric: [bool; N::ALL.len()],
-    xml_literal: bool,
+    // bounded: one flag per shared selectable datatype, indexed by `D::ALL`.
+    selected: [bool; D::ALL.len()],
+}
+impl Default for LiteralRuleSelection {
+    fn default() -> Self {
+        Self {
+            selected: [false; D::ALL.len()],
+        }
+    }
 }
 impl LiteralRuleSelection {
-    /// Select the given numeric clauses.
-    pub fn new(ids: &[N]) -> Self {
+    /// Select the given datatypes.
+    pub fn new(ids: &[D]) -> Self {
         ids.iter()
-            .fold(Self::default(), |selection, id| selection.with_numeric(*id))
+            .fold(Self::default(), |selection, id| selection.with(*id))
     }
-    /// Also select one shared numeric clause.
+    /// Also select one datatype.
     #[must_use]
-    pub fn with_numeric(mut self, id: N) -> Self {
-        self.numeric[Self::index(id)] = true;
+    pub fn with(mut self, id: D) -> Self {
+        self.selected[id.index()] = true;
         self
     }
-    /// Also select the shared `rdf:XMLLiteral` clause.
-    #[must_use]
-    pub const fn with_xml_literal(mut self, _: X) -> Self {
-        self.xml_literal = true;
-        self
+    /// Whether this datatype is selected.
+    pub fn contains(self, id: D) -> bool {
+        self.selected[id.index()]
     }
-    /// Whether this numeric clause is selected.
-    pub fn contains(self, id: N) -> bool {
-        self.numeric[Self::index(id)]
+    /// Whether nothing beyond the mandatory map is selected.
+    pub fn is_empty(self) -> bool {
+        !self.selected.contains(&true)
     }
-    /// The selected `rdf:XMLLiteral` clause, if any.
-    pub const fn xml_literal(self) -> Option<X> {
-        if self.xml_literal {
-            Some(X::GrdfD1)
-        } else {
-            None
+    /// Selected datatypes in canonical shared order.
+    pub fn rules(self) -> impl Iterator<Item = D> {
+        D::ALL.into_iter().filter(move |id| self.contains(*id))
+    }
+    /// The selected datatype declaring exactly this IRI.
+    pub fn find_rule(self, iri: &str) -> Option<D> {
+        D::from_iri(iri).filter(|id| self.contains(*id))
+    }
+    /// Whether a selected datatype shares the string value space of the mandatory
+    /// `xsd:string`, so `xsd:string` literals must be compared by value too.
+    pub fn shares_string_space(self) -> bool {
+        self.rules()
+            .any(|id| id.value_space() == RdfValueSpace::String)
+    }
+    /// Every disjoint pair of selected and mandatory datatypes, canonically ordered.
+    pub fn conflicts(self) -> impl Iterator<Item = RdfSelectedDatatypeConflictId> {
+        // bounded: at most the 40 catalogued datatypes.
+        let mut selected = [D::Json; D::ALL.len()];
+        let mut count = 0;
+        for id in self.rules() {
+            selected[count] = id;
+            count += 1;
         }
-    }
-    /// Whether this clause is selected.
-    pub fn contains_rule(self, rule: SelectedLiteralRule) -> bool {
-        match rule {
-            SelectedLiteralRule::Numeric(id) => self.contains(id),
-            SelectedLiteralRule::XmlLiteral(_) => self.xml_literal,
-        }
-    }
-    /// Selected numeric clauses in canonical shared order.
-    pub fn iter(self) -> impl Iterator<Item = N> {
-        N::ALL.into_iter().filter(move |id| self.contains(*id))
-    }
-    /// Every selected clause: numeric in canonical order, then `rdf:XMLLiteral`.
-    pub fn rules(self) -> impl Iterator<Item = SelectedLiteralRule> {
-        self.iter()
-            .map(SelectedLiteralRule::Numeric)
-            .chain(self.xml_literal().map(SelectedLiteralRule::XmlLiteral))
-    }
-    /// The selected numeric clause declaring exactly this datatype IRI.
-    pub fn find_iri(self, iri: &str) -> Option<N> {
-        N::from_datatype_iri(iri).filter(|id| self.contains(*id))
-    }
-    /// The selected clause of any family declaring exactly this datatype IRI.
-    pub fn find_rule(self, iri: &str) -> Option<SelectedLiteralRule> {
-        self.find_iri(iri)
-            .map(SelectedLiteralRule::Numeric)
-            .or_else(|| {
-                X::from_datatype_iri(iri)
-                    .filter(|_| self.xml_literal)
-                    .map(SelectedLiteralRule::XmlLiteral)
-            })
-    }
-    fn index(id: N) -> usize {
-        N::ALL
-            .iter()
-            .position(|candidate| *candidate == id)
-            .expect("every shared numeric clause is in its catalogue")
+        // bounded: at most 40 × (3 + 39) canonical pairs, independent of graph size.
+        let pairs: Vec<_> = RdfSelectedDatatypeConflictId::selected(&selected[..count]).collect();
+        pairs.into_iter()
     }
 }
-impl From<&[N]> for LiteralRuleSelection {
-    fn from(ids: &[N]) -> Self {
+impl From<&[D]> for LiteralRuleSelection {
+    fn from(ids: &[D]) -> Self {
         Self::new(ids)
     }
 }
-impl<const K: usize> From<&[N; K]> for LiteralRuleSelection {
-    fn from(ids: &[N; K]) -> Self {
+impl<const K: usize> From<&[D; K]> for LiteralRuleSelection {
+    fn from(ids: &[D; K]) -> Self {
         Self::new(ids)
     }
 }
-impl From<&Vec<N>> for LiteralRuleSelection {
-    fn from(ids: &Vec<N>) -> Self {
+impl From<&Vec<D>> for LiteralRuleSelection {
+    fn from(ids: &Vec<D>) -> Self {
         Self::new(ids)
     }
 }

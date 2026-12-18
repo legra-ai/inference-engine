@@ -7,7 +7,7 @@ use inference_engine::{
         NumericSourceDiagnostic, Rdfs12NumericSource, Rdfs12NumericSourceOutcome, ReasoningStore,
     },
 };
-use rdf_reasoning::RdfNumericLiteralRuleId as N;
+use rdf_reasoning::{RdfSelectedDatatype as N, XsdDatatype as Xd};
 use rdf_structural_model::Literal;
 use source_support::{Fixture, config};
 use std::num::NonZeroU64;
@@ -26,12 +26,12 @@ async fn selected_numeric_and_default_ranges_yield_exact_same_member_conflicts()
         let a = f.iri("urn:a");
         let p = f.iri("urn:p");
         let range = f.iri("http://www.w3.org/2000/01/rdf-schema#range");
-        let integer = f.iri(N::Integer.datatype_iri());
+        let integer = f.iri(N::Xsd(Xd::Integer).iri());
         let string = f.iri("http://www.w3.org/2001/XMLSchema#string");
         let literal = if numeric_object {
             let l = Literal::typed(
                 "",
-                iri_rfc3987::Iri::parse(N::Integer.datatype_iri())
+                iri_rfc3987::Iri::parse(N::Xsd(Xd::Integer).iri())
                     .unwrap()
                     .into(),
             )
@@ -44,7 +44,7 @@ async fn selected_numeric_and_default_ranges_yield_exact_same_member_conflicts()
             [a, p, literal],
             [p, range, if numeric_object { string } else { integer }],
         ]);
-        let result = engine(&[N::Integer])
+        let result = engine(&[N::Xsd(Xd::Integer)])
             .run(&mut f.store, &f.access)
             .await
             .unwrap();
@@ -70,14 +70,14 @@ async fn invalid_lexical_and_late_eof_are_not_successful_preparation() {
     let p = f.iri("urn:p");
     let l = Literal::typed(
         "",
-        iri_rfc3987::Iri::parse(N::Integer.datatype_iri())
+        iri_rfc3987::Iri::parse(N::Xsd(Xd::Integer).iri())
             .unwrap()
             .into(),
     )
     .unwrap();
     let literal = f.literal_metadata("flargh", l.metadata().clone());
     f.store.inner.asserted.insert([a, p, literal]);
-    let result = engine(&[N::Integer])
+    let result = engine(&[N::Xsd(Xd::Integer)])
         .run(&mut f.store, &f.access)
         .await
         .unwrap();
@@ -91,7 +91,7 @@ async fn invalid_lexical_and_late_eof_are_not_successful_preparation() {
     assert!(f.store.inner.inferred.is_empty());
     f.store.inner.fail_cursor = true;
     assert!(
-        engine(&[N::Integer])
+        engine(&[N::Xsd(Xd::Integer)])
             .run(&mut f.store, &f.access)
             .await
             .is_err()
@@ -100,10 +100,10 @@ async fn invalid_lexical_and_late_eof_are_not_successful_preparation() {
 #[tokio::test]
 async fn numeric_value_space_inclusion_does_not_add_a_subclass_edge() {
     let mut f = Fixture::new();
-    let integer = f.iri(N::Integer.datatype_iri());
-    let decimal = f.iri(N::Decimal.datatype_iri());
+    let integer = f.iri(N::Xsd(Xd::Integer).iri());
+    let decimal = f.iri(N::Xsd(Xd::Decimal).iri());
     assert!(matches!(
-        engine(&[N::Integer, N::Decimal])
+        engine(&[N::Xsd(Xd::Integer), N::Xsd(Xd::Decimal)])
             .run(&mut f.store, &f.access)
             .await
             .unwrap(),

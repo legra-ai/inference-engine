@@ -16,7 +16,9 @@ use inference_engine::{
 };
 use iri_rfc3987::Iri;
 use oxigraph::store::Store;
-use rdf_reasoning::{RdfNumericLiteralRuleId as N, RdfXmlLiteralError, RdfXmlLiteralRuleId as X};
+use rdf_reasoning::{
+    RdfSelectedDatatype as N, RdfSelectedValueError, RdfXmlLiteralError, XsdDatatype as Xd,
+};
 use rdf_structural_model::Literal;
 use std::{
     io,
@@ -92,10 +94,10 @@ async fn persisted_int_and_xml_literal_consistency_uses_selected_payloads_throug
     let mut f = source_support::Fixture::new();
     let a = f.iri("urn:disk:a");
     let p = f.iri("urn:disk:p");
-    let zero = literal(&mut f, &path, N::Int.datatype_iri(), "-2147483648").await;
-    let inf = literal(&mut f, &path, X::DATATYPE_IRI, "<a b='1'>t</a>").await;
-    let bad = literal(&mut f, &path, N::Int.datatype_iri(), " 3 ").await;
-    let bad_xml = literal(&mut f, &path, X::DATATYPE_IRI, "<").await;
+    let zero = literal(&mut f, &path, N::Xsd(Xd::Int).iri(), "-2147483648").await;
+    let inf = literal(&mut f, &path, N::XML_LITERAL_IRI, "<a b='1'>t</a>").await;
+    let bad = literal(&mut f, &path, N::Xsd(Xd::Int).iri(), " 3 ").await;
+    let bad_xml = literal(&mut f, &path, N::XML_LITERAL_IRI, "<").await;
     let access = payloads::Access {
         terms: &f.access,
         directory: &path,
@@ -117,7 +119,7 @@ async fn persisted_int_and_xml_literal_consistency_uses_selected_payloads_throug
         config.structural,
     );
     let values = NumericValueLimits::new(64, 4096).unwrap();
-    let selected = LiteralRuleSelection::new(&[N::Int]).with_xml_literal(X::GrdfD1);
+    let selected = LiteralRuleSelection::new(&[N::Xsd(Xd::Int)]).with(N::XmlLiteral);
     let check = async |db: &Arc<Store>, name: &str| {
         checker
             .check_numeric_consistency(
@@ -137,7 +139,7 @@ async fn persisted_int_and_xml_literal_consistency_uses_selected_payloads_throug
     row(&db, "urn:selected", [a, p, bad], true).await;
     let Rdfs12NumericConsistencyOutcome::Inconsistent {
         diagnostic:
-            NumericLiteralDiagnostic::NumericLexical {
+            NumericLiteralDiagnostic::SelectedLexical {
                 rule, occurrence, ..
             },
         ..
@@ -145,7 +147,7 @@ async fn persisted_int_and_xml_literal_consistency_uses_selected_payloads_throug
     else {
         panic!("persisted int lexical witness")
     };
-    assert_eq!((rule, occurrence.root), (N::Int, [a, p, bad]));
+    assert_eq!((rule, occurrence.root), (N::Xsd(Xd::Int), [a, p, bad]));
     assert!(matches!(
         check(&db, "urn:frozen").await.unwrap(),
         Rdfs12NumericConsistencyOutcome::Consistent { .. }
@@ -160,7 +162,7 @@ async fn persisted_int_and_xml_literal_consistency_uses_selected_payloads_throug
     row(&db, "urn:selected", [a, p, bad_xml], true).await;
     let Rdfs12NumericConsistencyOutcome::Inconsistent {
         diagnostic:
-            NumericLiteralDiagnostic::XmlLiteralLexical {
+            NumericLiteralDiagnostic::SelectedLexical {
                 rule,
                 occurrence,
                 error,
@@ -174,9 +176,9 @@ async fn persisted_int_and_xml_literal_consistency_uses_selected_payloads_throug
     assert_eq!(
         (rule, occurrence.root, error),
         (
-            X::GrdfD1,
+            N::XmlLiteral,
             [a, p, bad_xml],
-            RdfXmlLiteralError::InvalidLexical
+            RdfSelectedValueError::XmlLiteral(RdfXmlLiteralError::InvalidLexical)
         )
     );
     row(&db, "urn:selected", [a, p, bad_xml], false).await;

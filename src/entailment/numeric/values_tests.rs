@@ -1,6 +1,9 @@
 use super::*;
 use iri_rfc3987::Iri;
-use rdf_reasoning::{RdfNumericLiteralRuleId as N, RdfXmlLiteralRuleId as X};
+use rdf_reasoning::{
+    RdfSelectedDatatype as Sd, RdfSelectedValue, RdfSelectedValueError, RdfXmlLiteralError,
+    XsdDatatype as Xd,
+};
 use rdf_structural_model::{Literal, LiteralMetadata};
 use std::{
     io,
@@ -61,7 +64,7 @@ fn iri_reader(datatype: &str, lexical: &str) -> Reader {
     }
 }
 fn selected() -> LiteralRuleSelection {
-    LiteralRuleSelection::new(&[N::Integer, N::Decimal])
+    LiteralRuleSelection::new(&[Sd::Xsd(Xd::Integer), Sd::Xsd(Xd::Decimal)])
 }
 #[tokio::test]
 async fn exact_numeric_values_compare_across_lexical_forms_and_datatypes() {
@@ -74,6 +77,7 @@ async fn exact_numeric_values_compare_across_lexical_forms_and_datatypes() {
     let integer = inspect(
         &mut reader(D::Integer, "+001"),
         selected(),
+        Recognition::Selected,
         &mut bytes,
         &mut work,
     )
@@ -83,6 +87,7 @@ async fn exact_numeric_values_compare_across_lexical_forms_and_datatypes() {
     let decimal = inspect(
         &mut reader(D::Decimal, "1.00"),
         selected(),
+        Recognition::Selected,
         &mut bytes,
         &mut work,
     )
@@ -94,6 +99,7 @@ async fn exact_numeric_values_compare_across_lexical_forms_and_datatypes() {
     let zero = inspect(
         &mut reader(D::Decimal, "-0.0"),
         selected(),
+        Recognition::Selected,
         &mut bytes,
         &mut work,
     )
@@ -103,6 +109,7 @@ async fn exact_numeric_values_compare_across_lexical_forms_and_datatypes() {
     let positive_zero = inspect(
         &mut reader(D::Integer, "0"),
         selected(),
+        Recognition::Selected,
         &mut bytes,
         &mut work,
     )
@@ -123,6 +130,7 @@ async fn invalid_numeric_lexical_forms_are_not_normalized_or_treated_as_opaque()
             inspect(
                 &mut reader(d, s),
                 selected(),
+                Recognition::Selected,
                 &mut LexicalBudget {
                     maximum_literal: 100,
                     maximum_total: 100,
@@ -144,6 +152,7 @@ async fn pending_values_require_successful_payload_eof_and_final_cancellation_ch
         let result = inspect(
             &mut r,
             selected(),
+            Recognition::Selected,
             &mut LexicalBudget {
                 maximum_literal: 100,
                 maximum_total: 100,
@@ -165,6 +174,7 @@ async fn aggregate_and_per_literal_and_work_limits_abort() {
         let result = inspect(
             &mut reader(D::Integer, "123"),
             selected(),
+            Recognition::Selected,
             &mut LexicalBudget {
                 maximum_literal: per,
                 maximum_total: total,
@@ -183,6 +193,7 @@ async fn aggregate_and_per_literal_and_work_limits_abort() {
     inspect(
         &mut reader(D::Integer, "01"),
         selected(),
+        Recognition::Selected,
         &mut budget,
         &mut Work::new(100),
     )
@@ -192,6 +203,7 @@ async fn aggregate_and_per_literal_and_work_limits_abort() {
         inspect(
             &mut reader(D::Integer, "1"),
             selected(),
+            Recognition::Selected,
             &mut budget,
             &mut Work::new(100)
         )
@@ -206,6 +218,7 @@ async fn unselected_datatypes_never_silently_acquire_numeric_meaning() {
     let result = inspect(
         &mut r,
         LiteralRuleSelection::default(),
+        Recognition::Selected,
         &mut LexicalBudget {
             maximum_literal: 0,
             maximum_total: 0,
@@ -222,11 +235,13 @@ async fn unselected_datatypes_never_silently_acquire_numeric_meaning() {
 #[test]
 fn interpreter_capacity_failures_are_not_ill_typed_evidence() {
     for error in [
-        NumericLexicalError::RepresentationOverflow,
-        NumericLexicalError::UnsupportedDatatype,
+        RdfSelectedValueError::Xsd(rdf_reasoning::XsdInterpretationError::Numeric(
+            rdf_reasoning::NumericLexicalError::RepresentationOverflow,
+        )),
+        RdfSelectedValueError::XmlLiteral(RdfXmlLiteralError::TooDeep),
     ] {
         assert!(matches!(
-            lexical_error::<io::Error>(error),
+            value_error::<io::Error>(error),
             ValueError::Interpretation(_)
         ));
     }
@@ -234,10 +249,11 @@ fn interpreter_capacity_failures_are_not_ill_typed_evidence() {
 
 #[tokio::test]
 async fn selected_floating_values_keep_signed_zero_and_width_identities() {
-    async fn value(datatype: D, lexical: &str) -> Option<SelectedValue> {
+    async fn value(datatype: D, lexical: &str) -> Option<RdfSelectedValue> {
         inspect(
             &mut reader(datatype, lexical),
-            LiteralRuleSelection::new(&[N::Float, N::Double]),
+            LiteralRuleSelection::new(&[Sd::Xsd(Xd::Float), Sd::Xsd(Xd::Double)]),
+            Recognition::Selected,
             &mut LexicalBudget {
                 maximum_literal: 100,
                 maximum_total: 100,
@@ -250,7 +266,7 @@ async fn selected_floating_values_keep_signed_zero_and_width_identities() {
     }
     assert_eq!(
         value(D::Float, "-0").await,
-        Some(SelectedValue::Numeric(XsdNumericValue::from_float(-0.0)))
+        Some(Sd::Xsd(Xd::Float).interpret("-0.0").unwrap())
     );
     assert_ne!(value(D::Float, "0").await, value(D::Float, "-0").await);
     assert_ne!(value(D::Float, "1").await, value(D::Double, "1").await);
@@ -264,10 +280,11 @@ async fn selected_xml_literal_values_compare_by_dom_identity() {
     async fn value(
         lexical: &str,
         selection: LiteralRuleSelection,
-    ) -> Result<Option<SelectedValue>, ValueError<io::Error>> {
+    ) -> Result<Option<RdfSelectedValue>, ValueError<io::Error>> {
         inspect(
             &mut iri_reader(XML, lexical),
             selection,
+            Recognition::Selected,
             &mut LexicalBudget {
                 maximum_literal: 100,
                 maximum_total: 1000,
@@ -277,15 +294,17 @@ async fn selected_xml_literal_values_compare_by_dom_identity() {
         )
         .await
     }
-    let xml = LiteralRuleSelection::new(&[N::Integer]).with_xml_literal(X::GrdfD1);
+    let xml = LiteralRuleSelection::new(&[Sd::Xsd(Xd::Integer), Sd::XmlLiteral]);
     let a = value("<a b='1' c=\"2\"/>", xml).await.unwrap();
-    assert!(matches!(a, Some(SelectedValue::XmlLiteral(_))));
+    assert!(a.is_some());
     assert_eq!(a, value("<a c='2' b='1'></a>", xml).await.unwrap());
     assert_ne!(a, value("<a b='1'/>", xml).await.unwrap());
     // rdfs-entailment-test001: "<" is ill-typed, not a resource refusal.
     assert!(matches!(
         value("<", xml).await,
-        Err(ValueError::XmlLexical(RdfXmlLiteralError::InvalidLexical))
+        Err(ValueError::Lexical(RdfSelectedValueError::XmlLiteral(
+            RdfXmlLiteralError::InvalidLexical
+        )))
     ));
     let deep = format!("{}{}", "<a>".repeat(70), "</a>".repeat(70));
     let mut budget = LexicalBudget {
@@ -297,15 +316,18 @@ async fn selected_xml_literal_values_compare_by_dom_identity() {
         inspect(
             &mut iri_reader(XML, &deep),
             xml,
+            Recognition::Selected,
             &mut budget,
             &mut Work::new(1000)
         )
         .await,
-        Err(ValueError::XmlInterpretation(RdfXmlLiteralError::TooDeep))
+        Err(ValueError::Interpretation(
+            RdfSelectedValueError::XmlLiteral(RdfXmlLiteralError::TooDeep)
+        ))
     ));
     // Unselected, the same literal has no value operation and stays opaque.
     assert_eq!(
-        value("<", LiteralRuleSelection::new(&[N::Integer]))
+        value("<", LiteralRuleSelection::new(&[Sd::Xsd(Xd::Integer)]))
             .await
             .unwrap(),
         None

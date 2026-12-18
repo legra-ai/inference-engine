@@ -5,7 +5,7 @@ use inference_engine::reasoning::{
     DatatypeConflictError, DatatypeConflictLimits, LiteralRole, NumericDatatypeConflict,
     NumericDatatypeConflictChecker, NumericDatatypeConflictSink,
 };
-use rdf_reasoning::RdfNumericLiteralRuleId as N;
+use rdf_reasoning::{RdfSelectedDatatype as N, XsdDatatype as Xd};
 use source_support::Fixture;
 use std::{io, num::NonZeroU64};
 #[derive(Default)]
@@ -29,7 +29,7 @@ fn checker(selected: &[N]) -> NumericDatatypeConflictChecker {
     )
 }
 fn types(f: &mut Fixture, member: u64, numeric: N, other: &str) {
-    let n = f.iri(numeric.datatype_iri());
+    let n = f.iri(numeric.iri());
     let d = f.iri(other);
     f.store
         .inner
@@ -43,11 +43,11 @@ async fn only_selected_disjoint_pairs_emit_exact_key_witnesses() {
     types(
         &mut f,
         member,
-        N::Integer,
+        N::Xsd(Xd::Integer),
         "http://www.w3.org/2001/XMLSchema#string",
     );
     let mut sink = Sink::default();
-    let result = checker(&[N::Integer])
+    let result = checker(&[N::Xsd(Xd::Integer)])
         .run(&mut f.store, LiteralRole::Source, &mut sink)
         .await
         .unwrap();
@@ -68,9 +68,14 @@ async fn only_selected_disjoint_pairs_emit_exact_key_witnesses() {
     assert!(f.store.inner.inferred.is_empty());
     let mut f = Fixture::new();
     let member = f.iri("urn:member");
-    types(&mut f, member, N::Integer, N::Decimal.datatype_iri());
+    types(
+        &mut f,
+        member,
+        N::Xsd(Xd::Integer),
+        N::Xsd(Xd::Decimal).iri(),
+    );
     assert_eq!(
-        checker(&[N::Integer, N::Decimal])
+        checker(&[N::Xsd(Xd::Integer), N::Xsd(Xd::Decimal)])
             .run(&mut f.store, LiteralRole::Source, &mut Sink::default())
             .await
             .unwrap()
@@ -80,11 +85,11 @@ async fn only_selected_disjoint_pairs_emit_exact_key_witnesses() {
     types(
         &mut f,
         member,
-        N::Decimal,
+        N::Xsd(Xd::Decimal),
         "http://www.w3.org/2001/XMLSchema#string",
     );
     assert_eq!(
-        checker(&[N::Decimal])
+        checker(&[N::Xsd(Xd::Decimal)])
             .run(&mut f.store, LiteralRole::Source, &mut Sink::default())
             .await
             .unwrap()
@@ -99,13 +104,13 @@ async fn late_eof_and_output_limits_invalidate_pending_diagnostics() {
     types(
         &mut f,
         a,
-        N::Integer,
+        N::Xsd(Xd::Integer),
         "http://www.w3.org/2001/XMLSchema#string",
     );
     f.store.inner.fail_cursor = true;
     let mut sink = Sink::default();
     assert!(
-        checker(&[N::Integer])
+        checker(&[N::Xsd(Xd::Integer)])
             .run(&mut f.store, LiteralRole::Source, &mut sink)
             .await
             .is_err()
@@ -117,17 +122,17 @@ async fn late_eof_and_output_limits_invalidate_pending_diagnostics() {
     types(
         &mut f,
         a,
-        N::Integer,
+        N::Xsd(Xd::Integer),
         "http://www.w3.org/2001/XMLSchema#string",
     );
     types(
         &mut f,
         b,
-        N::Integer,
+        N::Xsd(Xd::Integer),
         "http://www.w3.org/2001/XMLSchema#string",
     );
     let checker = NumericDatatypeConflictChecker::new(
-        &[N::Integer],
+        &[N::Xsd(Xd::Integer)],
         DatatypeConflictLimits::new(limit(1), limit(1000)),
     );
     let mut sink = Sink::default();
@@ -146,11 +151,11 @@ async fn target_context_and_unselected_classes_cannot_manufacture_source_conflic
     types(
         &mut f,
         a,
-        N::Decimal,
+        N::Xsd(Xd::Decimal),
         "http://www.w3.org/2001/XMLSchema#string",
     );
     assert_eq!(
-        checker(&[N::Integer])
+        checker(&[N::Xsd(Xd::Integer)])
             .run(&mut f.store, LiteralRole::Source, &mut Sink::default())
             .await
             .unwrap()
@@ -158,7 +163,7 @@ async fn target_context_and_unselected_classes_cannot_manufacture_source_conflic
         0
     );
     assert!(matches!(
-        checker(&[N::Decimal])
+        checker(&[N::Xsd(Xd::Decimal)])
             .run(
                 &mut f.store,
                 LiteralRole::TargetContext,

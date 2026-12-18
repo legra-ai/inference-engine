@@ -1,5 +1,8 @@
 //! Numeric value proofs use the selected persisted relation and payload readers.
 #![cfg(feature = "oxigraph-disk-tests")]
+#[allow(dead_code)]
+mod selection_support;
+use selection_support::selection;
 #[path = "schema_disk_support/graph.rs"]
 #[allow(dead_code)]
 mod graph;
@@ -12,6 +15,7 @@ use inference_engine::entailment::{
 };
 use iri_rfc3987::Iri;
 use oxigraph::store::Store;
+use rdf_reasoning::XsdDatatype as D;
 use rdf_structural_model::Literal;
 use std::{
     io,
@@ -21,7 +25,6 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use tokio::{fs, task};
-use xsd_datatypes::XsdNumericDatatype as D;
 
 async fn open(path: &Path) -> Arc<Store> {
     let path = path.to_owned();
@@ -77,11 +80,10 @@ async fn literal(f: &mut source_support::Fixture, path: &Path, d: D, text: &str)
 fn search() -> NumericProofSearch {
     let u = |n| NonZeroU32::new(n).unwrap();
     NumericProofSearch::new(
-        &[D::Integer, D::Decimal],
+        selection(&[D::Integer, D::Decimal]),
         EntailmentLimits::new(u(16), u(16), u(32), NonZeroU64::new(10000).unwrap()),
         NumericValueLimits::new(64, 4096).unwrap(),
     )
-    .unwrap()
 }
 async fn proof(
     db: &Arc<Store>,
@@ -176,7 +178,7 @@ async fn persisted_numeric_consistency_uses_only_selected_literals_through_reope
         },
         reasoning::NumericLiteralDiagnostic,
     };
-    use rdf_reasoning::RdfNumericLiteralRuleId as N;
+    use rdf_reasoning::{RdfSelectedDatatype as N, XsdDatatype as Xd};
     let path = std::env::temp_dir().join(format!(
         "numeric-model-{}-{}",
         std::process::id(),
@@ -217,7 +219,7 @@ async fn persisted_numeric_consistency_uses_only_selected_literals_through_reope
                 .check_numeric_consistency(
                     &graph::Graph::new(&db, graph::name(name)),
                     &access,
-                    &[N::Integer],
+                    &[N::Xsd(Xd::Integer)],
                     values
                 )
                 .await
@@ -230,13 +232,13 @@ async fn persisted_numeric_consistency_uses_only_selected_literals_through_reope
         .check_numeric_consistency(
             &graph::Graph::new(&db, graph::name("urn:selected")),
             &access,
-            &[N::Integer],
+            &[N::Xsd(Xd::Integer)],
             values,
         )
         .await
         .unwrap();
     let Rdfs12NumericConsistencyOutcome::Inconsistent {
-        diagnostic: NumericLiteralDiagnostic::NumericLexical { occurrence, .. },
+        diagnostic: NumericLiteralDiagnostic::SelectedLexical { occurrence, .. },
         ..
     } = result
     else {
@@ -248,7 +250,7 @@ async fn persisted_numeric_consistency_uses_only_selected_literals_through_reope
             .check_numeric_consistency(
                 &graph::Graph::new(&db, graph::name("urn:frozen")),
                 &access,
-                &[N::Integer],
+                &[N::Xsd(Xd::Integer)],
                 values
             )
             .await
@@ -263,7 +265,7 @@ async fn persisted_numeric_consistency_uses_only_selected_literals_through_reope
             .check_numeric_consistency(
                 &graph::Graph::new(&db, graph::name("urn:selected")),
                 &access,
-                &[N::Integer],
+                &[N::Xsd(Xd::Integer)],
                 values
             )
             .await
@@ -278,7 +280,7 @@ async fn persisted_numeric_consistency_uses_only_selected_literals_through_reope
             .check_numeric_consistency(
                 &graph::Graph::new(&db, graph::name("urn:selected")),
                 &access,
-                &[N::Integer],
+                &[N::Xsd(Xd::Integer)],
                 values
             )
             .await
@@ -293,8 +295,8 @@ async fn persisted_numeric_consistency_uses_only_selected_literals_through_reope
 #[tokio::test]
 async fn persisted_floating_values_decide_signed_zero_and_rounding_through_reopen() {
     use inference_engine::entailment::{
-        NumericDatatypeSelection, Rdfs12FragmentEntailment, Rdfs12FragmentLimits,
-        Rdfs12FragmentOutcome, Rdfs12FragmentRefutation,
+        Rdfs12FragmentEntailment, Rdfs12FragmentLimits, Rdfs12FragmentOutcome,
+        Rdfs12FragmentRefutation,
     };
     let path = std::env::temp_dir().join(format!(
         "floating-proof-{}-{}",
@@ -321,14 +323,14 @@ async fn persisted_floating_values_decide_signed_zero_and_rounding_through_reope
     let matching = EntailmentLimits::new(u(16), u(16), u(32), NonZeroU64::new(10000).unwrap());
     let values = NumericValueLimits::new(64, 4096).unwrap();
     let selected = [D::Float, D::Double];
-    let search = NumericProofSearch::new(&selected, matching, values).unwrap();
+    let search = NumericProofSearch::new(selection(&selected), matching, values);
     let config = source_support::config();
     let fragment = Rdfs12FragmentEntailment::new(Rdfs12FragmentLimits::new(
         config.traversal,
         matching,
         config.iri_bytes,
     ));
-    let selection = NumericDatatypeSelection::try_new(&selected).unwrap();
+    let selection = selection(&selected);
     let db = open(&path.join("db")).await;
     row(&db, "urn:zero", [a, p, zero], true).await;
     row(&db, "urn:negative", [a, p, negative], true).await;
@@ -395,6 +397,108 @@ async fn persisted_floating_values_decide_signed_zero_and_rounding_through_reope
             .await
             .is_err()
     );
+    assert!(f.store.inner.asserted.is_empty());
+    assert!(f.store.inner.inferred.is_empty());
+    close(db).await;
+    fs::remove_dir_all(path).await.unwrap();
+}
+
+#[tokio::test]
+async fn persisted_selected_families_compare_values_through_reopen() {
+    use inference_engine::entailment::{
+        Rdfs12FragmentEntailment, Rdfs12FragmentLimits, Rdfs12FragmentOutcome,
+    };
+    let path = std::env::temp_dir().join(format!(
+        "family-proof-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&path).await.unwrap();
+    let mut f = source_support::Fixture::new();
+    let a = f.iri("urn:disk:a");
+    let p = f.iri("urn:disk:p");
+    // (graph pair, source, target, same value)
+    let pairs = [
+        (D::Boolean, "1", D::Boolean, "true", true),
+        (D::YearMonthDuration, "P1Y", D::Duration, "P12M", true),
+        (D::Token, "a", D::NcName, "a", true),
+        (D::UnsignedByte, "255", D::Short, "255", true),
+        (
+            D::DateTime,
+            "2000-01-01T12:00:00Z",
+            D::DateTime,
+            "2000-01-01T13:00:00+01:00",
+            false,
+        ),
+        (D::HexBinary, "00", D::Base64Binary, "AA==", false),
+    ];
+    let mut rows = Vec::new();
+    for (sd, s, td, t, same) in pairs {
+        let source = literal(&mut f, &path, sd, s).await;
+        let target = literal(&mut f, &path, td, t).await;
+        rows.push(([a, p, source], [a, p, target], same));
+    }
+    let access = payloads::Access {
+        terms: &f.access,
+        directory: &path,
+        cancel: f.store.inner.cancel_signal.as_ref().unwrap().clone(),
+    };
+    let u = |n| NonZeroU32::new(n).unwrap();
+    let matching = EntailmentLimits::new(u(16), u(16), u(32), NonZeroU64::new(10000).unwrap());
+    let values = NumericValueLimits::new(64, 4096).unwrap();
+    let selected = [
+        D::Boolean,
+        D::YearMonthDuration,
+        D::Duration,
+        D::Token,
+        D::NcName,
+        D::UnsignedByte,
+        D::Short,
+        D::DateTime,
+        D::HexBinary,
+        D::Base64Binary,
+    ];
+    let search = NumericProofSearch::new(selection(&selected), matching, values);
+    let config = source_support::config();
+    let fragment = Rdfs12FragmentEntailment::new(Rdfs12FragmentLimits::new(
+        config.traversal,
+        matching,
+        config.iri_bytes,
+    ));
+    let db = open(&path.join("db")).await;
+    for (i, (source, target, _)) in rows.iter().enumerate() {
+        row(&db, &format!("urn:source:{i}"), *source, true).await;
+        row(&db, &format!("urn:target:{i}"), *target, true).await;
+    }
+    close(db).await;
+    let db = open(&path.join("db")).await;
+    for (i, (_, _, same)) in rows.iter().enumerate() {
+        let source = graph::Graph::new(&db, graph::name(&format!("urn:source:{i}")));
+        let target = graph::Graph::new(&db, graph::name(&format!("urn:target:{i}")));
+        let proof = search.check(&source, &target, &access).await.unwrap();
+        assert_eq!(
+            matches!(proof, NumericProofOutcome::Proved(_)),
+            *same,
+            "pair {i}"
+        );
+        let decision = fragment
+            .check_numeric(&source, &target, &access, selection(&selected), values)
+            .await
+            .unwrap();
+        assert_eq!(
+            matches!(decision, Rdfs12FragmentOutcome::Entailed(_)),
+            *same,
+            "pair {i}: {decision:?}"
+        );
+        assert_eq!(
+            matches!(decision, Rdfs12FragmentOutcome::NotEntailed { .. }),
+            !*same,
+            "pair {i}: {decision:?}"
+        );
+    }
     assert!(f.store.inner.asserted.is_empty());
     assert!(f.store.inner.inferred.is_empty());
     close(db).await;

@@ -1,17 +1,20 @@
 //! Selected xsd:float/xsd:double values: exact identities, rounding and countermodels.
 #[allow(dead_code)]
+mod selection_support;
+use selection_support::selection;
+#[allow(dead_code)]
 mod source_support;
 use inference_engine::entailment::{
-    EntailmentLimits, NumericDatatypeSelection, NumericProofOutcome, NumericProofSearch,
-    NumericValueLimits, Rdfs12FragmentEntailment, Rdfs12FragmentError, Rdfs12FragmentLimits,
-    Rdfs12FragmentOutcome, Rdfs12FragmentRefutation, Rdfs12FragmentRestriction,
+    EntailmentLimits, NumericProofOutcome, NumericProofSearch, NumericValueLimits,
+    Rdfs12FragmentEntailment, Rdfs12FragmentError, Rdfs12FragmentLimits, Rdfs12FragmentOutcome,
+    Rdfs12FragmentRefutation, Rdfs12FragmentRestriction,
 };
 use inference_engine::reasoning::{LiteralRole, ReasoningStore};
 use iri_rfc3987::Iri;
+use rdf_reasoning::XsdDatatype as D;
 use rdf_structural_model::Literal;
 use source_support::{Fixture, MemoryStore};
 use std::num::{NonZeroU32, NonZeroU64};
-use xsd_datatypes::XsdNumericDatatype as D;
 
 fn limits() -> EntailmentLimits {
     EntailmentLimits::new(
@@ -37,8 +40,7 @@ async fn prove(f: &Fixture, s: &[[u64; 3]], t: &[[u64; 3]], selected: &[D]) -> N
         .snapshot()
         .await
         .unwrap();
-    NumericProofSearch::new(selected, limits(), values())
-        .unwrap()
+    NumericProofSearch::new(selection(selected), limits(), values())
         .check(&source, &target, &f.access)
         .await
         .unwrap()
@@ -66,13 +68,7 @@ async fn decide(
         .await
         .unwrap();
     fragment()
-        .check_numeric(
-            &source,
-            &target,
-            &f.access,
-            NumericDatatypeSelection::try_new(selected).unwrap(),
-            values(),
-        )
+        .check_numeric(&source, &target, &f.access, selection(selected), values())
         .await
 }
 fn refuted(outcome: &Rdfs12FragmentOutcome<u64>) -> bool {
@@ -287,8 +283,7 @@ async fn unselected_ill_typed_and_nested_literals_leave_the_fragment() {
     let source = MemoryStore::new([[a, p, bad]]).snapshot().await.unwrap();
     let target = MemoryStore::new([[a, p, float]]).snapshot().await.unwrap();
     assert!(
-        NumericProofSearch::new(&[D::Float], limits(), values())
-            .unwrap()
+        NumericProofSearch::new(selection(&[D::Float]), limits(), values())
             .check(&source, &target, &f.access)
             .await
             .is_err()
@@ -330,7 +325,7 @@ async fn standard_target_constraints_and_failures_are_not_negative_answers() {
     let source = MemoryStore::new([[a, p, float]]).snapshot().await.unwrap();
     let target = MemoryStore::new([[a, p, float]]).snapshot().await.unwrap();
     let tight = NumericValueLimits::new(4096, 0).unwrap();
-    let selection = NumericDatatypeSelection::try_new(&[D::Float]).unwrap();
+    let selection = selection(&[D::Float]);
     assert!(
         fragment()
             .check_numeric(&source, &target, &f.access, selection, tight)
@@ -351,8 +346,6 @@ async fn standard_target_constraints_and_failures_are_not_negative_answers() {
             .await
             .is_err()
     );
-    assert!(NumericDatatypeSelection::try_new(&[D::Long]).is_err());
-    assert!(NumericProofSearch::new(&[D::Long], limits(), values()).is_err());
     assert!(f.store.inner.asserted.is_empty());
     assert!(f.store.inner.inferred.is_empty());
 }

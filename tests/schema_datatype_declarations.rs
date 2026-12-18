@@ -8,7 +8,7 @@ use inference_engine::{
     },
     reasoning::{OccurrenceLimits, ReasoningStore, RunLimits},
 };
-use rdf_reasoning::RdfNumericLiteralRuleId as N;
+use rdf_reasoning::{RdfSelectedDatatype as N, XsdDatatype as Xd};
 use source_support::{Fixture, MemoryStore};
 use std::num::{NonZeroU32, NonZeroU64};
 
@@ -94,7 +94,7 @@ async fn disjoint_datatype_ranges_do_not_force_an_extensional_subproperty() {
         [q, v.ty, v.property],
     ];
     let target = [[p, v.ty, v.property], [p, v.sp, q]];
-    let outcome = v.decide(source, target, &[N::Integer]).await;
+    let outcome = v.decide(source, target, &[N::Xsd(Xd::Integer)]).await;
     assert!(matches!(
         outcome,
         Rdfs12SchemaOutcome::NotEntailed {
