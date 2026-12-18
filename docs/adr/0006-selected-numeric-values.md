@@ -167,11 +167,20 @@ caller-owned scratch; any failure invalidates the attempt.
 a selected map with the [schema model](../rdfs-schema.md). The source may use
 the selected-datatype declarations admitted for numeric consistency. It may
 also declare `rdfs:domain` or `rdfs:range` from an ordinary property into a
-fixed datatype class. The completed closure must show that the property's
-extension is empty. An empty extension satisfies every such declaration and
-leaves every interpretation unchanged. A nonempty extension would need a
-resource to denote a literal value, so the result is unsupported with
-`DatatypeRestrictedExtension`.
+fixed datatype class. A used declaration types resources of the closure by
+datatypes. Each such resource denotes a fresh literal value, using the value
+regions of [ADR 0007](0007-rdf-entailment-regime.md): it is typed by every
+datatype containing its typing's values, and the closure is completed again.
+The graphs are literal-free, so no value is named. Typings sharing no value,
+or a typed datatype IRI, make the source `Inconsistent`. When a resource cannot
+take a distinct value of the region holding exactly its entailed datatypes —
+a finite region with more resources than values (three objects of a
+`xsd:boolean` range), or no such region (`xsd:integer` with `negativeInteger`
+and `nonNegativeInteger` selected) — the result is unsupported with
+`DatatypeRestrictedExtension`: those cases need forced equalities or case
+analysis, which this single-model RDFS procedure does not perform. A resource
+typed only by `rdfs:Literal` denotes itself, since literal values need not
+belong to a mapped datatype.
 
 Subproperty is intensional. A missing closure path between distinct ordinary
 named properties is false in the model, even when the extensions are included

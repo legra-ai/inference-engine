@@ -1,101 +1,121 @@
-use super::super::{
-    Rdfs12FragmentEntailment, Rdfs12FragmentError, evidence::IriKind, property::root_occurrence,
-};
+use super::super::{Rdfs12FragmentEntailment, Rdfs12FragmentError};
 use super::Rdfs12SchemaEntailment;
 use crate::{
-    entailment::{EntailmentError, IriTermAccess, matcher::State},
+    entailment::{
+        IriTermAccess, ValueModelLimits,
+        values::{
+            Cases, Isolation, LiteralFree, ValueCatalogue, ValueClassifier, ValueConflict,
+            ValueResources,
+        },
+    },
     reasoning::{
-        LiteralRole, ReasoningStore, TermOccurrence, TermPosition, TripleCursor, TripleSource,
+        LiteralRole, LiteralRuleSelection, OccurrencePath, ReasoningStore, TermOccurrence,
+        TermPosition, TripleSource,
     },
 };
+use rdf_reasoning::RdfMappedDatatype;
+use std::num::{NonZeroU32, NonZeroU64};
 
-impl IriKind {
-    /// A class whose extension the datatype map fixes, never an ordinary class.
-    pub(in super::super) const fn is_fixed_datatype_class(self) -> bool {
-        matches!(
-            self,
-            Self::Datatype(_) | Self::Selected(_) | Self::LiteralClass
-        )
-    }
+/// The outcome of giving datatype-typed resources literal values.
+pub(in super::super) enum DatatypeValues<T> {
+    /// Every typed resource denotes a distinct value of its minimal region;
+    /// this many entailed datatype typings were staged.
+    Assigned { inferred: u64 },
+    /// A resource's datatypes share no value, or a datatype IRI is typed.
+    Inconsistent(TermOccurrence<T>),
+    /// A resource is forced to share a value or has no minimal region.
+    Unsupported(TermOccurrence<T>),
 }
 
-impl Rdfs12FragmentEntailment {
-    /// Find a domain/range declaration into a fixed datatype class whose
-    /// property has a nonempty extension in the completed closure.
+impl Rdfs12SchemaEntailment {
+    /// Give every closure resource typed by a mapped datatype a literal value.
     ///
-    /// The ordinary-schema model gives an ordinary property exactly its asserted
-    /// pairs propagated along subproperty paths, all present in the closure.
-    /// Such a declaration therefore holds in the model exactly when that
-    /// extension is empty; otherwise the model would need a value remapping.
-    pub(in super::super) async fn datatype_extension<C, A, D>(
+    /// Resources reach datatype classes only through domain/range declarations
+    /// of used properties. In the ordinary-schema model each such resource can
+    /// denote a fresh distinct value whose memberships are exactly the
+    /// datatypes containing every value its typing admits, when that profile
+    /// is realized by enough unnamed values; the graphs are literal-free, so
+    /// no value is named. Its entailed typings are staged. A resource typed
+    /// only by `rdfs:Literal` denotes itself: literal values need not belong to
+    /// a mapped datatype.
+    pub(in super::super) async fn datatype_values<C, D, A>(
         &self,
         closure: &C,
-        access: &A,
-        work: &mut State,
         scratch: &mut D,
-    ) -> Result<Option<TermOccurrence<C::Term>>, Rdfs12FragmentError<C::Term, C::Error>>
+        access: &A,
+        selection: LiteralRuleSelection,
+    ) -> Result<DatatypeValues<C::Term>, Rdfs12FragmentError<C::Term, C::Error>>
     where
         C: TripleSource,
-        A: IriTermAccess<Term = C::Term, Error = C::Error>,
         D: ReasoningStore<Term = C::Term, Error = C::Error>,
+        A: IriTermAccess<Term = C::Term, Error = C::Error>,
     {
-        for relation in [
-            "http://www.w3.org/2000/01/rdf-schema#domain",
-            "http://www.w3.org/2000/01/rdf-schema#range",
-        ] {
-            let predicate = scratch.resolve_iri(relation).await.map_err(|error| {
-                Rdfs12FragmentError::Graph {
-                    role: LiteralRole::Source,
-                    error,
-                }
-            })?;
-            let mut declarations = Self::open(closure, [None, Some(predicate), None]).await?;
-            loop {
-                Rdfs12SchemaEntailment::cancelled(scratch, access)?;
-                work.step(access)
-                    .await
-                    .map_err(Rdfs12FragmentError::Search)?;
-                let Some(root) = declarations.next().await.map_err(|error| {
-                    Rdfs12FragmentError::Search(EntailmentError::Storage(error))
-                })?
-                else {
-                    break;
-                };
-                let object = self
-                    .root_iri(access, &root, TermPosition::Object, work)
-                    .await?;
-                if !object.is_some_and(IriKind::is_fixed_datatype_class) {
-                    continue;
-                }
-                work.step(access)
-                    .await
-                    .map_err(Rdfs12FragmentError::Search)?;
-                let mut extension =
-                    Self::open(closure, [None, Some(root[0].clone()), None]).await?;
-                let used = extension
-                    .next()
-                    .await
-                    .map_err(|error| Rdfs12FragmentError::Search(EntailmentError::Storage(error)))?
-                    .is_some();
-                Rdfs12SchemaEntailment::cancelled(scratch, access)?;
-                if used {
-                    return Ok(Some(root_occurrence(&root, TermPosition::Object)));
-                }
-            }
+        let catalogue = ValueCatalogue::resolve(scratch, selection.mapped()).await?;
+        let terms = LiteralFree(access);
+        let classifier = ValueClassifier {
+            closure,
+            catalogue: &catalogue,
+            terms: &terms,
+            isolation: Isolation::None,
+            // Cases are refused, so only the typing cap applies.
+            limits: ValueModelLimits::new(
+                NonZeroU32::MIN,
+                NonZeroU32::MIN,
+                NonZeroU64::MIN,
+                self.structural.inferred(),
+            ),
+        };
+        let mut resources = ValueResources::default();
+        if let Some(conflict) = classifier.survey(scratch, &mut resources).await? {
+            let (term, datatype) = match conflict {
+                ValueConflict::EmptyIntersection { resource, typing } => (
+                    resource,
+                    typing
+                        .iter()
+                        .next()
+                        .expect("conflicting typings are nonempty"),
+                ),
+                ValueConflict::DatatypeValue { resource, datatype } => (resource, datatype),
+            };
+            return Ok(DatatypeValues::Inconsistent(Self::typing(
+                &catalogue, term, datatype,
+            )));
         }
-        Ok(None)
+        Rdfs12FragmentEntailment::cancelled(access)?;
+        if let Some(constrained) = classifier.classify(&mut resources, Cases::Refuse).await? {
+            let datatype = constrained
+                .typing
+                .iter()
+                .next()
+                .expect("constrained resources are typed");
+            return Ok(DatatypeValues::Unsupported(Self::typing(
+                &catalogue,
+                constrained.term,
+                datatype,
+            )));
+        }
+        Ok(DatatypeValues::Assigned {
+            inferred: resources.inferred,
+        })
     }
 
-    async fn open<C: TripleSource>(
-        closure: &C,
-        pattern: [Option<C::Term>; 3],
-    ) -> Result<C::Cursor, Rdfs12FragmentError<C::Term, C::Error>> {
-        closure
-            .scan(pattern)
-            .await
-            .map_err(|error| Rdfs12FragmentError::Graph {
-                role: LiteralRole::Source,
-                error,
-            })
+    // The closure typing triple of `term` into `datatype`.
+    fn typing<T: Clone + Eq>(
+        catalogue: &ValueCatalogue<T>,
+        term: T,
+        datatype: RdfMappedDatatype,
+    ) -> TermOccurrence<T> {
+        let root = [
+            term.clone(),
+            catalogue.rdf_type.clone(),
+            catalogue.class(datatype).clone(),
+        ];
+        TermOccurrence {
+            term,
+            root: root.clone(),
+            parent: root,
+            role: LiteralRole::Source,
+            path: OccurrencePath::root(TermPosition::Subject),
+        }
     }
 }

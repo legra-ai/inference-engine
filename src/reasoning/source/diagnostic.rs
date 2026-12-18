@@ -35,6 +35,21 @@ pub enum Rdf12SourceDiagnostic<T> {
     },
     /// One member belongs to a selected datatype and a disjoint datatype.
     SelectedDatatypeConflict(NumericDatatypeConflict<T>),
+    /// A resource is typed by mapped datatypes whose value spaces share no value.
+    EmptyValueIntersection {
+        /// The typed resource.
+        member: T,
+        /// Its mapped datatypes in the closure.
+        datatypes: rdf_reasoning::RdfMappedDatatypeSet,
+    },
+    /// A mapped datatype IRI is typed by a mapped datatype. It denotes its
+    /// datatype, which is not a literal value.
+    DatatypeAsValue {
+        /// The datatype IRI term.
+        member: T,
+        /// A mapped datatype typing it.
+        datatype: rdf_reasoning::RdfMappedDatatype,
+    },
 }
 
 /// Caller-owned streamed/spilled source diagnostics, separate from RDF scratch.

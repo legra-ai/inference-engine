@@ -1,6 +1,7 @@
 mod consistency;
 mod datatype_extension;
 mod numeric_consistency;
+use datatype_extension::DatatypeValues;
 
 use super::{
     Rdfs12FragmentEntailment, Rdfs12FragmentError, Rdfs12FragmentLimits, Rdfs12FragmentRestriction,
@@ -94,12 +95,15 @@ impl Rdfs12SchemaEntailment {
     /// map. Besides the ordinary schema grammar, the source may declare the
     /// selected datatypes as in `check_numeric_consistency`, and may declare
     /// `rdfs:domain` or `rdfs:range` of an ordinary property into a fixed
-    /// datatype class: a default or selected datatype, or `rdfs:Literal`. Such a
-    /// declaration is decided only when the property's closed extension is
-    /// empty, as with disjoint ranges that make every use inconsistent; it then
-    /// holds in the model without remapping any resource to a literal value.
-    /// A nonempty extension is `DatatypeRestrictedExtension`, never a verdict.
-    /// Sources and targets remain literal-free.
+    /// datatype class: a default or selected datatype, or `rdfs:Literal`. A
+    /// resource the closure types by mapped datatypes denotes a fresh literal
+    /// value of their intersection, typed by every datatype containing that
+    /// intersection; those typings are entailed and closed again. Typings
+    /// whose datatypes share no value, or a typed datatype IRI, are
+    /// `Inconsistent`. When no such distinct value exists (a finite region too
+    /// small for its resources, or no single minimal region) the result is
+    /// `DatatypeRestrictedExtension`, never a verdict. A resource typed only by
+    /// `rdfs:Literal` denotes itself. Sources and targets remain literal-free.
     ///
     /// A missing subproperty path between distinct ordinary named properties is
     /// checked against the completed closure, as for subclass paths.
@@ -198,21 +202,42 @@ impl Rdfs12SchemaEntailment {
                 error,
             })?;
         Self::cancelled(scratch, access)?;
-        let mut extension_work = State {
-            limits: self.fragment.limits.search,
-            steps: initial_state_steps,
-        };
-        if let Some(occurrence) = self
-            .fragment
-            .datatype_extension(&closure, access, &mut extension_work, scratch)
+        let mut closure = closure;
+        let mut structural = structural;
+        match self
+            .datatype_values(&closure, scratch, access, selection)
             .await?
         {
-            return Ok(Rdfs12SchemaOutcome::Unsupported {
-                restriction: Rdfs12FragmentRestriction::DatatypeRestrictedExtension,
-                occurrence,
-            });
+            DatatypeValues::Assigned { inferred: 0 } => {}
+            DatatypeValues::Assigned { .. } => {
+                // Entailed datatype typings can reach superclasses; close again.
+                drop(closure);
+                Self::cancelled(scratch, access)?;
+                structural = Reasoner::new(ExecutionProfile::RdfsCore, self.structural)
+                    .run(&mut CancelledStore {
+                        store: scratch,
+                        access,
+                    })
+                    .await
+                    .map_err(Rdfs12FragmentError::Core)?;
+                closure = scratch
+                    .snapshot()
+                    .await
+                    .map_err(|error| Rdfs12FragmentError::Graph {
+                        role: LiteralRole::Source,
+                        error,
+                    })?;
+            }
+            DatatypeValues::Inconsistent(occurrence) => {
+                return Ok(Rdfs12SchemaOutcome::Inconsistent { occurrence });
+            }
+            DatatypeValues::Unsupported(occurrence) => {
+                return Ok(Rdfs12SchemaOutcome::Unsupported {
+                    restriction: Rdfs12FragmentRestriction::DatatypeRestrictedExtension,
+                    occurrence,
+                });
+            }
         }
-        let initial_state_steps = extension_work.steps;
         Self::cancelled(scratch, access)?;
         let matching = self
             .fragment

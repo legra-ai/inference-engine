@@ -34,7 +34,7 @@ pub(super) enum SourceGrammar {
     OrdinarySchema,
     NumericSchema(LiteralRuleSelection),
     /// Numeric-schema roots plus domain/range declarations into a fixed datatype
-    /// class of the selected map; only entailment checks the empty extension.
+    /// class of the selected map; entailment assigns the typed resources values.
     DatatypeSchema(LiteralRuleSelection),
 }
 impl SourceGrammar {

@@ -1,10 +1,6 @@
 use super::{SelectedReads, SelectedViolation, ViolationSink};
 use crate::{
-    entailment::{
-        EntailmentReport, IriTermAccess, SimpleEntailment,
-        numeric::{access, compare::Comparison, values::LexicalBudget},
-        rdf::{Rdf12Entailment, Rdf12EntailmentError, Rdf12Refutation},
-    },
+    entailment::rdf::{Rdf12Entailment, Rdf12EntailmentError, Rdf12Refutation},
     reasoning::{
         LiteralRole, LiteralTermAccess, Rdf12SourceDiagnostic, Rdf12SourceDiagnosticSink,
         Rdfs12SourceError, ReasoningError, TripleSource,
@@ -75,40 +71,6 @@ impl Rdf12Entailment {
                 occurrence: violation.occurrence,
                 error: violation.error,
             }))
-    }
-
-    /// Consistent matching where recognized literals compare by value identity.
-    pub(in crate::entailment::rdf) async fn match_values<S, G, A>(
-        &self,
-        reads: &mut SelectedReads,
-        closure: &S,
-        target: &G,
-        terms: &A,
-    ) -> Result<EntailmentReport, Rdf12EntailmentError<S::Term, S::Error>>
-    where
-        S: TripleSource,
-        G: TripleSource<Term = S::Term, Error = S::Error>,
-        A: LiteralTermAccess<Term = S::Term, Error = S::Error>
-            + IriTermAccess<Term = S::Term, Error = S::Error>,
-    {
-        let map = reads.map();
-        let mut comparison = Comparison::new(
-            terms,
-            map.selection(),
-            LexicalBudget::new(map.values),
-            self.config.search,
-        );
-        let report = SimpleEntailment::new(self.config.search)
-            .check_equivalent(
-                &access::Graph(closure),
-                &access::Graph(target),
-                &access::Access(terms),
-                &mut comparison,
-            )
-            .await
-            .map_err(Rdf12EntailmentError::SelectedSearch)?;
-        reads.report.lexical_bytes += comparison.lexical_bytes();
-        Ok(report)
     }
 }
 

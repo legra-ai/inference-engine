@@ -5,6 +5,7 @@ use inference_engine::{
     entailment::{
         EntailmentLimits, NumericValueLimits, Rdf12Entailment, Rdf12EntailmentConfig,
         Rdf12EntailmentOutcome, Rdf12Refutation, Rdf12Restriction, Rdf12SelectedMap,
+        ValueModelLimits,
     },
     reasoning::{LiteralRuleSelection, Rdf12SourceDiagnostic, ReasoningStore},
 };
@@ -40,6 +41,12 @@ fn map(selected: &[N]) -> Rdf12SelectedMap {
         LiteralRuleSelection::new(selected),
         NumericValueLimits::new(4096, 1_000_000).unwrap(),
         NonZeroU64::new(1_000_000).unwrap(),
+        ValueModelLimits::new(
+            NonZeroU32::new(256).unwrap(),
+            NonZeroU32::new(256).unwrap(),
+            NonZeroU64::new(4096).unwrap(),
+            NonZeroU64::new(100_000).unwrap(),
+        ),
     )
 }
 fn typed(f: &mut Fixture, iri: &str, lexical: &str) -> u64 {
@@ -138,7 +145,7 @@ async fn literals_are_members_of_every_containing_datatype() {
     let integer = f.iri(N::Xsd(D::Integer).iri());
     let string = f.iri(XSD_STRING);
     let selected = [N::Xsd(D::Byte), N::Xsd(D::Integer)];
-    // `_:x` is typed by a selected datatype: that target shape is unsupported.
+    // `_:x` binds the literal, whose value is also an integer.
     let (outcome, _) = decide(
         &mut f,
         &selected,
@@ -146,13 +153,7 @@ async fn literals_are_members_of_every_containing_datatype() {
         [[a, p, x], [x, ty, integer]],
     )
     .await;
-    assert!(matches!(
-        outcome,
-        Rdf12EntailmentOutcome::Unsupported {
-            restriction: Rdf12Restriction::SelectedDatatypeVariable,
-            ..
-        }
-    ));
+    assert_eq!(entailed(&outcome), Some(true), "{outcome:?}");
     // A token literal is an `xsd:string` value.
     let mut g = Fixture::new();
     let (a, p, ty) = (g.iri("urn:a"), g.iri("urn:p"), g.iri(TYPE));
@@ -248,7 +249,7 @@ async fn an_ill_typed_selected_target_literal_has_no_model() {
 }
 
 #[tokio::test]
-async fn disjoint_selected_membership_is_inconsistent_and_typed_resources_unsupported() {
+async fn disjoint_selected_membership_is_inconsistent_and_typed_resources_decided() {
     let mut f = Fixture::new();
     let (s, ty) = (f.iri("urn:s"), f.iri(TYPE));
     let boolean = f.iri(N::Xsd(D::Boolean).iri());
@@ -269,16 +270,10 @@ async fn disjoint_selected_membership_is_inconsistent_and_typed_resources_unsupp
         diagnostics.0.as_slice(),
         [Rdf12SourceDiagnostic::SelectedDatatypeConflict(_)]
     ));
-    // A resource of a finite space may equal a named value: no verdict.
+    // A boolean resource denotes a truth value, which is not typed by itself.
     let mut g = Fixture::new();
     let (s, ty) = (g.iri("urn:s"), g.iri(TYPE));
     let boolean = g.iri(N::Xsd(D::Boolean).iri());
     let (outcome, _) = decide(&mut g, &selected, [[s, ty, boolean]], [[s, ty, s]]).await;
-    assert!(matches!(
-        outcome,
-        Rdf12EntailmentOutcome::Unsupported {
-            restriction: Rdf12Restriction::SelectedDatatypeMember,
-            ..
-        }
-    ));
+    assert_eq!(entailed(&outcome), Some(false), "{outcome:?}");
 }

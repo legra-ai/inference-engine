@@ -261,6 +261,8 @@ async fn execute(case: &Case) -> Status {
     {
         Ok(Rdfs12SchemaOutcome::Entailed(_)) => return case.observed(true),
         Ok(Rdfs12SchemaOutcome::NotEntailed { .. }) => return case.observed(false),
+        // An inconsistent source entails every target.
+        Ok(Rdfs12SchemaOutcome::Inconsistent { .. }) => return case.observed(true),
         Ok(Rdfs12SchemaOutcome::Unsupported { .. }) => {}
         Err(error) => {
             return Status::Error {

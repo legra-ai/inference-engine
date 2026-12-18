@@ -79,6 +79,10 @@ pub struct RunLimits {
     pub(super) matches: NonZeroU64,
 }
 impl RunLimits {
+    /// The novel-tuple cap.
+    pub(crate) const fn inferred(self) -> NonZeroU64 {
+        self.inferred
+    }
     /// Set maximum rounds (including the final empty round), novel tuples and
     /// examined cursor rows. The caller separately budgets scratch disk/I/O.
     pub const fn new(rounds: NonZeroU32, inferred: NonZeroU64, matches: NonZeroU64) -> Self {
@@ -180,6 +184,14 @@ pub enum Evidence<T> {
         occurrence: LiteralOccurrence<T>,
         /// Complete validated lexical byte count.
         lexical_bytes: u64,
+    },
+    /// Every value a resource typed by `typing` may denote is in `datatype`'s
+    /// value space, so the typing entails membership of `datatype`.
+    ValueSpaceInclusion {
+        /// Datatype containing every common value of `typing`.
+        datatype: RdfMappedDatatype,
+        /// The mapped datatypes typing the resource in the closure.
+        typing: rdf_reasoning::RdfMappedDatatypeSet,
     },
 }
 

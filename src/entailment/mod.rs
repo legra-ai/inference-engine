@@ -11,6 +11,7 @@ mod matcher;
 pub(crate) mod numeric;
 mod partial;
 mod rdf;
+mod values;
 pub use fragment::{
     Rdfs12FragmentEntailment, Rdfs12FragmentError, Rdfs12FragmentLimits, Rdfs12FragmentOutcome,
     Rdfs12FragmentRefutation, Rdfs12FragmentReport, Rdfs12FragmentRestriction,
@@ -30,6 +31,7 @@ pub use rdf::{
     Rdf12EntailmentReport, Rdf12Refutation, Rdf12Restriction, Rdf12SelectedMap,
     Rdf12SelectedReport,
 };
+pub use values::{ValueModelError, ValueModelLimits};
 
 use serde::{Deserialize, Serialize};
 use std::{

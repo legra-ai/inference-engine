@@ -128,16 +128,19 @@ impl Rdf12AxiomSeeder {
             .resolve_iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#type")
             .await
             .map_err(ReasoningError::Storage)?;
-        let class = store
-            .resolve_iri(id.class_iri())
-            .await
-            .map_err(ReasoningError::Storage)?;
-        self.stage(
-            store,
-            [blank, predicate, class],
-            AxiomFamily::Rdf12Existential(id),
-        )
-        .await
+        for class in id.class_iris() {
+            let class = store
+                .resolve_iri(class)
+                .await
+                .map_err(ReasoningError::Storage)?;
+            self.stage(
+                store,
+                [blank.clone(), predicate.clone(), class],
+                AxiomFamily::Rdf12Existential(id),
+            )
+            .await?;
+        }
+        Ok(())
     }
 
     /// Stage the two checked class declarations of one explicitly selected

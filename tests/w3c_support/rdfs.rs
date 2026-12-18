@@ -131,7 +131,7 @@ pub(super) async fn rdf_decide(
 ) -> Result<Decision, String> {
     use inference_engine::entailment::{
         NumericValueLimits, Rdf12Entailment, Rdf12EntailmentConfig, Rdf12EntailmentOutcome,
-        Rdf12SelectedMap,
+        Rdf12SelectedMap, ValueModelLimits,
     };
     let mut parser = Parser::new();
     let source = convert(&mut parser, input, 0).await?;
@@ -159,6 +159,12 @@ pub(super) async fn rdf_decide(
         selected,
         NumericValueLimits::new(32768, 1_000_000).unwrap(),
         NonZeroU64::new(2_000_000).unwrap(),
+        ValueModelLimits::new(
+            NonZeroU32::new(256).unwrap(),
+            NonZeroU32::new(256).unwrap(),
+            NonZeroU64::new(4096).unwrap(),
+            NonZeroU64::new(100_000).unwrap(),
+        ),
     );
     let mut diagnostics = source_support::Diagnostics::default();
     Ok(
@@ -250,7 +256,8 @@ async fn checked_fragments(
     {
         Rdfs12SchemaOutcome::Entailed(_) => return Ok(Some(true)),
         Rdfs12SchemaOutcome::NotEntailed { .. } => return Ok(Some(false)),
-        Rdfs12SchemaOutcome::Unsupported { .. } => {}
+        // Positive-only search reports no inconsistency verdicts.
+        Rdfs12SchemaOutcome::Inconsistent { .. } | Rdfs12SchemaOutcome::Unsupported { .. } => {}
     }
     Ok(None)
 }
@@ -394,6 +401,7 @@ pub(super) async fn numeric_decide(
         {
             Rdfs12SchemaOutcome::Entailed(_) => return Ok(Decision::Proved(true)),
             Rdfs12SchemaOutcome::NotEntailed { .. } => return Ok(Decision::Proved(false)),
+            Rdfs12SchemaOutcome::Inconsistent { .. } => return Ok(Decision::Inconsistent),
             Rdfs12SchemaOutcome::Unsupported { .. } => {}
         }
     }

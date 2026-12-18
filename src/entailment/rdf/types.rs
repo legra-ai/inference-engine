@@ -87,12 +87,6 @@ pub enum Rdf12Restriction {
     TripleTerm,
     /// A literal subject or non-IRI predicate is generalized RDF, not RDF.
     GeneralizedPosition,
-    /// A source resource is typed by a selected datatype; finite and overlapping
-    /// value spaces can force it to equal a named value.
-    SelectedDatatypeMember,
-    /// A target blank node is typed by a selected datatype; it may require a
-    /// value in an intersection of overlapping value spaces.
-    SelectedDatatypeVariable,
 }
 
 /// Completed RDF entailment decision under the mandatory map and any selected datatypes.

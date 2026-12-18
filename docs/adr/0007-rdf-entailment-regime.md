@@ -95,17 +95,96 @@ including `rdf:JSON`. The procedure changes as follows:
 - Step 6 also treats an ill-typed selected target literal as unsatisfiable.
 - Step 7 compares recognized literals by value identity.
 
-The countermodel above uses a fresh value for a non-literal typed by a
-datatype, and a single typing for unnamed values. Selected value spaces may be
-finite (`xsd:boolean`, bounded integers) or overlap, so a typed resource may be
-forced to equal a named value or to be in several datatypes, and a target blank
-typed by a selected datatype may need a value in an intersection. Those inputs
-are `SelectedDatatypeMember` (source resource typed by a selected datatype,
-after the contradiction check) and `SelectedDatatypeVariable` (target blank typed by a
-selected datatype). Elsewhere, every literal in C has exactly its value's
-typings, each unnamed value occurs only in typing triples, and the
-`rdfD1a` witness of each datatype matches a single typing, so the
-argument above still applies.
+### Resources denoting literal values
+
+Under a selected map, a non-literal term typed by a mapped datatype denotes a
+value of that datatype, and value spaces may be finite (`xsd:boolean`, bounded
+integers) or overlap. The procedure therefore builds value models from the
+shared catalogue (`rdf-reasoning` ADR 0038): `regions()` partitions the map's
+values into regions of equal datatype memberships (the *profile*), each with
+an exact capacity.
+
+Additional steps, after step 5:
+
+- Every region gets a `SelectedIntersection` witness typed by its profile, so a
+  target blank typed by an intersection such as `byte` ∩ `unsignedByte` matches
+  exactly when the intersection is nonempty. Each witness is a sound
+  existential consequence of the value spaces alone.
+- Every closure resource typed by mapped datatypes `T` is scanned once. A
+  mapped datatype IRI typed by a datatype is inconsistent (`DatatypeAsValue`):
+  it denotes its datatype, which is not a value. Datatypes sharing no value are
+  inconsistent (`EmptyValueIntersection`).
+- The resource denotes a value of one of the regions whose profile contains
+  `T`. It is therefore typed by every datatype containing all of them (for
+  example `byte` ∩ `unsignedByte` entails `short` and `nonNegativeInteger`).
+  These typings are staged with `ValueSpaceInclusion` evidence.
+- A typed blank occurring only in mapped typings is *isolated*: any value of
+  its regions has all its triples, so it needs no value of its own.
+- A region is *ample* when its capacity covers every resource that may take a
+  value in it plus every distinct named literal value in it. Named values are
+  counted per finite region from source and target literals; distinct values
+  are retained only where the occurrence count leaves the region tight.
+- A resource is *free* when the region whose profile is exactly its entailed
+  typing exists and is ample. Every other non-isolated resource is
+  *constrained*.
+
+Matching enumerates value assignments of the constrained resources depth-first.
+Each resource chooses a new unnamed value in a region within its typing, an
+unnamed value already chosen by an earlier resource of that region, or a named
+literal value of a tight region; it never chooses beyond the region's capacity.
+A choice of an ample region dominates every choice in a region whose profile
+contains it, so dominated choices are skipped. For each assignment the target
+is matched against the closure plus the profile typings of each assigned value,
+with equality given by the assignment: two resources are equal when they share
+a value, a resource equals a literal of its named value, and literals compare
+by value. The target is entailed exactly when every assignment matches; the
+first failing assignment is the countermodel.
+
+### Completeness with literal values
+
+Fix an assignment σ. Its model M_σ interprets free resources as distinct
+unnamed values of their minimal regions, constrained resources as chosen,
+isolated blanks as any value of their regions, every literal as its value, every
+other term as itself, and includes every value of every mapped datatype with
+exactly its datatype typings. Ample capacity makes the distinct choices
+possible. M_σ satisfies the source: each typing of a resource holds because the
+value lies within its typing, and the datatype iff-condition holds by
+construction. The matched graph represents M_σ exactly: every element's triples
+are those of a closure term identified with it, with its profile typings; an
+unnamed value no term denotes is represented by its region witness; and an
+isolated blank or witness only adds a subset of an existing element's triples.
+
+Let I be any model of the source. Choose σ by I's equalities among constrained
+resources and named values and by each value's region. Since a free value's
+profile is the least profile its typing allows, and distinct unnamed values can
+be merged, mapping M_σ's values onto I's is a homomorphism preserving names,
+literal values and typings; the dominance rule maps a skipped choice to an
+enumerated one the same way. So a target matching every M_σ matches every
+model, and a failed match in one M_σ is a verified countermodel.
+
+Examples decided by `tests/rdf12_value_models.rs`:
+
+| Source | Target | Result |
+| --- | --- | --- |
+| `:s :p :a . :a a xsd:boolean . :t :p true, false` | `:t :p _:x . :s :p _:x` | entailed after 2 models |
+| same without `:t :p false` | same | not entailed (`:a` = false) |
+| `:a`, `:b` typed `yearMonthDuration` and `dayTimeDuration`, `:s :qa :a ; :qb :b` | `:s :qa _:x ; :qb _:x` | entailed (both are PT0S) |
+| `:s :p :a . :a a xsd:nonPositiveInteger, xsd:nonNegativeInteger` | `:s :p "-0"^^xsd:integer` | entailed |
+| `:a a xsd:byte, xsd:unsignedByte` | `:a a xsd:short, xsd:nonNegativeInteger` | entailed |
+| `:s :p :s` | `_:x a xsd:byte, xsd:unsignedByte` | entailed |
+| `:s :p :s` | `_:x a xsd:negativeInteger, xsd:nonNegativeInteger` | not entailed |
+| `:s :p :a . :a a xsd:integer` (with `negativeInteger`, `nonNegativeInteger`) | `:s :p _:x . _:x a xsd:nonNegativeInteger` | not entailed (2 cases) |
+| `xsd:integer a xsd:boolean`, or `xsd:string a xsd:string` | any | inconsistent |
+
+### Limits
+
+`ValueModelLimits` (part of `Rdf12SelectedMap`) bounds retained constrained
+resources, retained named values of tight regions, checked models and staged
+typings. Exhaustion is a `ValueModels` error, never a verdict. Every graph is
+still streamed; retained state is bounded by these limits and the finite
+catalogue. No input of the decided RDF fragment is unsupported because of
+literal values: `SelectedDatatypeMember` and `SelectedDatatypeVariable` are
+removed.
 
 Measured on the pinned RDF 1.2 semantics suite: all 8 RDF-regime cases that
 request extra datatypes (7 `rdf:JSON`, and `malformed-literal` with
@@ -126,5 +205,12 @@ The inherited W3C matrix now decides `rdf-charmod-uris-test003/004` and
 `statement-entailment-test002/004`. `tests/rdf12_entailment.rs` covers
 reification, literal objects, axioms, container and witness entailment, typed
 blanks, RDFS-only consequences, both inconsistency forms, ill-typed targets and
-both unsupported forms. `tests/rdf12_entailment_disk.rs` repeats the decisions
-over persisted RocksDB graphs, through reopen and a missing payload.
+the triple-term and generalized-position restrictions.
+`tests/rdf12_value_models.rs` holds W3C-style positive and negative cases for
+resources denoting literal values: boolean exhaustion, forced equality in a
+one-value region, `byte` ∩ `unsignedByte`, disjoint typings, equality with
+named literal values, case splits without a minimal region, datatype IRIs as
+values and the model budget. `tests/rdf12_entailment_disk.rs` repeats the
+decisions over persisted RocksDB graphs, through reopen and a missing payload,
+including boolean exhaustion before and after deleting the second named truth
+value.

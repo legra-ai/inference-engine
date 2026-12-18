@@ -139,7 +139,7 @@ async fn a_reflexive_subproperty_pair_is_outside_the_certificate() {
 }
 
 #[tokio::test]
-async fn a_used_datatype_restricted_property_stays_unsupported() {
+async fn a_used_datatype_restricted_property_is_decided() {
     for via_subproperty in [false, true] {
         let mut v = Vocabulary::new();
         let string = v.f.iri(&format!("{XSD}string"));
@@ -154,13 +154,17 @@ async fn a_used_datatype_restricted_property_stays_unsupported() {
             source.push([a, q, b]);
         }
         let outcome = v.decide(source, [[b, v.sp, a]], &[]).await;
-        assert!(matches!(
-            outcome,
-            Rdfs12SchemaOutcome::Unsupported {
-                restriction: Rdfs12FragmentRestriction::DatatypeRestrictedExtension,
-                ..
-            }
-        ));
+        // The subject denotes a fresh string value; no subproperty pair follows.
+        assert!(
+            matches!(
+                outcome,
+                Rdfs12SchemaOutcome::NotEntailed {
+                    refutation: Rdfs12SchemaRefutation::AbsentSubpropertyPath { .. },
+                    ..
+                }
+            ),
+            "{outcome:?}"
+        );
     }
 }
 

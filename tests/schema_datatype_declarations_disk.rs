@@ -10,8 +10,8 @@ mod source_support;
 mod store;
 use inference_engine::{
     entailment::{
-        EntailmentLimits, Rdfs12FragmentLimits, Rdfs12FragmentRestriction, Rdfs12SchemaEntailment,
-        Rdfs12SchemaOutcome, Rdfs12SchemaRefutation,
+        EntailmentLimits, Rdfs12FragmentLimits, Rdfs12SchemaEntailment, Rdfs12SchemaOutcome,
+        Rdfs12SchemaRefutation,
     },
     reasoning::{OccurrenceLimits, RunLimits},
 };
@@ -151,13 +151,11 @@ async fn persisted_datatype_ranges_follow_the_selected_extension_through_reopen(
     assert!(absent(&decide(&db, 1, &mut metadata, &access).await));
     row(&db, "urn:source", [a, p, b], true).await;
     let used = decide(&db, 2, &mut metadata, &access).await;
-    assert!(matches!(
-        used,
-        Rdfs12SchemaOutcome::Unsupported {
-            restriction: Rdfs12FragmentRestriction::DatatypeRestrictedExtension,
-            ..
-        }
-    ));
+    // `b` would denote a value of two disjoint datatypes.
+    assert!(
+        matches!(used, Rdfs12SchemaOutcome::Inconsistent { .. }),
+        "{used:?}"
+    );
     close(db).await;
     let db = open(&path.join("db")).await;
     row(&db, "urn:source", [a, p, b], false).await;

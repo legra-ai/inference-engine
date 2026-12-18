@@ -128,6 +128,12 @@ pub enum Rdfs12SchemaOutcome<T> {
         /// Exact condition used to falsify the target in the source model.
         refutation: Rdfs12SchemaRefutation<T>,
     },
+    /// No selected D-interpretation satisfies the source: a resource is typed
+    /// by datatypes sharing no value, or a datatype IRI is typed by a datatype.
+    Inconsistent {
+        /// The offending closure typing.
+        occurrence: TermOccurrence<T>,
+    },
     /// Admission failed or a matched projection leaves standard constraints unresolved.
     Unsupported {
         /// Exact condition outside the proven decision fragment.

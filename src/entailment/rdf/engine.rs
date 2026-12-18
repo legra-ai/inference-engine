@@ -2,7 +2,7 @@ use super::{
     Rdf12EntailmentConfig, Rdf12EntailmentError, Rdf12EntailmentOutcome, Rdf12EntailmentReport,
     Rdf12Refutation, Rdf12SelectedMap,
     admission::{Admitted, Rdf12Admission},
-    selected::{MembershipTyper, SelectedReads, SelectedRestrictions},
+    selected::{MembershipTyper, SelectedReads},
 };
 use crate::{
     entailment::{IriTermAccess, SimpleEntailment},
@@ -15,7 +15,10 @@ use crate::{
         ReasoningError, ReasoningStore, TripleSource,
     },
 };
-use rdf_reasoning::{Rdf12AxiomId, Rdf12ContainerProperty, Rdf12Datatype, Rdf12ExistentialAxiomId};
+use rdf_reasoning::{
+    Rdf12AxiomId, Rdf12ContainerProperty, Rdf12Datatype, Rdf12ExistentialAxiomId,
+    RdfDatatypeIntersection,
+};
 use std::{error::Error, marker::PhantomData};
 
 /// Decide RDF 1.2 entailment for triple-term-free RDF graphs under the
@@ -66,10 +69,10 @@ impl Rdf12Entailment {
     /// datatype, and by `xsd:string`, whose value space contains its value; each
     /// selected datatype gets one `rdfD1a` witness; members of two disjoint
     /// spaces are contradictions; and target matching compares literal values.
-    /// A source resource or target blank typed by a selected datatype is
-    /// `Rdf12Restriction::SelectedDatatypeMember` or
-    /// `Rdf12Restriction::SelectedDatatypeVariable`: the fresh-value model
-    /// below cannot represent finite or overlapping value spaces there.
+    /// Every profile region of the map gets an intersection witness, and a
+    /// source resource typed by mapped datatypes denotes a value: free
+    /// resources a fresh value, constrained ones every enumerated value
+    /// assignment, bounded by the map's `ValueModelLimits`.
     #[must_use]
     pub fn with_selected(mut self, selected: Rdf12SelectedMap) -> Self {
         self.selected = (!selected.selection().is_empty()).then_some(selected);
@@ -188,18 +191,14 @@ impl Rdf12Entailment {
             if conflicts.diagnostics != 0 {
                 return Ok(Rdf12EntailmentOutcome::Inconsistent(report));
             }
-            let restrictions = SelectedRestrictions { map };
-            let restricted = match restrictions.source(store, &source).await? {
-                Some(found) => Some(found),
-                None => restrictions.target(store, target, access).await?,
-            };
-            if let Some((restriction, occurrence)) = restricted {
-                return Ok(Rdf12EntailmentOutcome::Unsupported {
-                    restriction,
-                    occurrence,
-                });
-            }
         }
+        let Some(mut survey) = self.survey_values(store, access, sink).await? else {
+            return Ok(Rdf12EntailmentOutcome::Inconsistent(report));
+        };
+        report.inferred = report
+            .inferred
+            .checked_add(survey.resources.inferred)
+            .ok_or(Rdf12EntailmentError::CounterOverflow)?;
         let mut target_literals = FirstViolation::default();
         let inspected = Rdf12LiteralPreflight::new(
             config.traversal,
@@ -231,9 +230,14 @@ impl Rdf12Entailment {
                 .await
                 .map_err(Rdf12EntailmentError::Search)?,
             Some(reads) => {
-                let matching = self.match_values(reads, &closure, target, access).await?;
+                let decision = self
+                    .decide_models(reads, &mut survey, &source, &closure, target, access)
+                    .await?;
                 report.selected = reads.report;
-                matching
+                let Some(decision) = decision else {
+                    return Ok(Rdf12EntailmentOutcome::Inconsistent(report));
+                };
+                decision.matching
             }
         };
         report.matching = Some(matching);
@@ -273,6 +277,19 @@ impl Rdf12Entailment {
         for datatype in self.selected.iter().flat_map(|map| map.selection().rules()) {
             seeds
                 .seed_existential(store, Rdf12ExistentialAxiomId::SelectedRdfD1a(datatype))
+                .await
+                .map_err(Rdfs12SourceError::from)?;
+        }
+        // One witness per profile region: target blanks typed by intersections.
+        let regions = self.selected.map(|map| map.selection().mapped().regions());
+        for region in regions.into_iter().flatten() {
+            let intersection = RdfDatatypeIntersection::try_new(region.profile())
+                .expect("a region's values are common to its profile");
+            seeds
+                .seed_existential(
+                    store,
+                    Rdf12ExistentialAxiomId::SelectedIntersection(intersection),
+                )
                 .await
                 .map_err(Rdfs12SourceError::from)?;
         }
@@ -319,7 +336,7 @@ impl Rdf12Entailment {
             .ok_or(Rdf12EntailmentError::CounterOverflow)
     }
 
-    fn storage<T, E>(error: E) -> Rdf12EntailmentError<T, E> {
+    pub(super) fn storage<T, E>(error: E) -> Rdf12EntailmentError<T, E> {
         Rdfs12SourceError::from(ReasoningError::Storage(error)).into()
     }
 }

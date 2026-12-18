@@ -174,6 +174,10 @@ impl Rdf12WitnessStore for Store {
             Rdf12ExistentialAxiomId::SelectedRdfD1a(datatype) => {
                 5000 + 64 * self.witness_scope + datatype.index() as u64
             }
+            // Region witnesses are numbered in allocation order.
+            Rdf12ExistentialAxiomId::SelectedIntersection(_) => {
+                7000 + 128 * self.witness_scope + self.witnesses.len() as u64
+            }
             _ => {
                 let index = Rdf12ExistentialAxiomId::ALL
                     .iter()
@@ -182,8 +186,9 @@ impl Rdf12WitnessStore for Store {
                 100 + 4 * self.witness_scope + index
             }
         };
-        // bounded: four default witnesses plus one per selectable datatype.
-        assert!(self.witnesses.len() < 44);
+        // bounded: four default witnesses, one per selectable datatype and one
+        // per profile region of the finite catalogue.
+        assert!(self.witnesses.len() < 128);
         self.witnesses.insert(id, blank);
         Ok(blank)
     }
