@@ -1,10 +1,10 @@
+use super::literal_selection::LiteralRuleSelection;
 use super::{
     LiteralRole, ReasoningError, ReasoningStore,
     joins::JoinCursor,
-    plan::{ConflictClause, NumericConflictClause},
+    plan::{ConflictClause, SelectedConflictClause},
 };
-use super::{NumericDatatypeConflictId, literal_selection::LiteralRuleSelection};
-use rdf_reasoning::Rdf12DatatypeConflictId;
+use rdf_reasoning::{Rdf12DatatypeConflictId, RdfSelectedDatatypeConflictId};
 use serde::{Deserialize, Serialize};
 use std::{error::Error, fmt, future::Future, num::NonZeroU64};
 
@@ -181,7 +181,7 @@ impl Rdf12DatatypeConflictChecker {
 #[serde(deny_unknown_fields)]
 pub struct NumericDatatypeConflict<T> {
     /// Exact selected shared definition parameters.
-    pub id: NumericDatatypeConflictId,
+    pub id: RdfSelectedDatatypeConflictId,
     /// Exact member key; no RDF term identity is rewritten.
     pub member: T,
     /// Numeric and default type premises, in shared definition order.
@@ -235,15 +235,15 @@ impl NumericDatatypeConflictChecker {
         Rdf12DatatypeConflictChecker::cancel(store)?;
         let source = store.snapshot().await.map_err(ReasoningError::Storage)?;
         let mut report = DatatypeConflictReport::default();
-        for id in NumericDatatypeConflictId::selected(self.selected) {
-            let clause = NumericConflictClause::compile(id, store).await?;
+        for id in self.selected.conflicts() {
+            let clause = SelectedConflictClause::compile(id, store).await?;
             let mut rows = JoinCursor::new(&source, &clause.body);
             while rows
                 .next(store, &mut report.matches, self.limits.matches)
                 .await?
             {
                 let [Some(member)] = clause.head.probe(rows.bindings()) else {
-                    return Err(ReasoningError::UnsupportedNumericDatatypeConflict(id).into());
+                    return Err(ReasoningError::UnsupportedSelectedDatatypeConflict(id).into());
                 };
                 Rdf12DatatypeConflictChecker::cancel(store)?;
                 if report.diagnostics == self.limits.diagnostics.get() {

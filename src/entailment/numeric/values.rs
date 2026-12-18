@@ -1,17 +1,19 @@
-use crate::reasoning::{LiteralReader, LiteralRuleSelection, SelectedLiteralRule};
-use rdf_reasoning::{RdfXmlLiteralError, RdfXmlLiteralValue};
+use crate::reasoning::{LiteralReader, LiteralRuleSelection};
+use rdf_reasoning::{RdfSelectedValue, RdfSelectedValueError};
 use rdf_structural_model::ModelError;
 use std::{error::Error, fmt};
-use xsd_datatypes::{NumericLexicalError, XSD_NUMERIC_INTERPRETATION_MAX_BYTES, XsdNumericValue};
+use xsd_datatypes::XSD_NUMERIC_INTERPRETATION_MAX_BYTES;
 
-/// One exact value of an explicitly selected optional datatype.
-///
-/// Distinct variants never compare equal: every numeric value space is disjoint
-/// from the `rdf:XMLLiteral` space of normalized DOM fragments.
-#[derive(Debug, PartialEq)]
-pub(crate) enum SelectedValue {
-    Numeric(XsdNumericValue),
-    XmlLiteral(RdfXmlLiteralValue),
+const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
+
+/// Which literals a value inspection interprets.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(crate) enum Recognition {
+    /// Only literals declaring an explicitly selected datatype.
+    Selected,
+    /// Also mandatory `xsd:string` literals when a selected string-derived
+    /// datatype shares their value space, so equal strings compare equal.
+    Comparable,
 }
 
 /// A native value operation failed; it supplies no entailment or inconsistency verdict.
@@ -21,15 +23,11 @@ pub enum ValueError<E> {
     Storage(E),
     /// Standard RDF literal metadata is invalid or unsupported.
     Metadata(ModelError),
-    /// A selected numeric literal has no value under the strict shared lexical mapping.
-    Lexical(NumericLexicalError),
-    /// The shared interpreter cannot represent or execute this operation; never ill-typed evidence.
-    Interpretation(NumericLexicalError),
-    /// A selected `rdf:XMLLiteral` has no value: its content is not valid XML.
-    XmlLexical(RdfXmlLiteralError),
-    /// The XMLLiteral interpreter refused a resource bound; never ill-typed evidence.
-    XmlInterpretation(RdfXmlLiteralError),
-    /// The inspected numeric payload is not UTF-8.
+    /// A selected literal has no value under the strict shared lexical mapping.
+    Lexical(RdfSelectedValueError),
+    /// The shared interpreter refused a resource bound; never ill-typed evidence.
+    Interpretation(RdfSelectedValueError),
+    /// The inspected payload is not UTF-8.
     Utf8,
     /// A per-literal or cumulative attempt lexical-byte budget was exhausted.
     Bytes,
@@ -49,13 +47,9 @@ impl<E: fmt::Display> fmt::Display for ValueError<E> {
         match self {
             Self::Storage(e) => write!(f, "datatype access failed: {e}"),
             Self::Metadata(e) => write!(f, "invalid datatype metadata: {e}"),
-            Self::Lexical(e) => write!(f, "invalid selected numeric literal: {e}"),
-            Self::Interpretation(e) => write!(f, "numeric interpretation did not complete: {e}"),
-            Self::XmlLexical(e) => write!(f, "invalid selected XMLLiteral: {e}"),
-            Self::XmlInterpretation(e) => {
-                write!(f, "XMLLiteral interpretation did not complete: {e}")
-            }
-            Self::Utf8 => f.write_str("invalid numeric literal UTF-8"),
+            Self::Lexical(e) => write!(f, "invalid selected literal: {e}"),
+            Self::Interpretation(e) => write!(f, "datatype interpretation did not complete: {e}"),
+            Self::Utf8 => f.write_str("invalid literal UTF-8"),
             Self::Bytes => f.write_str("datatype lexical byte limit exceeded"),
             Self::Steps => f.write_str("datatype work limit exceeded"),
             Self::Terms => f.write_str("datatype term worklist limit exceeded"),
@@ -73,7 +67,6 @@ impl<E: Error + 'static> Error for ValueError<E> {
             Self::Storage(e) => Some(e),
             Self::Metadata(e) => Some(e),
             Self::Lexical(e) | Self::Interpretation(e) => Some(e),
-            Self::XmlLexical(e) | Self::XmlInterpretation(e) => Some(e),
             _ => None,
         }
     }
@@ -132,9 +125,10 @@ impl Work {
 pub(crate) async fn inspect<R: LiteralReader>(
     reader: &mut R,
     selected: LiteralRuleSelection,
+    recognition: Recognition,
     budget: &mut LexicalBudget,
     work: &mut Work,
-) -> Result<Option<SelectedValue>, ValueError<R::Error>> {
+) -> Result<Option<RdfSelectedValue>, ValueError<R::Error>> {
     if budget.maximum_literal > XSD_NUMERIC_INTERPRETATION_MAX_BYTES {
         return Err(ValueError::Configuration);
     }
@@ -143,8 +137,15 @@ pub(crate) async fn inspect<R: LiteralReader>(
         let metadata = reader.metadata();
         metadata.validate_standard().map_err(ValueError::Metadata)?;
         // The caller's explicit selection is the only recognition gate.
-        match selected.find_rule(metadata.datatype().as_str()) {
-            Some(rule) => rule,
+        let iri = metadata.datatype().as_str();
+        match selected.find_rule(iri) {
+            Some(rule) => Some(rule),
+            None if recognition == Recognition::Comparable
+                && iri == XSD_STRING
+                && selected.shares_string_space() =>
+            {
+                None
+            }
             None => return Ok(None),
         }
     };
@@ -178,39 +179,21 @@ pub(crate) async fn inspect<R: LiteralReader>(
     let text = std::str::from_utf8(&lexical).map_err(|_| ValueError::Utf8)?;
     work.reader(reader).await?;
     let value = match rule {
-        SelectedLiteralRule::Numeric(id) => id
-            .xsd_datatype()
-            .parse_lexical(text)
-            .map(SelectedValue::Numeric)
-            .map_err(lexical_error)?,
-        SelectedLiteralRule::XmlLiteral(id) => id
-            .interpret(text)
-            .map(SelectedValue::XmlLiteral)
-            .map_err(xml_error)?,
-    };
+        Some(rule) => rule.interpret(text),
+        None => RdfSelectedValue::interpret_string(text),
+    }
+    .map_err(value_error)?;
     if reader.is_cancelled() {
         return Err(ValueError::Cancelled);
     }
     Ok(Some(value))
 }
 
-fn xml_error<E>(error: RdfXmlLiteralError) -> ValueError<E> {
-    match error {
-        RdfXmlLiteralError::InvalidLexical => ValueError::XmlLexical(error),
-        RdfXmlLiteralError::InputTooLarge
-        | RdfXmlLiteralError::TooDeep
-        | RdfXmlLiteralError::TooManyNodes => ValueError::XmlInterpretation(error),
-    }
-}
-
-fn lexical_error<E>(error: NumericLexicalError) -> ValueError<E> {
-    match error {
-        NumericLexicalError::InvalidLexicalForm | NumericLexicalError::OutOfRange => {
-            ValueError::Lexical(error)
-        }
-        NumericLexicalError::RepresentationOverflow | NumericLexicalError::UnsupportedDatatype => {
-            ValueError::Interpretation(error)
-        }
+fn value_error<E>(error: RdfSelectedValueError) -> ValueError<E> {
+    if error.is_ill_typed() {
+        ValueError::Lexical(error)
+    } else {
+        ValueError::Interpretation(error)
     }
 }
 

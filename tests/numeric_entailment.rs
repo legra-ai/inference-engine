@@ -1,5 +1,8 @@
 //! Selected value operations preserve RDF terms and one consistent target binding.
 #[allow(dead_code)]
+mod selection_support;
+use selection_support::selection;
+#[allow(dead_code)]
 mod source_support;
 use inference_engine::{
     entailment::{
@@ -9,10 +12,10 @@ use inference_engine::{
     reasoning::ReasoningStore,
 };
 use iri_rfc3987::Iri;
+use rdf_reasoning::XsdDatatype as D;
 use rdf_structural_model::Literal;
 use source_support::{Fixture, MemoryStore};
 use std::num::{NonZeroU32, NonZeroU64};
-use xsd_datatypes::XsdNumericDatatype as D;
 fn limits() -> EntailmentLimits {
     EntailmentLimits::new(
         NonZeroU32::new(16).unwrap(),
@@ -27,11 +30,10 @@ fn literal(f: &mut Fixture, d: D, s: &str) -> u64 {
 }
 fn search(selected: &[D]) -> NumericProofSearch {
     NumericProofSearch::new(
-        selected,
+        selection(selected),
         limits(),
         NumericValueLimits::new(32768, 1_000_000).unwrap(),
     )
-    .unwrap()
 }
 async fn prove(f: &Fixture, s: &[[u64; 3]], t: &[[u64; 3]], selected: &[D]) -> NumericProofOutcome {
     let source = MemoryStore::new(s.iter().copied())
@@ -154,11 +156,10 @@ async fn numeric_byte_work_and_cursor_failures_remain_errors() {
         .await
         .unwrap();
     let engine = NumericProofSearch::new(
-        &[D::Integer, D::Decimal],
+        selection(&[D::Integer, D::Decimal]),
         limits(),
         NumericValueLimits::new(10, 0).unwrap(),
-    )
-    .unwrap();
+    );
     assert!(engine.check(&source, &target, &f.access).await.is_err());
     let small = EntailmentLimits::new(
         NonZeroU32::new(16).unwrap(),
@@ -168,11 +169,10 @@ async fn numeric_byte_work_and_cursor_failures_remain_errors() {
     );
     assert!(
         NumericProofSearch::new(
-            &[D::Integer, D::Decimal],
+            selection(&[D::Integer, D::Decimal]),
             small,
             NumericValueLimits::new(10, 100).unwrap()
         )
-        .unwrap()
         .check(&source, &target, &f.access)
         .await
         .is_err()
@@ -191,14 +191,6 @@ async fn numeric_byte_work_and_cursor_failures_remain_errors() {
             .check(&source, &target, &f.access)
             .await
             .is_ok()
-    );
-    assert!(
-        NumericProofSearch::new(
-            &[D::Long],
-            limits(),
-            NumericValueLimits::new(10, 10).unwrap()
-        )
-        .is_err()
     );
 }
 
@@ -249,11 +241,10 @@ async fn numeric_matching_keeps_precision_and_does_not_reset_bytes_on_backtracki
         NumericProofOutcome::Proved(_)
     ));
     let tight = NumericProofSearch::new(
-        &[D::Integer, D::Decimal],
+        selection(&[D::Integer, D::Decimal]),
         limits(),
         NumericValueLimits::new(64, 4).unwrap(),
-    )
-    .unwrap();
+    );
     assert!(tight.check(&source, &goal, &f.access).await.is_err());
     fn send<T: Send>(_: T) {}
     send(tight.check(&source, &goal, &f.access));

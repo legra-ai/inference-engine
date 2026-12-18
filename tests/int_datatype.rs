@@ -1,24 +1,28 @@
 //! Selected xsd:int: a derived integer type sharing integer/decimal value identities.
 #[allow(dead_code)]
+mod selection_support;
+use selection_support::selection;
+#[allow(dead_code)]
 mod source_support;
 use inference_engine::{
     entailment::{
-        EntailmentLimits, NumericDatatypeSelection, NumericProofOutcome, NumericProofSearch,
-        NumericValueLimits, Rdfs12FragmentEntailment, Rdfs12FragmentLimits, Rdfs12FragmentOutcome,
+        EntailmentLimits, NumericProofOutcome, NumericProofSearch, NumericValueLimits,
+        Rdfs12FragmentEntailment, Rdfs12FragmentLimits, Rdfs12FragmentOutcome,
         Rdfs12FragmentRefutation, Rdfs12FragmentRestriction, Rdfs12NumericConsistencyOutcome,
         Rdfs12SchemaEntailment,
     },
     reasoning::{
-        NumericDatatypeConflictId, NumericLiteralDiagnostic, NumericSourceDiagnostic,
-        Rdfs12NumericSource, Rdfs12NumericSourceOutcome, ReasoningStore,
+        NumericLiteralDiagnostic, NumericSourceDiagnostic, Rdfs12NumericSource,
+        Rdfs12NumericSourceOutcome, ReasoningStore,
     },
 };
 use iri_rfc3987::Iri;
-use rdf_reasoning::{RdfNumericDatatypeConflictId as P, RdfNumericLiteralRuleId as N};
+use rdf_reasoning::XsdDatatype as D;
+use rdf_reasoning::{RdfMappedDatatype as M, RdfSelectedDatatypeConflictId as C};
+use rdf_reasoning::{RdfSelectedDatatype as N, XsdDatatype as Xd};
 use rdf_structural_model::Literal;
 use source_support::{Fixture, MemoryStore, config};
 use std::num::{NonZeroU32, NonZeroU64};
-use xsd_datatypes::XsdNumericDatatype as D;
 
 const TYPE: u64 = 1;
 const SUBCLASS: u64 = 2;
@@ -46,8 +50,7 @@ async fn prove(f: &Fixture, s: &[[u64; 3]], t: &[[u64; 3]], selected: &[D]) -> N
         .snapshot()
         .await
         .unwrap();
-    NumericProofSearch::new(selected, limits(), values())
-        .unwrap()
+    NumericProofSearch::new(selection(selected), limits(), values())
         .check(&source, &target, &f.access)
         .await
         .unwrap()
@@ -72,13 +75,7 @@ async fn decide(
         limits(),
         config.iri_bytes,
     ))
-    .check_numeric(
-        &source,
-        &target,
-        &f.access,
-        NumericDatatypeSelection::try_new(selected).unwrap(),
-        values(),
-    )
+    .check_numeric(&source, &target, &f.access, selection(selected), values())
     .await
     .unwrap()
 }
@@ -147,28 +144,31 @@ async fn whitespace_and_out_of_range_int_forms_are_ill_typed() {
         f.store.inner.asserted.insert([a, p, bad]);
         let Rdfs12NumericConsistencyOutcome::Inconsistent {
             diagnostic:
-                NumericLiteralDiagnostic::NumericLexical {
+                NumericLiteralDiagnostic::SelectedLexical {
                     rule, occurrence, ..
                 },
             ..
-        } = consistency(&mut f, &[N::Int]).await
+        } = consistency(&mut f, &[N::Xsd(Xd::Int)]).await
         else {
             panic!("{text:?} lexical witness")
         };
-        assert_eq!((rule, occurrence.literal), (N::Int, bad));
+        assert_eq!((rule, occurrence.literal), (N::Xsd(Xd::Int), bad));
         // The same term is opaque when only xsd:integer is selected.
         assert!(matches!(
-            consistency(&mut f, &[N::Integer]).await,
+            consistency(&mut f, &[N::Xsd(Xd::Integer)]).await,
             Rdfs12NumericConsistencyOutcome::Consistent { .. }
         ));
         assert!(matches!(
-            source(&[N::Int])
+            source(&[N::Xsd(Xd::Int)])
                 .run(&mut f.store, &f.access)
                 .await
                 .unwrap(),
             Rdfs12NumericSourceOutcome::Conflicting {
                 diagnostic: NumericSourceDiagnostic::Literal(
-                    NumericLiteralDiagnostic::NumericLexical { rule: N::Int, .. }
+                    NumericLiteralDiagnostic::SelectedLexical {
+                        rule: N::Xsd(Xd::Int),
+                        ..
+                    }
                 ),
                 ..
             }
@@ -202,7 +202,11 @@ async fn int_bounds_and_derivation_edges_have_a_selected_model() {
         [int, SUBCLASS, decimal],
         [int, SUBCLASS, int],
     ]);
-    let result = consistency(&mut f, &[N::Int, N::Integer, N::Decimal]).await;
+    let result = consistency(
+        &mut f,
+        &[N::Xsd(Xd::Int), N::Xsd(Xd::Integer), N::Xsd(Xd::Decimal)],
+    )
+    .await;
     assert!(
         matches!(result, Rdfs12NumericConsistencyOutcome::Consistent { .. }),
         "{result:?}"
@@ -210,7 +214,11 @@ async fn int_bounds_and_derivation_edges_have_a_selected_model() {
     // The reverse derivation edge is outside the model theorem.
     f.store.inner.asserted.insert([integer, SUBCLASS, int]);
     assert!(matches!(
-        consistency(&mut f, &[N::Int, N::Integer, N::Decimal]).await,
+        consistency(
+            &mut f,
+            &[N::Xsd(Xd::Int), N::Xsd(Xd::Integer), N::Xsd(Xd::Decimal)]
+        )
+        .await,
         Rdfs12NumericConsistencyOutcome::Unsupported { .. }
     ));
 }
@@ -220,18 +228,19 @@ async fn int_typed_members_conflict_with_floating_and_string_ranges() {
     for (range, expected) in [
         (
             D::Float.iri(),
-            NumericDatatypeConflictId::Numeric(P::IntFloat),
+            C::try_new(N::Xsd(Xd::Int), M::Selected(N::Xsd(Xd::Float))).unwrap(),
         ),
         (
             D::Double.iri(),
-            NumericDatatypeConflictId::Numeric(P::IntDouble),
+            C::try_new(N::Xsd(Xd::Int), M::Selected(N::Xsd(Xd::Double))).unwrap(),
         ),
         (
             rdf_reasoning::Rdf12Datatype::String.iri(),
-            NumericDatatypeConflictId::Default {
-                numeric: N::Int,
-                default: rdf_reasoning::Rdf12Datatype::String,
-            },
+            C::try_new(
+                N::Xsd(Xd::Int),
+                M::Default(rdf_reasoning::Rdf12Datatype::String),
+            )
+            .unwrap(),
         ),
     ] {
         let mut f = Fixture::new();
@@ -244,7 +253,7 @@ async fn int_typed_members_conflict_with_floating_and_string_ranges() {
             .inner
             .asserted
             .extend([[a, p, l], [p, rdfs_range, range_class]]);
-        let result = source(&[N::Int, N::Float, N::Double])
+        let result = source(&[N::Xsd(Xd::Int), N::Xsd(Xd::Float), N::Xsd(Xd::Double)])
             .run(&mut f.store, &f.access)
             .await
             .unwrap();
@@ -269,7 +278,7 @@ async fn int_typed_members_conflict_with_floating_and_string_ranges() {
         .inner
         .asserted
         .extend([[a, p, l], [p, rdfs_range, integer]]);
-    let result = source(&[N::Int, N::Integer, N::Decimal])
+    let result = source(&[N::Xsd(Xd::Int), N::Xsd(Xd::Integer), N::Xsd(Xd::Decimal)])
         .run(&mut f.store, &f.access)
         .await
         .unwrap();

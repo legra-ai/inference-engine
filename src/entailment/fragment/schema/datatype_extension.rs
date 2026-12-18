@@ -14,7 +14,7 @@ impl IriKind {
     pub(in super::super) const fn is_fixed_datatype_class(self) -> bool {
         matches!(
             self,
-            Self::Datatype(_) | Self::Numeric(_) | Self::XmlLiteral | Self::LiteralClass
+            Self::Datatype(_) | Self::Selected(_) | Self::LiteralClass
         )
     }
 }

@@ -1,11 +1,11 @@
 //! Applicable inherited cases, measured with RDF 1.2's mandatory default map.
 use super::{MF, RDF, fixtures::Fixtures, graph::Terms, literal, named, object, rdfs};
 use inference_engine::entailment::{EntailmentLimits, SimpleEntailment};
+use inference_engine::reasoning::LiteralRuleSelection;
 use oxrdf::{NamedOrBlankNode, Term, Triple};
-use rdf_reasoning::{Rdf12Datatype, RdfXmlLiteralRuleId};
+use rdf_reasoning::{Rdf12Datatype, RdfSelectedDatatype};
 use serde::{Deserialize, Serialize};
 use std::num::{NonZeroU32, NonZeroU64};
-use xsd_datatypes::XsdNumericDatatype;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 enum Regime {
@@ -51,25 +51,13 @@ struct Request {
     input: String,
     query: Query,
 }
-/// Explicitly requested optional value operations beyond the mandatory map.
-#[derive(Debug, Eq, PartialEq)]
-pub(super) struct Selection {
-    pub numeric: Vec<XsdNumericDatatype>,
-    pub xml_literal: bool,
-}
 impl Request {
-    const NUMERIC: [XsdNumericDatatype; 5] = [
-        XsdNumericDatatype::Integer,
-        XsdNumericDatatype::Decimal,
-        XsdNumericDatatype::Float,
-        XsdNumericDatatype::Double,
-        XsdNumericDatatype::Int,
-    ];
-    fn numeric_selection(&self) -> Option<Selection> {
+    /// The explicitly requested optional datatypes beyond the mandatory map, if
+    /// every recognized IRI is mandatory or selectable and none is also unrecognized.
+    fn numeric_selection(&self) -> Option<LiteralRuleSelection> {
         if self.recognized.iter().any(|iri| {
             Rdf12Datatype::recognize_iri(iri).is_none()
-                && !Self::NUMERIC.iter().any(|d| d.iri() == iri)
-                && RdfXmlLiteralRuleId::from_datatype_iri(iri).is_none()
+                && RdfSelectedDatatype::from_iri(iri).is_none()
         }) || self
             .unrecognized
             .iter()
@@ -77,19 +65,12 @@ impl Request {
         {
             return None;
         }
-        // bounded: the five implemented numeric operations, independent of graph size.
-        let numeric: Vec<_> = Self::NUMERIC
-            .into_iter()
-            .filter(|d| self.recognized.iter().any(|iri| iri == d.iri()))
-            .collect();
-        let xml_literal = self
+        let selection = self
             .recognized
             .iter()
-            .any(|iri| RdfXmlLiteralRuleId::from_datatype_iri(iri).is_some());
-        (!numeric.is_empty() || xml_literal).then_some(Selection {
-            numeric,
-            xml_literal,
-        })
+            .filter_map(|iri| RdfSelectedDatatype::from_iri(iri))
+            .fold(LiteralRuleSelection::default(), LiteralRuleSelection::with);
+        (!selection.is_empty()).then_some(selection)
     }
     fn default_map(&self) -> bool {
         self.recognized
@@ -315,7 +296,7 @@ async fn execute(fixtures: &Fixtures, request: &Request) -> Observation {
         return match rdfs::numeric_decide(
             fixtures.parse(&request.input).await,
             target,
-            &selected,
+            selected,
             request.regime == Regime::Rdfs,
         )
         .await

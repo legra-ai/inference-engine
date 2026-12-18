@@ -1,26 +1,23 @@
-use super::{
-    NumericDatatypeSelection,
-    values::{self, LexicalBudget, ValueError, Work},
-};
+use super::values::{self, LexicalBudget, ValueError, Work};
 use crate::{
     entailment::{
         EntailmentLimits,
         matcher::{EqualityResult, MatchingEquality},
     },
-    reasoning::LiteralTermAccess,
+    reasoning::{LiteralRuleSelection, LiteralTermAccess},
 };
 
 // Exact selected-value equality for the shared matcher; XSD identity, not IEEE `==`.
 pub(in crate::entailment) struct Comparison<'a, A> {
     access: &'a A,
     budget: LexicalBudget,
-    selected: NumericDatatypeSelection,
+    selected: LiteralRuleSelection,
     matching: EntailmentLimits,
 }
 impl<'a, A> Comparison<'a, A> {
     pub(in crate::entailment) fn new(
         access: &'a A,
-        selected: NumericDatatypeSelection,
+        selected: LiteralRuleSelection,
         budget: LexicalBudget,
         matching: EntailmentLimits,
     ) -> Self {
@@ -109,7 +106,7 @@ impl<A: LiteralTermAccess> Comparison<'_, A> {
         &mut self,
         key: &A::Term,
         work: &mut Work,
-    ) -> Result<Option<values::SelectedValue>, ValueError<A::Error>> {
+    ) -> Result<Option<rdf_reasoning::RdfSelectedValue>, ValueError<A::Error>> {
         work.step(|| self.access.is_cancelled()).await?;
         let reader = self
             .access
@@ -120,8 +117,14 @@ impl<A: LiteralTermAccess> Comparison<'_, A> {
         let Some(mut reader) = reader else {
             return Ok(None);
         };
-        let value =
-            values::inspect(&mut reader, self.selected.rules(), &mut self.budget, work).await?;
+        let value = values::inspect(
+            &mut reader,
+            self.selected,
+            values::Recognition::Comparable,
+            &mut self.budget,
+            work,
+        )
+        .await?;
         self.cancelled()?;
         Ok(value)
     }

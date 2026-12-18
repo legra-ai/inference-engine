@@ -8,7 +8,7 @@ use inference_engine::{
     },
     reasoning::{NumericLiteralDiagnostic, ReasoningStore},
 };
-use rdf_reasoning::RdfNumericLiteralRuleId as N;
+use rdf_reasoning::{RdfSelectedDatatype as N, XsdDatatype as Xd};
 use rdf_structural_model::Literal;
 use source_support::{Fixture, config};
 use std::num::{NonZeroU32, NonZeroU64};
@@ -31,7 +31,7 @@ fn checker() -> Rdfs12SchemaEntailment {
 fn literal(f: &mut Fixture, text: &str) -> u64 {
     let l = Literal::typed(
         "",
-        iri_rfc3987::Iri::parse(N::Integer.datatype_iri())
+        iri_rfc3987::Iri::parse(N::Xsd(Xd::Integer).iri())
             .unwrap()
             .into(),
     )
@@ -41,8 +41,8 @@ fn literal(f: &mut Fixture, text: &str) -> u64 {
 #[tokio::test]
 async fn selected_integer_subclass_decimal_has_a_model_without_inventing_the_edge() {
     let mut f = Fixture::new();
-    let i = f.iri(N::Integer.datatype_iri());
-    let d = f.iri(N::Decimal.datatype_iri());
+    let i = f.iri(N::Xsd(Xd::Integer).iri());
+    let d = f.iri(N::Xsd(Xd::Decimal).iri());
     f.store.inner.asserted.insert([i, 2, d]);
     let source = f.store.snapshot().await.unwrap();
     assert!(matches!(
@@ -50,7 +50,7 @@ async fn selected_integer_subclass_decimal_has_a_model_without_inventing_the_edg
             .check_numeric_consistency(
                 &source,
                 &f.access,
-                &[N::Integer, N::Decimal],
+                &[N::Xsd(Xd::Integer), N::Xsd(Xd::Decimal)],
                 NumericValueLimits::new(32768, 1000000).unwrap()
             )
             .await
@@ -65,7 +65,7 @@ async fn selected_integer_subclass_decimal_has_a_model_without_inventing_the_edg
             .check_numeric_consistency(
                 &source,
                 &f.access,
-                &[N::Integer, N::Decimal],
+                &[N::Xsd(Xd::Integer), N::Xsd(Xd::Decimal)],
                 NumericValueLimits::new(32768, 1000000).unwrap()
             )
             .await
@@ -82,7 +82,7 @@ async fn selected_invalid_lexical_is_inconsistent_but_unselected_integer_is_opaq
     let nested = f.quoted([a, p, bad]).await;
     f.store.inner.asserted.insert([a, p, nested]);
     let source = f.store.snapshot().await.unwrap();
-    for selected in [&[][..], &[N::Integer][..]] {
+    for selected in [&[][..], &[N::Xsd(Xd::Integer)][..]] {
         let result = checker()
             .check_numeric_consistency(
                 &source,
@@ -99,7 +99,7 @@ async fn selected_invalid_lexical_is_inconsistent_but_unselected_integer_is_opaq
             ));
         } else {
             let Rdfs12NumericConsistencyOutcome::Inconsistent {
-                diagnostic: NumericLiteralDiagnostic::NumericLexical { occurrence, .. },
+                diagnostic: NumericLiteralDiagnostic::SelectedLexical { occurrence, .. },
                 ..
             } = result
             else {
@@ -124,7 +124,7 @@ async fn source_eof_and_budgets_invalidate_a_pending_numeric_diagnostic() {
             .check_numeric_consistency(
                 &source,
                 &f.access,
-                &[N::Integer],
+                &[N::Xsd(Xd::Integer)],
                 NumericValueLimits::new(32768, 1000000).unwrap()
             )
             .await
@@ -137,7 +137,7 @@ async fn source_eof_and_budgets_invalidate_a_pending_numeric_diagnostic() {
             .check_numeric_consistency(
                 &source,
                 &f.access,
-                &[N::Integer],
+                &[N::Xsd(Xd::Integer)],
                 NumericValueLimits::new(32768, 2).unwrap()
             )
             .await

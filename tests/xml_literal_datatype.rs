@@ -1,27 +1,31 @@
 //! Selected rdf:XMLLiteral: DOM value identity, ill-typed content and disjointness.
 #[allow(dead_code)]
+mod selection_support;
+use selection_support::selection;
+#[allow(dead_code)]
 mod source_support;
 use inference_engine::{
     entailment::{
-        EntailmentLimits, NumericDatatypeSelection, NumericProofOutcome, NumericProofSearch,
-        NumericValueError, NumericValueLimits, Rdfs12FragmentEntailment, Rdfs12FragmentError,
-        Rdfs12FragmentLimits, Rdfs12FragmentOutcome, Rdfs12FragmentRefutation,
-        Rdfs12FragmentRestriction, Rdfs12NumericConsistencyOutcome, Rdfs12SchemaEntailment,
+        EntailmentLimits, NumericProofOutcome, NumericProofSearch, NumericValueError,
+        NumericValueLimits, Rdfs12FragmentEntailment, Rdfs12FragmentError, Rdfs12FragmentLimits,
+        Rdfs12FragmentOutcome, Rdfs12FragmentRefutation, Rdfs12FragmentRestriction,
+        Rdfs12NumericConsistencyOutcome, Rdfs12SchemaEntailment,
     },
     reasoning::{
-        AxiomFamily, Evidence, LiteralRuleSelection, NumericDatatypeConflictId,
-        NumericLiteralDiagnostic, NumericSourceDiagnostic, Rdfs12NumericSource,
-        Rdfs12NumericSourceOutcome, ReasoningStore, SelectedLiteralRule,
+        AxiomFamily, Evidence, LiteralRuleSelection, NumericLiteralDiagnostic,
+        NumericSourceDiagnostic, Rdfs12NumericSource, Rdfs12NumericSourceOutcome, ReasoningStore,
     },
 };
 use iri_rfc3987::Iri;
+use rdf_reasoning::XsdDatatype as D;
 use rdf_reasoning::{
-    Rdf12Datatype, RdfNumericLiteralRuleId as N, RdfXmlLiteralError, RdfXmlLiteralRuleId as X,
+    Rdf12Datatype, RdfSelectedDatatype as N, RdfSelectedValueError, RdfXmlLiteralError,
+    XsdDatatype as Xd,
 };
+use rdf_reasoning::{RdfMappedDatatype as M, RdfSelectedDatatypeConflictId as C};
 use rdf_structural_model::Literal;
 use source_support::{Fixture, MemoryStore, config};
 use std::num::{NonZeroU32, NonZeroU64};
-use xsd_datatypes::XsdNumericDatatype as D;
 
 const XML: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#XMLLiteral";
 const TYPE: u64 = 1;
@@ -38,7 +42,7 @@ fn values() -> NumericValueLimits {
     NumericValueLimits::new(4096, 1_000_000).unwrap()
 }
 fn xml() -> LiteralRuleSelection {
-    LiteralRuleSelection::default().with_xml_literal(X::GrdfD1)
+    LiteralRuleSelection::default().with(N::XmlLiteral)
 }
 fn literal(f: &mut Fixture, iri: &str, s: &str) -> u64 {
     let l = Literal::typed(String::new(), Iri::parse_owned(iri.to_owned()).unwrap()).unwrap();
@@ -53,12 +57,14 @@ async fn prove(f: &Fixture, s: &[[u64; 3]], t: &[[u64; 3]]) -> NumericProofOutco
         .snapshot()
         .await
         .unwrap();
-    NumericProofSearch::new(&[D::Integer], limits(), values())
-        .unwrap()
-        .with_xml_literal(X::GrdfD1)
-        .check(&source, &target, &f.access)
-        .await
-        .unwrap()
+    NumericProofSearch::new(
+        selection(&[D::Integer]).with(N::XmlLiteral),
+        limits(),
+        values(),
+    )
+    .check(&source, &target, &f.access)
+    .await
+    .unwrap()
 }
 async fn decide(
     f: &Fixture,
@@ -83,9 +89,7 @@ async fn decide(
         &source,
         &target,
         &f.access,
-        NumericDatatypeSelection::try_new(&[D::Integer])
-            .unwrap()
-            .with_xml_literal(X::GrdfD1),
+        selection(&[D::Integer]).with(N::XmlLiteral),
         values(),
     )
     .await
@@ -149,8 +153,7 @@ async fn xml_literals_with_equal_dom_fragments_denote_one_value() {
     let source = MemoryStore::new([[a, p, first]]).snapshot().await.unwrap();
     let target = MemoryStore::new([[a, p, same]]).snapshot().await.unwrap();
     assert!(matches!(
-        NumericProofSearch::new(&[D::Integer], limits(), values())
-            .unwrap()
+        NumericProofSearch::new(selection(&[D::Integer]), limits(), values())
             .check(&source, &target, &f.access)
             .await
             .unwrap(),
@@ -174,7 +177,7 @@ async fn invalid_xml_content_is_ill_typed_and_resource_refusals_are_errors() {
     let result = source(xml()).run(&mut f.store, &f.access).await.unwrap();
     let Rdfs12NumericSourceOutcome::Conflicting {
         diagnostic:
-            NumericSourceDiagnostic::Literal(NumericLiteralDiagnostic::XmlLiteralLexical {
+            NumericSourceDiagnostic::Literal(NumericLiteralDiagnostic::SelectedLexical {
                 rule,
                 occurrence,
                 error,
@@ -187,7 +190,11 @@ async fn invalid_xml_content_is_ill_typed_and_resource_refusals_are_errors() {
     };
     assert_eq!(
         (rule, occurrence.literal, error),
-        (X::GrdfD1, bad, RdfXmlLiteralError::InvalidLexical)
+        (
+            N::XmlLiteral,
+            bad,
+            RdfSelectedValueError::XmlLiteral(RdfXmlLiteralError::InvalidLexical)
+        )
     );
     // Root data triple without schema: the model procedure retains the witness.
     let mut g = Fixture::new();
@@ -198,7 +205,7 @@ async fn invalid_xml_content_is_ill_typed_and_resource_refusals_are_errors() {
     assert!(matches!(
         consistency(&mut g, xml()).await,
         Rdfs12NumericConsistencyOutcome::Inconsistent {
-            diagnostic: NumericLiteralDiagnostic::XmlLiteralLexical { .. },
+            diagnostic: NumericLiteralDiagnostic::SelectedLexical { .. },
             ..
         }
     ));
@@ -231,14 +238,14 @@ async fn invalid_xml_content_is_ill_typed_and_resource_refusals_are_errors() {
             &source,
             &target,
             &h.access,
-            NumericDatatypeSelection::try_new(&[])
-                .unwrap()
-                .with_xml_literal(X::GrdfD1),
+            selection(&[]).with(N::XmlLiteral),
             values(),
         )
         .await,
         Err(Rdfs12FragmentError::NumericValue {
-            error: NumericValueError::XmlInterpretation(RdfXmlLiteralError::TooDeep),
+            error: NumericValueError::Interpretation(RdfSelectedValueError::XmlLiteral(
+                RdfXmlLiteralError::TooDeep
+            )),
             ..
         })
     ));
@@ -270,7 +277,7 @@ async fn valid_xml_literals_and_declarations_have_a_selected_model() {
     let integer = f.iri(D::Integer.iri());
     f.store.inner.asserted.insert([class, SUBCLASS, integer]);
     assert!(matches!(
-        consistency(&mut f, xml().with_numeric(N::Integer)).await,
+        consistency(&mut f, xml().with(N::Xsd(Xd::Integer))).await,
         Rdfs12NumericConsistencyOutcome::Unsupported { .. }
     ));
 }
@@ -280,17 +287,11 @@ async fn source_preparation_types_xml_literals_and_reports_disjoint_ranges() {
     for (range, expected) in [
         (
             Rdf12Datatype::String.iri(),
-            NumericDatatypeConflictId::XmlLiteralDefault {
-                xml_literal: X::GrdfD1,
-                default: Rdf12Datatype::String,
-            },
+            C::try_new(N::XmlLiteral, M::Default(Rdf12Datatype::String)).unwrap(),
         ),
         (
-            N::Int.datatype_iri(),
-            NumericDatatypeConflictId::XmlLiteralNumeric {
-                xml_literal: X::GrdfD1,
-                numeric: N::Int,
-            },
+            N::Xsd(Xd::Int).iri(),
+            C::try_new(N::XmlLiteral, M::Selected(N::Xsd(Xd::Int))).unwrap(),
         ),
     ] {
         let mut f = Fixture::new();
@@ -303,7 +304,7 @@ async fn source_preparation_types_xml_literals_and_reports_disjoint_ranges() {
             .inner
             .asserted
             .extend([[a, p, l], [p, rdfs_range, range_class]]);
-        let result = source(xml().with_numeric(N::Int))
+        let result = source(xml().with(N::Xsd(Xd::Int)))
             .run(&mut f.store, &f.access)
             .await
             .unwrap();
@@ -341,14 +342,14 @@ async fn source_preparation_types_xml_literals_and_reports_disjoint_ranges() {
         .expect("typed XMLLiteral");
     assert!(matches!(
         typed.evidence,
-        Evidence::NumericLiteral {
-            rule: SelectedLiteralRule::XmlLiteral(X::GrdfD1),
+        Evidence::SelectedLiteral {
+            rule: N::XmlLiteral,
             ..
         }
     ));
     assert!(f.store.inner.evidence.iter().any(|i| matches!(
         i.evidence,
-        Evidence::Axiom(AxiomFamily::XmlLiteral(X::GrdfD1))
+        Evidence::Axiom(AxiomFamily::Selected(N::XmlLiteral))
     )));
 }
 

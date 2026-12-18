@@ -16,7 +16,7 @@ use inference_engine::{
     reasoning::{OccurrenceLimits, RunLimits},
 };
 use oxigraph::store::Store;
-use rdf_reasoning::RdfNumericLiteralRuleId as N;
+use rdf_reasoning::{RdfSelectedDatatype as N, XsdDatatype as Xd};
 use std::{
     io,
     num::{NonZeroU32, NonZeroU64},
@@ -104,7 +104,7 @@ async fn decide(
             &mut scratch,
             &graph::Graph::new(db, target),
             access,
-            &[N::Integer],
+            &[N::Xsd(Xd::Integer)],
         )
         .await
         .unwrap();

@@ -240,36 +240,21 @@ async fn convert(
 pub(super) async fn numeric_decide(
     input: Vec<Triple>,
     target: Target,
-    selected: &super::inherited::Selection,
+    selected: inference_engine::reasoning::LiteralRuleSelection,
     rdfs: bool,
 ) -> Result<Decision, String> {
     use inference_engine::{
         entailment::{
-            NumericDatatypeSelection, NumericProofOutcome, NumericProofSearch, NumericValueLimits,
-            Rdfs12FragmentRestriction, Rdfs12NumericConsistencyOutcome,
+            NumericProofOutcome, NumericProofSearch, NumericValueLimits, Rdfs12FragmentRestriction,
+            Rdfs12NumericConsistencyOutcome,
         },
         reasoning::{
-            LiteralRole, LiteralRuleSelection, NumericLiteralTyper, Rdf12LiteralOccurrences,
-            Rdfs12NumericSource, Rdfs12NumericSourceOutcome, TripleSource,
+            LiteralRole, NumericLiteralTyper, Rdf12LiteralOccurrences, Rdfs12NumericSource,
+            Rdfs12NumericSourceOutcome, TripleSource,
         },
     };
-    use rdf_reasoning::{RdfNumericLiteralRuleId as N, RdfXmlLiteralRuleId as X};
-    // bounded: the request validator admits at most five numeric datatypes.
-    let ids: Vec<_> = selected
-        .numeric
-        .iter()
-        .filter_map(|d| N::from_xsd_datatype(*d))
-        .collect();
-    if ids.len() != selected.numeric.len() {
-        return Ok(Decision::Unsupported);
-    }
-    let mut rules = LiteralRuleSelection::new(&ids);
-    let mut values_selection =
-        NumericDatatypeSelection::try_new(&selected.numeric).map_err(|e| e.to_string())?;
-    if selected.xml_literal {
-        rules = rules.with_xml_literal(X::GrdfD1);
-        values_selection = values_selection.with_xml_literal(X::GrdfD1);
-    }
+    let rules = selected;
+    let values_selection = selected;
     let config = source_support::config();
     let values = NumericValueLimits::new(32768, 1_000_000).unwrap();
     let work = NonZeroU64::new(2_000_000).unwrap();
@@ -461,12 +446,7 @@ pub(super) async fn numeric_decide(
         .snapshot()
         .await
         .map_err(|e| e.to_string())?;
-    let mut search =
-        NumericProofSearch::new(&selected.numeric, limits(), values).map_err(|e| e.to_string())?;
-    if selected.xml_literal {
-        search = search.with_xml_literal(X::GrdfD1);
-    }
-    match search
+    match NumericProofSearch::new(selected, limits(), values)
         .check(&source, &target, &parser.fixture.access)
         .await
         .map_err(|e| e.to_string())?

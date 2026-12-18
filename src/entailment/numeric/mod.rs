@@ -1,31 +1,24 @@
 //! Positive datatype proofs through the shared matcher and exact native values.
 pub(super) mod access;
 pub(super) mod compare;
-mod selection;
 pub(crate) mod values;
 
 use super::{EntailmentError, EntailmentLimits, SimpleEntailment};
-use crate::reasoning::{LiteralTermAccess, TripleSource};
-pub use selection::NumericDatatypeSelection;
+use crate::reasoning::{LiteralRuleSelection, LiteralTermAccess, TripleSource};
 use serde::{Deserialize, Serialize};
 use std::{error::Error, fmt};
 pub use values::ValueError as NumericValueError;
-use xsd_datatypes::{XSD_NUMERIC_INTERPRETATION_MAX_BYTES, XsdNumericDatatype};
+use xsd_datatypes::XSD_NUMERIC_INTERPRETATION_MAX_BYTES;
 
-/// Configuration outside the currently implemented native value operations.
-///
-/// Integer, decimal, float, double and int have native value operations.
+/// Value-operation configuration outside the shared interpreter bounds.
 #[derive(Debug, Eq, PartialEq)]
 pub enum NumericConfigurationError {
-    /// This datatype has no value operation in this execution slice.
-    UnsupportedDatatype(XsdNumericDatatype),
     /// A lexical buffer larger than the shared interpreter's hard bound was requested.
     LiteralLimit,
 }
 impl fmt::Display for NumericConfigurationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnsupportedDatatype(d) => write!(f, "unsupported numeric operation: {}", d.iri()),
             Self::LiteralLimit => {
                 f.write_str("numeric literal limit exceeds shared interpreter bound")
             }
@@ -77,38 +70,35 @@ pub enum NumericProofOutcome {
     /// No proof was found by this procedure; this never asserts non-entailment.
     Unsupported(NumericProofReport),
 }
-/// Reuse the bounded graph matcher with explicitly selected integer, decimal,
-/// float, double, int and `rdf:XMLLiteral` values.
+/// Reuse the bounded graph matcher with the values of explicitly selected datatypes.
 ///
-/// Terms keep their exact RDF identities. Values are interpreted by `xsd-datatypes`
-/// on demand and compared exactly. The default datatype map is not expanded by
-/// encountering numeric literals. Other requested numeric operations fail at construction.
+/// Any datatype of the shared [`rdf_reasoning::RdfSelectedDatatype`] catalogue can
+/// be selected: every XSD 1.1 datatype usable in D-entailment, `rdf:XMLLiteral`
+/// and `rdf:JSON`. Terms keep their exact RDF identities. Values are interpreted
+/// on demand and compared by XSD 1.1 value identity ([`rdf_reasoning::RdfSelectedValue`]):
+/// derived datatypes share their primitive's values, primitive spaces are disjoint
+/// and calendar identity keeps timezone offsets. When a string-derived datatype is
+/// selected, mandatory `xsd:string` literals join its value space. The default
+/// datatype map is not expanded by encountering literals.
 /// This service neither saturates a graph nor certifies source consistency.
 pub struct NumericProofSearch {
     matching: EntailmentLimits,
     values: NumericValueLimits,
-    selected: NumericDatatypeSelection,
+    selected: LiteralRuleSelection,
 }
 impl NumericProofSearch {
-    /// Select the implemented native operations explicitly and retain finite budgets.
+    /// Select datatypes explicitly and retain finite budgets.
     /// Duplicate datatype selections are idempotent, as datatype maps are sets.
     pub fn new(
-        selected: &[XsdNumericDatatype],
+        selected: impl Into<LiteralRuleSelection>,
         matching: EntailmentLimits,
         values: NumericValueLimits,
-    ) -> Result<Self, NumericConfigurationError> {
-        Ok(Self {
+    ) -> Self {
+        Self {
             matching,
             values,
-            selected: NumericDatatypeSelection::try_new(selected)?,
-        })
-    }
-    /// Also select the `rdf:XMLLiteral` value mapping: equal normalized DOM
-    /// fragments are equal values, and no XMLLiteral equals a numeric value.
-    #[must_use]
-    pub const fn with_xml_literal(mut self, id: rdf_reasoning::RdfXmlLiteralRuleId) -> Self {
-        self.selected = self.selected.with_xml_literal(id);
-        self
+            selected: selected.into(),
+        }
     }
     /// Search the immutable selected graph for one consistent target substitution.
     ///
