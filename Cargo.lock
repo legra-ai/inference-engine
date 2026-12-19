@@ -1317,9 +1317,9 @@ checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
 name = "rdf-line-codec"
-version = "0.0.6"
+version = "0.0.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "004d9d96a828a998408710fc7dce4886141eff90b7f8ee976a8d04b325d53586"
+checksum = "a4f03596da10c7f008e61da7aad1ab4ff2d18eedab87bcb47d233f26f6e90b2b"
 dependencies = [
  "iri-rfc3987",
  "rdf-structural-model",
@@ -1346,9 +1346,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-structural-model"
-version = "0.7.31"
+version = "0.7.36"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f230f1eb9617d981903a64fd707076d700b0f66cbc1290dea80789fa6d2a8cbc"
+checksum = "0584e98994ff626bb7dc9618514c56748f724fcb2c00031056ae767c203335fc"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
