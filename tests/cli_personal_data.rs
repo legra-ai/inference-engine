@@ -2,7 +2,7 @@
 //! quality report, which names its kind and never its value.
 #![cfg(all(feature = "cli", unix))]
 mod path_support;
-use path_support::{Doc, Run};
+use path_support::{Doc, Repo, Run};
 use std::{fs, path::Path};
 
 const SH: &str = "http://www.w3.org/ns/shacl#";
@@ -47,28 +47,26 @@ fn run(home: &Path, args: &[&str], path: &Path) -> Doc {
 }
 
 #[test]
-fn a_full_path_with_an_account_folder_is_a_warning() {
-    // Below the target folder, which is below a home folder.
-    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
-    let path = dir.path().join("a.ttl");
-    fs::write(&path, TRIPLE).unwrap();
-    let full = run(dir.path(), &["--record-paths"], &path);
+fn an_account_folder_in_the_full_record_is_a_warning() {
+    // A clone of a folder below a home folder, which `full` states verbatim.
+    let dir = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let repo = Repo::new(dir.path(), home.path());
+    repo.remote("/home/alice/repo.git");
+    let path = repo.commit("a.ttl", TRIPLE);
+    let full = run(home.path(), &["--record-paths"], &path);
     let messages = warnings(&full);
-    assert!(!messages.is_empty());
-    let home = std::env::var("HOME").unwrap();
-    for message in &messages {
-        assert_eq!(
-            message,
-            "The metadata holds a local account name in a path."
-        );
-        assert!(!message.contains(&home));
-    }
+    assert_eq!(
+        messages,
+        ["The metadata holds a local account name in a path."]
+    );
+    assert!(full.text.contains("\"/home/alice/repo.git\""));
     assert_eq!(
         conforms(&full),
         "\"false\"^^<http://www.w3.org/2001/XMLSchema#boolean>"
     );
     for args in [&[][..], &["--record-paths=hash"]] {
-        let doc = run(dir.path(), args, &path);
+        let doc = run(home.path(), args, &path);
         assert!(warnings(&doc).is_empty(), "{}", doc.text);
         assert!(conforms(&doc).starts_with("\"true\""));
     }
@@ -76,13 +74,15 @@ fn a_full_path_with_an_account_folder_is_a_warning() {
 
 #[test]
 fn a_marked_dataset_has_no_warning() {
-    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
-    let path = dir.path().join("a.ttl");
-    fs::write(&path, format!("{TRIPLE}{MARK}")).unwrap();
-    assert!(warnings(&run(dir.path(), &["--record-paths"], &path)).is_empty());
+    let dir = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let repo = Repo::new(dir.path(), home.path());
+    repo.remote("/home/alice/repo.git");
+    let path = repo.commit("a.ttl", &format!("{TRIPLE}{MARK}"));
+    assert!(warnings(&run(home.path(), &["--record-paths"], &path)).is_empty());
     let dpv = "<urn:ds> <https://w3id.org/dpv#hasPersonalDataCategory> <https://w3id.org/dpv/pd#Name> .\n";
-    fs::write(&path, format!("{TRIPLE}{dpv}")).unwrap();
-    assert!(warnings(&run(dir.path(), &["--record-paths"], &path)).is_empty());
+    let path = repo.commit("a.ttl", &format!("{TRIPLE}{dpv}"));
+    assert!(warnings(&run(home.path(), &["--record-paths"], &path)).is_empty());
 }
 
 #[test]
