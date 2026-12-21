@@ -13,19 +13,22 @@
 //!    conclusions that can lead to a schema statement, run to their fixpoint. Data can
 //!    lead to schema statements here: the limits are premises, not a list of names.
 //! 2. `rdfs7` once: subproperties are transitively closed, so once reaches every one.
-//! 3. `rdfs2` and `rdfs3` once, over the data and the rows of step 2.
+//! 3. `rdf1`, `rdfs2`, `rdfs3`, `rdfs4a` and `rdfs4b` once, over the data and the
+//!    rows of step 2.
 //! 4. `rdfs9` once: subclasses are transitively closed.
 //!
 //! Afterwards the rows are a fixpoint if all of this holds, and it is checked on the
 //! rows themselves:
 //!
 //! - Steps 2 to 4 added no schema statement. Then every rule with a schema premise
-//!   saw all of them.
+//!   saw all of them. A property that became a predicate in step 2 only, and was not
+//!   known to be a `Property`, is such an addition: `rdf1` in step 3 finds it.
 //! - `rdf:type` has no other superproperty, and no domain or range except
 //!   `rdfs:Resource` and `rdfs:Class`. Steps 3 and 4 only add typings, so nothing else
 //!   applies `rdfs7`, `rdfs2` or `rdfs3` to what they add. Their subjects occurred
-//!   before, so they have the type `rdfs:Resource`. Their classes are objects of
-//!   `domain`, `range` or `subClassOf`.
+//!   before, so they have the type `rdfs:Resource`. Their classes occurred before
+//!   step 3, too: they are objects of `domain`, `range` or `subClassOf`, or
+//!   `rdfs:Resource` itself, which step 1 gives a typing. So `rdfs4b` saw them all.
 //! - If `rdf:type` has the range `rdfs:Class`, so have those three properties. Then
 //!   those classes already have the type `rdfs:Class`.
 //!
@@ -93,6 +96,12 @@ impl Vocabulary {
             ]
         };
         let mut guarded = Vec::new();
+        // `rdfs:Resource` can occur for the first time in what these two derive.
+        let subject = rule(RuleId::Rdfs4a)?;
+        guarded.push(subject.with(subject.head[0], self.rdf_type)?);
+        let object = rule(RuleId::Rdfs4b)?;
+        let of_type = object.with(object.body[0][1], self.rdf_type)?;
+        guarded.push(of_type.with(object.head[0], self.resource)?);
         let subproperty = rule(RuleId::Rdfs7)?;
         for relation in self.relations().into_iter().chain([self.rdf_type]) {
             guarded.push(subproperty.with(subproperty.head[1], relation)?);
@@ -213,7 +222,7 @@ impl SchemaFirst {
             schema,
             data: VecDeque::from([
                 select(&[Rdfs7]),
-                select(&[Rdfs2, Rdfs3, Rdfs4a, Rdfs4b]),
+                select(&[Rdf1, Rdfs2, Rdfs3, Rdfs4a, Rdfs4b]),
                 select(&[Rdfs9]),
             ]),
             hidden: round.hidden.clone(),
