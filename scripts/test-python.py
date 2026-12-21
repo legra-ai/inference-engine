@@ -55,6 +55,15 @@ class NativeTests(unittest.TestCase):
             self.assertIn('<urn:s> <urn:p> "literal" .', result.stdout)
             self.assertIn('profile=rdfs-core', result.stderr)
 
+    def test_rdfs_closure_profile(self):
+        self.assertIn('rdfs', engine.profiles())
+        result = engine.compile_profile('rdfs')
+        self.assertEqual(len(result['program']['rules']), 71)
+        for text, status in [('300', 1), ('30', 0)]:
+            result = subprocess.run([sys.executable, '-m', 'inference_engine', '--profile', 'rdfs', '--datatype', 'xsd:byte'],
+                input=f'<urn:s> <urn:p> "{text}"^^<http://www.w3.org/2001/XMLSchema#byte> .\n', capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, status, result.stderr)
+
     def test_full_unsupported_profile_fails(self):
         with self.assertRaises(ValueError):
             engine.compile_profile('owl2-rl')

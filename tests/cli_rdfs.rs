@@ -1,0 +1,138 @@
+//! The `rdfs` profile of the installed command: the complete closure per graph.
+#![cfg(feature = "cli")]
+use std::{
+    collections::BTreeSet,
+    io::Write,
+    process::{Command, Output, Stdio},
+};
+
+const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+const RDFS: &str = "http://www.w3.org/2000/01/rdf-schema#";
+const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
+
+fn run(input: &str, args: &[&str]) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
+        .args(["--profile", "rdfs"])
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(input.as_bytes()).unwrap();
+    drop(stdin);
+    child.wait_with_output().unwrap()
+}
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8(bytes.to_vec()).unwrap()
+}
+fn rows(output: &Output) -> BTreeSet<String> {
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let lines: Vec<_> = text(&output.stdout).lines().map(str::to_owned).collect();
+    let rows: BTreeSet<_> = lines.iter().cloned().collect();
+    assert_eq!(rows.len(), lines.len(), "each fact is written once");
+    rows
+}
+
+#[test]
+fn an_empty_input_yields_the_axiomatic_closure() {
+    let output = run("", &[]);
+    let rows = rows(&output);
+    assert!(rows.contains(&format!("<{RDF}type> <{RDF}type> <{RDF}Property> .")));
+    assert!(rows.contains(&format!("<{RDF}_1> <{RDFS}subPropertyOf> <{RDFS}member> .")));
+    assert!(rows.contains(&format!("_:rdfs0_3 <{RDF}type> <{RDFS}Proposition> .")));
+    let stderr = text(&output.stderr);
+    assert!(stderr.contains("profile=rdfs; asserted=0"));
+    assert!(!stderr.contains("restricted"));
+}
+
+#[test]
+fn each_graph_is_closed_separately_with_terms_inside_triple_terms() {
+    let input = format!(
+        "<urn:a> <urn:q> <<( <urn:x> <{RDF}_5> \"n\"@en--ltr )>> <urn:g> .\n\
+         <urn:a> <{RDF}_7> <urn:b> <urn:h> .\n"
+    );
+    let output = run(&input, &["--emit", "inferred"]);
+    let rows = rows(&output);
+    let member = format!("<{RDFS}subPropertyOf> <{RDFS}member>");
+    assert!(rows.contains(&format!("<{RDF}_5> {member} <urn:g> .")));
+    assert!(!rows.contains(&format!("<{RDF}_5> {member} <urn:h> .")));
+    assert!(rows.contains(&format!("<urn:x> <{RDF}type> <{RDFS}Resource> <urn:g> .")));
+    assert!(rows.contains(&format!("<urn:a> <{RDFS}member> <urn:b> <urn:h> .")));
+    // Both graphs have their own witnesses, and there is no default graph.
+    let witness = format!("<{RDF}type> <{RDFS}Proposition>");
+    let witnesses: BTreeSet<_> = rows
+        .iter()
+        .filter(|row| row.contains(&witness))
+        .map(|row| row.split_once(' ').unwrap().0)
+        .collect();
+    assert_eq!(witnesses.len(), 2);
+    assert!(
+        rows.iter()
+            .all(|row| row.ends_with("<urn:g> .") || row.ends_with("<urn:h> ."))
+    );
+    assert!(text(&output.stderr).contains("generalized tuples"));
+}
+
+#[test]
+fn selected_datatypes_type_values_and_reach_rules() {
+    let input =
+        format!("<urn:x> <{RDF}type> <{XSD}byte> .\n<{XSD}integer> <{RDFS}subClassOf> <urn:C> .\n");
+    let selected = ["--datatype", "xsd:byte", "--datatype"];
+    let integer = format!("{XSD}integer");
+    let output = run(&input, &[&selected[..], &[&integer]].concat());
+    assert!(rows(&output).contains(&format!("<urn:x> <{RDF}type> <urn:C> .")));
+    assert!(text(&output.stderr).contains("1 resources have few possible datatype values"));
+    assert!(!rows(&run(&input, &[])).contains(&format!("<urn:x> <{RDF}type> <urn:C> .")));
+}
+
+#[test]
+fn an_inconsistent_graph_fails_with_its_witness() {
+    let range = format!("<urn:p> <{RDFS}range> <{XSD}byte> .\n");
+    for (literal, expected) in [
+        (
+            format!("\"300\"^^<{XSD}integer>"),
+            "does not contain its value",
+        ),
+        (format!("\"many\"^^<{XSD}integer>"), "ill-typed literal"),
+        ("\"a\"^^<urn:unknown>".to_owned(), ""),
+    ] {
+        let input = format!("{range}<urn:a> <urn:p> {literal} .\n");
+        let output = run(
+            &input,
+            &[
+                "--datatype",
+                "xsd:byte",
+                "--datatype",
+                "xsd:integer",
+                "--buffer-output",
+            ],
+        );
+        let stderr = text(&output.stderr);
+        if expected.is_empty() {
+            assert!(output.status.success(), "{stderr}");
+            continue;
+        }
+        assert_eq!(output.status.code(), Some(1), "{stderr}");
+        assert!(output.stdout.is_empty());
+        assert!(
+            stderr.contains(expected) && stderr.contains(&literal),
+            "{stderr}"
+        );
+        assert!(stderr.contains("the default graph is inconsistent"));
+    }
+}
+
+#[test]
+fn exhausted_limits_and_unknown_datatypes_fail() {
+    for (args, code) in [
+        (["--max-steps", "50"], 1),
+        (["--max-inferred", "50"], 1),
+        (["--datatype", "xsd:unknown"], 2),
+    ] {
+        let output = run("", &[&args[..], &["--buffer-output"]].concat());
+        assert_eq!(output.status.code(), Some(code), "{args:?}");
+        assert!(output.stdout.is_empty());
+    }
+}

@@ -8,6 +8,19 @@ test('native rules and explicit exclusions', () => {
   assert.ok(profile.exclusions.length);
   assert.match(engine.version(), /^(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}$/);
 });
+test('complete RDFS closure through the profile and the native CLI', () => {
+  const {join, dirname} = require('node:path');
+  const {spawnSync} = require('node:child_process');
+  assert.ok(engine.profiles().includes('rdfs'));
+  assert.equal(engine.compileProfile('rdfs').program.rules.length, 71);
+  const modulePath = require.resolve(process.env.INFERENCE_ENGINE_PACKAGE || '..');
+  for (const [text, status] of [['300', 1], ['30', 0]]) {
+    const result = spawnSync(process.execPath, [join(dirname(modulePath), 'cli.cjs'), '--profile', 'rdfs', '--datatype', 'xsd:byte'], {
+      encoding: 'utf8', input: `<urn:s> <urn:p> "${text}"^^<http://www.w3.org/2001/XMLSchema#byte> .\n`, timeout: 30000,
+    });
+    assert.equal(result.status, status, result.stderr);
+  }
+});
 test('unsupported full profile fails', () => {
   assert.throws(() => engine.compileProfile('owl2-rl'));
 });

@@ -49,7 +49,7 @@ impl fmt::Write for Text {
         Ok(())
     }
 }
-fn encode(term: &Term, cap: usize) -> io::Result<(u8, String)> {
+pub(super) fn encode(term: &Term, cap: usize) -> io::Result<(u8, String)> {
     let kind = match term {
         Term::NamedNode(_) => 1,
         Term::BlankNode(_) => 2,

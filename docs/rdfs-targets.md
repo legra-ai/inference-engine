@@ -9,8 +9,8 @@ grapharch:
 
 `reasoning::Rdf12TargetConstructor` selects substituted original-target triple
 terms for the existing shared Grdfs14 constructor. It is one finite positive
-search phase. Complete RDFS 1.2 entailment remains in development, and the full
-`rdfs` executable selector remains unsupported.
+search phase. Complete RDFS 1.2 entailment remains in development. The
+[materialized RDFS closure](adr/0009-rdfs-closure.md) does not use it.
 
 Run `Rdfs12Context` over a fresh selected source and an independently scoped,
 immutable target first. Continue only after `Prepared`; retain source conflicts

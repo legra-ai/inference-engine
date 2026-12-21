@@ -2,8 +2,18 @@ use crate::{
     entailment::{NumericValueLimits, ValueModelLimits},
     reasoning::LiteralRuleSelection,
 };
+use rdf_reasoning::RdfMappedDatatypeSet;
 use serde::{Deserialize, Serialize};
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
+
+// Under the mandatory map every region is infinite: no resource is constrained
+// and no typing beyond its own datatype is entailed, so these bounds never bind.
+const DEFAULT_MAP_LIMITS: ValueModelLimits = ValueModelLimits::new(
+    NonZeroU32::MIN,
+    NonZeroU32::MIN,
+    NonZeroU64::MIN,
+    NonZeroU64::MIN,
+);
 
 /// Explicitly selected datatypes extending the RDF regime's mandatory map.
 ///
@@ -13,10 +23,10 @@ use std::num::NonZeroU64;
 /// `models` bounds the value-assignment countermodel search.
 #[derive(Clone, Copy, Debug)]
 pub struct Rdf12SelectedMap {
-    pub(in crate::entailment::rdf) selected: LiteralRuleSelection,
-    pub(in crate::entailment::rdf) values: NumericValueLimits,
-    pub(in crate::entailment::rdf) work: NonZeroU64,
-    pub(in crate::entailment::rdf) models: ValueModelLimits,
+    pub(in crate::entailment) selected: LiteralRuleSelection,
+    pub(in crate::entailment) values: NumericValueLimits,
+    pub(in crate::entailment) work: NonZeroU64,
+    pub(in crate::entailment) models: ValueModelLimits,
 }
 impl Rdf12SelectedMap {
     /// Select datatypes and their explicit value-operation and model budgets.
@@ -31,6 +41,16 @@ impl Rdf12SelectedMap {
             values,
             work,
             models,
+        }
+    }
+
+    /// The mapped datatypes with the value-model bounds of an optional selection.
+    pub(in crate::entailment) fn value_map(
+        selected: Option<Self>,
+    ) -> (RdfMappedDatatypeSet, ValueModelLimits) {
+        match selected {
+            Some(map) => (map.selected.mapped(), map.models),
+            None => (RdfMappedDatatypeSet::with_defaults([]), DEFAULT_MAP_LIMITS),
         }
     }
 

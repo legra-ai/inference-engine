@@ -38,8 +38,22 @@ detection and SHACL. It does not claim complete RDFS entailment. Existing
 RDF/RDFS clauses, including subproperty inheritance, domain and range. Its exact
 rule selection and exclusions come from `rdf-reasoning::Preset::RdfsCore`.
 Neither structural selection includes axioms or full datatype/triple-term
-semantics. The executor rejects `rdfs`, `owl2-rl` and unknown selectors instead
-of weakening them.
+semantics. `ExecutionProfile` rejects `rdfs`, `owl2-rl` and unknown selectors
+instead of weakening them.
+
+## The complete closure
+
+`entailment::Rdfs12Closure` materializes the finite RDFS closure of one graph:
+the axioms, the fourteen clauses, literal typings under a datatype map, container
+properties of the graph and the required nonempty classes. It reports an
+inconsistent graph with a witness. `Rdfs12PropositionView` answers over a stored
+closure that triple terms are propositions, without storing it. The command line
+offers this closure as `--profile rdfs`; see
+[ADR 0009](adr/0009-rdfs-closure.md) for its contents and completeness.
+
+The store implements `Rdf12WitnessStore`. The access value implements
+`LiteralTermAccess` and `Rdf12ContainerAccess`. The operation needs no
+constructor for triple terms.
 
 ## Explicit RDF 1.2 axioms
 

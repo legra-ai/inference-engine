@@ -8,7 +8,7 @@ use inference_engine::{
     entailment::{EntailmentLimits, SimpleEntailment},
     reasoning::LiteralRuleSelection,
 };
-pub use inherited::run as run_inherited;
+pub use inherited::{run as run_inherited, run_closure as run_inherited_closure};
 use oxrdf::{NamedNode, NamedOrBlankNode, Term, Triple};
 use rdf_reasoning::{Rdf12Datatype, RdfSelectedDatatype};
 use std::num::{NonZeroU32, NonZeroU64};
@@ -185,6 +185,10 @@ async fn run_regime(requested: &str) -> SuiteReport {
             continue;
         }
         if requested == "RDFS" {
+            let closed =
+                rdfs::closure_holds(input.clone(), rdfs::Target::Graph(target.clone()), selected)
+                    .await;
+            assert_eq!(closed, Ok(expected), "W3C {requested} closure: {name}");
             match rdfs::check(input, target).await {
                 Ok(Some(observed)) => {
                     assert_eq!(observed, expected, "W3C {requested}: {name}");

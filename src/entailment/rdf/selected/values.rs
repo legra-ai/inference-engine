@@ -1,31 +1,18 @@
-use super::{NamedValues, SelectedReads};
+use super::{NamedValues, Rdf12SelectedMap, SelectedReads};
 use crate::{
     entailment::{
         EntailmentReport, EntailmentTerms, IriTermAccess, SimpleEntailment, ValueModelError,
-        ValueModelLimits,
         numeric::{access, compare::Comparison, values::LexicalBudget},
         rdf::{Rdf12Entailment, Rdf12EntailmentError},
         values::{
             Assignments, Denotation, Isolation, ModelEquality, ModelGraph, ValueCatalogue,
-            ValueClassifier, ValueConflict, ValueResources, ValueTerms,
+            ValueClassifier, ValueResources, ValueTerms,
         },
     },
     reasoning::{
-        LiteralTermAccess, Rdf12SourceDiagnostic, Rdf12SourceDiagnosticSink, ReasoningError,
-        ReasoningStore, TripleSource,
+        LiteralTermAccess, Rdf12SourceDiagnosticSink, ReasoningError, ReasoningStore, TripleSource,
     },
 };
-use rdf_reasoning::RdfMappedDatatypeSet;
-use std::num::{NonZeroU32, NonZeroU64};
-
-// Under the mandatory map every region is infinite: no resource is constrained
-// and no typing beyond its own datatype is entailed, so these bounds never bind.
-const DEFAULT_MAP_LIMITS: ValueModelLimits = ValueModelLimits::new(
-    NonZeroU32::MIN,
-    NonZeroU32::MIN,
-    NonZeroU64::MIN,
-    NonZeroU64::MIN,
-);
 
 /// The datatype map and typed resources of one consistent RDF closure.
 pub(in crate::entailment::rdf) struct ValueSurvey<T> {
@@ -74,7 +61,7 @@ impl Rdf12Entailment {
         A: LiteralTermAccess<Term = S::Term, Error = S::Error>,
         D: Rdf12SourceDiagnosticSink<Term = S::Term, Error = S::Error>,
     {
-        let (map, limits) = self.value_map();
+        let (map, limits) = Rdf12SelectedMap::value_map(self.selected);
         let catalogue = ValueCatalogue::resolve(store, map).await?;
         let closure = store.snapshot().await.map_err(Self::storage)?;
         let terms = RdfTerms(access);
@@ -94,24 +81,9 @@ impl Rdf12Entailment {
                 resources,
             }));
         };
-        let diagnostic = match conflict {
-            ValueConflict::EmptyIntersection { resource, typing } => {
-                Rdf12SourceDiagnostic::EmptyValueIntersection {
-                    member: resource,
-                    datatypes: typing,
-                }
-            }
-            ValueConflict::DatatypeValue { resource, datatype } => {
-                Rdf12SourceDiagnostic::DatatypeAsValue {
-                    member: resource,
-                    datatype,
-                }
-            }
-            ValueConflict::OutsideRegion { .. } => {
-                unreachable!("the RDF regime surveys no fixed values")
-            }
-        };
-        sink.record(diagnostic).await.map_err(Self::storage)?;
+        sink.record(conflict.into_diagnostic())
+            .await
+            .map_err(Self::storage)?;
         Ok(None)
     }
 
@@ -224,13 +196,6 @@ impl Rdf12Entailment {
                 })
             })
             .collect()
-    }
-
-    fn value_map(&self) -> (RdfMappedDatatypeSet, ValueModelLimits) {
-        match self.selected {
-            Some(map) => (map.selection().mapped(), map.models),
-            None => (RdfMappedDatatypeSet::with_defaults([]), DEFAULT_MAP_LIMITS),
-        }
     }
 }
 

@@ -120,8 +120,8 @@ impl Rdf12Entailment {
         report.add_literals(&inspected)?;
         let mut ill_typed = inspected.diagnostics != 0;
         if let Some(reads) = reads.as_mut() {
-            ill_typed |= self
-                .inspect_selected_source(reads, &source, access, sink)
+            ill_typed |= reads
+                .inspect_source(&source, access, sink, config.traversal, config.inspection)
                 .await?;
             report.selected = reads.report;
         }

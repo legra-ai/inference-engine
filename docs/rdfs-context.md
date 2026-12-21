@@ -9,8 +9,8 @@ grapharch:
 
 `reasoning::Rdfs12Context` runs selected source preparation and diagnostics before
 adding context from an immutable original target. It is a Rust storage-adapter
-API, separate from executable profile selection. The full `rdfs` selector remains
-unsupported; this controller is a step toward its complete entailment procedure.
+API, separate from executable profile selection and from the
+[materialized RDFS closure](adr/0009-rdfs-closure.md), which has no target.
 
 The controller calls `Rdfs12Source` first. `SourceConflicting` retains supported
 source diagnostics and returns before the first target scan. Source errors abort

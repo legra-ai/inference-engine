@@ -3,6 +3,7 @@ mod diagnostic;
 mod engine;
 mod error;
 mod literals;
+mod vocabulary;
 use super::{
     DatatypeConflictLimits, LiteralTypingLimits, OccurrenceLimits, PropositionLimits, RunLimits,
 };
@@ -18,6 +19,7 @@ use std::{
     future::Future,
     num::{NonZeroU32, NonZeroU64},
 };
+pub(crate) use vocabulary::ContainerVocabulary;
 
 /// Authoritative, bounded classification of canonical container-property IRIs.
 pub trait Rdf12ContainerAccess: EntailmentTerms {

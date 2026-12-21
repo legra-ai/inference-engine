@@ -50,6 +50,22 @@ pub enum Rdf12SourceDiagnostic<T> {
         /// A mapped datatype typing it.
         datatype: rdf_reasoning::RdfMappedDatatype,
     },
+    /// The closure types a recognized literal by a datatype whose value space
+    /// does not contain the literal's value.
+    LiteralOutsideDatatype {
+        /// The literal term.
+        literal: T,
+        /// The mapped datatype typing it.
+        datatype: rdf_reasoning::RdfMappedDatatype,
+    },
+    /// The closure states that one mapped datatype is a subclass of another
+    /// whose value space does not contain all its values.
+    FalseDatatypeInclusion {
+        /// The datatype stated to be the subclass.
+        subset: rdf_reasoning::RdfMappedDatatype,
+        /// The datatype missing some of its values.
+        superset: rdf_reasoning::RdfMappedDatatype,
+    },
 }
 
 /// Caller-owned streamed/spilled source diagnostics, separate from RDF scratch.

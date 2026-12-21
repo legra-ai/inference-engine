@@ -49,7 +49,7 @@ pub use occurrence::{
 pub use occurrence_typing::{OccurrenceTypingError, OccurrenceTypingReport, Rdf12OccurrenceTyper};
 pub use proposition::{PropositionLimits, PropositionReport, Rdf12PropositionConstructor};
 pub use seeding::Rdf12AxiomSeeder;
-pub(crate) use source::{ConflictSink, Rdf12LiteralPreflight};
+pub(crate) use source::{ConflictSink, ContainerVocabulary, Rdf12LiteralPreflight};
 pub use source::{
     Rdf12ContainerAccess, Rdf12SourceDiagnostic, Rdf12SourceDiagnosticSink, Rdfs12Source,
     Rdfs12SourceConfig, Rdfs12SourceError, Rdfs12SourceOutcome, Rdfs12SourceReport,
