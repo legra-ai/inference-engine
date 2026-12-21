@@ -43,12 +43,17 @@ default features to omit the command's parsing and storage dependencies.
 | --- | --- |
 | `rdfs-subclass` | Subclass chains and inherited class membership. |
 | `rdfs-core` | The fourteen shared RDF/RDFS structural clauses. |
+| `rdfs-owl2-rl-relational-core` | The sixty positive flat clauses of the shared catalogue: the RDFS clauses and the OWL 2 RL clauses without lists, `owl:sameAs` among them. |
+| `rdfs-owl2-rl-relational-core-without-owl-equality-rules` | The same fifty clauses without the ten of `owl:sameAs`. |
 | `rdfs` | The finite RDFS closure: axioms, those clauses, datatypes and container properties, with checks for datatype errors. |
 
 `rdfs-subclass` and `rdfs-core` are restricted profiles, without axioms, datatypes or consistency
-checking. OWL-RL, general Datalog and SHACL execution selectors are not available
-through this command yet; unsupported selectors fail instead of choosing a smaller
-profile. See [Current capabilities](alpha-scope.md) and
+checking. Neither OWL profile is OWL 2 RL. Missing are the rules over `rdf:List`
+(property chains, intersections, unions, keys, `owl:oneOf`, `owl:AllDisjoint…`),
+cardinalities, datatypes and the inconsistency rules. The names `owl2-rl` and
+`owl-horst` are refused. General Datalog and SHACL execution are not
+available through this command yet; unsupported selectors fail instead of choosing
+a smaller profile. See [Current capabilities](alpha-scope.md) and
 [RDF/RDFS profiles](rdfs-subclass.md).
 
 ## The RDFS closure

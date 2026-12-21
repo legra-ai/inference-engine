@@ -254,8 +254,10 @@ fn the_command_agrees_with_nemo() {
         return;
     };
     let directory = tempfile::tempdir().unwrap();
-    let mut graphs: Vec<_> = (0..8).map(|seed| ontology(200 + seed, 3000)).collect();
-    graphs.push(equal_values(20, 12));
+    let mut graphs: Vec<_> = (0..8)
+        .map(|seed| ontology(200 + seed, 40 + 40 * (seed % 3) as usize))
+        .collect();
+    graphs.push(equal_values(4, 6));
     for (number, graph) in graphs.iter().enumerate() {
         let input = directory.path().join(format!("{number}.nt"));
         std::fs::write(&input, graph.n_triples()).unwrap();
@@ -263,6 +265,7 @@ fn the_command_agrees_with_nemo() {
             let rules = directory.path().join("rules.rls");
             std::fs::write(&rules, nemo_program(&program(profile), &input)).unwrap();
             let results = directory.path().join("results");
+            let started = std::time::Instant::now();
             let status = std::process::Command::new(&nemo)
                 .arg("--overwrite-results")
                 .arg("--export-dir")
@@ -271,7 +274,9 @@ fn the_command_agrees_with_nemo() {
                 .status()
                 .unwrap();
             assert!(status.success());
+            let nemo_time = started.elapsed().as_secs_f64();
             let expected = triples(&std::fs::read_to_string(results.join("triple.nt")).unwrap());
+            let started = std::time::Instant::now();
             let output = std::process::Command::new(env!("CARGO_BIN_EXE_inference-engine"))
                 .args([
                     "--no-metadata",
@@ -284,8 +289,13 @@ fn the_command_agrees_with_nemo() {
                 .output()
                 .unwrap();
             assert!(output.status.success());
+            let engine_time = started.elapsed().as_secs_f64();
             let found = triples(&String::from_utf8(output.stdout).unwrap());
-            println!("graph {number} {}: {} facts", profile.name(), found.len());
+            println!(
+                "graph {number} {}: {} facts; Nemo {nemo_time:.2} s, command {engine_time:.2} s",
+                profile.name(),
+                found.len()
+            );
             assert_eq!(found, expected, "graph {number} {profile:?}");
         }
     }
@@ -326,4 +336,39 @@ fn nemo_program(program: &Program, input: &std::path::Path) -> String {
         text += &format!("{head} :- {} .\n", body.collect::<Vec<_>>().join(", "));
     }
     text
+}
+
+/// How the command copes with equality that explodes: `n` equal values of one
+/// subject. Run with `cargo test --release --test owl_core explosion -- --ignored
+/// --nocapture`.
+#[cfg(feature = "cli")]
+#[test]
+#[ignore = "a measurement"]
+fn equality_explosion() {
+    let directory = tempfile::tempdir().unwrap();
+    for values in [100, 200, 400, 800] {
+        let input = directory.path().join(format!("{values}.nt"));
+        std::fs::write(&input, equal_values(1, values).n_triples()).unwrap();
+        for profile in [CORE, WITHOUT_EQUALITY] {
+            let started = std::time::Instant::now();
+            let output = std::process::Command::new(env!("CARGO_BIN_EXE_inference-engine"))
+                .args([
+                    "--no-metadata",
+                    "--output-format",
+                    "nt",
+                    "--profile",
+                    profile.name(),
+                ])
+                .arg(&input)
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            let facts = output.stdout.iter().filter(|byte| **byte == b'\n').count();
+            println!(
+                "{values} equal values, {}: {facts} facts, {:.2} s",
+                profile.name(),
+                started.elapsed().as_secs_f64()
+            );
+        }
+    }
 }

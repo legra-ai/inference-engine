@@ -20,13 +20,13 @@ type Triple = [u64; 3];
 fn id(number: u64) -> Id {
     Id::new(number, TermClass::Iri).unwrap()
 }
-fn atom(s: usize, p: u64, o: usize) -> Atom<Id> {
+pub(super) fn atom(s: usize, p: u64, o: usize) -> Atom<Id> {
     Atom {
         relation: program::Relation::Triple,
         slots: vec![Slot::Variable(s), Slot::Constant(id(p)), Slot::Variable(o)],
     }
 }
-fn rule(head: Atom<Id>, premises: Vec<Atom<Id>>) -> Rule<Id> {
+pub(super) fn rule(head: Atom<Id>, premises: Vec<Atom<Id>>) -> Rule<Id> {
     Rule {
         id: RuleReference::Program(RuleIndex::new(0)),
         head,
@@ -43,7 +43,7 @@ fn rules() -> [Rule<Id>; 2] {
         rule(atom(0, 4, 3), path),
     ]
 }
-fn env(workers: usize, memory: Option<u64>) -> Arc<Env> {
+pub(super) fn env(workers: usize, memory: Option<u64>) -> Arc<Env> {
     let budget = Budget::new(memory, NonZeroUsize::new(workers));
     let disk = Disk::new(None, u64::MAX, &budget).unwrap();
     Arc::new(Env::new(budget, disk))
@@ -55,7 +55,11 @@ pub(in crate::cli::store) fn chain(count: u64) -> (Vec<Key>, [Rule<Id>; 2]) {
     (keys.collect(), rules())
 }
 /// Apply rules until nothing is new. Returns the rows and the number of rounds.
-async fn close(env: &Arc<Env>, rows: &[Triple], rules: &[Rule<Id>]) -> (Relation, usize) {
+pub(super) async fn close(
+    env: &Arc<Env>,
+    rows: &[Triple],
+    rules: &[Rule<Id>],
+) -> (Relation, usize) {
     let mut relation = Relation::default();
     let mut session = env.sort();
     let keys = rows.iter().map(|row| Key::new(Order::Pos, row.map(id)));

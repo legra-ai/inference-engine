@@ -58,11 +58,19 @@ pub fn ontology(seed: u64, statements: usize) -> Graph {
         "owl:FunctionalProperty",
         "owl:InverseFunctionalProperty",
     ];
+    // Names grow with the graph; the schema stays smaller than the data.
+    let scale = (statements as u64 / 40).max(1);
     while g.0.len() < statements {
-        let (p, q) = (n.pick("p", 5), n.pick("p", 5));
-        let (c, d) = (n.pick("c", 5), n.pick("c", 5));
-        let (x, y) = (n.pick("x", 8), n.pick("x", 8));
-        let r = n.pick("r", 3);
+        let (p, q) = (
+            n.pick("p", 5 * scale.isqrt()),
+            n.pick("p", 5 * scale.isqrt()),
+        );
+        let (c, d) = (
+            n.pick("c", 5 * scale.isqrt()),
+            n.pick("c", 5 * scale.isqrt()),
+        );
+        let (x, y) = (n.pick("x", 8 * scale), n.pick("x", 8 * scale));
+        let r = n.pick("r", 3 * scale.isqrt());
         match n.below(16) {
             0 => g.add(&p, "rdf:type", kinds[n.below(4) as usize]),
             1 => g.add(&p, "owl:inverseOf", &q),
