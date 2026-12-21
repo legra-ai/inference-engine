@@ -1,13 +1,13 @@
 ---
-title: Alpha capabilities
+title: Current capabilities
 permalink: /alpha-scope/
 nav_order: 2
 grapharch:
   subject: urn:inference-engine:docs:alpha-scope
 ---
-# What the alpha can do
+# What the engine can do
 
-The alpha already runs selected RDF/RDFS inference rules in Rust. It is also the
+The engine already runs selected RDF/RDFS inference rules in Rust. It is also the
 starting point for a more complete reasoner. This page separates the features you
 can use today from the work planned next.
 

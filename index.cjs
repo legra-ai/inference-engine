@@ -8,7 +8,7 @@ const target = {
 }[`${platform}-${arch}`];
 if (!target) throw new Error(`Unsupported inference-engine platform: ${platform}-${arch}`);
 if (platform === 'linux' && !process.report.getReport().header.glibcVersionRuntime) {
-  throw new Error('inference-engine alpha requires glibc on Linux; musl is unsupported');
+  throw new Error('inference-engine requires glibc on Linux; musl is unsupported');
 }
 const native = require(`./inference-engine.${target}.node`);
 module.exports = {

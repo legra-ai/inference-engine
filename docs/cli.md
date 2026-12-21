@@ -48,7 +48,7 @@ default features to omit the command's parsing and storage dependencies.
 The first two are restricted profiles, without axioms, datatypes or consistency
 checking. OWL-RL, general Datalog and SHACL execution selectors are not available
 through this command yet; unsupported selectors fail instead of choosing a smaller
-profile. See [Alpha capabilities](alpha-scope.md) and
+profile. See [Current capabilities](alpha-scope.md) and
 [RDF/RDFS profiles](rdfs-subclass.md).
 
 ## Compute the RDFS closure
