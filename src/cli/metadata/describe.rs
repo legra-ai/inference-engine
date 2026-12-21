@@ -1,0 +1,178 @@
+//! The run as a `prov:Activity`, with its inputs.
+use super::{
+    input::Input,
+    name::{Namespace, RunId},
+    timestamp::Timestamp,
+    vocab::{dcat, prov},
+};
+use crate::cli::{
+    args::{Args, Format},
+    output::Output,
+    profile::Profile,
+};
+use oxrdf::{
+    Literal, NamedNode, NamedNodeRef, Term,
+    vocab::{rdf, rdfs},
+};
+use std::{collections::HashSet, io};
+
+/// Which kinds of metadata the run adds.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Selection {
+    quality: bool,
+    provenance: bool,
+    distribution: bool,
+}
+/// The current run, from its start.
+pub(in crate::cli) struct Run {
+    id: RunId,
+    started: Timestamp,
+}
+impl Run {
+    pub fn start() -> Self {
+        Self {
+            id: RunId::new(),
+            started: Timestamp::now(),
+        }
+    }
+    pub fn graph(&self) -> NamedNode {
+        self.id.graph()
+    }
+}
+
+/// Everything to state at the end of the run, apart from its findings.
+pub(in crate::cli) struct Metadata {
+    pub run: Run,
+    selection: Selection,
+    profile: Profile,
+    // bounded: one record for each of at most 1024 inputs.
+    inputs: Vec<Input>,
+    // bounded: one per earlier run in the input, at most `EarlierRuns::MAXIMUM`.
+    earlier: Vec<RunId>,
+}
+impl Metadata {
+    pub fn new(args: &Args, run: Run, inputs: Vec<Input>, earlier: Vec<RunId>) -> Self {
+        Self {
+            run,
+            selection: Selection {
+                quality: args.quality(),
+                provenance: !args.no_provenance,
+                distribution: !args.no_distribution,
+            },
+            profile: args.profile,
+            inputs,
+            earlier,
+        }
+    }
+    pub fn has_report(&self) -> bool {
+        self.selection.quality
+    }
+    /// State the run and its inputs. The run is always typed, because that tells
+    /// a later run that this graph is metadata.
+    pub fn describe(&self, out: &mut Statements<'_>) -> io::Result<()> {
+        let run = self.run.id.iri();
+        out.state(&run, rdf::TYPE, prov::ACTIVITY)?;
+        // Files with equal contents are one resource, described once.
+        let mut described = HashSet::new();
+        for input in &self.inputs {
+            if !described.insert(input.digest().0) {
+                continue;
+            }
+            if self.selection.distribution {
+                input.describe(out)?;
+            }
+            if self.selection.provenance {
+                out.state(&run, prov::USED, input.iri())?;
+            }
+        }
+        if self.selection.provenance {
+            self.provenance(out)?;
+        }
+        Ok(())
+    }
+    fn provenance(&self, out: &mut Statements<'_>) -> io::Result<()> {
+        let run = self.run.id.iri();
+        out.state(&run, prov::STARTED_AT_TIME, self.run.started.literal())?;
+        let agent = concat!("agent/inference-engine/", env!("CARGO_PKG_VERSION"));
+        let agent = Namespace::shared().iri(agent);
+        let label = concat!("inference-engine ", env!("CARGO_PKG_VERSION"));
+        out.state(&run, prov::WAS_ASSOCIATED_WITH, agent.clone())?;
+        out.state(&agent, rdf::TYPE, prov::SOFTWARE_AGENT)?;
+        out.state(&agent, rdfs::LABEL, Literal::new_simple_literal(label))?;
+        let association = self.run.id.child("association");
+        let plan = format!("urn:inference-engine:profile:{}", self.profile.name());
+        let plan = NamedNode::new(plan).map_err(io::Error::other)?;
+        out.state(&run, prov::QUALIFIED_ASSOCIATION, association.clone())?;
+        out.state(&association, rdf::TYPE, prov::ASSOCIATION)?;
+        out.state(&association, prov::AGENT, agent)?;
+        out.state(&association, prov::HAD_PLAN, plan.clone())?;
+        out.state(&plan, rdf::TYPE, prov::PLAN)?;
+        for earlier in &self.earlier {
+            out.state(&run, prov::WAS_INFORMED_BY, earlier.iri())?;
+        }
+        let output = self.run.id.child("output");
+        out.state(&output, rdf::TYPE, dcat::DATASET)?;
+        out.state(&output, prov::WAS_GENERATED_BY, run.clone())?;
+        let mut derived = HashSet::new();
+        for input in &self.inputs {
+            if derived.insert(input.digest().0) {
+                out.state(&output, prov::WAS_DERIVED_FROM, input.iri())?;
+            }
+        }
+        out.state(&run, prov::ENDED_AT_TIME, Timestamp::now().literal())
+    }
+    /// Something that this run made, and a statement that it did.
+    pub fn product(&self, name: &str, out: &mut Statements<'_>) -> io::Result<NamedNode> {
+        let product = self.run.id.child(name);
+        if self.selection.provenance {
+            out.state(&product, prov::WAS_GENERATED_BY, self.run.id.iri())?;
+        }
+        Ok(product)
+    }
+    pub fn part(&self, name: &str, number: u64) -> NamedNode {
+        self.run.id.child(format_args!("{name}/{number}"))
+    }
+}
+
+/// Writes metadata triples to the graph of one run.
+pub(in crate::cli) struct Statements<'o> {
+    graph: String,
+    output: &'o mut Output,
+}
+impl<'o> Statements<'o> {
+    pub fn new(run: &Run, output: &'o mut Output) -> Self {
+        Self {
+            graph: run.graph().to_string(),
+            output,
+        }
+    }
+    pub fn state(
+        &mut self,
+        subject: &NamedNode,
+        predicate: NamedNodeRef<'_>,
+        object: impl Into<Term>,
+    ) -> io::Result<()> {
+        self.state_text(subject, predicate, &object.into().to_string())
+    }
+    /// State a triple whose object is in N-Triples syntax already.
+    pub fn state_text(
+        &mut self,
+        subject: &NamedNode,
+        predicate: NamedNodeRef<'_>,
+        object: &str,
+    ) -> io::Result<()> {
+        let triple = format!("{subject} {predicate} {object}");
+        self.output.metadata(&triple, &self.graph)
+    }
+}
+impl Format {
+    /// The media type of a document in this format, without parameters.
+    pub const fn media_type(self) -> &'static str {
+        match self {
+            Self::Nt => "application/n-triples",
+            Self::Nq => "application/n-quads",
+            Self::Ttl => "text/turtle",
+            Self::Trig => "application/trig",
+        }
+    }
+}

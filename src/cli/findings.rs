@@ -2,18 +2,16 @@
 use super::{
     finding::{Finding, FindingKind},
     id::{GraphId, Id},
-    printer::Printer,
     storage::{EncodedTerm, Handle},
 };
 use crate::entailment::{Rdfs12Finding, Rdfs12FindingSink};
 use rdf_reasoning::{RdfMappedDatatype, RdfMappedDatatypeSet};
 use std::io;
 
-/// Records each distinct finding of one graph in storage, and prints it.
+/// Records each distinct finding of one graph in storage.
 pub(super) struct Findings {
     pub storage: Handle,
     pub graph: GraphId,
-    pub printer: Printer,
 }
 impl Findings {
     async fn iri(&self, iri: &str) -> io::Result<Id> {
@@ -103,9 +101,6 @@ impl Rdfs12FindingSink for Findings {
     type Error = io::Error;
     async fn record(&mut self, finding: Rdfs12Finding<Id>) -> io::Result<()> {
         let finding = self.stored(finding).await?;
-        if self.storage.report(finding).await? {
-            eprintln!("{}", self.printer.finding(&finding).await?);
-        }
-        Ok(())
+        self.storage.report(finding).await
     }
 }

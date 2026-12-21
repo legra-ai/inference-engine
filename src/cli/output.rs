@@ -80,25 +80,51 @@ impl Write for Destination {
         self.writer().flush()
     }
 }
+/// What one complete output holds.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Written {
+    pub facts: u64,
+    /// Generalized tuples that RDF cannot express.
+    pub omitted: u64,
+    pub metadata: u64,
+}
 pub(super) struct Output {
     writer: BufWriter<Destination>,
     format: Format,
     emit: Emit,
     buffered: bool,
     remaining: u64,
+    metadata: u64,
     emitted: u64,
     omitted: u64,
     depth: usize,
 }
 impl Output {
-    pub fn create(args: &Args, scratch: &Path) -> io::Result<Self> {
-        let path = args.output.as_deref().filter(|p| *p != Path::new("-"));
+    /// The destination of the facts.
+    pub fn facts(args: &Args, scratch: &Path) -> io::Result<Self> {
+        let path = args.facts();
         let format = match args.output_format {
             Some(f) => f,
             None => path
                 .map_or(Ok(Format::Nq), Format::from_path)
                 .map_err(io::Error::other)?,
         };
+        Self::create(args, path, format, scratch)
+    }
+    /// The file for metadata alone, if one was asked for.
+    pub fn metadata_file(args: &Args, scratch: &Path) -> io::Result<Option<Self>> {
+        let Some(path) = args.metadata_output.as_deref() else {
+            return Ok(None);
+        };
+        let format = Format::from_path(path).map_err(io::Error::other)?;
+        Self::create(args, Some(path), format, scratch).map(Some)
+    }
+    fn create(
+        args: &Args,
+        path: Option<&Path>,
+        format: Format,
+        scratch: &Path,
+    ) -> io::Result<Self> {
         let destination = if args.buffer_output {
             let parent = path.map_or(scratch, |p| {
                 p.parent()
@@ -122,6 +148,7 @@ impl Output {
             emit: args.emit,
             buffered: args.buffer_output,
             remaining: args.max_output_bytes.get(),
+            metadata: 0,
             emitted: 0,
             omitted: 0,
             depth: args.max_depth.get() as usize,
@@ -165,19 +192,35 @@ impl Output {
                 }
             }
         };
-        if matches!(self.format, Format::Nt | Format::Nq) {
-            self.line_record(&line)?;
-        } else {
-            if line.len() as u64 > self.remaining {
-                return Err(io::Error::other("output byte limit exceeded"));
-            }
-            self.writer.write_all(line.as_bytes())?;
-            self.remaining -= line.len() as u64;
-        }
+        self.write(&line)?;
         self.emitted = self
             .emitted
             .checked_add(1)
             .ok_or_else(|| io::Error::other("output count overflow"))?;
+        Ok(())
+    }
+    /// Write one metadata triple, in N-Triples syntax without its full stop. A
+    /// format without named graphs merges it with the facts.
+    pub fn metadata(&mut self, triple: &str, graph: &str) -> io::Result<()> {
+        // bounded: one triple with at most one capped serialized term.
+        let line = match self.format {
+            Format::Nt | Format::Ttl => format!("{triple} .\n"),
+            Format::Nq => format!("{triple} {graph} .\n"),
+            Format::Trig => format!("{graph} {{ {triple} . }}\n"),
+        };
+        self.write(&line)?;
+        self.metadata += 1;
+        Ok(())
+    }
+    fn write(&mut self, line: &str) -> io::Result<()> {
+        if matches!(self.format, Format::Nt | Format::Nq) {
+            return self.line_record(line);
+        }
+        if line.len() as u64 > self.remaining {
+            return Err(io::Error::other("output byte limit exceeded"));
+        }
+        self.writer.write_all(line.as_bytes())?;
+        self.remaining -= line.len() as u64;
         Ok(())
     }
     fn line_record(&mut self, stored: &str) -> io::Result<()> {
@@ -222,7 +265,7 @@ impl Output {
         }
         self.writer.flush()
     }
-    pub fn finish(mut self) -> io::Result<(u64, u64)> {
+    pub fn finish(mut self) -> io::Result<Written> {
         self.writer.flush()?;
         let destination = self.writer.into_inner().map_err(|e| e.into_error())?;
         if let Destination::Buffered { mut file, path } = destination {
@@ -236,6 +279,10 @@ impl Output {
                 stdout.flush()?;
             }
         }
-        Ok((self.emitted, self.omitted))
+        Ok(Written {
+            facts: self.emitted,
+            omitted: self.omitted,
+            metadata: self.metadata,
+        })
     }
 }

@@ -28,6 +28,7 @@ include = ["/Cargo.toml", "/Cargo.lock", "/build.rs", "/README.md", "/LICENSE-AP
 
 [dependencies]
 anyhow = { version = "1", optional = true }
+chrono = { version = "0.4", default-features = false, features = ["std"], optional = true }
 clap = { version = "4.6", features = ["derive"], optional = true }
 iri-rfc3987 = { version = "0.3.22", optional = true }
 rdf-line-codec = { version = "0.0.15", optional = true }
@@ -35,9 +36,11 @@ redb = { version = "5.0.1", optional = true }
 oxrdf = { version = "0.3.5", features = ["rdf-12"], optional = true }
 oxrdfio = { version = "0.2.7", features = ["rdf-12"], optional = true }
 postcard = { version = "1", features = ["alloc"], optional = true }
+sha2 = { version = "0.11", optional = true }
 tempfile = { version = "3", optional = true }
 tokio = { version = "1.54.1", features = ["macros", "rt", "sync"], optional = true }
 url = { version = "2.5", optional = true }
+uuid = { version = "1", features = ["v7", "v8"], optional = true }
 datalog-structural-model = "3.2.43"
 rdf-reasoning = "2.23.21"
 rdf-structural-model = "0.7.31"
@@ -65,7 +68,7 @@ required-features = ["cli"]
 
 [features]
 default = ["cli"]
-cli = ["dep:anyhow", "dep:clap", "dep:iri-rfc3987", "dep:rdf-line-codec", "dep:redb", "dep:oxrdf", "dep:oxrdfio", "dep:postcard", "dep:tempfile", "dep:tokio", "dep:url"]
+cli = ["dep:anyhow", "dep:chrono", "dep:clap", "dep:iri-rfc3987", "dep:rdf-line-codec", "dep:redb", "dep:oxrdf", "dep:oxrdfio", "dep:postcard", "dep:sha2", "dep:tempfile", "dep:tokio", "dep:url", "dep:uuid"]
 oxigraph-disk-tests = ["oxigraph/rocksdb"]
 
 [package.metadata.binstall]

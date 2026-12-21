@@ -2,7 +2,7 @@ use super::profile::{DatatypeName, Profile};
 use clap::{Parser, ValueEnum};
 use std::{
     num::{NonZeroU32, NonZeroU64, NonZeroUsize},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 #[derive(Clone, Copy, Debug, ValueEnum, PartialEq)]
 pub(super) enum Format {
@@ -12,7 +12,7 @@ pub(super) enum Format {
     Trig,
 }
 impl Format {
-    pub fn from_path(path: &std::path::Path) -> anyhow::Result<Self> {
+    pub fn from_path(path: &Path) -> anyhow::Result<Self> {
         match path
             .extension()
             .and_then(|s| s.to_str())
@@ -49,7 +49,9 @@ pub(super) enum Emit {
     name = "inference-engine",
     version,
     about = "Infer RDF/RDFS facts from RDF files.",
-    after_help = "Turtle/N-Triples inputs share the default graph. Named graphs are isolated.
+    after_help = "The output ends with metadata about the run: data quality findings, provenance and
+a description of each input. In nq and trig it is in a named graph of its own.
+Turtle/N-Triples inputs share the default graph. Named graphs are isolated.
 Assertions stream during parsing; inference follows input EOF. Diagnostics use stderr.
 Use --buffer-output to withhold data until parsing and inference succeed.
 The rdfs profile computes the finite RDFS closure and reports datatype errors;
@@ -80,6 +82,22 @@ pub(super) struct Args {
     /// Output format; defaults to output extension, or nq on stdout.
     #[arg(long, value_enum)]
     pub output_format: Option<Format>,
+    /// Leave out the validation report with the data quality findings.
+    #[arg(long)]
+    pub no_quality: bool,
+    /// Leave out when, how and from what the output was made.
+    #[arg(long)]
+    pub no_provenance: bool,
+    /// Leave out the description of each input: name, size, checksum.
+    #[arg(long)]
+    pub no_distribution: bool,
+    /// Write facts only; the same as the three options above together.
+    #[arg(long)]
+    pub no_metadata: bool,
+    /// Write the metadata to this file instead of after the facts. The extension
+    /// selects the format.
+    #[arg(long, value_name = "FILE", conflicts_with = "no_metadata")]
+    pub metadata_output: Option<PathBuf>,
     /// Which completed facts to emit. Assertions win duplicates.
     #[arg(long, value_enum, default_value = "all")]
     pub emit: Emit,
@@ -116,11 +134,54 @@ pub(super) struct Args {
 }
 
 impl Args {
-    pub fn validate(&self) -> anyhow::Result<()> {
-        let destination = self
-            .output
+    /// Whether the run reports the quality of the data; only `rdfs` checks it.
+    pub fn quality(&self) -> bool {
+        !self.no_quality && self.profile == Profile::Rdfs
+    }
+    pub fn metadata(&self) -> bool {
+        !self.no_metadata && (self.quality() || !self.no_provenance || !self.no_distribution)
+    }
+    /// The destination of the facts, or stdout.
+    pub fn facts(&self) -> Option<&Path> {
+        self.output
             .as_deref()
-            .filter(|p| *p != std::path::Path::new("-"));
+            .filter(|path| *path != Path::new("-"))
+    }
+    /// A file that can be written without replacing an input.
+    fn validate_destination(&self, path: &Path) -> anyhow::Result<()> {
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        if !parent.is_dir() {
+            anyhow::bail!("output parent is not a directory: {}", parent.display());
+        }
+        if path.is_dir() {
+            anyhow::bail!("output is a directory: {}", path.display());
+        }
+        if path.exists() {
+            let target = path.canonicalize()?;
+            for input in &self.inputs {
+                if input.as_os_str() != "-" && input.canonicalize()? == target {
+                    anyhow::bail!("output must not replace an input file");
+                }
+            }
+        }
+        Ok(())
+    }
+    fn same_file(a: &Path, b: &Path) -> anyhow::Result<bool> {
+        let place = |path: &Path| -> anyhow::Result<PathBuf> {
+            if path.exists() {
+                return Ok(path.canonicalize()?);
+            }
+            let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
+            let parent = parent.unwrap_or(Path::new(".")).canonicalize()?;
+            Ok(parent.join(path.file_name().unwrap_or_default()))
+        };
+        Ok(place(a)? == place(b)?)
+    }
+    pub fn validate(&self) -> anyhow::Result<()> {
+        let destination = self.facts();
         if self.output_format.is_none()
             && let Some(p) = destination
         {
@@ -136,23 +197,23 @@ impl Args {
             anyhow::bail!("stdin can be read only once");
         }
         if let Some(path) = destination {
-            let parent = path
-                .parent()
-                .filter(|p| !p.as_os_str().is_empty())
-                .unwrap_or(std::path::Path::new("."));
-            if !parent.is_dir() {
-                anyhow::bail!("output parent is not a directory: {}", parent.display());
+            self.validate_destination(path)?;
+        }
+        if let Some(path) = &self.metadata_output {
+            if path == Path::new("-") {
+                anyhow::bail!(
+                    "--metadata-output needs a file; metadata follows the facts by default"
+                );
             }
-            if path.is_dir() {
-                anyhow::bail!("output is a directory: {}", path.display());
+            if !self.metadata() {
+                anyhow::bail!("--metadata-output has nothing to write: all metadata is left out");
             }
-            if path.exists() {
-                let target = path.canonicalize()?;
-                for input in &self.inputs {
-                    if input.as_os_str() != "-" && input.canonicalize()? == target {
-                        anyhow::bail!("output must not replace an input file");
-                    }
-                }
+            Format::from_path(path)?;
+            self.validate_destination(path)?;
+            if let Some(facts) = destination
+                && Self::same_file(path, facts)?
+            {
+                anyhow::bail!("--metadata-output must differ from the output");
             }
         }
         Ok(())

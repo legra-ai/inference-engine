@@ -34,7 +34,7 @@ fn bare_pipe_defaults_infer_membership_and_accept_literals() {
         )
     );
     assert_eq!(text.matches("<urn:Fido> <urn:name> \"Fido\" .").count(), 1);
-    let rows = oxttl::NTriplesParser::new()
+    let rows = oxttl::NQuadsParser::new()
         .for_slice(text.as_bytes())
         .collect::<Result<Vec<_>, _>>()
         .unwrap();
@@ -60,8 +60,10 @@ fn direct_output_arrives_before_stdin_eof_and_buffered_output_waits() {
         let (sender, receiver) = mpsc::sync_channel(1);
         let reader = std::thread::spawn(move || {
             let mut line = String::new();
-            BufReader::new(stdout).read_line(&mut line).unwrap();
+            let mut stdout = BufReader::new(stdout);
+            stdout.read_line(&mut line).unwrap();
             sender.send(line).unwrap();
+            std::io::copy(&mut stdout, &mut std::io::sink()).unwrap();
         });
         input.write_all(b"<urn:a> <urn:p> <urn:b> .\n").unwrap();
         input.flush().unwrap();
@@ -98,8 +100,8 @@ fn late_input_failure_leaves_direct_prefix_but_no_buffered_bytes() {
 fn direct_and_buffered_modes_emit_the_same_unique_quads() {
     let input = b"<urn:Dog> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:Animal> <urn:g> .\n<urn:Fido> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:Dog> <urn:g> .\n<urn:Fido> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:Animal> <urn:g> .\n<urn:Fido> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:Animal> <urn:g> .\n";
     for emit in ["all", "asserted", "inferred"] {
-        let direct = piped(&["--emit", emit, "-"], input);
-        let buffered = piped(&["--buffer-output", "--emit", emit], input);
+        let direct = piped(&["--no-metadata", "--emit", emit, "-"], input);
+        let buffered = piped(&["--no-metadata", "--buffer-output", "--emit", emit], input);
         assert!(
             direct.status.success(),
             "{}",

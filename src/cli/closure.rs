@@ -94,7 +94,6 @@ impl Closures {
             let mut findings = Findings {
                 storage: store.store.storage.clone(),
                 graph,
-                printer,
             };
             let report = self
                 .closure

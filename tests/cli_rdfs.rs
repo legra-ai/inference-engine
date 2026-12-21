@@ -12,7 +12,7 @@ const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
 
 fn run(input: &str, args: &[&str]) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
-        .args(["--profile", "rdfs"])
+        .args(["--profile", "rdfs", "--no-metadata"])
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -155,16 +155,13 @@ fn datatype_errors_are_reported_and_the_run_completes() {
     let stderr = text(&output.stderr);
     for line in [
         "5 data quality findings",
-        "\"300\"^^<http://www.w3.org/2001/XMLSchema#integer> is typed by",
-        ", at <urn:a> <urn:p>\n",
-        ", at <urn:b> <urn:p>, in graph <urn:g>\n",
-        "<urn:x> is in datatypes without a common value",
+        "  1 literals outside a datatype required of them",
+        "  1 resources in datatypes without a common value",
         "  1 literals without a valid lexical form",
         "  1 datatypes used as a literal value",
     ] {
         assert!(stderr.contains(line), "{line}: {stderr}");
     }
-    assert_eq!(stderr.matches("is typed by").count(), 1);
 }
 
 #[test]
@@ -174,12 +171,7 @@ fn neither_mode_limits_the_number_of_reported_errors() {
         .collect();
     let output = run(&input, &DATATYPES);
     assert!(output.status.success());
-    assert_eq!(
-        text(&output.stderr)
-            .matches("ill-typed literal \"x")
-            .count(),
-        250
-    );
+    assert!(text(&output.stderr).contains("  250 literals without a valid lexical form"));
     let output = run(&input, &[&DATATYPES[..], &["--strict"]].concat());
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
