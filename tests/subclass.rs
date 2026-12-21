@@ -167,7 +167,7 @@ fn unsupported_profiles_are_not_silently_weakened() {
         "rdfs-subclass".parse::<ExecutionProfile>().unwrap(),
         ExecutionProfile::RdfsSubclass
     );
-    for name in ["rdfs", "owl2-rl", "isSubclassOf"] {
+    for name in ["rdfs", "owl2-rl", "owl-horst", "isSubclassOf"] {
         assert!(name.parse::<ExecutionProfile>().is_err());
     }
     assert_eq!(

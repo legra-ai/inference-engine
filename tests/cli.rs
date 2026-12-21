@@ -190,9 +190,11 @@ fn unsupported_profiles_formats_and_limits_fail_without_publishing_data() {
         assert!(!o.status.success(), "{option:?}");
         assert!(o.stdout.is_empty());
     }
-    let o = run(&["--profile", "owl2-rl", input.to_str().unwrap()]);
-    assert!(!o.status.success());
-    assert!(o.stdout.is_empty());
+    for name in ["owl2-rl", "owl-horst"] {
+        let o = run(&["--profile", name, input.to_str().unwrap()]);
+        assert!(!o.status.success());
+        assert!(o.stdout.is_empty());
+    }
     let datatype = [
         "--profile",
         "rdfs-core",

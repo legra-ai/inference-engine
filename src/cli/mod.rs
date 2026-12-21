@@ -109,7 +109,8 @@ impl Plan {
     fn print_notes(&self) {
         match self {
             Self::Rules(profile, _) => eprintln!(
-                "restricted profile, not full RDFS; exclusions: {:?}",
+                "{}; exclusions: {:?}",
+                profile.summary(),
                 profile.exclusions()
             ),
             Self::Closure(closures) => closures.print_notes(),

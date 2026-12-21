@@ -20,10 +20,18 @@ pub enum ExecutionProfile {
     /// Fourteen shared RDF/RDFS rules, without axioms or datatype processing.
     #[serde(rename = "rdfs-core")]
     RdfsCore,
+    /// The sixty positive flat clauses of the shared catalogue: the RDFS core and
+    /// the OWL 2 RL clauses without lists, cardinalities, datatypes or inconsistency
+    /// rules, `owl:sameAs` rules included. This is not OWL 2 RL.
+    #[serde(rename = "rdfs-owl2-rl-relational-core")]
+    RdfsOwl2RlRelationalCore,
+    /// The same without the ten clauses of `owl:sameAs`, so fifty.
+    #[serde(rename = "rdfs-owl2-rl-relational-core-without-owl-equality-rules")]
+    RdfsOwl2RlRelationalCoreWithoutOwlEqualityRules,
 }
 
 impl ExecutionProfile {
-    /// Stable profile name; this is not full RDFS support.
+    /// Stable profile name; no profile is full RDFS or OWL 2 RL.
     pub const fn name(self) -> &'static str {
         self.preset().name()
     }
@@ -36,6 +44,24 @@ impl ExecutionProfile {
         match self {
             Self::RdfsSubclass => Preset::RdfsSubclass,
             Self::RdfsCore => Preset::RdfsCore,
+            Self::RdfsOwl2RlRelationalCore => Preset::RdfsOwl2RlRelationalCore,
+            Self::RdfsOwl2RlRelationalCoreWithoutOwlEqualityRules => {
+                Preset::RdfsOwl2RlRelationalCoreWithoutOwlEqualityRules
+            }
+        }
+    }
+    /// What the profile is, and what it is not, in one sentence.
+    pub const fn summary(self) -> &'static str {
+        match self {
+            Self::RdfsSubclass | Self::RdfsCore => "restricted profile, not full RDFS",
+            Self::RdfsOwl2RlRelationalCore => {
+                "flat RDFS and OWL 2 RL clauses with owl:sameAs, not OWL 2 RL: no list, \
+                 cardinality, datatype or inconsistency rules"
+            }
+            Self::RdfsOwl2RlRelationalCoreWithoutOwlEqualityRules => {
+                "flat RDFS and OWL 2 RL clauses without owl:sameAs, not OWL 2 RL: no \
+                 equality, list, cardinality, datatype or inconsistency rules"
+            }
         }
     }
     /// Exact rule identities from the shared catalogue, in execution order.
@@ -54,6 +80,10 @@ impl FromStr for ExecutionProfile {
         match value {
             "rdfs-subclass" => Ok(Self::RdfsSubclass),
             "rdfs-core" => Ok(Self::RdfsCore),
+            "rdfs-owl2-rl-relational-core" => Ok(Self::RdfsOwl2RlRelationalCore),
+            "rdfs-owl2-rl-relational-core-without-owl-equality-rules" => {
+                Ok(Self::RdfsOwl2RlRelationalCoreWithoutOwlEqualityRules)
+            }
             _ => Err(ProfileError(value.to_owned())),
         }
     }

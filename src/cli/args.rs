@@ -56,14 +56,19 @@ Turtle/N-Triples inputs share the default graph. Named graphs are isolated.
 Assertions stream during parsing; inference follows input EOF. Diagnostics use stderr.
 Use --buffer-output to withhold data until parsing and inference succeed.
 The rdfs profile computes the finite RDFS closure and reports datatype errors;
-rdfs-subclass and rdfs-core run only their rules, without axioms or datatypes."
+rdfs-subclass and rdfs-core run only their rules, without axioms or datatypes.
+rdfs-owl2-rl-relational-core runs the flat RDFS and OWL 2 RL clauses, owl:sameAs
+included, and rdfs-owl2-rl-relational-core-without-owl-equality-rules those without
+owl:sameAs. Neither is OWL 2 RL: list, cardinality, datatype and inconsistency rules
+are missing."
 )]
 pub(super) struct Args {
     /// RDF files; no files means stdin. Use - once to mix stdin with files.
     #[arg(num_args=0.., default_value = "-")]
     pub inputs: Vec<PathBuf>,
-    /// What to infer: the RDFS closure, rdfs, or only the rules of rdfs-core or
-    /// rdfs-subclass.
+    /// What to infer: the RDFS closure, rdfs, or only the rules of rdfs-core,
+    /// rdfs-subclass, rdfs-owl2-rl-relational-core or
+    /// rdfs-owl2-rl-relational-core-without-owl-equality-rules.
     #[arg(long, default_value = "rdfs")]
     pub profile: Profile,
     /// Do not interpret a datatype, such as xsd:date, rdf:JSON or a full IRI, or all

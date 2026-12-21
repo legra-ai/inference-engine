@@ -21,17 +21,22 @@ Consider these facts: every Dog is an Animal, and Fido is a Dog. A subclass rule
 lets the engine add the conclusion that Fido is an Animal. The engine can also
 follow chains of subclass relationships.
 
-A **profile** is a named set of rules. Three profiles currently execute through the
+A **profile** is a named set of rules. These profiles currently execute through the
 Rust storage-adapter API and the command line:
 
 | Profile | What it provides |
 | --- | --- |
 | `rdfs-subclass` | Class membership inherited through subclasses, and subclass chains; shared rules `rdfs9` and `rdfs11`. |
 | `rdfs-core` | Fourteen shared RDF/RDFS clauses, covering the supported structural consequences. |
+| `rdfs-owl2-rl-relational-core` | Sixty flat clauses: those of RDFS and of OWL 2 RL that need no list, with `owl:sameAs`. Not OWL 2 RL. |
+| `rdfs-owl2-rl-relational-core-without-owl-equality-rules` | The same fifty clauses without `owl:sameAs`. Not OWL 2 RL. |
 | `rdfs` | The finite RDFS closure, with axioms, datatypes, container properties and reports of datatype errors. In Rust this is `entailment::Rdfs12Closure`. |
 
 See [RDF/RDFS profiles](rdfs-subclass.md) for examples and the exact execution
-contract of the first two, which are restricted selections.
+contract of the rule profiles, which are restricted selections. Neither OWL profile is OWL 2 RL. Missing are the rules over `rdf:List`
+(property chains, intersections, unions, keys, `owl:oneOf`, `owl:AllDisjoint…`),
+cardinalities, datatypes and the inconsistency rules. The names `owl2-rl` and
+`owl-horst` are refused.
 [ADR 0009](adr/0009-rdfs-closure.md) states what the `rdfs` closure contains and
 the conditions under which it is complete.
 

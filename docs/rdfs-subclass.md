@@ -41,6 +41,29 @@ Neither structural selection includes axioms or full datatype/triple-term
 semantics. `ExecutionProfile` rejects `rdfs`, `owl2-rl` and unknown selectors
 instead of weakening them.
 
+## The flat OWL 2 RL clauses
+
+`ExecutionProfile::RdfsOwl2RlRelationalCore` (`rdfs-owl2-rl-relational-core`) runs
+all sixty positive flat clauses of the shared catalogue: the RDFS clauses and the
+OWL 2 RL clauses that need no `rdf:List`. They cover inverse, symmetric, transitive,
+functional and inverse-functional properties, equivalent classes and properties,
+`owl:hasValue`, `owl:someValuesFrom` and `owl:allValuesFrom` restrictions, the
+schema rules `scm-*`, and `owl:sameAs` by its ten rules `eq-ref`, `eq-sym`,
+`eq-trans`, `eq-rep-*`, `prp-fp` and `prp-ifp`.
+`ExecutionProfile::RdfsOwl2RlRelationalCoreWithoutOwlEqualityRules` runs the fifty
+without those ten. Rules have up to five premises; proofs list all of them.
+
+Neither OWL profile is OWL 2 RL. Missing are the rules over `rdf:List`
+(property chains, intersections, unions, keys, `owl:oneOf`, `owl:AllDisjoint…`),
+cardinalities, datatypes and the inconsistency rules. The names `owl2-rl` and
+`owl-horst` are refused.
+
+`owl:sameAs` is evaluated as plain rules here. `eq-ref` makes every term equal to
+itself, and `n` equal terms give `n²` equalities, each fact about one of them being
+repeated for all. A functional property with many values of one subject therefore
+grows quadratically; the output limit then ends the run with an error, never with
+a partial result.
+
 ## The complete closure
 
 `entailment::Rdfs12Closure` materializes the finite RDFS closure of one graph:

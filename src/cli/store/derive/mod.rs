@@ -5,6 +5,8 @@
 //! over each run. Each worker sorts what it derives and drops duplicates; one merge
 //! then combines the workers' rows without the known ones. The result is a set, so it
 //! does not depend on which worker did what.
+#[cfg(test)]
+mod cyclic;
 mod join;
 mod round;
 mod rule;
