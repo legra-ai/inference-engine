@@ -354,7 +354,8 @@ async fn infer<S: ReasoningStore>(store: &mut S)
 
 These limits are examples; select explicit budgets appropriate to the input.
 `rounds` includes the final round that proves no additions remain. `matches`
-counts cursor rows examined across all scans, not just successful rule matches.
+counts the rows examined to drive the joins and the pairs of premises compared,
+not just successful rule matches.
 Output-budget failure occurs before staging a tuple beyond the configured cap.
 
 ## Database adapter
@@ -375,10 +376,15 @@ signatures live in `src/reasoning/mod.rs`; the public regression fixture
 - `snapshot` returns an **owned immutable round view** of selected assertions
   plus staged inference at that moment. Its cursors must survive later writes
   to the separate store. New insertions join only in subsequent rounds.
-- `scan` opens a bounded fallible cursor with indexed probes. Two cursors can
-  be active per structural rule join; proposition construction uses three.
-  Both phases and datatype-conflict checks use one iterative join evaluator,
-  retaining one cursor and binding frame per compiled premise. `next` returns
+- `scan_added` opens the same kind of cursor over only the rows that an earlier
+  snapshot does not have. Implement it to make rounds after the first read new
+  premises only, as [ADR 0011](adr/0011-incremental-rounds.md) describes. It must
+  be exact. The default returns `None`, and each round then reads the whole view.
+- `scan` opens a bounded fallible cursor with indexed probes. A structural rule
+  join keeps at most 65 cursors open: one that drives the join and up to 64
+  probes, which start while the first of them is read. Proposition construction
+  uses three. It and the datatype-conflict checks share an iterative join
+  evaluator, with one cursor and binding frame per compiled premise. `next` returns
   one tuple, `None` only at successful
   EOF, and a typed backend error on read/cancellation failure. Dropping a cursor
   releases/cancels the read. Backend futures and the executor future are `Send`.
@@ -389,6 +395,9 @@ signatures live in `src/reasoning/mod.rs`; the public regression fixture
 - `contains` probes the **current** asserted-plus-staged union, including facts
   inserted since the round snapshot. `insert_inferred` deduplicates atomically,
   gives assertions precedence, and returns true only for a novel inferred fact.
+- `stage` hands over an inference without waiting for its outcome, and `settle`
+  waits for all of them and counts the new ones. The defaults call
+  `insert_inferred`; override them when a round trip per triple is slow.
 - `Inference<T>` includes typed `Evidence`. A `Rule` witness contains the shared
   `RuleId` and `Premises::One` or `Premises::Two` in definition order. An `Axiom`
   witness records its exact standard family; its ground inference tuple completes
