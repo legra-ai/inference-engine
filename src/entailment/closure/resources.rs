@@ -5,8 +5,8 @@ use crate::{
         values::{TypedResources, ValueCatalogue, ValueTerms},
     },
     reasoning::{
-        LiteralReader, LiteralTermAccess, Rdf12SourceDiagnostic, ReasoningError, ReasoningStore,
-        TripleCursor, TripleSource,
+        LiteralTermAccess, Rdf12SourceDiagnostic, ReasoningError, ReasoningStore, TripleCursor,
+        TripleSource,
     },
 };
 use rdf_reasoning::RdfMappedDatatypeSet;
@@ -36,10 +36,7 @@ impl<A: EntailmentTerms> EntailmentTerms for MappedLiterals<'_, A> {
 }
 impl<A: LiteralTermAccess> ValueTerms for MappedLiterals<'_, A> {
     async fn is_literal(&self, term: &A::Term) -> Result<bool, A::Error> {
-        Ok(self.access.open_literal(term).await?.is_some_and(|reader| {
-            let datatype = reader.metadata().datatype().as_str().to_owned();
-            self.map.iter().any(|mapped| mapped.iri() == datatype)
-        }))
+        self.access.has_datatype_in(term, self.map).await
     }
 }
 

@@ -136,3 +136,21 @@ fn exhausted_limits_and_unknown_datatypes_fail() {
         assert!(output.stdout.is_empty());
     }
 }
+
+#[test]
+fn scratch_grows_with_the_stored_rows_and_not_with_the_number_of_writes() {
+    // 3,059 facts over a class tree. Copying an index page for
+    // each stored row needs more than twice this limit.
+    let mut input = String::new();
+    for class in 1..60 {
+        let parent = class / 3;
+        input += &format!("<urn:c{class}> <{RDFS}subClassOf> <urn:c{parent}> .\n");
+    }
+    for item in 0..1500 {
+        let class = item % 60;
+        input += &format!("<urn:i{item}> <{RDF}type> <urn:c{class}> .\n");
+        input += &format!("<urn:i{item}> <urn:p> \"{item}\" .\n");
+    }
+    let output = run(&input, &["--max-scratch-bytes", "16000000"]);
+    assert!(rows(&output).len() > 7000);
+}

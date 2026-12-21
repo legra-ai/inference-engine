@@ -32,7 +32,9 @@ impl StorageBackend for QuotaBackend {
         self.file.set_len(len)
     }
     fn sync_data(&self) -> Result<(), BackendError> {
-        self.file.sync_data()
+        // The scratch file is private to this process and removed with it. No run
+        // ever reopens it, so nothing needs to survive a crash.
+        Ok(())
     }
     fn write(&self, offset: u64, data: &[u8]) -> Result<(), BackendError> {
         self.check(

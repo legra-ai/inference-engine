@@ -1,8 +1,8 @@
 use super::{
     Evidence, ExecutionProfile, Inference, Limit, Premises, ReasoningError, ReasoningStore,
-    RunLimits, RunReport,
+    RunLimits, RunReport, Staging,
     joins::JoinCursor,
-    plan::{Bindings, Body, Clause},
+    plan::{Body, Clause},
 };
 
 /// One native, storage-independent executor for the named RDF/RDFS profiles.
@@ -49,6 +49,7 @@ impl Reasoner {
             clauses.push(Clause::compile(rule, store).await?);
         }
         let mut report = RunReport::default();
+        let mut staging = Staging::new(self.limits.inferred);
         loop {
             Self::check_cancelled(store)?;
             if report.rounds == self.limits.rounds.get() {
@@ -58,8 +59,11 @@ impl Reasoner {
             let snapshot = store.snapshot().await.map_err(ReasoningError::Storage)?;
             let before = report.inferred;
             for clause in &clauses {
-                self.evaluate(clause, &snapshot, store, &mut report).await?;
+                self.evaluate(clause, &snapshot, store, &mut staging, &mut report)
+                    .await?;
             }
+            staging.settle(store).await?;
+            report.inferred = staging.inferred();
             Self::check_cancelled(store)?;
             if report.inferred == before {
                 return Ok(report);
@@ -72,6 +76,7 @@ impl Reasoner {
         clause: &Clause<S::Term>,
         source: &S::Snapshot,
         store: &mut S,
+        staging: &mut Staging,
         report: &mut RunReport,
     ) -> Result<(), ReasoningError<S::Error>> {
         let mut rows = JoinCursor::new(source, clause.body.patterns());
@@ -86,48 +91,18 @@ impl Reasoner {
                 }
                 Body::Two(_) => Premises::Two(rows.premises()),
             };
-            self.emit(clause, rows.bindings(), premises, store, report)
-                .await?;
-        }
-        Ok(())
-    }
-
-    async fn emit<S: ReasoningStore>(
-        &self,
-        clause: &Clause<S::Term>,
-        bindings: &Bindings<S::Term>,
-        premises: Premises<S::Term>,
-        store: &mut S,
-        report: &mut RunReport,
-    ) -> Result<(), ReasoningError<S::Error>> {
-        let triple = clause
-            .head
-            .ground(bindings)
-            .ok_or(ReasoningError::UnsupportedRule(clause.id))?;
-        if store
-            .contains(&triple)
-            .await
-            .map_err(ReasoningError::Storage)?
-        {
-            return Ok(());
-        }
-        Self::check_cancelled(store)?;
-        if report.inferred == self.limits.inferred.get() {
-            return Err(ReasoningError::LimitExceeded(Limit::Inferred));
-        }
-        let inference = Inference {
-            triple,
-            evidence: Evidence::Rule {
-                rule: clause.id,
-                premises,
-            },
-        };
-        if store
-            .insert_inferred(inference)
-            .await
-            .map_err(ReasoningError::Storage)?
-        {
-            report.inferred += 1;
+            let triple = clause
+                .head
+                .ground(rows.bindings())
+                .ok_or(ReasoningError::UnsupportedRule(clause.id))?;
+            let inference = Inference {
+                triple,
+                evidence: Evidence::Rule {
+                    rule: clause.id,
+                    premises,
+                },
+            };
+            staging.stage(store, inference).await?;
         }
         Ok(())
     }

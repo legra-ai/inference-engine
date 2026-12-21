@@ -17,6 +17,7 @@ mod plan;
 mod proposition;
 mod seeding;
 mod source;
+mod staging;
 mod target;
 mod types;
 
@@ -55,6 +56,7 @@ pub use source::{
     Rdfs12SourceConfig, Rdfs12SourceError, Rdfs12SourceOutcome, Rdfs12SourceReport,
     SourceLiteralLimits,
 };
+pub(crate) use staging::Staging;
 pub use target::{
     Rdf12TargetConstructor, TargetConstructionError, TargetConstructionLimits,
     TargetConstructionReport,
@@ -136,6 +138,31 @@ pub trait ReasoningStore: Send {
         &mut self,
         inference: Inference<Self::Term>,
     ) -> impl Future<Output = Result<bool, Self::Error>> + Send;
+    /// Stage an inference without waiting to learn whether it is new.
+    ///
+    /// Returns how many staged tuples were found to be new since the previous call
+    /// of `stage` or `settle`; the outcome of this call can still be missing.
+    /// Tuples that [`Self::insert_inferred`] reported are not counted again. A store
+    /// behind a queue overrides this to accept the next tuple while it is still
+    /// writing earlier ones. It must bound that queue and suspend the caller when
+    /// the queue is full. Later operations must observe every staged tuple.
+    ///
+    /// The default waits for each outcome.
+    fn stage(
+        &mut self,
+        inference: Inference<Self::Term>,
+    ) -> impl Future<Output = Result<u64, Self::Error>> + Send {
+        async move {
+            Ok(u64::from(
+                !self.contains(&inference.triple).await? && self.insert_inferred(inference).await?,
+            ))
+        }
+    }
+    /// Wait for the outcome of every staged tuple and return the count of new ones
+    /// that no earlier call returned. A store that overrides `stage` overrides this.
+    fn settle(&mut self) -> impl Future<Output = Result<u64, Self::Error>> + Send {
+        async { Ok(0) }
+    }
     /// Whether this attempt is cancelled/superseded. Awaited operations must also
     /// support cancellation through the backend's own error/control boundary.
     fn is_cancelled(&self) -> bool;

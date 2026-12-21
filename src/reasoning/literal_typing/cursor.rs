@@ -3,10 +3,12 @@ use super::{
 };
 use crate::{
     entailment::EntailmentTerms,
+    lookahead::{AHEAD, Lookahead},
     reasoning::{
         OccurrenceError, OccurrenceLimits, Rdf12OccurrenceCursor, TermOccurrence, TripleCursor,
     },
 };
+use rdf_reasoning::RdfMappedDatatypeSet;
 use std::{error::Error, fmt, future::Future};
 
 /// Asynchronous access to one exact literal's metadata and streamed payload.
@@ -27,6 +29,24 @@ pub trait LiteralTermAccess: EntailmentTerms {
         &'a self,
         term: &Self::Term,
     ) -> impl Future<Output = Result<Option<Self::Reader<'a>>, Self::Error>> + Send;
+    /// Whether the term is a literal of one of these datatypes.
+    ///
+    /// The default opens the literal and reads its metadata. A dictionary that
+    /// knows the datatypes of its literals can answer without that.
+    fn has_datatype_in(
+        &self,
+        term: &Self::Term,
+        datatypes: RdfMappedDatatypeSet,
+    ) -> impl Future<Output = Result<bool, Self::Error>> + Send {
+        async move {
+            Ok(self.open_literal(term).await?.is_some_and(|reader| {
+                let metadata = reader.metadata();
+                datatypes
+                    .iter()
+                    .any(|d| d.iri() == metadata.datatype().as_str())
+            }))
+        }
+    }
 }
 
 /// Failure to enumerate or open a selected literal; never successful EOF.
@@ -70,14 +90,23 @@ impl<T: fmt::Debug, E: Error + 'static> Error for LiteralCursorError<T, E> {
 /// Native bounded recursive literal selection, with readers borrowed from storage.
 ///
 /// Walks actual selected term structure using `Rdf12OccurrenceCursor`, then opens
-/// supported literal readers one at a time. Repeated keys keep distinct paths;
+/// supported literal readers. Literals are independent, so the readers of a small
+/// fixed number of coming occurrences are opened ahead; they are still returned in
+/// occurrence order. Repeated keys keep distinct paths;
 /// metadata datatype IRIs are never traversed as actual RDF terms. No input graph,
 /// dictionary or whole literal value is collected. Scratch writes must not change
 /// the selected immutable root/dictionary/payload view during this phase.
 pub struct Rdf12LiteralOccurrences<'a, A: LiteralTermAccess, C: TripleCursor> {
     cursor: Rdf12OccurrenceCursor<'a, A, C>,
     access: &'a A,
+    opened: Lookahead<'a, Opened<'a, A>>,
+    /// How the traversal ended, reported after every opened literal.
+    end: Option<Result<(), OccurrenceError<A::Error>>>,
 }
+type Opened<'a, A> = (
+    TermOccurrence<<A as EntailmentTerms>::Term>,
+    Result<Option<<A as LiteralTermAccess>::Reader<'a>>, <A as EntailmentTerms>::Error>,
+);
 impl<'a, A, C> Rdf12LiteralOccurrences<'a, A, C>
 where
     A: LiteralTermAccess,
@@ -89,6 +118,25 @@ where
         Self {
             cursor: Rdf12OccurrenceCursor::new(roots, access, role, limits),
             access,
+            opened: Lookahead::new(),
+            end: None,
+        }
+    }
+    async fn open_ahead(&mut self) {
+        while self.end.is_none() && self.opened.len() < AHEAD {
+            match self.cursor.next().await {
+                Ok(Some(appearance)) => {
+                    let access = self.access;
+                    self.opened
+                        .start(async move {
+                            let reader = access.open_literal(&appearance.term).await;
+                            (appearance, reader)
+                        })
+                        .await;
+                }
+                Ok(None) => self.end = Some(Ok(())),
+                Err(error) => self.end = Some(Err(error)),
+            }
         }
     }
 }
@@ -102,22 +150,21 @@ where
     type Reader = A::Reader<'a>;
     async fn next(&mut self) -> LiteralOccurrenceRead<Self::Term, Self::Reader, Self::Error> {
         loop {
-            let Some(appearance) = self
-                .cursor
-                .next()
-                .await
-                .map_err(LiteralCursorError::Traversal)?
-            else {
-                return Ok(None);
+            self.open_ahead().await;
+            let Some((appearance, reader)) = self.opened.next().await else {
+                return match self.end.replace(Ok(())) {
+                    Some(Err(error)) => {
+                        // A later call must not report an end of the literals.
+                        self.end = Some(Err(OccurrenceError::Cancelled));
+                        Err(LiteralCursorError::Traversal(error))
+                    }
+                    _ => Ok(None),
+                };
             };
-            let reader = self
-                .access
-                .open_literal(&appearance.term)
-                .await
-                .map_err(|error| LiteralCursorError::Open {
-                    occurrence: appearance.clone(),
-                    error,
-                })?;
+            let reader = reader.map_err(|error| LiteralCursorError::Open {
+                occurrence: appearance.clone(),
+                error,
+            })?;
             let Some(reader) = reader else {
                 continue;
             };

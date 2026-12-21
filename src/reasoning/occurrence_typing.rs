@@ -1,6 +1,6 @@
 use super::{
-    Evidence, Inference, Limit, LiteralRole, OccurrenceError, Rdf12OccurrenceCursor,
-    ReasoningError, ReasoningStore, TripleCursor, plan::OccurrenceClause,
+    Evidence, Inference, LiteralRole, OccurrenceError, Rdf12OccurrenceCursor, ReasoningError,
+    ReasoningStore, Staging, TripleCursor, plan::OccurrenceClause,
 };
 use crate::entailment::EntailmentTerms;
 use rdf_reasoning::Rdf12OccurrenceRuleId;
@@ -136,6 +136,7 @@ impl Rdf12OccurrenceTyper {
             clauses.push(OccurrenceClause::compile(id, store).await?);
         }
         let mut report = OccurrenceTypingReport::default();
+        let mut staging = Staging::new(self.inferred);
         loop {
             Self::cancel(store)?;
             let next = cursor
@@ -144,6 +145,8 @@ impl Rdf12OccurrenceTyper {
                 .map_err(OccurrenceTypingError::Traversal)?;
             Self::cancel(store)?;
             let Some(occurrence) = next else {
+                staging.settle(store).await?;
+                report.inferred = staging.inferred();
                 return Ok(report);
             };
             report.occurrences += 1;
@@ -155,34 +158,24 @@ impl Rdf12OccurrenceTyper {
                     .head
                     .ground(&bindings)
                     .ok_or(ReasoningError::UnsupportedOccurrenceRule(clause.id))?;
-                if store
-                    .contains(&triple)
-                    .await
-                    .map_err(ReasoningError::Storage)?
+                if self.role == LiteralRole::TargetContext
+                    && cursor.current_is_triple_term()
+                    && !store
+                        .contains(&triple)
+                        .await
+                        .map_err(ReasoningError::Storage)?
                 {
-                    continue;
-                }
-                if self.role == LiteralRole::TargetContext && cursor.current_is_triple_term() {
                     report.deferred_triple_terms += 1;
                     continue;
                 }
-                Self::cancel(store)?;
-                if report.inferred == self.inferred.get() {
-                    return Err(ReasoningError::LimitExceeded(Limit::Inferred).into());
-                }
-                if store
-                    .insert_inferred(Inference {
-                        triple,
-                        evidence: Evidence::Occurrence {
-                            rule: clause.id,
-                            occurrence: occurrence.clone(),
-                        },
-                    })
-                    .await
-                    .map_err(ReasoningError::Storage)?
-                {
-                    report.inferred += 1;
-                }
+                let inference = Inference {
+                    triple,
+                    evidence: Evidence::Occurrence {
+                        rule: clause.id,
+                        occurrence: occurrence.clone(),
+                    },
+                };
+                staging.stage(store, inference).await?;
             }
         }
     }

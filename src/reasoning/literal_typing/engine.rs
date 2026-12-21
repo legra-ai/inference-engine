@@ -3,7 +3,7 @@ use super::{
     LiteralTypingReport,
 };
 use crate::reasoning::{
-    Evidence, Inference, Limit, Rdf12LiteralValidator, ReasoningError, ReasoningStore,
+    Evidence, Inference, Rdf12LiteralValidator, ReasoningError, ReasoningStore, Staging,
     plan::LiteralClause,
 };
 use rdf_reasoning::Rdf12LiteralRuleId;
@@ -57,11 +57,17 @@ impl Rdf12LiteralTyper {
             );
         }
         let mut report = LiteralTypingReport::default();
+        let mut staging = Staging::new(self.limits.inferred);
         loop {
             Self::check_cancelled(store)?;
             let next = cursor.next().await.map_err(LiteralTypingError::Cursor)?;
             Self::check_cancelled(store)?;
             let Some((occurrence, mut reader)) = next else {
+                staging
+                    .settle(store)
+                    .await
+                    .map_err(LiteralTypingError::Reasoning)?;
+                report.inferred = staging.inferred();
                 return Ok(report);
             };
             if occurrence.role != self.role {
@@ -100,19 +106,6 @@ impl Rdf12LiteralTyper {
                 .metadata
                 .ground(&occurrence.literal)
                 .map_err(LiteralTypingError::Reasoning)?;
-            if store
-                .contains(&triple)
-                .await
-                .map_err(|error| LiteralTypingError::Reasoning(ReasoningError::Storage(error)))?
-            {
-                continue;
-            }
-            Self::check_cancelled(store)?;
-            if report.inferred == self.limits.inferred.get() {
-                return Err(LiteralTypingError::Reasoning(
-                    ReasoningError::LimitExceeded(Limit::Inferred),
-                ));
-            }
             let inference = Inference {
                 triple,
                 evidence: Evidence::Literal {
@@ -121,13 +114,10 @@ impl Rdf12LiteralTyper {
                     lexical_bytes: inspection.bytes,
                 },
             };
-            if store
-                .insert_inferred(inference)
+            staging
+                .stage(store, inference)
                 .await
-                .map_err(|error| LiteralTypingError::Reasoning(ReasoningError::Storage(error)))?
-            {
-                report.inferred += 1;
-            }
+                .map_err(LiteralTypingError::Reasoning)?;
         }
     }
     fn check_cancelled<S: ReasoningStore>(

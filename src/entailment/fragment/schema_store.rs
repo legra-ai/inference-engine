@@ -31,6 +31,12 @@ where
     ) -> Result<bool, Self::Error> {
         self.store.insert_inferred(inference).await
     }
+    async fn stage(&mut self, inference: Inference<Self::Term>) -> Result<u64, Self::Error> {
+        self.store.stage(inference).await
+    }
+    async fn settle(&mut self) -> Result<u64, Self::Error> {
+        self.store.settle().await
+    }
     fn is_cancelled(&self) -> bool {
         self.store.is_cancelled() || self.access.is_cancelled()
     }

@@ -1,0 +1,341 @@
+//! The loop of the storage thread.
+use super::{
+    Statistics,
+    dictionary::Dictionary,
+    handle::{Failure, Handle},
+    quota::QuotaBackend,
+    request::{Assertion, Delivery, Reading, Reply, Request},
+    row::Position,
+    tables::Tables,
+};
+use crate::cli::{
+    args::Args,
+    id::{GraphId, Id},
+    output::{Output, Record, Term},
+};
+use redb::{Database, ReadableTable};
+use std::{
+    fs::OpenOptions,
+    io,
+    ops::Bound,
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    thread::JoinHandle,
+    time::{Duration, Instant},
+};
+use tempfile::TempDir;
+use tokio::sync::mpsc::{self, error::TryRecvError};
+
+/// Requests that can wait for the storage thread. A full queue suspends senders.
+const QUEUE: usize = 1024;
+const CACHE_BYTES: usize = 64 * 1024 * 1024;
+/// Rows added in one transaction. `redb` keeps a small record in memory of each
+/// page a transaction allocates; committing now and then bounds those records.
+const TRANSACTION_ROWS: u64 = 4 * 1024 * 1024;
+/// Longest time that an inferred fact stays in the output buffer while more are
+/// being derived.
+const OUTPUT_DELAY: Duration = Duration::from_millis(50);
+
+/// The storage thread and its private scratch directory.
+pub(in crate::cli) struct Service {
+    thread: JoinHandle<()>,
+}
+impl Service {
+    /// Start the thread. A failure to create the scratch database or the output
+    /// is reported by the first use of the handle.
+    pub fn start(args: Arc<Args>) -> io::Result<(Self, Handle)> {
+        let (sender, requests) = mpsc::channel(QUEUE);
+        let failure = Failure::default();
+        let novel = Arc::new(AtomicU64::new(0));
+        let handle = Handle::new(sender, novel.clone(), failure.clone());
+        let thread = std::thread::Builder::new()
+            .name("inference-engine-storage".into())
+            .spawn(move || {
+                // `requests` outlives the report, so a sender that finds the
+                // channel closed also finds the reason.
+                let mut requests = requests;
+                if let Err(error) = Self::run(&args, novel, &mut requests) {
+                    failure.record(error);
+                }
+            })?;
+        Ok((Self { thread }, handle))
+    }
+    /// Wait until the thread has removed its files. Drop every handle first.
+    pub fn join(self) -> io::Result<()> {
+        self.thread
+            .join()
+            .map_err(|_| io::Error::other("scratch storage panicked"))
+    }
+
+    fn run(
+        args: &Args,
+        novel: Arc<AtomicU64>,
+        requests: &mut mpsc::Receiver<Request>,
+    ) -> io::Result<()> {
+        let directory = match &args.scratch_dir {
+            Some(parent) => tempfile::tempdir_in(parent)?,
+            None => tempfile::tempdir()?,
+        };
+        let database = Self::create(&directory.path().join("reasoning.redb"), args)?;
+        let mut worker = Worker::new(args, &directory, novel)?;
+        while worker.transaction(&database, requests)? == Transaction::Renew {}
+        drop(database);
+        directory.close()
+    }
+    fn create(path: &Path, args: &Args) -> io::Result<Database> {
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(path)?;
+        Database::builder()
+            .set_cache_size(CACHE_BYTES)
+            .create_with_backend(QuotaBackend::new(file, args.max_scratch_bytes.get()))
+            .map_err(io::Error::other)
+    }
+}
+
+#[derive(Eq, PartialEq)]
+enum Transaction {
+    Renew,
+    Finished,
+}
+
+/// Everything the thread keeps between transactions.
+struct Worker {
+    dictionary: Dictionary,
+    output: Option<Output>,
+    flushed: Instant,
+    reading_input: bool,
+    end: Position,
+    asserted: u64,
+    inferred: u64,
+    max_inferred: u64,
+    novel: Arc<AtomicU64>,
+}
+impl Worker {
+    fn new(args: &Args, directory: &TempDir, novel: Arc<AtomicU64>) -> io::Result<Self> {
+        Ok(Self {
+            dictionary: Dictionary::new(),
+            output: Some(Output::create(args, directory.path())?),
+            flushed: Instant::now(),
+            reading_input: true,
+            end: Position::START,
+            asserted: 0,
+            inferred: 0,
+            max_inferred: args.max_inferred.get(),
+            novel,
+        })
+    }
+
+    fn transaction(
+        &mut self,
+        database: &Database,
+        requests: &mut mpsc::Receiver<Request>,
+    ) -> io::Result<Transaction> {
+        let transaction = database.begin_write().map_err(io::Error::other)?;
+        let mut tables = Tables::open(&transaction)?;
+        let rows = self.asserted + self.inferred;
+        while self.asserted + self.inferred - rows < TRANSACTION_ROWS {
+            let request = match requests.try_recv() {
+                Ok(request) => request,
+                Err(TryRecvError::Disconnected) => {
+                    return self.flush().map(|()| Transaction::Finished);
+                }
+                Err(TryRecvError::Empty) => {
+                    // Storage has caught up with the parser, which can now wait a
+                    // long time for its source.
+                    if self.reading_input {
+                        self.flush()?;
+                    }
+                    let Some(request) = requests.blocking_recv() else {
+                        return self.flush().map(|()| Transaction::Finished);
+                    };
+                    request
+                }
+            };
+            self.serve(&mut tables, request)?;
+            if !self.reading_input && self.flushed.elapsed() >= OUTPUT_DELAY {
+                self.flush()?;
+            }
+        }
+        drop(tables);
+        transaction.commit().map_err(io::Error::other)?;
+        Ok(Transaction::Renew)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.flushed = Instant::now();
+        self.output.as_mut().map_or(Ok(()), Output::flush)
+    }
+
+    /// Answer one request. An error of a request without a reply ends the thread.
+    fn serve(&mut self, tables: &mut Tables<'_>, request: Request) -> io::Result<()> {
+        match request {
+            Request::Assert(assertion, _permit) => self.assert(tables, &assertion)?,
+            Request::InputEnd => {
+                self.flush()?;
+                self.reading_input = false;
+            }
+            Request::Insert(graph, triple, None) => {
+                self.infer(tables, graph, triple)?;
+            }
+            Request::Insert(graph, triple, Some(reply)) => {
+                Self::answer(reply, self.infer(tables, graph, triple));
+            }
+            Request::Contains(graph, triple, reply) => {
+                Self::answer(reply, tables.contains(graph, triple));
+            }
+            Request::Position(reply) => Self::answer(reply, Ok(self.end)),
+            Request::Read(reading, demand) => Self::read(tables, reading, demand),
+            Request::Resolve(term, reply) => {
+                Self::answer(reply, self.dictionary.resolve(tables, &term));
+            }
+            Request::Text(id, reply) => Self::answer(reply, tables.text(id)),
+            Request::Components(id, reply) => {
+                Self::answer(reply, self.dictionary.components(tables, id));
+            }
+            Request::NextGraph(after, reply) => Self::answer(reply, tables.next_graph(after)),
+            Request::Finish(reply) => Self::answer(reply, self.finish()),
+        }
+        Ok(())
+    }
+    // The receiver is gone when its attempt was abandoned; nobody needs the answer.
+    fn answer<T>(reply: Reply<T>, answer: io::Result<T>) {
+        drop(reply.send(answer));
+    }
+
+    fn assert(&mut self, tables: &mut Tables<'_>, assertion: &Assertion) -> io::Result<()> {
+        let mut triple = [Id::MIN; 3];
+        for (id, term) in triple.iter_mut().zip(&assertion.triple) {
+            *id = self.dictionary.resolve(tables, term)?;
+        }
+        let graph = match &assertion.graph {
+            Some(name) => GraphId::named(self.dictionary.resolve(tables, name)?),
+            None => GraphId::DEFAULT,
+        };
+        if tables.contains(graph, triple)? {
+            return Ok(());
+        }
+        self.store(tables, graph, triple)?;
+        tables.add_graph(graph)?;
+        self.asserted += 1;
+        self.emit(tables, graph, triple, false)
+    }
+    fn infer(
+        &mut self,
+        tables: &mut Tables<'_>,
+        graph: GraphId,
+        triple: [Id; 3],
+    ) -> io::Result<bool> {
+        if tables.contains(graph, triple)? {
+            return Ok(false);
+        }
+        if self.inferred == self.max_inferred {
+            return Err(io::Error::other("aggregate inferred tuple limit exceeded"));
+        }
+        self.store(tables, graph, triple)?;
+        self.inferred += 1;
+        self.emit(tables, graph, triple, true)?;
+        self.novel.fetch_add(1, Ordering::Release);
+        Ok(true)
+    }
+    fn store(
+        &mut self,
+        tables: &mut Tables<'_>,
+        graph: GraphId,
+        triple: [Id; 3],
+    ) -> io::Result<()> {
+        tables.insert(graph, triple, self.end)?;
+        self.end = self
+            .end
+            .next()
+            .ok_or_else(|| io::Error::other("scratch row count overflow"))?;
+        Ok(())
+    }
+    fn emit(
+        &mut self,
+        tables: &Tables<'_>,
+        graph: GraphId,
+        [subject, predicate, object]: [Id; 3],
+        inferred: bool,
+    ) -> io::Result<()> {
+        let Some(output) = self.output.as_mut().filter(|o| o.accepts(inferred)) else {
+            return Ok(());
+        };
+        let term = |id: Id| -> io::Result<Term> {
+            Ok(Term {
+                class: id.class(),
+                text: tables.text(id)?,
+            })
+        };
+        output.record(Record {
+            subject: term(subject)?,
+            predicate: term(predicate)?,
+            object: term(object)?,
+            graph: graph.name().map(term).transpose()?,
+        })
+    }
+
+    /// Deliver the demanded rows, then hand the cursor back to its reader.
+    ///
+    /// The reader asks only when it has room for every row and the message after
+    /// them, so sending never waits. It fails when the reader is gone.
+    fn read(tables: &Tables<'_>, reading: Reading, demand: usize) {
+        let rows = reading.rows.clone();
+        let last = match Self::deliver(tables, reading, demand) {
+            Ok(None) => return,
+            Ok(Some(last)) => Ok(last),
+            Err(error) => Err(error),
+        };
+        drop(rows.try_send(last));
+    }
+    fn deliver(
+        tables: &Tables<'_>,
+        mut reading: Reading,
+        demand: usize,
+    ) -> io::Result<Option<Delivery>> {
+        let selection = reading.selection;
+        let start = reading
+            .after
+            .map_or(Bound::Included(selection.first), Bound::Excluded);
+        let mut rows = tables
+            .index(selection.order)
+            .range((start, Bound::Included(selection.last)))
+            .map_err(io::Error::other)?;
+        let mut delivered = 0;
+        while delivered < demand {
+            let Some(row) = rows.next() else {
+                return Ok(Some(Delivery::End));
+            };
+            let (key, at) = row.map_err(io::Error::other)?;
+            let key = key.value();
+            reading.after = Some(key);
+            if !reading.visible.contains(&at.value()) {
+                continue;
+            }
+            let row = Delivery::Row(key.triple(selection.order));
+            if reading.rows.try_send(Ok(row)).is_err() {
+                return Ok(None);
+            }
+            delivered += 1;
+        }
+        Ok(Some(Delivery::More(reading)))
+    }
+
+    fn finish(&mut self) -> io::Result<Statistics> {
+        let output = self
+            .output
+            .take()
+            .ok_or_else(|| io::Error::other("the output is already complete"))?;
+        let (emitted, omitted) = output.finish()?;
+        Ok(Statistics {
+            asserted: self.asserted,
+            inferred: self.inferred,
+            emitted,
+            omitted,
+        })
+    }
+}

@@ -155,9 +155,10 @@ switch. This output is RDF, rather than a serialization of every internal tuple.
 
 ## Direct or buffered output
 
-Direct output is the default. Each unique assertion is written and flushed as it
-is parsed. After all input has arrived, the existing engine runs to a fixpoint
-and writes each new inferred fact as it is derived. A slow downstream reader
+Direct output is the default. Each unique assertion is written as it is parsed
+and flushed as soon as storage has caught up with the parser. After all input has
+arrived, the existing engine runs to a fixpoint and writes each new inferred fact
+as it is derived, flushing the output at least every 50 ms while facts arrive. A slow downstream reader
 provides backpressure; no output-sized memory queue is used.
 
 ```sh
@@ -197,17 +198,20 @@ rule profile.
 
 The command uses indexed, disk-backed scratch with immutable round snapshots.
 It does not collect the graph or closure in memory. Its database cache is capped
-at 64 MiB and write batches are bounded. Input bytes, serialized terms and
+at 64 MiB, and one storage thread serves the reasoner through bounded queues, as
+[ADR 0010](adr/0010-command-line-scratch-storage.md) describes. Scratch files are
+never synced to disk, because no later run reads them. Input bytes, serialized terms and
 nesting have separate caps. The parser owns per-document syntax buffers and
 prefix metadata; a read-byte cap is not a process memory limit. `--scratch-dir` selects the parent for temporary working storage.
 
 For N-Triples and N-Quads, the shared codec retains one physical record, with
 8 KiB of read-ahead. The existing document byte limit also bounds that record;
-there is no additional command-line limit. The adapter finishes the current
-record's storage and output writes before requesting the next quad. Output uses
+there is no additional command-line limit. Parsed statements wait for storage in a
+queue of at most 4 MiB of text, and a full queue suspends the parser. Output uses
 the shared line writer through bounded term/model conversions, without an
 output-sized queue or an in-memory blank-node mapping. Blocking OS I/O runs on
-the CLI's blocking workers, including when Python or Node embeds the command.
+the command's own input and storage threads, including when Python or Node embeds
+the command.
 The line writer validates and preserves the scratch dictionary's already
 document-qualified blank labels, avoiding an additional encoded namespace on
 output. Labels from separate input documents remain distinct.

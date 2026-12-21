@@ -2,9 +2,9 @@ use super::inspection::SelectedReads;
 use crate::{
     entailment::numeric::values::{Recognition, ValueError},
     reasoning::{
-        Evidence, Inference, Limit, LiteralOccurrenceCursor, LiteralRole, LiteralTermAccess,
+        Evidence, Inference, LiteralOccurrenceCursor, LiteralRole, LiteralTermAccess,
         LiteralTypingError, OccurrenceLimits, Rdf12LiteralOccurrences, Rdfs12SourceError,
-        ReasoningError, ReasoningStore, TripleSource,
+        ReasoningError, ReasoningStore, Staging, TripleSource,
     },
 };
 use rdf_reasoning::{Rdf12Datatype, RdfMappedDatatype, RdfSelectedValue};
@@ -41,7 +41,7 @@ impl MembershipTyper<'_> {
         let mut cursor =
             Rdf12LiteralOccurrences::new(roots, access, LiteralRole::Source, self.traversal);
         let mut seen = 0_u64;
-        let mut inferred = 0_u64;
+        let mut staging = Staging::new(self.inferred);
         while let Some((occurrence, mut reader)) = cursor
             .next()
             .await
@@ -80,16 +80,6 @@ impl MembershipTyper<'_> {
             for datatype in self.members(&value) {
                 let class = Self::resolve(store, datatype.iri()).await?;
                 let triple = [occurrence.literal.clone(), predicate.clone(), class];
-                if store
-                    .contains(&triple)
-                    .await
-                    .map_err(ReasoningError::Storage)?
-                {
-                    continue;
-                }
-                if inferred == self.inferred.get() {
-                    return Err(ReasoningError::LimitExceeded(Limit::Inferred).into());
-                }
                 let inference = Inference {
                     triple,
                     evidence: Evidence::SelectedValue {
@@ -98,17 +88,12 @@ impl MembershipTyper<'_> {
                         lexical_bytes,
                     },
                 };
-                if store
-                    .insert_inferred(inference)
-                    .await
-                    .map_err(ReasoningError::Storage)?
-                {
-                    inferred += 1;
-                }
+                staging.stage(store, inference).await?;
             }
         }
-        self.reads.report.inferred += inferred;
-        Ok(inferred)
+        staging.settle(store).await?;
+        self.reads.report.inferred += staging.inferred();
+        Ok(staging.inferred())
     }
 
     // bounded: at most the selectable catalogue plus `xsd:string`.
