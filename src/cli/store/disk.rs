@@ -24,6 +24,11 @@ pub(in crate::cli) struct Disk {
     limit: u64,
     used: AtomicU64,
     peak: AtomicU64,
+    /// Bytes that the system may still have in memory only, and how many of them may
+    /// be there. It cannot free such pages, and under a limit it ends the process
+    /// instead when a slow disk lets them pile up.
+    unwritten: AtomicU64,
+    most_unwritten: u64,
     jobs: OnceLock<mpsc::Sender<Job>>,
     threads: usize,
     /// Set when the disk fails for lack of space, so that later rows stay in memory.
@@ -63,6 +68,8 @@ impl Disk {
             limit,
             used: AtomicU64::new(0),
             peak: AtomicU64::new(0),
+            unwritten: AtomicU64::new(0),
+            most_unwritten: budget.unwritten(),
             jobs: OnceLock::new(),
             threads: budget.workers().clamp(1, 8),
             full: AtomicBool::new(false),
@@ -99,6 +106,7 @@ impl Disk {
         let file = Arc::new(ScratchFile {
             file,
             length: AtomicU64::new(0),
+            unwritten: AtomicU64::new(0),
             disk: self.clone(),
         });
         #[cfg(test)]
@@ -192,12 +200,15 @@ impl Disk {
 pub(in crate::cli) struct ScratchFile {
     file: File,
     length: AtomicU64,
+    /// Its part of what the system has in memory only.
+    unwritten: AtomicU64,
     disk: Arc<Disk>,
 }
 impl Drop for ScratchFile {
     fn drop(&mut self) {
         let length = self.length.load(Ordering::Relaxed);
         self.disk.used.fetch_sub(length, Ordering::Relaxed);
+        self.forget_unwritten();
         self.disk.files.fetch_sub(1, Ordering::Relaxed);
     }
 }
@@ -215,9 +226,27 @@ impl ScratchFile {
         self.disk.charge(count)?;
         let offset = self.length.fetch_add(count, Ordering::Relaxed);
         let file = self.clone();
-        let written = self.disk.run(move || file.write_at(bytes.as_ref(), offset));
+        let written = self.disk.run(move || file.put(bytes.as_ref(), offset));
         written.await??;
         Ok(offset)
+    }
+    fn forget_unwritten(&self) {
+        let own = self.unwritten.swap(0, Ordering::Relaxed);
+        self.disk.unwritten.fetch_sub(own, Ordering::Relaxed);
+    }
+    fn put(&self, bytes: &[u8], offset: u64) -> io::Result<()> {
+        self.write_at(bytes, offset)?;
+        let count = bytes.len() as u64;
+        // First the total: `forget_unwritten` never takes more from it than it has.
+        let all = self.disk.unwritten.fetch_add(count, Ordering::Relaxed) + count;
+        self.unwritten.fetch_add(count, Ordering::Relaxed);
+        if all > self.disk.most_unwritten {
+            // This is for the memory, not to keep the file: it slows the run down to
+            // what the disk can take.
+            self.forget_unwritten();
+            self.file.sync_data()?;
+        }
+        Ok(())
     }
     #[cfg(unix)]
     fn write_at(&self, bytes: &[u8], offset: u64) -> io::Result<()> {
@@ -344,5 +373,21 @@ mod tests {
         }
         assert!(own.iter().all(|file| !Arc::ptr_eq(file, &one)));
         assert!(Arc::ptr_eq(&one, &disk.file_for_run(true).await.unwrap()));
+    }
+    #[tokio::test]
+    async fn under_a_limit_little_waits_to_be_written() {
+        let mut disk = Disk::new(None, u64::MAX, &Budget::new(Some(64 << 20), None)).unwrap();
+        disk.most_unwritten = 3000;
+        let disk = Arc::new(disk);
+        let waiting = || disk.unwritten.load(Ordering::Relaxed);
+        let (first, second) = (disk.create().await.unwrap(), disk.create().await.unwrap());
+        for _ in 0..10 {
+            first.append(vec![1; 1000]).await.unwrap();
+            assert!(waiting() <= 3000);
+            second.append(vec![1; 1000]).await.unwrap();
+            assert!(waiting() <= 3000 + 1000);
+        }
+        drop((first, second));
+        assert_eq!(waiting(), 0);
     }
 }

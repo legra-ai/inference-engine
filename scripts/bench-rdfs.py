@@ -112,7 +112,19 @@ def generate_varied(triples: int, out: TextIO) -> None:
         number += 1
 
 
-SHAPES = {'plain': generate_plain, 'varied': generate_varied}
+def generate_long(triples: int, out: TextIO) -> None:
+    """Items with a literal of some 20 kB each, and links between them in no order."""
+    pick = random.Random(1)
+    words = [f'{pick.getrandbits(40):x}' for _ in range(5000)]
+    write(out, f'{BASE}link', f'{RDFS}range', f'<{BASE}Item>')
+    items = triples // 2
+    for number in range(items):
+        text = ' '.join(pick.choices(words, k=1800))
+        write(out, f'{BASE}i{number}', f'{BASE}text', f'"{text}"')
+        write(out, f'{BASE}i{number}', f'{BASE}link', f'<{BASE}i{pick.randrange(items)}>')
+
+
+SHAPES = {'plain': generate_plain, 'varied': generate_varied, 'long': generate_long}
 
 
 class Run(NamedTuple):

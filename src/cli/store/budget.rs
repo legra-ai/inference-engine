@@ -70,14 +70,19 @@ impl Budget {
         let bytes = self.working() / 4 / self.workers as u64;
         ((bytes / size_of::<Key>() as u64) as usize).clamp(16 * 1024, 2 * 1024 * 1024)
     }
-    /// How one of the workers sorts its rows.
+    /// How one of the workers sorts its rows, while the others do so too.
     pub fn plan(&self) -> SortPlan {
+        // Half of the working part is for merges. A cursor has four reads at most, and
+        // the rows of a block.
+        let cursor = 4 * self.read_bytes() + 80 * 1024;
+        let cursors = self.share() / 2 / cursor as u64;
         SortPlan::External {
             run_buffer_bytes: self.sorted_rows() * size_of::<Key>(),
-            max_fan_in: 64,
+            max_fan_in: cursors.clamp(4, 64) as u32,
         }
     }
-    /// How all workers together sort rows that arrive on one task.
+    /// How all workers together sort rows that arrive on one task. Only one such sort
+    /// can have full buffers at a time.
     pub fn plan_for_all(&self) -> SortPlan {
         SortPlan::External {
             run_buffer_bytes: self.sorted_rows() * size_of::<Key>() * self.workers,
@@ -95,9 +100,28 @@ impl Budget {
     pub fn cursors(&self, bytes: usize) -> usize {
         ((self.working() / 2 / bytes as u64) as usize).max(4)
     }
+    /// The working part of one worker.
+    const fn share(&self) -> u64 {
+        self.working() / self.workers as u64
+    }
     /// Bytes of neighbouring rows that one read fetches during a scan.
     pub fn read_bytes(&self) -> usize {
-        ((self.working() / 512) as usize).clamp(32 * 1024, 256 * 1024)
+        // A worker can have more than a dozen cursors open in a join, with two reads
+        // each, and about as many when it leaves out known rows.
+        ((self.share() / 192) as usize).clamp(32 * 1024, 256 * 1024)
+    }
+    /// Written bytes that the system may keep in memory before they are on the disk.
+    pub const fn unwritten(&self) -> u64 {
+        // Without an enforced limit the system takes care of that itself.
+        if self.enforced {
+            self.total / 10
+        } else {
+            u64::MAX
+        }
+    }
+    /// Encoded texts that one task reads from disk together.
+    pub fn text_bytes(&self) -> usize {
+        ((self.share() / 8) as usize).clamp(256 * 1024, 4 * 1024 * 1024)
     }
     /// Encoded bytes to collect before they are written together.
     pub fn segment_bytes(&self) -> usize {

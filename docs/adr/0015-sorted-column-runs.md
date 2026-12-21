@@ -52,12 +52,15 @@ Rows and terms stay in memory while the budget has room, and go to disk only
 when it has not. Most graphs never use a scratch file.
 
 - By default the budget is half of the memory of the machine. If a container has a
-  limit, it is 80% of that. `--max-memory` overrides both.
+  limit, it is 75% of that. `--max-memory` overrides both.
 - Every part of the store counts what it holds against the budget. Under a limit
   that kills the process, the store also looks at the memory that the process
   really has.
-- Each worker needs a buffer of its own. A small budget therefore gets fewer
+- Each worker needs buffers of its own. A small budget therefore gets fewer
   workers, one for each 32 MiB. `--workers` overrides this.
+- Buffers for sorting, merging, reading and formatting are not counted one by one. They
+  have fixed parts of the budget instead: what one worker may open or read together
+  is its share, not that of all. Only one sort at a time uses every worker.
 - Without a usable temporary directory, or when the disk is full, rows stay in
   memory. When that gets short, the run stops with an error that says so, before
   the system ends the process.
@@ -78,7 +81,10 @@ threads read and write them behind a bounded queue. Files are read at given
 positions and are not mapped into memory, because a failed read of mapped memory
 ends the process instead of returning an error.
 
-Nothing is synced to disk: no later run reads these files.
+No later run reads these files, so a crash needs no care. Even so, under a limit that
+kills the process they are synced whenever a tenth of the budget is not on the disk
+yet. The system counts such pages against the limit and cannot free them: with a disk
+slower than the workers, a run within its budget was ended for them.
 
 ### Terms
 
@@ -150,6 +156,8 @@ only evaluation.
   from a shared closure.
 - `src/cli/store/tests.rs` covers a full disk, a failed write, no disk at all and a
   round that is abandoned. No case leaves a file or counted memory behind.
+- `tests/cli_memory.rs` measures the memory of a run with more literals than
+  the budget has room for.
 - Every RDF file of this repository and generated graphs gave the same facts, counts
   and exit status as version 0.1.21, which used the database: 211 graphs with 8 sets
   of options, each with one worker, five, and next to no memory.
@@ -162,12 +170,12 @@ uneven schema, long identifiers and values of several datatypes.
 
 | Graph | Input | Output | Time | CPU time | Memory |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Plain | 3,059 | 14,356 | 0.02 s | 0.04 s | 38 MiB |
-| Plain | 300,059 | 1,400,356 | 0.32 s | 1.34 s | 163 MiB |
-| Plain | 1,000,058 | 4,172,961 | 0.70 s | 3.68 s | 388 MiB |
-| Plain, 1 worker | 1,000,058 | 4,172,961 | 3.02 s | 3.10 s | 184 MiB |
-| Varied | 1,000,412 | 4,899,019 | 1.82 s | 7.73 s | 715 MiB |
-| Varied, 1 worker | 1,000,412 | 4,899,019 | 6.39 s | 6.56 s | 329 MiB |
+| Plain | 3,059 | 14,356 | 0.02 s | 0.04 s | 40 MiB |
+| Plain | 300,059 | 1,400,356 | 0.32 s | 1.41 s | 155 MiB |
+| Plain | 1,000,058 | 4,172,961 | 0.77 s | 3.86 s | 377 MiB |
+| Plain, 1 worker | 1,000,058 | 4,172,961 | 3.23 s | 3.32 s | 184 MiB |
+| Varied | 1,000,412 | 4,899,019 | 2.00 s | 8.36 s | 661 MiB |
+| Varied, 1 worker | 1,000,412 | 4,899,019 | 7.02 s | 7.25 s | 326 MiB |
 
 `scripts/bench-fixed-memory.py` streams a graph into a Linux container on the same
 machine. The system ends the command if it takes more than the limit. The time
@@ -175,12 +183,15 @@ includes the generation of the graph.
 
 | Graph | Input | Limit | Processors | Time | CPU time | Memory | Scratch |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Plain | 10,000,058 | 512 MiB | 12 | 15.4 s | 45.1 s | 247 MiB | 48 MiB |
-| Plain | 10,000,058 | 256 MiB | 12 | 23.3 s | 45.8 s | 184 MiB | 190 MiB |
-| Varied | 9,996,485 | 512 MiB | 12 | 50.2 s | 101.1 s | 407 MiB | 620 MiB |
-| Varied | 9,996,485 | 256 MiB | 12 | 59.2 s | 157.3 s | 239 MiB | 690 MiB |
-| Plain | 1,000,058 | 256 MiB | 0.5 | 6.6 s | 3.3 s | 43 MiB | none |
-| Varied | 1,000,033 | 256 MiB | 0.5 | 15.5 s | 7.8 s | 91 MiB | none |
+| Plain | 10,000,058 | 512 MiB | 12 | 10.0 s | 46.8 s | 242 MiB | 70 MiB |
+| Plain | 10,000,058 | 256 MiB | 12 | 17.5 s | 50.3 s | 160 MiB | 225 MiB |
+| Varied | 9,996,485 | 512 MiB | 12 | 31.9 s | 110.5 s | 369 MiB | 710 MiB |
+| Varied | 9,996,485 | 256 MiB | 12 | 50.8 s | 164.6 s | 194 MiB | 695 MiB |
+| Plain | 1,000,058 | 256 MiB | 0.5 | 6.8 s | 3.4 s | 42 MiB | none |
+| Varied | 1,000,033 | 256 MiB | 0.5 | 15.7 s | 7.9 s | 89 MiB | none |
+
+Beyond memory, most of the time goes to the output: its rows need the texts of terms
+that lie anywhere in the scratch files, and each is a read of its own.
 
 ## Consequences
 

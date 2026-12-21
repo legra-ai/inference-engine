@@ -1,7 +1,7 @@
 //! The thread that writes one output.
 //!
-//! Tasks format records in parallel; this thread only passes their bytes on, in
-//! order. Its bounded queue makes a slow reader of the output slow the run down.
+//! Tasks format records in parallel; this thread only passes their bytes on. Its
+//! bounded queue makes a slow reader of the output slow the run down.
 use crate::cli::{
     args::Args,
     output::{Destination, OutputLimit},
@@ -26,7 +26,7 @@ pub(super) struct Writer {
     failure: Arc<Mutex<Option<io::Error>>>,
 }
 impl Writer {
-    /// Formatted parts that can wait; each has at most some hundred kibibytes.
+    /// Formatted parts that can wait; each has `Emission::BYTES` and at most one record.
     const QUEUE: usize = 4;
 
     pub fn start(

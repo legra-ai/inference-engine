@@ -258,7 +258,7 @@ describes how.
 
 | Option | Default |
 | --- | --- |
-| `--max-memory <MIB>` | Half of the memory of the machine, or 80% of the limit of a Linux container. |
+| `--max-memory <MIB>` | Half of the memory of the machine, or 75% of the limit of a Linux container. |
 | `--workers <COUNT>` | Every processor that the machine or container allows, but at most one for each 32 MiB of memory. |
 | `--scratch-dir <DIR>` | The temporary directory of the system. |
 
@@ -274,7 +274,7 @@ inference-engine --max-memory 1024 --workers 4 large.nt -o closed.nq
 ```
 
 Scratch files have no name, except on Windows, and disappear with the process however
-it ends. They are never synced to disk, because no later run reads them. When a run
+it ends. No later run reads them. When a run
 used them, stderr has their largest total size. The run stops with an error when
 less than 5% of the scratch volume, or 10 GiB if that is less, is free. It first looks
 after writing 64 MiB, so small runs are never affected. The volume of the output is

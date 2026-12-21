@@ -3,7 +3,7 @@ use super::{
     Env,
     axioms::Axioms,
     key::{Key, Order},
-    tasks::Running,
+    tasks::Tasks,
     texts::{TextReader, Texts},
     writer::Writer,
 };
@@ -12,7 +12,7 @@ use crate::cli::{
     output::{Output, Record, Style, Term, Written},
 };
 use sort_governor::{ColumnRow, ColumnRun};
-use std::{collections::VecDeque, io, ops::Bound, sync::Arc};
+use std::{io, ops::Bound, sync::Arc};
 
 /// A row of a run that says in which graph its triple is, if the run has several.
 pub(super) trait Statement: Copy {
@@ -52,7 +52,6 @@ pub(super) struct Emission {
 /// What became of some rows.
 #[derive(Default)]
 pub(super) struct Emitted {
-    bytes: Vec<u8>,
     pub written: Written,
     pub hidden: u64,
 }
@@ -88,8 +87,12 @@ impl Cached {
 impl Emission {
     /// Rows that one task formats.
     const ROWS: u64 = 8 * 1024;
+    /// Formatted bytes that a task collects before it writes them.
+    const BYTES: usize = 256 * 1024;
+    /// What the encoded chunks with the terms of a row take on disk, about.
+    const ROW_BYTES: usize = 2 * 1024;
 
-    /// Format on every worker and write in the order of the run.
+    /// Format and write on every worker, in any order.
     pub async fn write<R, const N: usize>(
         self,
         run: &ColumnRun<R, N, Env>,
@@ -98,31 +101,23 @@ impl Emission {
     where
         R: ColumnRow<N> + Statement,
     {
-        let most = 2 * self.env.budget.workers();
+        let workers = self.env.budget.workers();
         let mut all = Emitted::default();
-        // bounded: two parts for each worker. The tasks end with this future.
-        let mut tasks = VecDeque::new();
-        let mut parts = run.split(.., Self::ROWS).into_iter();
-        loop {
-            while tasks.len() < most
-                && let Some(part) = parts.next()
-            {
-                let task = tokio::spawn(self.clone().format(run.clone(), part));
-                tasks.push_back(Running(task));
-            }
-            let Some(task) = tasks.pop_front() else {
-                return Ok(all);
-            };
-            let part = task.end().await?;
-            writer.write(part.bytes).await?;
+        let parts = run.split(.., Self::ROWS).into_iter();
+        let mut tasks = Tasks::new(workers, parts, |part| {
+            self.clone().format(run.clone(), part, writer.clone())
+        });
+        while let Some(part) = tasks.next().await? {
             all.written.add(part.written);
             all.hidden += part.hidden;
         }
+        Ok(all)
     }
     async fn format<R, const N: usize>(
         self,
         run: ColumnRun<R, N, Env>,
         part: (Bound<R>, Bound<R>),
+        writer: Writer,
     ) -> io::Result<Emitted>
     where
         R: ColumnRow<N> + Statement,
@@ -131,31 +126,46 @@ impl Emission {
         let mut hidden = 0;
         let mut terms: [_; 4] = std::array::from_fn(|_| Cached::new(&self.texts));
         let wanted = self.axioms.is_none() || self.style.accepts(true);
+        let together = self.env.budget.text_bytes() / Self::ROW_BYTES;
         let mut rows = run.range(part);
         while let Some(rows) = rows.next().await? {
-            if wanted {
-                // bounded: the terms of one block.
-                let ids: Vec<Id> = rows.iter().flat_map(Statement::triple).collect();
-                let fetched = Arc::new(self.texts.fetch(&ids).await?);
-                for cached in &mut terms {
-                    cached.reader.expect(&fetched);
+            for rows in rows.chunks(together) {
+                if wanted {
+                    self.expect(rows, &mut terms).await?;
                 }
-            }
-            for row in rows {
-                let triple = row.triple();
-                if self.axioms.as_ref().is_some_and(|a| a.hides(&triple)) {
-                    hidden += 1;
-                } else if wanted {
-                    let graph = row.graph().or(self.graph);
-                    Self::record(&mut output, &mut terms, triple, graph).await?;
+                for row in rows {
+                    let triple = row.triple();
+                    if self.axioms.as_ref().is_some_and(|a| a.hides(&triple)) {
+                        hidden += 1;
+                    } else if wanted {
+                        let graph = row.graph().or(self.graph);
+                        Self::record(&mut output, &mut terms, triple, graph).await?;
+                    }
+                    if output.bytes.len() >= Self::BYTES {
+                        writer.write(std::mem::take(&mut output.bytes)).await?;
+                    }
                 }
             }
         }
+        writer.write(output.bytes).await?;
         Ok(Emitted {
-            bytes: output.bytes,
             written: output.written,
             hidden,
         })
+    }
+    /// Read the texts of some rows together.
+    async fn expect<S: Statement>(&self, rows: &[S], terms: &mut [Cached]) -> io::Result<()> {
+        // The texts of the rows before make room first.
+        for cached in &mut *terms {
+            cached.reader.expect(&Arc::default());
+        }
+        // bounded: the terms of `Budget::text_bytes` / `ROW_BYTES` rows.
+        let ids: Vec<Id> = rows.iter().flat_map(Statement::triple).collect();
+        let fetched = Arc::new(self.texts.fetch(&ids).await?);
+        for cached in terms {
+            cached.reader.expect(&fetched);
+        }
+        Ok(())
     }
     async fn record(
         output: &mut Output,

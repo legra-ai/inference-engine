@@ -7,17 +7,16 @@ use super::{
     key::Key,
     relation::Relation,
     run::Keys,
+    texts::{TextReader, Texts},
 };
+use crate::cli::id::{Id, TermClass};
 use std::{io, num::NonZeroUsize, sync::Arc, time::Duration};
 
 /// So little memory that every row goes to disk.
 fn tight() -> Env {
     let budget = Budget::new(Some(1 << 20), NonZeroUsize::new(2));
     let disk = Disk::new(None, u64::MAX, &budget).unwrap();
-    Env {
-        budget,
-        disk: Arc::new(disk),
-    }
+    Env::new(budget, disk)
 }
 /// Distinct rows that compress badly, in no order.
 fn rows(count: u64) -> Vec<Key> {
@@ -108,5 +107,29 @@ async fn an_abandoned_round_ends_its_tasks_and_returns_its_space() {
         let ended = tokio::time::timeout(Duration::from_secs(10), ended).await;
         ended.expect("a task or a run is left over");
         assert_eq!((env.disk.used(), env.budget.held()), (0, 0));
+    }
+}
+
+#[tokio::test]
+async fn long_texts_are_read_together_only_up_to_a_limit() {
+    let env = Arc::new(tight());
+    let texts = Arc::new(Texts::new(&env));
+    let text = |n: u64| format!("{n:05}-").repeat(1000);
+    for n in 1..=1000 {
+        texts.append(&text(n));
+        texts.seal().await.unwrap();
+    }
+    assert!(texts.is_spilled());
+    let ids: Vec<_> = (1..=1000)
+        .map(|n| Id::new(n, TermClass::Iri).unwrap())
+        .collect();
+    let fetched = Arc::new(texts.fetch(&ids).await.unwrap());
+    let most = env.budget.text_bytes();
+    assert!((most / 2..=most).contains(&fetched.bytes()));
+    // The others are read one by one.
+    let mut reader = TextReader::new(&texts);
+    reader.expect(&fetched);
+    for id in ids {
+        assert_eq!(reader.get(id).await.unwrap(), text(id.ordinal()));
     }
 }

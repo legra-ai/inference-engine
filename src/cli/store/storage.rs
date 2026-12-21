@@ -5,13 +5,37 @@ use super::{
 };
 use sort_governor::{ColumnSegment, ColumnSession, ColumnStorage, ColumnWriter, SorterError};
 use std::{fmt, io, sync::Arc};
+use tokio::sync::{Mutex, MutexGuard};
 
 /// The resources that every part of the store shares.
 pub(super) struct Env {
     pub budget: Budget,
     pub disk: Arc<Disk>,
+    /// Whoever has it can sort with every worker during a round.
+    all_workers: Mutex<()>,
 }
 impl Env {
+    pub fn new(budget: Budget, disk: Disk) -> Self {
+        Self {
+            budget,
+            disk: Arc::new(disk),
+            all_workers: Mutex::default(),
+        }
+    }
+    /// Sort about `count` distinct rows on one of the workers, while others may sort
+    /// too. Many rows are sorted by all, and wait for their turn. It lasts as long as
+    /// the second value.
+    pub async fn sort_in_turn<R: sort_governor::ColumnRow<N>, const N: usize>(
+        self: &Arc<Self>,
+        count: u64,
+    ) -> (ColumnSession<R, N, Self>, Option<MutexGuard<'_, ()>>) {
+        if count > self.budget.sorted_rows() as u64 {
+            let turn = self.all_workers.lock().await;
+            return (self.sort(), Some(turn));
+        }
+        let session = ColumnSession::with_storage(self.budget.plan(), self.clone());
+        (session.distinct(), None)
+    }
     /// Sort distinct rows that arrive on one task, with every worker.
     pub fn sort<R: sort_governor::ColumnRow<N>, const N: usize>(
         self: &Arc<Self>,

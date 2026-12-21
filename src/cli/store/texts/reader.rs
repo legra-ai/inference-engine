@@ -86,7 +86,8 @@ impl Texts {
         Ok(Encoded::Extent(extent, range))
     }
     /// Read all chunks on disk that some terms are in, before the terms are used in
-    /// any order. The terms are those of a bounded number of rows.
+    /// any order. Those beyond `Budget::text_bytes` are left out, and are read one by
+    /// one when they are used.
     pub async fn fetch(&self, terms: &[Id]) -> io::Result<Fetched> {
         let mut fetched = Fetched::default();
         if !self.is_spilled() {
@@ -100,6 +101,7 @@ impl Texts {
         chunks.sort_unstable();
         chunks.dedup();
         let known = self.segments.chunks();
+        let most = self.env.budget.text_bytes();
         let mut parts = Vec::new();
         let mut source = None;
         let (mut segment, mut end) = (None, 0);
@@ -114,6 +116,9 @@ impl Texts {
                 && let Place::File(file, offset, _) = &segment.place
             {
                 let range = segment.on_disk((number - segment.first) as usize)?;
+                if fetched.length as usize + range.len() > most {
+                    break;
+                }
                 let length = range.len() as u32;
                 fetched.chunks.push((number, fetched.length, length));
                 fetched.length += length;
@@ -137,6 +142,10 @@ pub(in crate::cli::store) struct Fetched {
     bytes: Arc<Vec<u8>>,
 }
 impl Fetched {
+    #[cfg(test)]
+    pub fn bytes(&self) -> usize {
+        self.bytes.len()
+    }
     fn get(&self, number: u64) -> Option<Encoded> {
         let at = self.chunks.binary_search_by_key(&number, |c| c.0).ok()?;
         let (_, start, length) = self.chunks[at];

@@ -52,7 +52,8 @@ impl Run {
         let range = wanted
             .predicate
             .map_or(KeyRange::ALL, |p| KeyRange::prefix(&[p]));
-        let mut session: KeySession = env.sort();
+        let count = self.keys.estimate(range);
+        let (mut session, _turn): (KeySession, _) = env.sort_in_turn(count).await;
         let mut rows = self.keys.range(range);
         let mut copied = Vec::new();
         while let Some(keys) = rows.next().await? {

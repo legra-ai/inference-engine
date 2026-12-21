@@ -21,11 +21,11 @@ impl Limits {
             workers: std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN),
         }
     }
-    /// The memory to plan with. An enforced limit leaves room for the program, its
-    /// stacks and the allocator; a machine is shared with other programs.
+    /// The memory to plan with. An enforced limit leaves room for the allocator and
+    /// for files that the system has in memory; a machine is shared with other programs.
     pub const fn budget(self) -> u64 {
         if self.enforced {
-            self.memory / 100 * 80
+            self.memory / 100 * 75
         } else {
             self.memory / 2
         }

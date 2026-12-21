@@ -39,10 +39,7 @@ impl Service {
             args.max_scratch_bytes.get(),
             &budget,
         )?;
-        let env = Arc::new(Env {
-            budget,
-            disk: Arc::new(disk),
-        });
+        let env = Arc::new(Env::new(budget, disk));
         let scratch = args.scratch_dir.clone().unwrap_or_else(std::env::temp_dir);
         let (facts, thread) = Writer::start(args, args.facts(), &scratch)?;
         let mut threads = vec![thread];
