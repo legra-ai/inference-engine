@@ -32,6 +32,7 @@ chrono = { version = "0.4", default-features = false, features = ["std"], option
 clap = { version = "4.6", features = ["derive"], optional = true }
 iri-rfc3987 = { version = "0.3.22", optional = true }
 rdf-line-codec = { version = "0.0.15", optional = true }
+fs4 = { version = "1.1.1", default-features = false, optional = true }
 redb = { version = "5.0.1", optional = true }
 oxrdf = { version = "0.3.5", features = ["rdf-12"], optional = true }
 oxrdfio = { version = "0.2.7", features = ["rdf-12"], optional = true }
@@ -68,7 +69,7 @@ required-features = ["cli"]
 
 [features]
 default = ["cli"]
-cli = ["dep:anyhow", "dep:chrono", "dep:clap", "dep:iri-rfc3987", "dep:rdf-line-codec", "dep:redb", "dep:oxrdf", "dep:oxrdfio", "dep:postcard", "dep:sha2", "dep:tempfile", "dep:tokio", "dep:url", "dep:uuid"]
+cli = ["dep:anyhow", "dep:chrono", "dep:clap", "dep:iri-rfc3987", "dep:rdf-line-codec", "dep:fs4", "dep:redb", "dep:oxrdf", "dep:oxrdfio", "dep:postcard", "dep:sha2", "dep:tempfile", "dep:tokio", "dep:url", "dep:uuid"]
 oxigraph-disk-tests = ["oxigraph/rocksdb"]
 
 [package.metadata.binstall]

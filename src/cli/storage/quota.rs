@@ -1,15 +1,18 @@
+use super::volume::Volume;
 use redb::{BackendError, StorageBackend, backends::FileBackend};
 use std::{fs::File, io, ops::Bound};
 #[derive(Debug)]
 pub(super) struct QuotaBackend {
     file: FileBackend,
     limit: u64,
+    volume: Volume,
 }
 impl QuotaBackend {
-    pub fn new(file: File, limit: u64) -> Self {
+    pub fn new(file: File, limit: u64, volume: Volume) -> Self {
         Self {
             file: FileBackend::new(file),
             limit,
+            volume,
         }
     }
     fn check(&self, end: u64) -> Result<(), BackendError> {
@@ -29,7 +32,10 @@ impl StorageBackend for QuotaBackend {
     }
     fn set_len(&self, len: u64) -> Result<(), BackendError> {
         self.check(len)?;
-        self.file.set_len(len)
+        let growth = len.saturating_sub(self.file.len()?);
+        self.file.set_len(len)?;
+        // Some file systems allocate all of it now, others when it is written.
+        Ok(self.volume.written(growth)?)
     }
     fn sync_data(&self) -> Result<(), BackendError> {
         // The scratch file is private to this process and removed with it. No run
@@ -42,7 +48,8 @@ impl StorageBackend for QuotaBackend {
                 .checked_add(data.len() as u64)
                 .ok_or_else(|| io::Error::other("scratch offset overflow"))?,
         )?;
-        self.file.write(offset, data)
+        self.file.write(offset, data)?;
+        Ok(self.volume.written(data.len() as u64)?)
     }
     fn close(&self) -> Result<(), BackendError> {
         self.file.close()

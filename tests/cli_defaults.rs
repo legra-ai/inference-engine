@@ -23,7 +23,8 @@ fn run(args: &[&str], input: &str) -> Output {
     let input = input.to_owned();
     let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
     let output = child.wait_with_output().unwrap();
-    writer.join().unwrap().unwrap();
+    // A command that refuses its input stops reading it.
+    drop(writer.join().unwrap());
     output
 }
 fn succeed(args: &[&str], input: &str) -> (BTreeSet<String>, String) {
@@ -123,9 +124,8 @@ fn the_default_leaves_out_only_what_holds_in_every_graph() {
         .map(|quad| quad.strip_suffix(" .").unwrap().to_owned())
         .collect();
     let input = graphs(60);
-    let limits = ["--max-inferred", "100000000", "--max-steps", "1000000000"];
-    let (all, all_messages) = succeed(&[&["--include-axioms"][..], &limits].concat(), &input);
-    let (default, messages) = succeed(&limits, &input);
+    let (all, all_messages) = succeed(&["--include-axioms"], &input);
+    let (default, messages) = succeed(&[], &input);
     let asserted: BTreeSet<_> = input.lines().collect();
     let expected: BTreeSet<_> = all
         .into_iter()
@@ -262,6 +262,24 @@ fn impossible_combinations_are_refused() {
             !output.status.success() && message.contains(reason),
             "{message}"
         );
+        assert!(output.stdout.is_empty());
+    }
+}
+
+#[test]
+fn a_large_term_is_accepted_and_limits_apply_only_when_asked() {
+    let long = "x".repeat(3 << 20);
+    let input = format!("<urn:a> <urn:p> \"{long}\" .\n");
+    let (facts, _) = succeed(&[], &input);
+    assert!(facts.contains(input.trim_end()));
+    for limit in [
+        "--max-term-bytes",
+        "--max-input-bytes",
+        "--max-document-bytes",
+        "--max-output-bytes",
+    ] {
+        let output = run(&[limit, "1000000", "--buffer-output"], &input);
+        assert!(!output.status.success(), "{limit}");
         assert!(output.stdout.is_empty());
     }
 }

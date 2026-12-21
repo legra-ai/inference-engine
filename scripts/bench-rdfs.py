@@ -28,9 +28,6 @@ RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#'
 RDFS = 'http://www.w3.org/2000/01/rdf-schema#'
 CLASSES = 40
 PROPERTIES = 10
-# The defaults of the command protect against surprises, not against large input.
-LIMITS = ('max-steps', 'max-inferred', 'max-input-bytes', 'max-document-bytes',
-          'max-output-bytes', 'max-scratch-bytes')
 
 
 def generate(triples: int, out: TextIO) -> None:
@@ -79,8 +76,6 @@ def measure(command: Path, profile: str, graph: Path, directory: Path) -> Run:
     output = directory / 'closure.nq'
     arguments = [str(command), '--quiet', '--profile', profile, str(graph), '-o', str(output),
                  '--scratch-dir', str(scratch)]
-    for limit in LIMITS:
-        arguments += [f'--{limit}', str(10 ** 12)]
     started = time.monotonic()
     process = subprocess.Popen(arguments, stderr=subprocess.DEVNULL)
     peak = 0

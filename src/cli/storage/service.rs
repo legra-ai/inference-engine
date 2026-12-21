@@ -7,6 +7,7 @@ use super::{
     quota::QuotaBackend,
     request::{Assertion, Delivery, Reading, Reply, Request},
     tables::{Progress, Tables},
+    volume::Volume,
 };
 use crate::cli::{
     args::Args,
@@ -83,21 +84,26 @@ impl Service {
             Some(parent) => tempfile::tempdir_in(parent)?,
             None => tempfile::tempdir()?,
         };
-        let database = Self::create(&directory.path().join("reasoning.redb"), args)?;
+        let database = Self::create(directory.path(), args)?;
         let mut worker = Worker::new(args, &directory, novel)?;
         while worker.transaction(&database, requests)? == Transaction::Renew {}
         drop(database);
         directory.close()
     }
-    fn create(path: &Path, args: &Args) -> io::Result<Database> {
+    fn create(directory: &Path, args: &Args) -> io::Result<Database> {
         let file = OpenOptions::new()
             .read(true)
             .write(true)
             .create_new(true)
-            .open(path)?;
+            .open(directory.join("reasoning.redb"))?;
+        let volume = Volume::new(directory.to_owned());
         Database::builder()
             .set_cache_size(CACHE_BYTES)
-            .create_with_backend(QuotaBackend::new(file, args.max_scratch_bytes.get()))
+            .create_with_backend(QuotaBackend::new(
+                file,
+                args.max_scratch_bytes.get(),
+                volume,
+            ))
             .map_err(io::Error::other)
     }
 }

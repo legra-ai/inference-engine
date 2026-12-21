@@ -65,6 +65,30 @@ output then has `xsd:byte rdf:type ex:Thing` only if the graph concerns
 `xsd:byte`. With `--include-axioms`, every graph is closed under every recognized
 datatype.
 
+### Limits
+
+A valid input must not fail for its size alone. A run always ends, since a finite
+graph has a finite closure. By default there is therefore no limit on input, work,
+inferred facts, scratch or output. An option sets each of them, for those who run
+input they do not trust.
+
+Two limits have a default, since memory depends on them and the size of ordinary
+input does not: 16 MiB for a term and depth 64 for triple terms. A line of
+N-Triples or N-Quads can have 16 times the bytes of a term.
+
+Scratch must not fill the disk of the user. After every 64 MiB written, the command
+looks at the free space of the scratch volume. It stops with an error if less than
+5% is free, or less than 10 GiB on a volume of more than 200 GiB. A fixed limit
+would stop runs that have room and allow others to fill a small disk.
+
+With default options, the graph of `scripts/bench-rdfs.py` took this on a machine
+with other work:
+
+| Input | Output | Peak memory |
+| ---: | ---: | ---: |
+| 300,059 | 1,400,356 | 224 MiB |
+| 1,200,059 | 5,600,356 | 269 MiB |
+
 ## Consequences
 
 - The default costs more time than `rdfs-core`, which stays selectable.

@@ -3,10 +3,7 @@ use super::{args::Format, codec_io::Blocking, input::Loader};
 use iri_rfc3987::Iri;
 use rdf_line_codec::{LineSyntax, RdfVersion, RecordReader};
 use rdf_structural_model as model;
-use std::{
-    io::{self, Read},
-    num::NonZeroUsize,
-};
+use std::io::{self, Read};
 
 struct Terms<'a> {
     scope: &'a Iri<String>,
@@ -102,10 +99,7 @@ pub(super) async fn load(
     scope: usize,
 ) -> anyhow::Result<()> {
     let args = &loader.args;
-    // The physical record cannot exceed the existing document byte budget. There
-    // is no extra user-visible limit and no document-sized blank-node map.
-    let limit = NonZeroUsize::new(usize::try_from(args.max_document_bytes.get())?)
-        .expect("nonzero document budget");
+    let limit = args.max_line_bytes();
     let scope_iri = Iri::parse_owned(format!("urn:inference-engine:input:{scope}"))
         .map_err(|(error, _)| error)?;
     let syntax = LineSyntax::new(
