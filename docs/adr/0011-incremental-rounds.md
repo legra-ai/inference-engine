@@ -41,6 +41,9 @@ without a change. The added rows stay in storage; the engine never collects them
 
 ### Joins
 
+This is how the library joins over any store. The command applies whole rounds to its
+own sorted runs instead ([ADR 0015](0015-sorted-column-runs.md)), with the same result.
+
 The rows that drive a join are read once. Consecutive rows that lead to the same
 probe of the other premise share it, up to 256 rows. Up to 64 probes are open at a
 time, for at most 4,096 driving rows, so that storage can work ahead. A
@@ -55,4 +58,4 @@ one triple, the recorded one can differ from that of earlier versions.
 - `tests/semi_naive.rs` compares both ways of evaluation on 300 generated graphs,
   in which schema terms are also subjects and objects, for both rule profiles:
   equal closures and equal numbers of rounds.
-- [ADR 0010](0010-command-line-scratch-storage.md) has measurements of the command.
+- [ADR 0015](0015-sorted-column-runs.md) has measurements of the command.

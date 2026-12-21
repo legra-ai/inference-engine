@@ -1,0 +1,186 @@
+//! The rows of one graph as sorted runs, newest last.
+use super::{
+    Env,
+    key::{Key, KeyRange},
+    run::{KeySession, Keys, Run},
+};
+use std::{
+    collections::HashSet,
+    io,
+    sync::{Arc, Weak},
+};
+
+/// Counts the runs that a relation ever got. A snapshot is an epoch: it has the
+/// runs of every earlier one.
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
+struct Epoch(u64);
+
+#[derive(Clone)]
+struct Level {
+    run: Arc<Run>,
+    first: Epoch,
+    last: Epoch,
+}
+
+/// The rows that a graph had at one moment.
+///
+/// Runs never change, so this is a list of them. The list also keeps the relation
+/// from merging a run that it has with one that it lacks, so that the rows added
+/// between two views stay separate.
+#[derive(Clone)]
+pub(in crate::cli) struct View {
+    levels: Arc<[Level]>,
+    end: Epoch,
+    _boundary: Arc<Epoch>,
+}
+impl View {
+    pub(super) fn runs(&self) -> Vec<Arc<Run>> {
+        self.levels.iter().map(|level| level.run.clone()).collect()
+    }
+    /// The runs that an earlier view does not have.
+    pub(super) fn added(&self, earlier: &Self) -> Vec<Arc<Run>> {
+        let added = self.levels.iter().filter(|l| l.first >= earlier.end);
+        added.map(|level| level.run.clone()).collect()
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Relation {
+    // bounded: some for each power of four of the rows, and those between live views.
+    levels: Vec<Level>,
+    next: Epoch,
+    // bounded: one per live view; the engine holds a fixed number.
+    boundaries: Vec<Weak<Epoch>>,
+    /// Rows added one at a time that are not in a run yet.
+    // bounded: `Relation::waiting_limit` rows.
+    waiting: HashSet<Key>,
+    /// How many of them were already reported as new.
+    reported: u64,
+}
+impl Relation {
+    pub fn waiting_limit(env: &Env) -> usize {
+        // A hash set takes some three times the bytes of its keys.
+        (env.budget.sorted_rows() / 4).min(256 * 1024)
+    }
+    pub fn is_empty(&self) -> bool {
+        self.levels.is_empty() && self.waiting.is_empty()
+    }
+    #[cfg(test)]
+    pub fn rows(&self) -> u64 {
+        self.levels.iter().map(|level| level.run.keys.rows()).sum()
+    }
+    /// Start to sort rows, of which only those are kept that this does not have.
+    pub fn others(&self, mut session: KeySession) -> KeySession {
+        for level in &self.levels {
+            session = session.without(level.run.keys.clone());
+        }
+        session
+    }
+    pub fn wait(&mut self, key: Key) -> usize {
+        self.waiting.insert(key);
+        self.waiting.len()
+    }
+    pub fn report(&mut self) {
+        self.reported += 1;
+    }
+    pub async fn contains(&self, key: Key) -> io::Result<bool> {
+        if self.waiting.contains(&key) {
+            return Ok(true);
+        }
+        let only = KeyRange {
+            first: key,
+            last: key,
+        };
+        for level in self.levels.iter().rev() {
+            if level.run.keys.range(only).next().await?.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    /// The waiting rows that are new, as a run, and how many were reported before.
+    pub async fn gather(&mut self, env: &Arc<Env>) -> io::Result<Option<(Keys, u64)>> {
+        if self.waiting.is_empty() {
+            return Ok(None);
+        }
+        let mut session = self.others(env.sort());
+        // bounded: `Relation::waiting_limit` rows.
+        let keys: Vec<_> = self.waiting.drain().collect();
+        session.extend(&keys).await?;
+        let reported = std::mem::take(&mut self.reported);
+        Ok(Some((session.finish().await?, reported)))
+    }
+    /// Add rows that no other run has.
+    pub async fn push(&mut self, env: &Arc<Env>, keys: Keys) -> io::Result<()> {
+        if keys.is_empty() {
+            return Ok(());
+        }
+        self.levels.push(Level {
+            run: Run::new(keys),
+            first: self.next,
+            last: self.next,
+        });
+        self.next.0 += 1;
+        self.compact(env).await
+    }
+    /// These rows on top of `base`, a run of other rows, and a view of only that.
+    pub async fn on(self, env: &Arc<Env>, base: Keys) -> io::Result<(Self, View)> {
+        let mut all = Self::default();
+        all.push(env, base).await?;
+        let view = all.view();
+        for level in self.levels {
+            all.push(env, level.run.keys.clone()).await?;
+        }
+        all.waiting = self.waiting;
+        all.reported = self.reported;
+        Ok((all, view))
+    }
+    pub fn view(&mut self) -> View {
+        self.boundaries
+            .retain(|boundary| boundary.strong_count() > 0);
+        let boundary = Arc::new(self.next);
+        self.boundaries.push(Arc::downgrade(&boundary));
+        View {
+            levels: self.levels.as_slice().into(),
+            end: self.next,
+            _boundary: boundary,
+        }
+    }
+
+    /// Where to merge from, so that the number of runs stays logarithmic.
+    fn mergeable(&self) -> Option<usize> {
+        /// Runs of about one size that are merged together.
+        const MERGED: usize = 6;
+        const SMALLEST: u64 = 4096;
+        // No live view may lie between two merged runs.
+        let ends = self.boundaries.iter().filter_map(Weak::upgrade);
+        let last = ends.map(|end| *end).max().unwrap_or_default();
+        let start = self.levels.partition_point(|level| level.last < last);
+        let tiers: Vec<_> = self.levels[start..]
+            .iter()
+            .map(|level| (level.run.keys.rows() / SMALLEST).max(1).ilog(4))
+            .collect();
+        let largest = tiers.iter().max().copied().unwrap_or_default();
+        (0..=largest).find_map(|most| {
+            let small = tiers.iter().rev().take_while(|tier| **tier <= most);
+            let count = small.count();
+            (count >= MERGED).then(|| self.levels.len() - count)
+        })
+    }
+    async fn compact(&mut self, env: &Arc<Env>) -> io::Result<()> {
+        while let Some(from) = self.mergeable() {
+            let mut session: KeySession = env.sort();
+            for level in &self.levels[from..] {
+                session.push_run(level.run.keys.clone());
+            }
+            let merged = Level {
+                run: Run::new(session.finish().await?),
+                first: self.levels[from].first,
+                last: self.levels[self.levels.len() - 1].last,
+            };
+            self.levels.truncate(from);
+            self.levels.push(merged);
+        }
+        Ok(())
+    }
+}

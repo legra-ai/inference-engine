@@ -14,14 +14,14 @@ use rdf_reasoning::{
 };
 use rdf_reasoning::{RdfSelectedDatatype, RdfSelectedDatatypeConflictId};
 
-const VARIABLES: usize = 6;
-pub(super) type Bindings<T> = [Option<T>; VARIABLES];
+pub(crate) const VARIABLES: usize = 6;
+pub(crate) type Bindings<T> = [Option<T>; VARIABLES];
 
-pub(super) enum Slot<T> {
+pub(crate) enum Slot<T> {
     Constant(T),
     Variable(usize),
 }
-pub(super) struct Pattern<T, const N: usize = 3>([Slot<T>; N]);
+pub(crate) struct Pattern<T, const N: usize = 3>(pub [Slot<T>; N]);
 #[derive(Clone, Copy)]
 enum DefinitionId {
     Rdf(RuleId),
@@ -45,7 +45,7 @@ impl DefinitionId {
         }
     }
 }
-pub(super) struct Clause<T> {
+pub(crate) struct Clause<T> {
     pub id: RuleId,
     pub head: Pattern<T>,
     pub body: Body<T>,
@@ -112,7 +112,7 @@ impl<T: Clone + Eq + Send + Sync> PropositionClause<T> {
     }
 }
 
-pub(super) enum Body<T> {
+pub(crate) enum Body<T> {
     One(Pattern<T>),
     Two([Pattern<T>; 2]),
 }

@@ -81,13 +81,8 @@ looks at the free space of the scratch volume. It stops with an error if less th
 5% is free, or less than 10 GiB on a volume of more than 200 GiB. A fixed limit
 would stop runs that have room and allow others to fill a small disk.
 
-With default options, the graph of `scripts/bench-rdfs.py` took this on a machine
-with other work:
-
-| Input | Output | Peak memory |
-| ---: | ---: | ---: |
-| 300,059 | 1,400,356 | 224 MiB |
-| 1,200,059 | 5,600,356 | 269 MiB |
+Memory is limited by default to a part of what the machine or container has, and
+scratch files are used beyond that ([ADR 0015](0015-sorted-column-runs.md)).
 
 ## Consequences
 

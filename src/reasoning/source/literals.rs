@@ -4,7 +4,8 @@ use super::{
 };
 use crate::reasoning::{
     LiteralOccurrenceCursor, LiteralRole, LiteralTermAccess, LiteralTypingError, OccurrenceLimits,
-    Rdf12LiteralOccurrences, Rdf12LiteralValidator, ReasoningError, ReasoningStore, TripleSource,
+    Rdf12LiteralOccurrences, Rdf12LiteralValidator, ReasoningError, ReasoningStore, Roots,
+    TripleSource,
 };
 
 /// Stream every literal of one immutable graph through the default-map validator.
@@ -42,10 +43,7 @@ impl Rdf12LiteralPreflight {
         D: Rdf12SourceDiagnosticSink<Term = G::Term, Error = G::Error>,
     {
         Self::cancelled(access)?;
-        let roots = graph
-            .scan([None, None, None])
-            .await
-            .map_err(ReasoningError::Storage)?;
+        let roots = Roots::UncertainLiterals.of(graph).await?;
         let mut cursor = Rdf12LiteralOccurrences::new(roots, access, self.role, self.traversal);
         let limits = self.limits;
         let mut report = Rdfs12SourceReport::default();

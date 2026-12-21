@@ -4,6 +4,7 @@ use std::{
     num::{NonZeroU32, NonZeroU64, NonZeroUsize},
     path::{Path, PathBuf},
 };
+use xsd_datatypes::XSD_NUMERIC_INTERPRETATION_MAX_BYTES;
 #[derive(Clone, Copy, Debug, ValueEnum, PartialEq)]
 pub(super) enum Format {
     Nt,
@@ -110,9 +111,16 @@ pub(super) struct Args {
     /// File replacement is atomic; stdout writes cannot be rolled back.
     #[arg(long)]
     pub buffer_output: bool,
-    /// Parent directory for an isolated, automatically removed disk scratch database.
+    /// Directory for scratch files, used when memory is short and removed at the end.
     #[arg(long)]
     pub scratch_dir: Option<PathBuf>,
+    /// Memory to use, in MiB. By default it follows from the memory of the machine or
+    /// the limit of the container.
+    #[arg(long, value_name = "MIB")]
+    pub max_memory: Option<NonZeroU64>,
+    /// Threads that reason; by default as many as the machine or container allows.
+    #[arg(long, value_name = "COUNT")]
+    pub workers: Option<NonZeroUsize>,
     /// Maximum rounds of each run of the rules; unlimited by default.
     #[arg(long, default_value_t = NonZeroU32::MAX, hide_default_value = true)]
     pub max_rounds: NonZeroU32,
@@ -122,7 +130,7 @@ pub(super) struct Args {
     /// Maximum work steps of all graphs together; unlimited by default.
     #[arg(long, default_value_t = NonZeroU64::MAX, hide_default_value = true)]
     pub max_steps: NonZeroU64,
-    /// Maximum size of the scratch database. By default it can grow until little
+    /// Maximum size of the scratch files. By default it can grow until little
     /// space is left on its volume.
     #[arg(long, default_value_t = NonZeroU64::MAX, hide_default_value = true)]
     pub max_scratch_bytes: NonZeroU64,
@@ -147,6 +155,19 @@ pub(super) struct Args {
 }
 
 impl Args {
+    pub fn budget(&self) -> super::store::Budget {
+        let memory = self.max_memory.map(|mib| mib.get().saturating_mul(1 << 20));
+        super::store::Budget::new(memory, self.workers)
+    }
+    /// How large a term may be.
+    pub fn term_limits(&self) -> super::store::TermLimits {
+        const MOST_INTERPRETED: NonZeroUsize =
+            NonZeroUsize::new(XSD_NUMERIC_INTERPRETATION_MAX_BYTES).unwrap();
+        super::store::TermLimits {
+            text: self.max_term_bytes.get(),
+            value: self.max_term_bytes.min(MOST_INTERPRETED),
+        }
+    }
     /// Whether the run reports the quality of the data; only `rdfs` checks it.
     pub fn quality(&self) -> bool {
         !self.no_quality && self.profile == Profile::Rdfs

@@ -174,22 +174,19 @@ fn unsupported_profiles_formats_and_limits_fail_without_publishing_data() {
     let p = directory();
     let input = p.join("input.ttl");
     fs::write(&input, "<urn:a> <urn:p> <urn:b> .").unwrap();
-    for option in [
-        ["--max-steps", "1"],
-        ["--max-input-bytes", "1"],
-        ["--max-term-bytes", "1"],
-        ["--max-output-bytes", "1"],
-        ["--max-scratch-bytes", "1"],
-        ["--input-format", "unknown"],
-    ] {
-        let o = run(&[
-            "--profile",
-            "rdfs-subclass",
-            "--buffer-output",
-            input.to_str().unwrap(),
-            option[0],
-            option[1],
-        ]);
+    let options: [&[&str]; 6] = [
+        &["--max-steps", "1"],
+        &["--max-input-bytes", "1"],
+        &["--max-term-bytes", "1"],
+        &["--max-output-bytes", "1"],
+        // Only with next to no memory does so small an input need scratch files.
+        &["--max-scratch-bytes", "1", "--max-memory", "1"],
+        &["--input-format", "unknown"],
+    ];
+    for option in options {
+        let input = input.to_str().unwrap();
+        let common = ["--profile", "rdfs-subclass", "--buffer-output", input];
+        let o = run(&[&common, option].concat());
         assert!(!o.status.success(), "{option:?}");
         assert!(o.stdout.is_empty());
     }

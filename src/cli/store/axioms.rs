@@ -8,6 +8,7 @@ use std::{collections::HashSet, io};
 /// Triples of the closure of the empty graph, kept out of the output.
 ///
 /// They say nothing about the terms of the input. Reasoning uses them all the same.
+#[derive(Clone)]
 pub(super) struct Axioms {
     hidden: bool,
     // bounded: MAXIMUM triples; the closure of the empty graph is finite.

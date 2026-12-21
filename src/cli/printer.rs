@@ -1,7 +1,7 @@
 //! Descriptions of contradictions for people.
 use super::{
     id::{GraphId, Id},
-    storage::Handle,
+    store::Handle,
 };
 use crate::reasoning::{Rdf12SourceDiagnostic, Rdf12SourceDiagnosticSink};
 use std::io;

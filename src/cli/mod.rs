@@ -1,4 +1,5 @@
 //! Shared native file-to-RDF command used by the Rust, Python and Node launchers.
+mod allocator;
 mod args;
 mod closure;
 mod codec_io;
@@ -13,18 +14,17 @@ mod output;
 mod printer;
 mod profile;
 mod source;
-mod storage;
+mod store;
 mod terms;
 mod work;
 use crate::reasoning::{Reasoner, RunLimits};
 use args::{Args, Emit};
 use clap::Parser;
 use closure::Closures;
-use id::GraphId;
 use metadata::{EarlierRuns, Metadata, Run};
 use profile::Profile;
 use std::{ffi::OsString, io, sync::Arc};
-use storage::{Handle, Service};
+use store::{Handle, Service};
 use work::Work;
 
 /// Run the command with arguments excluding its executable name and return an exit code.
@@ -33,7 +33,11 @@ use work::Work;
 /// dedicated thread, so an embedding caller's async runtime is never nested.
 /// Direct output can contain a valid prefix on failure. Buffered mode withholds
 /// data until parsing, inference and serialization succeed.
+///
+/// With the GNU C library, this process returns freed blocks of 64 KiB and more to
+/// the system from now on, so that a memory limit is not used up by them.
 pub fn run(args: Vec<OsString>) -> u8 {
+    allocator::return_freed_memory();
     let cli =
         match Args::try_parse_from(std::iter::once(OsString::from("inference-engine")).chain(args))
         {
@@ -48,10 +52,19 @@ pub fn run(args: Vec<OsString>) -> u8 {
         .spawn(move || -> anyhow::Result<()> {
             cli.validate()?;
             let args = Arc::new(cli);
-            let runtime = tokio::runtime::Builder::new_current_thread().build()?;
-            let (service, storage) = Service::start(args.clone())?;
+            let (service, storage) = Service::start(&args)?;
+            let mut runtime = match storage.workers() {
+                1 => tokio::runtime::Builder::new_current_thread(),
+                workers => {
+                    let mut runtime = tokio::runtime::Builder::new_multi_thread();
+                    runtime.worker_threads(workers);
+                    runtime
+                }
+            };
+            let runtime = runtime.enable_time().build()?;
             // Every handle is dropped with this future, which ends the service.
             let result = runtime.block_on(execute(args, storage));
+            drop(runtime);
             service.join()?;
             result
         });
@@ -115,26 +128,25 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
         work: work.clone(),
         args: args.clone(),
     };
-    let loaded = loader.start()?;
     let inputs = tokio::select! {
         // Prefer the parser's own report of a failure.
         biased;
-        loaded = loaded => {
-            loaded.map_err(|_| io::Error::other("the input parser panicked"))??
-        }
-        // Storage can fail while the parser waits for a pipe.
+        loaded = loader.load() => loaded?,
+        // The output can fail while the parser waits for a pipe.
         error = storage.stopped() => return Err(error.into()),
     };
     let mut plan = Plan::new(&args)?;
-    if args.hides_axioms() && storage.next_graph(None).await?.is_some() {
+    if args.hides_axioms() && !storage.is_empty().await {
         // Learn what holds in every graph, to tell it from facts about the input.
-        let store = source::Store::new(storage.clone(), GraphId::EMPTY, work.clone());
+        let empty = storage.axioms(storage.mentions().await);
+        let store = source::Store::new(storage.clone(), empty, work.clone());
         plan.run(store).await?;
     }
     let mut earlier = EarlierRuns::default();
     let mut after = None;
     let mut graphs = 0_u64;
     while let Some(graph) = storage.next_graph(after).await? {
+        after = Some(graph.name);
         let mut store = source::Store::new(storage.clone(), graph, work.clone());
         // What an earlier run stated about itself is passed on, not reasoned over.
         if earlier.recognize(&mut store).await? {
@@ -145,11 +157,10 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
             plan.run(store).await?;
             graphs += 1;
         }
-        after = Some(graph);
     }
     if graphs == 0 && args.include_axioms {
         // An empty input is one empty default graph, with a nonempty closure.
-        let store = source::Store::new(storage.clone(), GraphId::DEFAULT, work.clone());
+        let store = source::Store::new(storage.clone(), storage.empty_graph(), work.clone());
         plan.run(store).await?;
     }
     let metadata = args
@@ -165,6 +176,10 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
             statistics.emitted,
             statistics.metadata
         );
+        if statistics.scratch > 0 {
+            let mebibytes = statistics.scratch.div_ceil(1 << 20);
+            eprintln!("scratch files took up to {mebibytes} MiB");
+        }
         plan.print_notes();
         if statistics.hidden > 0 {
             eprintln!(

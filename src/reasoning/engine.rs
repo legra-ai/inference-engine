@@ -1,6 +1,6 @@
 use super::{
-    ExecutionProfile, Limit, ReasoningError, ReasoningStore, RunLimits, RunReport, Staging,
-    TripleSource,
+    ExecutionProfile, Limit, ReasoningError, ReasoningStore, RoundStep, RuleRound, RunLimits,
+    RunReport, Staging, TripleSource,
     plan::Clause,
     rule_join::{Drive, RuleJoin, unbound},
 };
@@ -76,7 +76,29 @@ impl Reasoner {
                 view: &view,
                 earlier: previous.as_ref().or(closed),
             };
-            for clause in &clauses {
+            let bulk = RuleRound {
+                clauses: &clauses,
+                view: round.view,
+                earlier: round.earlier,
+                hidden: std::sync::Arc::new([]),
+                review: None,
+            };
+            let in_bulk = store.begin_round(bulk).await;
+            let in_bulk = in_bulk.map_err(ReasoningError::Storage)?;
+            let mut unfinished = in_bulk;
+            while unfinished {
+                match store.next_step().await.map_err(ReasoningError::Storage)? {
+                    RoundStep::Review(inference) => staging.stage(store, inference).await?,
+                    RoundStep::Done { matches } => {
+                        report.matches = report.matches.saturating_add(matches);
+                        if report.matches > self.limits.matches.get() {
+                            return Err(ReasoningError::LimitExceeded(Limit::Matches));
+                        }
+                        unfinished = false;
+                    }
+                }
+            }
+            for clause in clauses.iter().filter(|_| !in_bulk) {
                 let mut join = RuleJoin {
                     clause,
                     store,

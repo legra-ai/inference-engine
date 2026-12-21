@@ -6,7 +6,7 @@ use crate::{
     },
     reasoning::{
         Evidence, Inference, LiteralError, LiteralRuleSelection, LiteralTermAccess, Premises,
-        Rdf12LiteralValidator, ReasoningStore,
+        Rdf12LiteralValidator, ReasoningStore, Review, RoundStep, RuleRound,
     },
 };
 use rdf_reasoning::RdfMappedDatatypeSet;
@@ -273,6 +273,31 @@ where
     }
     async fn settle(&mut self) -> Result<u64, S::Error> {
         self.store.settle().await
+    }
+    async fn begin_round(
+        &mut self,
+        round: RuleRound<'_, Self::Snapshot>,
+    ) -> Result<bool, S::Error> {
+        let rules = &self.rules;
+        let classes = rules.catalogue.classes.iter().zip(&rules.certain);
+        let round = RuleRound {
+            clauses: round.clauses,
+            view: &round.view.graph,
+            earlier: round.earlier.map(|earlier| &earlier.graph),
+            hidden: self.refuted.clone(),
+            review: Some(Review {
+                rdf_type: rules.catalogue.rdf_type.clone(),
+                subclass: rules.subclass.clone(),
+                classes: classes
+                    .map(|((_, class), certain)| (class.clone(), *certain))
+                    .collect(),
+                map: rules.catalogue.map,
+            }),
+        };
+        self.store.begin_round(round).await
+    }
+    async fn next_step(&mut self) -> Result<RoundStep<S::Term>, S::Error> {
+        self.store.next_step().await
     }
     fn is_cancelled(&self) -> bool {
         self.store.is_cancelled()

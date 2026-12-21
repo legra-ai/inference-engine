@@ -209,11 +209,12 @@ switch. This output is RDF, rather than a serialization of every internal tuple.
 
 ## Direct or buffered output
 
-Direct output is the default. Each unique assertion is written as it is parsed
-and flushed as soon as storage has caught up with the parser. After all input has
-arrived, the existing engine runs to a fixpoint and writes each new inferred fact
-as it is derived, flushing the output at least every 50 ms while facts arrive. A slow downstream reader
-provides backpressure; no output-sized memory queue is used.
+Direct output is the default. Assertions are written while the input is parsed: a
+group of statements is stored when it is large enough or when no more input arrives
+for 20 ms. After all input has arrived, the engine derives facts in rounds and writes
+the new facts of a round when the round is complete. A slow downstream reader
+provides backpressure; no output-sized memory queue is used. Facts can come out in
+another order each time.
 
 ```sh
 cat facts.nt | inference-engine | another-rdf-tool
@@ -244,36 +245,52 @@ result on failure. Output must not replace an input file.
 Both modes produce the same facts, with duplicates emitted once.
 Assertions win identical inferences because inference starts after input EOF.
 `--emit inferred` consequently produces no data during parsing. This is streamed
-I/O around a disk-backed batch reasoner; inference before stdin EOF is a separate
+I/O around a reasoner that needs the complete input; inference before stdin EOF is a separate
 capability. Buffering changes publication behavior, not completeness or the chosen
 rule profile.
 
 ## Working storage and limits
 
-The command uses indexed, disk-backed scratch with immutable round snapshots.
-It does not collect the graph or closure in memory. Its database cache is capped
-at 64 MiB, and one storage thread serves the reasoner through bounded queues, as
-[ADR 0010](adr/0010-command-line-scratch-storage.md) describes. Scratch files are
-never synced to disk, because no later run reads them. `--scratch-dir` selects the
-parent directory of the scratch files.
+The command keeps terms and facts in memory as long as its budget has room, and
+moves them to scratch files when it has not. An input of any size runs without
+options, as long as the disk has room. [ADR 0015](adr/0015-sorted-column-runs.md)
+describes how.
 
-An input of any size runs without options, as long as the disk has room. Scratch
-takes up to about 200 bytes for each fact that is read or inferred. The run stops with an
-error when less than 5% of the scratch volume, or 10 GiB if that is less, is free.
-It first looks after writing 64 MiB, so small runs are never affected. The volume of
-the output is not watched.
+| Option | Default |
+| --- | --- |
+| `--max-memory <MIB>` | Half of the memory of the machine, or 75% of the limit of a Linux container. |
+| `--workers <COUNT>` | Every processor that the machine or container allows, but at most one for each 32 MiB of memory. |
+| `--scratch-dir <DIR>` | The temporary directory of the system. |
+
+Set `--max-memory` on a machine that other programs need too, and in a Windows job
+object, whose limit is not detected. It is a budget for the whole process, which can
+exceed it, so leave a margin below a limit that is enforced. macOS can also show
+up to twice as much, because it counts freed memory that it has not taken back yet.
+With very little memory the command is slower but still completes: a Linux container
+with 64 MiB is enough for a million varied triples.
+
+```sh
+inference-engine --max-memory 1024 --workers 4 large.nt -o closed.nq
+```
+
+Scratch files have no name, except on Windows, and disappear with the process however
+it ends. No later run reads them. When a run
+used them, stderr has their largest total size. The run stops with an error when
+less than 5% of the scratch volume, or 10 GiB if that is less, is free. It first looks
+after writing 64 MiB, so small runs are never affected. The volume of the output is
+not watched.
+
+A directory that you name must be usable. If the default one is not, or if the disk
+is full, everything stays in memory. The run then stops with an error when the
+budget is used up, before the system ends the process.
 
 For N-Triples and N-Quads, the shared codec retains one physical record, with
 8 KiB of read-ahead. A record can have 16 times the bytes of the largest term.
-Parsed statements wait for storage in a
-queue of at most 4 MiB of text, and a full queue suspends the parser. Output uses
-the shared line writer through bounded term/model conversions, without an
-output-sized queue or an in-memory blank-node mapping. Blocking OS I/O runs on
-the command's own input and storage threads, including when Python or Node embeds
-the command.
-The line writer validates and preserves the scratch dictionary's already
-document-qualified blank labels, avoiding an additional encoded namespace on
-output. Labels from separate input documents remain distinct.
+A full queue of parsed statements suspends the parser, and a full output queue
+suspends the workers. Blocking OS I/O runs on the command's own threads, including
+when Python or Node embeds the command.
+Blank labels are qualified by document, so labels from separate inputs remain
+distinct.
 
 Two limits always apply, because they bound memory whatever the size of the input:
 
@@ -291,7 +308,7 @@ The others are off until you set them:
 | `--max-inferred` | Facts inferred in all graphs together. |
 | `--max-rounds` | Rounds of each run of the rules. The `rdfs` profile can run its rules more than once for a graph. |
 | `--max-steps` | Work steps of all graphs together. |
-| `--max-scratch-bytes` | Size of the scratch database. |
+| `--max-scratch-bytes` | Size of all scratch files together. A run that fits in memory uses none. |
 | `--max-output-bytes` | Bytes written to the output. |
 
 Exceeding a cap is an error,

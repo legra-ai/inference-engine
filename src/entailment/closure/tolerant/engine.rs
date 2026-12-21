@@ -18,9 +18,20 @@ use crate::{
     },
 };
 use rdf_reasoning::{Rdf12ExistentialAxiomId, RdfMappedDatatypeSet};
+use std::sync::Arc;
 
 type ClosureError<S> =
     Rdfs12ClosureError<<S as ReasoningStore>::Term, <S as ReasoningStore>::Error>;
+
+/// What is known of a graph before the rules run.
+struct Given<V> {
+    /// The asserted rows.
+    source: V,
+    /// Closed axioms that the store started with.
+    axioms: Option<V>,
+    /// Datatypes of the literals without a known value.
+    unvalued: RdfMappedDatatypeSet,
+}
 
 impl Rdfs12Closure {
     /// Stage a closure of `store` even if the graph is inconsistent under the
@@ -89,7 +100,7 @@ impl Rdfs12Closure {
         }
         report.findings = unvalued.findings;
         let datatypes = unvalued.datatypes;
-        self.seed(store, access, &mut report.closure).await?;
+        let axioms = self.seed(store, access, &mut report.closure).await?;
         self.type_terms(
             store,
             &source,
@@ -103,8 +114,12 @@ impl Rdfs12Closure {
             let bytes = reads.report.lexical_bytes;
             report.closure.add(|r| &mut r.lexical_bytes, bytes)?;
         }
-        self.repair(store, source, access, sink, datatypes, &mut report)
-            .await?;
+        let given = Given {
+            source,
+            axioms,
+            unvalued: datatypes,
+        };
+        self.repair(store, given, access, sink, &mut report).await?;
         Ok(report)
     }
 
@@ -113,10 +128,9 @@ impl Rdfs12Closure {
     async fn repair<S, A, D>(
         &self,
         store: &mut S,
-        source: S::Snapshot,
+        given: Given<S::Snapshot>,
         access: &A,
         sink: &mut D,
-        unvalued: RdfMappedDatatypeSet,
         report: &mut Rdfs12TolerantReport,
     ) -> Result<(), ClosureError<S>>
     where
@@ -135,14 +149,15 @@ impl Rdfs12Closure {
             let witness = store.resolve_existential_blank(id).await;
             witnesses.push((id, witness.map_err(ReasoningError::Storage)?));
         }
-        let rules = DatatypeFacts::new(&catalogue, subclass.clone(), unvalued);
+        let rules = DatatypeFacts::new(&catalogue, subclass.clone(), given.unvalued);
         let mut guard = Guard::new(store, access, sink, rules, self.selected);
         for (_, class) in &catalogue.classes {
             let typed = [None, Some(catalogue.rdf_type.clone()), Some(class.clone())];
             let included = [Some(class.clone()), Some(subclass.clone()), None];
             for pattern in [typed, included] {
                 let mut rows =
-                    Survey::<S::Snapshot, MappedLiterals<'_, A>>::open(&source, pattern).await?;
+                    Survey::<S::Snapshot, MappedLiterals<'_, A>>::open(&given.source, pattern)
+                        .await?;
                 while let Some(row) =
                     Survey::<S::Snapshot, MappedLiterals<'_, A>>::read(&terms, &mut rows).await?
                 {
@@ -155,7 +170,11 @@ impl Rdfs12Closure {
                 }
             }
         }
-        let mut closed = None;
+        // No row that is false under the map alone is among the axioms.
+        let mut closed = given.axioms.map(|graph| SoundView {
+            graph,
+            refuted: Arc::new([]),
+        });
         let closure = loop {
             let run = Reasoner::new(ExecutionProfile::RdfsCore, self.config.structural)
                 .extend(&mut guard, closed.as_ref())
