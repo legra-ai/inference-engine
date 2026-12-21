@@ -1,12 +1,13 @@
 //! Rules that are not among those of RDFS: large recursion and three premises.
 use super::{
-    Budget, Derivation, Env, Times, View,
-    derive::{Atom, Event, Operand, Rule},
-    disk::Disk,
-    key::{Key, KeyRange, Order},
-    relation::Relation,
-    run::RunCursor,
-    sort::Sorter,
+    super::{
+        Budget, Env, View,
+        disk::Disk,
+        key::{Key, Order},
+        relation::Relation,
+    },
+    Derivation, Event, Reservations, Rule,
+    rule::{Atom, Operand},
 };
 use crate::cli::id::{Id, TermClass};
 use std::{collections::BTreeSet, num::NonZeroUsize, sync::Arc, time::Instant};
@@ -18,13 +19,12 @@ fn id(number: u64) -> Id {
 }
 fn atom(s: usize, p: u64, o: usize) -> Atom {
     let property = Operand::Constant(id(p));
-    [Operand::Variable(s), property, Operand::Variable(o)]
+    Atom([Operand::Variable(s), property, Operand::Variable(o)])
 }
 fn rule(head: Atom, body: Vec<Atom>) -> Rule {
     Rule {
         id: None,
         head,
-        premises: body.len(),
         body,
     }
 }
@@ -42,38 +42,40 @@ fn env(workers: usize, memory: Option<u64>) -> Arc<Env> {
     Arc::new(Env {
         budget,
         disk: Arc::new(disk),
-        times: Times::default(),
     })
 }
 /// Apply rules until nothing is new. Returns the rows and the number of rounds.
 async fn close(env: &Arc<Env>, rows: &[Triple], rules: &[Rule]) -> (Relation, usize) {
     let mut relation = Relation::default();
-    let mut sorter = Sorter::new(env);
+    let mut session = env.sort();
     let keys = rows.iter().map(|row| Key::new(Order::Pos, row.map(id)));
-    sorter.extend(keys).await.unwrap();
-    relation.push(Arc::new(sorter.finish(&[]).await.unwrap()));
+    session.extend(&keys.collect::<Vec<_>>()).await.unwrap();
+    let keys = session.finish().await.unwrap();
+    relation.push(env, keys).await.unwrap();
     let mut earlier: Option<View> = None;
     let mut rounds = 0;
     loop {
         rounds += 1;
-        relation.compact(env).await.unwrap();
         let view = relation.view();
-        let hidden = Vec::new().into();
-        let mut round = Derivation::start(env, rules, &view, earlier.as_ref(), hidden, None);
-        let Event::Done(run, _) = round.next().await.unwrap() else {
+        let nothing = Reservations {
+            hidden: Arc::new([]),
+            review: None,
+        };
+        let mut round = Derivation::start(env, rules, &view, earlier.as_ref(), nothing);
+        let Event::Done(keys, _) = round.next().await.unwrap() else {
             unreachable!("nothing is reviewed");
         };
-        if run.rows == 0 {
+        if keys.is_empty() {
             return (relation, rounds);
         }
-        relation.push(Arc::new(run));
+        relation.push(env, keys).await.unwrap();
         earlier = Some(view);
     }
 }
-async fn rows(relation: &Relation) -> BTreeSet<Triple> {
+async fn rows(relation: &mut Relation) -> BTreeSet<Triple> {
     let mut all = BTreeSet::new();
-    for run in relation.runs() {
-        let mut cursor = RunCursor::new(run, KeyRange::ALL);
+    for run in relation.view().runs() {
+        let mut cursor = run.keys.cursor();
         while let Some(keys) = cursor.next().await.unwrap() {
             for key in keys {
                 let row = key.triple(Order::Pos).map(Id::ordinal);
@@ -114,9 +116,12 @@ async fn recursion_and_three_premises_match_a_plain_evaluation() {
     }
     let expected = reference(&edges);
     assert!(expected.iter().any(|row| row[1] == 4));
-    for workers in [1, 4] {
-        let (relation, _) = close(&env(workers, None), &edges, &rules()).await;
-        assert_eq!(rows(&relation).await, expected);
+    // With next to no memory, all runs go to disk.
+    for (workers, memory) in [(1, None), (4, None), (2, Some(1))] {
+        let env = env(workers, memory);
+        let (mut relation, _) = close(&env, &edges, &rules()).await;
+        assert_eq!(rows(&mut relation).await, expected);
+        assert_eq!(env.disk.peak() > 0, memory.is_some());
     }
 }
 

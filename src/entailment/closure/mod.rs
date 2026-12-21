@@ -1,8 +1,10 @@
 //! The finite RDFS closure of one RDF 1.2 graph under a datatype map.
+mod axioms;
 mod engine;
 mod error;
 mod proposition;
 mod resources;
+mod terms;
 mod tolerant;
 mod types;
 pub use engine::Rdfs12Closure;

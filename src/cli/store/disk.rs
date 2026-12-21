@@ -2,37 +2,17 @@
 //!
 //! File calls block, so they run on a few dedicated threads behind a bounded
 //! queue, and tasks wait for the answers without blocking a worker.
-use super::block::Codecs;
-use super::budget::Budget;
-use super::volume::Volume;
+use super::{budget::Budget, volume::Volume};
 use std::{
     fs::File,
     io,
     path::PathBuf,
     sync::{
         Arc, Mutex, OnceLock, PoisonError,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
 };
 use tokio::sync::{mpsc, oneshot};
-
-/// How spilled blocks are read. Only the first is meant for a product; the others
-/// are here to be measured.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum ReadMode {
-    Positioned,
-    Mapped,
-    MappedAhead,
-}
-impl ReadMode {
-    fn chosen() -> Self {
-        match std::env::var("IE_EXPERIMENT_READ").as_deref() {
-            Ok("mmap") => Self::Mapped,
-            Ok("mmap-ahead") => Self::MappedAhead,
-            _ => Self::Positioned,
-        }
-    }
-}
 
 type Job = Box<dyn FnOnce() + Send>;
 
@@ -44,18 +24,24 @@ pub(in crate::cli) struct Disk {
     limit: u64,
     used: AtomicU64,
     peak: AtomicU64,
-    pub written: AtomicU64,
-    pub read: AtomicU64,
     jobs: OnceLock<mpsc::Sender<Job>>,
     threads: usize,
-    mode: ReadMode,
-    /// Bytes of neighbouring blocks that one read fetches during a scan.
-    pub read_bytes: usize,
-    pub(super) codecs: Codecs,
     /// Set when the disk fails for lack of space, so that later rows stay in memory.
-    full: Mutex<Option<String>>,
+    full: AtomicBool,
+    files: AtomicUsize,
+    /// The file that small runs share.
+    shared: Mutex<Option<Arc<ScratchFile>>>,
+    #[cfg(test)]
+    created: Mutex<Vec<std::sync::Weak<ScratchFile>>>,
 }
 impl Disk {
+    /// Files of their own that large runs can have. A process may open some hundreds,
+    /// and the inputs and outputs need some too.
+    const FILES: usize = 128;
+    /// A shared file is not used further from this size, so that its space comes
+    /// back when the runs in it are gone.
+    const SHARED_BYTES: u64 = 64 << 20;
+
     pub fn new(parent: Option<PathBuf>, limit: u64, budget: &Budget) -> io::Result<Self> {
         // A named directory must work. The default one is used only if it does.
         let directory = match parent {
@@ -74,26 +60,29 @@ impl Disk {
             limit,
             used: AtomicU64::new(0),
             peak: AtomicU64::new(0),
-            written: AtomicU64::new(0),
-            read: AtomicU64::new(0),
             jobs: OnceLock::new(),
             threads: budget.workers().clamp(1, 8),
-            mode: ReadMode::chosen(),
-            read_bytes: budget.read_bytes(),
-            codecs: Codecs::default(),
-            full: Mutex::new(None),
+            full: AtomicBool::new(false),
+            files: AtomicUsize::new(0),
+            shared: Mutex::new(None),
+            #[cfg(test)]
+            created: Mutex::default(),
         })
     }
     pub fn is_usable(&self) -> bool {
-        self.directory.is_some()
-            && self
-                .full
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .is_none()
+        self.directory.is_some() && !self.full.load(Ordering::Relaxed)
     }
+    /// Write nothing more: the disk had no space.
+    pub fn fill(&self) {
+        self.full.store(true, Ordering::Relaxed);
+    }
+    #[cfg(test)]
     pub fn peak(&self) -> u64 {
         self.peak.load(Ordering::Relaxed)
+    }
+    #[cfg(test)]
+    pub fn used(&self) -> u64 {
+        self.used.load(Ordering::Relaxed)
     }
     /// A file without a name: it disappears with its last handle, however the
     /// process ends.
@@ -101,12 +90,39 @@ impl Disk {
         let directory = self.directory.clone();
         let directory = directory.ok_or_else(|| io::Error::other("no scratch directory"))?;
         let file = self.run(move || tempfile::tempfile_in(directory)).await??;
-        Ok(Arc::new(ScratchFile {
+        self.files.fetch_add(1, Ordering::Relaxed);
+        let file = Arc::new(ScratchFile {
             file,
             length: AtomicU64::new(0),
-            map: OnceLock::new(),
             disk: self.clone(),
-        }))
+        });
+        #[cfg(test)]
+        self.created.lock().unwrap().push(Arc::downgrade(&file));
+        Ok(file)
+    }
+    /// Lose what is in all files, as a failing disk does.
+    #[cfg(test)]
+    pub fn lose(&self) {
+        let created = self.created.lock().unwrap();
+        for file in created.iter().filter_map(std::sync::Weak::upgrade) {
+            file.file.set_len(0).unwrap();
+        }
+    }
+    /// The file for a run: one of its own if it is `large`, and few others are open.
+    pub async fn file_for_run(self: &Arc<Self>, large: bool) -> io::Result<Arc<ScratchFile>> {
+        if large && self.files.load(Ordering::Relaxed) < Self::FILES {
+            return self.create().await;
+        }
+        let shared = || self.shared.lock().unwrap_or_else(PoisonError::into_inner);
+        let usable =
+            |file: &Arc<ScratchFile>| file.length.load(Ordering::Relaxed) < Self::SHARED_BYTES;
+        if let Some(file) = shared().clone().filter(usable) {
+            return Ok(file);
+        }
+        // Two tasks can come here together; each file is as good as the other.
+        let file = self.create().await?;
+        *shared() = Some(file.clone());
+        Ok(file)
     }
 
     fn sender(&self) -> io::Result<&mpsc::Sender<Job>> {
@@ -145,17 +161,17 @@ impl Disk {
     }
     fn charge(&self, bytes: u64) -> io::Result<()> {
         let used = self.used.fetch_add(bytes, Ordering::Relaxed) + bytes;
-        if used > self.limit {
+        let checked = if used > self.limit {
+            Err(io::Error::other("scratch byte limit exceeded"))
+        } else {
+            self.volume.as_ref().map_or(Ok(()), |v| v.written(bytes))
+        };
+        if checked.is_err() {
             self.used.fetch_sub(bytes, Ordering::Relaxed);
-            return Err(io::Error::other("scratch byte limit exceeded"));
+        } else {
+            self.peak.fetch_max(used, Ordering::Relaxed);
         }
-        self.peak.fetch_max(used, Ordering::Relaxed);
-        self.written.fetch_add(bytes, Ordering::Relaxed);
-        self.volume.as_ref().map_or(Ok(()), |v| v.written(bytes))
-    }
-    /// Remember that the disk is full, so that nothing more is written to it.
-    pub fn fill(&self, error: &io::Error) {
-        *self.full.lock().unwrap_or_else(PoisonError::into_inner) = Some(error.to_string());
+        checked
     }
 }
 
@@ -163,48 +179,26 @@ impl Disk {
 pub(in crate::cli) struct ScratchFile {
     file: File,
     length: AtomicU64,
-    map: OnceLock<memmap2::Mmap>,
-    pub disk: Arc<Disk>,
+    disk: Arc<Disk>,
 }
 impl Drop for ScratchFile {
     fn drop(&mut self) {
         let length = self.length.load(Ordering::Relaxed);
         self.disk.used.fetch_sub(length, Ordering::Relaxed);
+        self.disk.files.fetch_sub(1, Ordering::Relaxed);
     }
 }
-
-/// Bytes of a file: read into memory, or a part of its mapping.
-pub(in crate::cli) enum Extent {
-    Read(Vec<u8>),
-    Mapped(Arc<ScratchFile>, usize, usize),
-}
-impl Default for Extent {
-    fn default() -> Self {
-        Self::Read(Vec::new())
-    }
-}
-impl std::ops::Deref for Extent {
-    type Target = [u8];
-    fn deref(&self) -> &[u8] {
-        match self {
-            Self::Read(bytes) => bytes,
-            Self::Mapped(file, offset, length) => file
-                .map
-                .get()
-                .and_then(|map| map.get(*offset..offset + length))
-                .unwrap_or_default(),
-        }
-    }
-}
-
 impl ScratchFile {
-    /// Append bytes and return their offset. One writer at a time.
-    pub async fn append(self: &Arc<Self>, bytes: Vec<u8>) -> io::Result<u64> {
-        let count = bytes.len() as u64;
+    /// Append bytes and return their offset, for any number of writers.
+    pub async fn append(
+        self: &Arc<Self>,
+        bytes: impl AsRef<[u8]> + Send + 'static,
+    ) -> io::Result<u64> {
+        let count = bytes.as_ref().len() as u64;
         self.disk.charge(count)?;
         let offset = self.length.fetch_add(count, Ordering::Relaxed);
         let file = self.clone();
-        let written = self.disk.run(move || file.write_at(&bytes, offset));
+        let written = self.disk.run(move || file.write_at(bytes.as_ref(), offset));
         written.await??;
         Ok(offset)
     }
@@ -220,6 +214,9 @@ impl ScratchFile {
     fn write_at(&self, mut bytes: &[u8], mut offset: u64) -> io::Result<()> {
         while !bytes.is_empty() {
             let count = std::os::windows::fs::FileExt::seek_write(&self.file, bytes, offset)?;
+            if count == 0 {
+                return Err(io::ErrorKind::WriteZero.into());
+            }
             bytes = &bytes[count..];
             offset += count as u64;
         }
@@ -237,99 +234,98 @@ impl ScratchFile {
         }
         Ok(())
     }
-    /// Map a file, with room to grow. Only the measured read modes come here.
-    #[allow(unsafe_code)]
-    fn map(&self) -> io::Result<&memmap2::Mmap> {
-        if let Some(map) = self.map.get() {
-            return Ok(map);
-        }
-        /// More than any scratch file of an experiment.
-        const ROOM: usize = 1 << 36;
-        // SAFETY: the file has no name, so no other process can open or shorten it.
-        // Bytes are read only after they were written, and never change. A read error
-        // of the device would still raise SIGBUS, which is one reason not to use this
-        // in a product.
-        let map = unsafe { memmap2::MmapOptions::new().len(ROOM).map(&self.file)? };
-        Ok(self.map.get_or_init(|| map))
-    }
     /// Read many small parts, given in the order of the file, as one task of a disk
     /// thread. They follow each other in the result.
     pub async fn read_parts(self: &Arc<Self>, parts: Vec<(u64, u32)>) -> io::Result<Vec<u8>> {
+        let file = self.clone();
+        self.disk.run(move || file.read_near(&parts)).await?
+    }
+    fn read_near(&self, parts: &[(u64, u32)]) -> io::Result<Vec<u8>> {
         /// Reading the bytes between two parts is cheaper than another call.
         const GAP: u64 = 2 * 1024;
+        const MOST: u64 = 256 * 1024;
         let total: usize = parts.iter().map(|(_, length)| *length as usize).sum();
+        let mut out = Vec::with_capacity(total);
+        let mut buffer = Vec::new();
+        let mut rest = parts;
+        while let Some((first, length)) = rest.first() {
+            let mut end = first + u64::from(*length);
+            let near = rest[1..].iter().take_while(|(offset, length)| {
+                let next = offset + u64::from(*length);
+                let near = *offset <= end + GAP && next - first <= MOST;
+                if near {
+                    end = next;
+                }
+                near
+            });
+            let count = 1 + near.count();
+            buffer.resize((end - first) as usize, 0);
+            self.read_at(&mut buffer, *first)?;
+            for (offset, length) in &rest[..count] {
+                let start = (offset - first) as usize;
+                out.extend_from_slice(&buffer[start..start + *length as usize]);
+            }
+            rest = &rest[count..];
+        }
+        Ok(out)
+    }
+    pub async fn read(self: &Arc<Self>, offset: u64, length: usize) -> io::Result<Vec<u8>> {
         let file = self.clone();
-        let mapped = self.disk.mode != ReadMode::Positioned;
         let read = move || {
-            let mut out = Vec::with_capacity(total);
-            if mapped {
-                let map = file.map()?;
-                for (offset, length) in &parts {
-                    let start = *offset as usize;
-                    out.extend_from_slice(&map[start..start + *length as usize]);
-                }
-                return Ok(out);
-            }
-            let mut buffer = Vec::new();
-            let mut rest = parts.as_slice();
-            while let Some((first, _)) = rest.first() {
-                let mut end = *first;
-                let near = rest.iter().take_while(|(offset, length)| {
-                    let near =
-                        *offset <= end + GAP && offset + u64::from(*length) - first <= 1 << 18;
-                    if near || end == *first {
-                        end = offset + u64::from(*length);
-                        return true;
-                    }
-                    false
-                });
-                let count = near.count();
-                buffer.resize((end - first) as usize, 0);
-                file.read_at(&mut buffer, *first)?;
-                let bytes = buffer.len() as u64;
-                file.disk.read.fetch_add(bytes, Ordering::Relaxed);
-                for (offset, length) in &rest[..count] {
-                    let start = (offset - first) as usize;
-                    out.extend_from_slice(&buffer[start..start + *length as usize]);
-                }
-                rest = &rest[count..];
-            }
-            Ok(out)
+            let mut bytes = vec![0; length];
+            file.read_at(&mut bytes, offset).map(|()| bytes)
         };
         self.disk.run(read).await?
     }
-    pub async fn read(self: &Arc<Self>, offset: u64, length: usize) -> io::Result<Extent> {
-        self.disk.read.fetch_add(length as u64, Ordering::Relaxed);
-        let mode = self.disk.mode;
-        if mode == ReadMode::Positioned {
-            let file = self.clone();
-            let read = move || {
-                let mut bytes = vec![0; length];
-                file.read_at(&mut bytes, offset).map(|()| bytes)
-            };
-            return self.disk.run(read).await?.map(Extent::Read);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn disk(limit: u64) -> Arc<Disk> {
+        let budget = Budget::new(Some(64 << 20), None);
+        Arc::new(Disk::new(None, limit, &budget).unwrap())
+    }
+    #[tokio::test]
+    async fn parts_come_back_in_order_and_space_is_returned() {
+        let disk = disk(1 << 20);
+        let file = disk.create().await.unwrap();
+        let bytes: Vec<u8> = (0..100_000_u32).map(|n| (n % 251) as u8).collect();
+        assert_eq!(file.append(bytes.clone()).await.unwrap(), 0);
+        let parts = [(5, 3), (9, 0), (10, 700), (90_000, 10_000)];
+        let expected: Vec<u8> = parts
+            .iter()
+            .flat_map(|(at, count)| bytes[*at as usize..][..*count as usize].to_vec())
+            .collect();
+        assert_eq!(file.read_parts(parts.to_vec()).await.unwrap(), expected);
+        assert_eq!(disk.used(), 100_000);
+        disk.lose();
+        let error = file.read(0, 10).await.unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+        drop(file);
+        assert_eq!(disk.used(), 0);
+    }
+    #[tokio::test]
+    async fn the_byte_limit_counts_all_files_together() {
+        let disk = disk(100);
+        let (a, b) = (disk.create().await.unwrap(), disk.create().await.unwrap());
+        a.append(vec![0; 60]).await.unwrap();
+        let error = b.append(vec![0; 60]).await.unwrap_err();
+        assert_eq!(error.to_string(), "scratch byte limit exceeded");
+        drop(a);
+        b.append(vec![0; 60]).await.unwrap();
+    }
+    #[tokio::test]
+    async fn small_runs_share_a_file_and_large_ones_only_when_many_are_open() {
+        let disk = disk(u64::MAX);
+        let one = disk.file_for_run(false).await.unwrap();
+        assert!(Arc::ptr_eq(&one, &disk.file_for_run(false).await.unwrap()));
+        let mut own = Vec::new();
+        while disk.files.load(Ordering::Relaxed) < Disk::FILES {
+            own.push(disk.file_for_run(true).await.unwrap());
         }
-        self.map()?;
-        if mode == ReadMode::MappedAhead {
-            // Fault the pages in on a disk thread, so that a worker finds them.
-            let file = self.clone();
-            let advise = move || {
-                let map = file.map()?;
-                #[cfg(target_os = "linux")]
-                if map
-                    .advise_range(memmap2::Advice::PopulateRead, offset as usize, length)
-                    .is_ok()
-                {
-                    return Ok(());
-                }
-                #[cfg(unix)]
-                map.advise_range(memmap2::Advice::WillNeed, offset as usize, length)?;
-                let part = &map[offset as usize..offset as usize + length];
-                std::hint::black_box(part.iter().step_by(4096).fold(0, |a, b| a ^ b));
-                Ok::<_, io::Error>(())
-            };
-            self.disk.run(advise).await??;
-        }
-        Ok(Extent::Mapped(self.clone(), offset as usize, length))
+        assert!(own.iter().all(|file| !Arc::ptr_eq(file, &one)));
+        assert!(Arc::ptr_eq(&one, &disk.file_for_run(true).await.unwrap()));
     }
 }

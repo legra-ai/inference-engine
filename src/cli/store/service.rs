@@ -1,0 +1,264 @@
+//! The scratch store of one run.
+use super::{
+    Env,
+    axioms::Axioms,
+    batch::Batch,
+    disk::Disk,
+    emit::{Emission, Statement},
+    findings::FindingRow,
+    lexicon::Lexicon,
+    load::Loaded,
+    term::{EncodedTerm, Statistics},
+    writer::Writer,
+};
+use crate::cli::{
+    args::Args,
+    finding::Finding,
+    id::Id,
+    metadata::Metadata,
+    output::{Style, Written},
+};
+use crate::reasoning::Roots;
+use sort_governor::{ColumnRow, ColumnRun, ColumnSession};
+use std::{
+    io,
+    sync::{Arc, Mutex as StdMutex, MutexGuard, PoisonError},
+    thread::JoinHandle,
+};
+use tokio::sync::Mutex;
+
+/// The threads that write the outputs.
+pub(in crate::cli) struct Service {
+    threads: Vec<JoinHandle<()>>,
+}
+impl Service {
+    pub fn start(args: &Args) -> io::Result<(Self, Handle)> {
+        let budget = args.budget();
+        let disk = Disk::new(
+            args.scratch_dir.clone(),
+            args.max_scratch_bytes.get(),
+            &budget,
+        )?;
+        let env = Arc::new(Env {
+            budget,
+            disk: Arc::new(disk),
+        });
+        let scratch = args.scratch_dir.clone().unwrap_or_else(std::env::temp_dir);
+        let (facts, thread) = Writer::start(args, args.facts(), &scratch)?;
+        let mut threads = vec![thread];
+        let metadata = match args.metadata_output.as_deref() {
+            Some(path) => {
+                let style = Style::metadata_file(args, path)?;
+                let (writer, thread) = Writer::start(args, Some(path), &scratch)?;
+                threads.push(thread);
+                Some((style, writer))
+            }
+            None => None,
+        };
+        let shared = Shared {
+            lexicon: Lexicon::new(&env, args.term_limits()),
+            style: Style::facts(args)?,
+            facts,
+            metadata,
+            axioms: StdMutex::new(Arc::new(Axioms::new(args))),
+            totals: StdMutex::default(),
+            max_inferred: args.max_inferred.get(),
+            loaded: Mutex::default(),
+            findings: Mutex::new(env.sort_few()),
+            env,
+        };
+        Ok((Self { threads }, Handle(Arc::new(shared))))
+    }
+    /// Wait until everything is written. Drop every handle first.
+    pub fn join(self) -> io::Result<()> {
+        for thread in self.threads {
+            let ended = thread.join();
+            ended.map_err(|_| io::Error::other("the output thread panicked"))?;
+        }
+        Ok(())
+    }
+}
+
+pub(super) struct Shared {
+    pub env: Arc<Env>,
+    pub lexicon: Lexicon,
+    style: Style,
+    facts: Writer,
+    /// A separate file for metadata.
+    metadata: Option<(Style, Writer)>,
+    /// Complete before any graph of the input is closed.
+    axioms: StdMutex<Arc<Axioms>>,
+    totals: StdMutex<Totals>,
+    max_inferred: u64,
+    pub loaded: Mutex<Loaded>,
+    findings: Mutex<ColumnSession<FindingRow, { FindingRow::COLUMNS }, Env>>,
+}
+/// Rows of all graphs together.
+#[derive(Default)]
+struct Totals {
+    asserted: u64,
+    inferred: u64,
+    hidden: u64,
+    written: Written,
+}
+impl Shared {
+    fn totals(&self) -> MutexGuard<'_, Totals> {
+        self.totals.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+    pub fn axioms(&self) -> Arc<Axioms> {
+        let axioms = self.axioms.lock();
+        axioms.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+    pub fn learn(&self, axioms: Axioms) {
+        let mut known = self.axioms.lock().unwrap_or_else(PoisonError::into_inner);
+        *known = Arc::new(axioms);
+    }
+    /// Count new inferred rows, some of which are not shown.
+    pub fn count_inferred(&self, rows: u64, hidden: u64) -> io::Result<()> {
+        let mut totals = self.totals();
+        totals.inferred += rows;
+        totals.hidden += hidden;
+        if totals.inferred > self.max_inferred {
+            return Err(io::Error::other("aggregate inferred tuple limit exceeded"));
+        }
+        Ok(())
+    }
+    fn emission(&self, style: Style, graph: Option<Id>) -> Emission {
+        Emission {
+            env: self.env.clone(),
+            texts: self.lexicon.texts().clone(),
+            style,
+            graph,
+            axioms: None,
+        }
+    }
+    /// Write new rows of the input, if the output has such rows.
+    pub async fn emit_asserted<R, const N: usize>(
+        &self,
+        run: &ColumnRun<R, N, Env>,
+    ) -> io::Result<()>
+    where
+        R: ColumnRow<N> + Statement,
+    {
+        self.totals().asserted += run.rows();
+        if !self.style.accepts(false) {
+            return Ok(());
+        }
+        let emitted = self.emission(self.style, None).write(run, &self.facts);
+        let written = emitted.await?.written;
+        self.totals().written.add(written);
+        Ok(())
+    }
+    /// Write new inferred rows of a graph, if the output has them, but for axioms.
+    pub async fn emit_inferred<R, const N: usize>(
+        &self,
+        run: &ColumnRun<R, N, Env>,
+        graph: Option<Id>,
+    ) -> io::Result<()>
+    where
+        R: ColumnRow<N> + Statement,
+    {
+        let emission = Emission {
+            axioms: Some(self.axioms()),
+            ..self.emission(self.style, graph)
+        };
+        let emitted = emission.write(run, &self.facts).await?;
+        let mut totals = self.totals();
+        totals.hidden += emitted.hidden;
+        totals.written.add(emitted.written);
+        Ok(())
+    }
+    /// Write rows whatever their origin.
+    pub async fn publish<R, const N: usize>(
+        &self,
+        run: &ColumnRun<R, N, Env>,
+        graph: Option<Id>,
+    ) -> io::Result<()>
+    where
+        R: ColumnRow<N> + Statement,
+    {
+        let emission = self.emission(self.style.for_everything(), graph);
+        let written = emission.write(run, &self.facts).await?.written;
+        self.totals().written.add(written);
+        Ok(())
+    }
+}
+
+/// Access to the store, for any number of tasks.
+#[derive(Clone)]
+pub(in crate::cli) struct Handle(pub(super) Arc<Shared>);
+impl Handle {
+    /// Completes with the reason when the output stops by itself.
+    pub async fn stopped(&self) -> io::Error {
+        self.0.facts.stopped().await
+    }
+    pub fn workers(&self) -> usize {
+        self.0.env.budget.workers()
+    }
+    pub fn batch(&self) -> Batch {
+        self.0.lexicon.batch()
+    }
+    pub async fn resolve(&self, term: EncodedTerm) -> io::Result<Id> {
+        self.0.lexicon.resolve_one(&term).await
+    }
+    pub async fn resolve_iri(&self, iri: &str) -> io::Result<Id> {
+        self.0.lexicon.resolve_iri(iri).await
+    }
+    /// Whether some graph can have rows that a phase needs.
+    pub fn may_have(&self, roots: Roots) -> bool {
+        self.0.lexicon.may_have(roots)
+    }
+    pub async fn text(&self, id: Id) -> io::Result<String> {
+        self.0.lexicon.text(id).await
+    }
+    pub async fn components(&self, id: Id) -> io::Result<[Id; 3]> {
+        self.0.lexicon.components(id).await
+    }
+    /// Keep one finding, unless it is known.
+    pub async fn report(&self, finding: &Finding) -> io::Result<()> {
+        let mut findings = self.0.findings.lock().await;
+        findings.extend(&[FindingRow::from(finding)]).await?;
+        Ok(())
+    }
+    #[cfg(test)]
+    pub fn lose_scratch(&self) {
+        self.0.env.disk.lose();
+    }
+
+    /// Write the metadata, if any, and complete the output.
+    pub async fn finish(&self, metadata: Option<Metadata>) -> io::Result<Statistics> {
+        let shared = &self.0;
+        let mut findings = shared.findings.lock().await;
+        let findings = std::mem::replace(&mut *findings, shared.env.sort_few());
+        let findings = findings.finish().await?;
+        if let Some(metadata) = metadata {
+            let (style, writer) = match &shared.metadata {
+                Some((style, writer)) => (*style, writer),
+                None => (shared.style, &shared.facts),
+            };
+            let texts = shared.lexicon.texts();
+            let written = super::findings::Description {
+                style,
+                writer,
+                texts,
+            };
+            let written = written.write(&metadata, &findings).await?;
+            shared.totals().written.add(written);
+        }
+        if let Some((_, writer)) = &shared.metadata {
+            writer.finish().await?;
+        }
+        shared.facts.finish().await?;
+        let counts = FindingRow::count(&findings).await?;
+        let totals = shared.totals();
+        Ok(Statistics {
+            asserted: totals.asserted,
+            inferred: totals.inferred - totals.hidden,
+            hidden: totals.hidden,
+            emitted: totals.written.facts,
+            omitted: totals.written.omitted,
+            metadata: totals.written.metadata,
+            findings: counts,
+        })
+    }
+}

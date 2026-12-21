@@ -1,5 +1,7 @@
 //! Rows as integers whose order is the key order of an index.
-use crate::cli::id::Id;
+use crate::cli::id::{CLASS_BITS, Id};
+use sort_governor::ColumnRow;
+use std::ops::{Bound, RangeBounds};
 
 const FIELD_BITS: u32 = 40;
 const FIELD_MASK: u128 = (1 << FIELD_BITS) - 1;
@@ -43,6 +45,7 @@ impl Order {
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(in crate::cli) struct Key(u128);
 impl Key {
+    pub const MIN: Self = Self(0);
     pub const MAX: Self = Self(u128::MAX);
 
     pub fn new(order: Order, triple: [Id; 3]) -> Self {
@@ -70,23 +73,28 @@ impl Key {
         let mixed = (self.0 as u64 ^ (self.0 >> 64) as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
         (mixed >> 32) as usize & (slots - 1)
     }
-    pub const fn number(self) -> u128 {
-        self.0
+}
+/// The classes of terms compress better apart from their ordinals.
+impl ColumnRow<5> for Key {
+    fn columns(&self) -> [u64; 5] {
+        let [a, b, c] = self.fields();
+        let class = (1 << CLASS_BITS) - 1;
+        [a, b >> CLASS_BITS, b & class, c >> CLASS_BITS, c & class]
     }
-    pub const fn from_number(number: u128) -> Self {
-        Self(number)
+    fn from_columns([a, b, b_class, c, c_class]: [u64; 5]) -> Self {
+        Self::pack([a, b << CLASS_BITS | b_class, c << CLASS_BITS | c_class])
     }
 }
 
-/// Every key from `first` to `last`, both included.
-#[derive(Clone, Copy, Debug)]
+/// Every key from the first to the last, both included.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::cli) struct KeyRange {
     pub first: Key,
     pub last: Key,
 }
 impl KeyRange {
     pub const ALL: Self = Self {
-        first: Key(0),
+        first: Key::MIN,
         last: Key::MAX,
     };
     /// The keys that start with these fields.
@@ -101,7 +109,12 @@ impl KeyRange {
             last: bound((1 << FIELD_BITS) - 1),
         }
     }
-    pub const fn is_empty(&self) -> bool {
-        self.first.0 > self.last.0
+}
+impl RangeBounds<Key> for KeyRange {
+    fn start_bound(&self) -> Bound<&Key> {
+        Bound::Included(&self.first)
+    }
+    fn end_bound(&self) -> Bound<&Key> {
+        Bound::Included(&self.last)
     }
 }

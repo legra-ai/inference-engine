@@ -49,6 +49,9 @@ impl Mentions {
         Self(named.collect()).with(Self::of(&triple.object))
     }
     pub fn with(self, other: Self) -> Self {
+        if other.0.is_subset_of(self.0) {
+            return self;
+        }
         Self(self.0.iter().chain(other.0.iter()).collect())
     }
 
@@ -91,6 +94,11 @@ impl Mentions {
             .filter(|(_, datatype)| self.0.contains(*datatype))
             .map(|(bit, _)| bit)
             .sum()
+    }
+    /// The datatypes with bits made by [`Self::to_bits`].
+    pub fn from_bits(bits: u64) -> Self {
+        let chosen = Self::catalogue().filter(|(bit, _)| bits & bit != 0);
+        Self(chosen.map(|(_, datatype)| datatype).collect())
     }
 }
 

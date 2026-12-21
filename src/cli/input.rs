@@ -96,7 +96,7 @@ impl Statements<'_> {
             GraphName::BlankNode(b) => Some(Term::from(b)),
         };
         let mut encode = |term: Term| {
-            let term = EncodedTerm::new(&term, self.args.max_term_bytes.get())?;
+            let term = EncodedTerm::new(&term, self.args.term_limits())?;
             self.batch.encoded(&term)
         };
         let triple = [

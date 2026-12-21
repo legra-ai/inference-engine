@@ -4,6 +4,7 @@ use std::{
     num::{NonZeroU32, NonZeroU64, NonZeroUsize},
     path::{Path, PathBuf},
 };
+use xsd_datatypes::XSD_NUMERIC_INTERPRETATION_MAX_BYTES;
 #[derive(Clone, Copy, Debug, ValueEnum, PartialEq)]
 pub(super) enum Format {
     Nt,
@@ -157,6 +158,15 @@ impl Args {
     pub fn budget(&self) -> super::store::Budget {
         let memory = self.max_memory.map(|mib| mib.get().saturating_mul(1 << 20));
         super::store::Budget::new(memory, self.workers)
+    }
+    /// How large a term may be.
+    pub fn term_limits(&self) -> super::store::TermLimits {
+        const MOST_INTERPRETED: NonZeroUsize =
+            NonZeroUsize::new(XSD_NUMERIC_INTERPRETATION_MAX_BYTES).unwrap();
+        super::store::TermLimits {
+            text: self.max_term_bytes.get(),
+            value: self.max_term_bytes.min(MOST_INTERPRETED),
+        }
     }
     /// Whether the run reports the quality of the data; only `rdfs` checks it.
     pub fn quality(&self) -> bool {

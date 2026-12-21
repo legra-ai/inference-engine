@@ -2,7 +2,7 @@
 use super::{
     finding::{Finding, FindingKind},
     id::{GraphId, Id},
-    store::{EncodedTerm, Handle},
+    store::Handle,
 };
 use crate::entailment::{Rdfs12Finding, Rdfs12FindingSink};
 use rdf_reasoning::{RdfMappedDatatype, RdfMappedDatatypeSet};
@@ -14,11 +14,6 @@ pub(super) struct Findings {
     pub graph: GraphId,
 }
 impl Findings {
-    async fn iri(&self, iri: &str) -> io::Result<Id> {
-        let node = oxrdf::NamedNode::new(iri).map_err(io::Error::other)?;
-        let term = EncodedTerm::new(&node.into(), usize::MAX)?;
-        self.storage.resolve(term).await
-    }
     /// A finding about a triple of two datatypes.
     async fn datatypes(
         &self,
@@ -27,11 +22,11 @@ impl Findings {
         predicate: &str,
         object: RdfMappedDatatype,
     ) -> io::Result<Finding> {
-        let member = self.iri(subject.iri()).await?;
+        let member = self.storage.resolve_iri(subject.iri()).await?;
         let statement = [
             member,
-            self.iri(predicate).await?,
-            self.iri(object.iri()).await?,
+            self.storage.resolve_iri(predicate).await?,
+            self.storage.resolve_iri(object.iri()).await?,
         ];
         Ok(Finding {
             graph: self.graph,
@@ -101,7 +96,6 @@ impl Rdfs12FindingSink for Findings {
     type Error = io::Error;
     async fn record(&mut self, finding: Rdfs12Finding<Id>) -> io::Result<()> {
         let finding = self.stored(finding).await?;
-        self.storage.report(finding).await;
-        Ok(())
+        self.storage.report(&finding).await
     }
 }

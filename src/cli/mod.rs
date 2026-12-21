@@ -20,7 +20,6 @@ use crate::reasoning::{Reasoner, RunLimits};
 use args::{Args, Emit};
 use clap::Parser;
 use closure::Closures;
-use id::GraphId;
 use metadata::{EarlierRuns, Metadata, Run};
 use profile::Profile;
 use std::{ffi::OsString, io, sync::Arc};
@@ -132,15 +131,17 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
         error = storage.stopped() => return Err(error.into()),
     };
     let mut plan = Plan::new(&args)?;
-    if args.hides_axioms() && storage.next_graph(None).await.is_some() {
+    if args.hides_axioms() && !storage.is_empty().await {
         // Learn what holds in every graph, to tell it from facts about the input.
-        let store = source::Store::new(storage.clone(), GraphId::EMPTY, work.clone());
+        let empty = storage.axioms(storage.mentions().await);
+        let store = source::Store::new(storage.clone(), empty, work.clone());
         plan.run(store).await?;
     }
     let mut earlier = EarlierRuns::default();
     let mut after = None;
     let mut graphs = 0_u64;
-    while let Some(graph) = storage.next_graph(after).await {
+    while let Some(graph) = storage.next_graph(after).await? {
+        after = Some(graph.name);
         let mut store = source::Store::new(storage.clone(), graph, work.clone());
         // What an earlier run stated about itself is passed on, not reasoned over.
         if earlier.recognize(&mut store).await? {
@@ -151,11 +152,10 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
             plan.run(store).await?;
             graphs += 1;
         }
-        after = Some(graph);
     }
     if graphs == 0 && args.include_axioms {
         // An empty input is one empty default graph, with a nonempty closure.
-        let store = source::Store::new(storage.clone(), GraphId::DEFAULT, work.clone());
+        let store = source::Store::new(storage.clone(), storage.empty_graph(), work.clone());
         plan.run(store).await?;
     }
     let metadata = args

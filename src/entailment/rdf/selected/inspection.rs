@@ -4,7 +4,7 @@ use crate::{
     reasoning::{
         LiteralOccurrence, LiteralOccurrenceCursor, LiteralReader, LiteralRole, LiteralTermAccess,
         LiteralTypingError, OccurrenceLimits, Rdf12LiteralOccurrences, Rdf12SourceDiagnostic,
-        Rdf12SourceDiagnosticSink, Rdfs12SourceError, ReasoningError, SourceLiteralLimits,
+        Rdf12SourceDiagnosticSink, Rdfs12SourceError, ReasoningError, Roots, SourceLiteralLimits,
         TripleSource,
     },
 };
@@ -84,10 +84,7 @@ impl SelectedReads {
         A: LiteralTermAccess<Term = G::Term, Error = G::Error>,
         V: ViolationSink<G::Term, G::Error>,
     {
-        let roots = graph
-            .scan([None, None, None])
-            .await
-            .map_err(ReasoningError::Storage)?;
+        let roots = Roots::UncertainLiterals.of(graph).await?;
         let mut cursor = Rdf12LiteralOccurrences::new(roots, access, role, traversal);
         let mut seen = 0_u64;
         while let Some((occurrence, mut reader)) = cursor

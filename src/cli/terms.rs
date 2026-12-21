@@ -95,7 +95,7 @@ impl LiteralReader for Reader {
 impl LiteralTermAccess for Terms {
     type Reader<'a> = Reader;
     async fn open_literal(&self, term: &Id) -> io::Result<Option<Reader>> {
-        if !matches!(term.class(), TermClass::Literal(_)) {
+        if !term.class().is_literal() {
             return Ok(None);
         }
         let text = self.text(*term).await?;
@@ -111,9 +111,8 @@ impl LiteralTermAccess for Terms {
         term: &Id,
         datatypes: RdfMappedDatatypeSet,
     ) -> io::Result<bool> {
-        Ok(
-            matches!(term.class(), TermClass::Literal(Some(datatype)) if datatypes.contains(datatype)),
-        )
+        let datatype = term.class().datatype();
+        Ok(datatype.is_some_and(|datatype| datatypes.contains(datatype)))
     }
 }
 impl Rdf12ContainerAccess for Terms {

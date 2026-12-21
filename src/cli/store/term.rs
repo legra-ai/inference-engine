@@ -1,9 +1,14 @@
 //! Terms as the dictionary has them.
-use crate::cli::{datatypes::Mentions, finding::FindingCounts, id::TermClass};
+use crate::{
+    cli::{datatypes::Mentions, finding::FindingCounts, id::TermClass},
+    entailment::LiteralDatatypes,
+};
 use oxrdf::Term;
+use rdf_reasoning::RdfMappedDatatypeSet;
 use std::{
     fmt::{self, Write as _},
     io,
+    num::NonZeroUsize,
 };
 
 const CONTAINER_PREFIX: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#_";
@@ -32,31 +37,81 @@ impl TermClass {
         }
     }
 }
+/// A literal, as the dictionary needs to know it.
+pub(in crate::cli) struct LiteralTerm {
+    pub class: TermClass,
+    /// The datatypes that contain its value, of all that a map can have.
+    pub members: RdfMappedDatatypeSet,
+}
+impl LiteralTerm {
+    /// Interpret a literal. Its value is not looked at if it is longer than
+    /// `maximum_bytes`.
+    pub fn new(datatype: &str, lexical: &str, maximum_bytes: NonZeroUsize) -> Self {
+        let Some(datatype) = Mentions::datatype(datatype) else {
+            return Self {
+                class: TermClass::Literal(None),
+                members: RdfMappedDatatypeSet::EMPTY,
+            };
+        };
+        let value = LiteralDatatypes::of(datatype, lexical, maximum_bytes.get());
+        Self {
+            class: if value.is_certain() {
+                TermClass::Literal(Some(datatype))
+            } else {
+                TermClass::UncertainLiteral(datatype)
+            },
+            members: value.datatypes(),
+        }
+    }
+}
+/// How large terms may be.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::cli) struct TermLimits {
+    pub text: usize,
+    /// The longest lexical form that is interpreted.
+    pub value: NonZeroUsize,
+}
 /// The dictionary form of one term: N-Triples syntax and what it is.
 pub(in crate::cli) struct EncodedTerm {
     pub class: TermClass,
     pub text: String,
     pub mentions: Mentions,
+    pub members: RdfMappedDatatypeSet,
 }
 impl EncodedTerm {
-    pub fn new(term: &Term, cap: usize) -> io::Result<Self> {
+    /// An IRI of a vocabulary.
+    pub fn iri(iri: &str) -> io::Result<Self> {
+        let node = oxrdf::NamedNode::new(iri).map_err(io::Error::other)?;
+        Ok(Self {
+            class: TermClass::of_iri(iri),
+            text: node.to_string(),
+            mentions: Mentions::of_iri(iri),
+            members: RdfMappedDatatypeSet::EMPTY,
+        })
+    }
+    pub fn new(term: &Term, limits: TermLimits) -> io::Result<Self> {
+        let mut members = RdfMappedDatatypeSet::EMPTY;
         let class = match term {
             Term::NamedNode(iri) => TermClass::of_iri(iri.as_str()),
             Term::BlankNode(_) => TermClass::Blank,
             Term::Triple(_) => TermClass::Triple,
             Term::Literal(literal) => {
-                TermClass::Literal(Mentions::datatype(literal.datatype().as_str()))
+                let datatype = literal.datatype();
+                let literal = LiteralTerm::new(datatype.as_str(), literal.value(), limits.value);
+                members = literal.members;
+                literal.class
             }
         };
         let mut text = Capped {
             text: String::new(),
-            cap,
+            cap: limits.text,
         };
         write!(text, "{term}").map_err(|_| io::Error::other("term byte limit exceeded"))?;
         Ok(Self {
             class,
             text: text.text,
             mentions: Mentions::of(term),
+            members,
         })
     }
     /// A blank node made by a closure.
@@ -66,6 +121,7 @@ impl EncodedTerm {
             class: TermClass::Witness,
             text: blank.to_string(),
             mentions: Mentions::default(),
+            members: RdfMappedDatatypeSet::EMPTY,
         })
     }
 }

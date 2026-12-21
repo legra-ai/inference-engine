@@ -24,7 +24,7 @@ mod target;
 mod types;
 
 pub(crate) use bulk::Review;
-pub use bulk::{RoundStep, RuleRound};
+pub use bulk::{LiteralTyping, Roots, RoundStep, RuleRound};
 pub use conflict::{
     DatatypeConflict, DatatypeConflictError, DatatypeConflictLimits, DatatypeConflictReport,
     DatatypeConflictSink, NumericDatatypeConflict, NumericDatatypeConflictChecker,
@@ -116,6 +116,16 @@ pub trait TripleSource: Send + Sync {
         let _ = (earlier, pattern);
         async { Ok(None) }
     }
+    /// Open a scan over the rows that a phase needs, if this source can tell them
+    /// from the others. More rows than asked for are allowed, fewer are not. The
+    /// default is `None`; the phase then reads every row.
+    fn scan_roots(
+        &self,
+        roots: Roots,
+    ) -> impl Future<Output = Result<Option<Self::Cursor>, Self::Error>> + Send {
+        let _ = roots;
+        async { Ok(None) }
+    }
 }
 
 /// Backend capabilities for one fresh, isolated inference attempt.
@@ -202,6 +212,20 @@ pub trait ReasoningStore: Send {
     ) -> impl Future<Output = Result<RoundStep<Self::Term>, Self::Error>> + Send {
         async { Ok(RoundStep::Done { matches: 0 }) }
     }
+    /// Type every literal of a graph by each datatype of the map that contains its
+    /// value, if this store knows [`LiteralDatatypes`] of its literals. Returns how
+    /// many typings are new. A literal without a known value gets no typing.
+    ///
+    /// The default is `None`; the executor then reads and types each literal.
+    ///
+    /// [`LiteralDatatypes`]: crate::entailment::LiteralDatatypes
+    fn type_literals(
+        &mut self,
+        typing: LiteralTyping<'_, Self::Snapshot>,
+    ) -> impl Future<Output = Result<Option<u64>, Self::Error>> + Send {
+        let _ = typing;
+        async { Ok(None) }
+    }
     /// Whether this attempt is cancelled/superseded. Awaited operations must also
     /// support cancellation through the backend's own error/control boundary.
     fn is_cancelled(&self) -> bool;
@@ -221,6 +245,17 @@ pub trait Rdf12WitnessStore: ReasoningStore {
         &mut self,
         id: rdf_reasoning::Rdf12ExistentialAxiomId,
     ) -> impl Future<Output = Result<Self::Term, Self::Error>> + Send;
+    /// The closure of the empty graph under the datatype map of this attempt, if
+    /// the store started with its rows. [`Self::resolve_existential_blank`] must
+    /// then give the witnesses that these rows have.
+    ///
+    /// Every graph has these rows in its closure. A store that closes many graphs
+    /// can derive them once. The default is `None`: they are derived.
+    fn closed_axioms(
+        &mut self,
+    ) -> impl Future<Output = Result<Option<Self::Snapshot>, Self::Error>> + Send {
+        async { Ok(None) }
+    }
 }
 
 /// Separate spilled scratch for the value cases of one entailment attempt.

@@ -2,7 +2,7 @@
 use rdf_reasoning::{Rdf12Datatype, RdfMappedDatatype, RdfSelectedDatatype};
 
 /// Bits of an identifier that hold its class.
-pub(super) const CLASS_BITS: u32 = 6;
+pub(super) const CLASS_BITS: u32 = 7;
 const CLASS_MASK: u64 = (1 << CLASS_BITS) - 1;
 /// Bytes of a stored identifier.
 const ID_BYTES: usize = 5;
@@ -21,6 +21,8 @@ pub(super) enum TermClass {
     Triple,
     /// A literal, with its datatype if any datatype map can contain it.
     Literal(Option<RdfMappedDatatype>),
+    /// A literal of such a datatype that is ill-typed, or too long to check.
+    UncertainLiteral(RdfMappedDatatype),
 }
 impl TermClass {
     fn code(self) -> u64 {
@@ -31,17 +33,40 @@ impl TermClass {
             Self::Triple => 3,
             Self::Literal(None) => 4,
             Self::Witness => 5,
-            Self::Literal(Some(RdfMappedDatatype::Default(datatype))) => {
-                DATATYPES
-                    + Rdf12Datatype::ALL
-                        .iter()
-                        .position(|candidate| *candidate == datatype)
-                        .expect("every mandatory datatype is catalogued")
-                        as u64
+            Self::Literal(Some(datatype)) => DATATYPES + Self::position(datatype),
+            Self::UncertainLiteral(datatype) => {
+                DATATYPES + CATALOGUE as u64 + Self::position(datatype)
             }
-            Self::Literal(Some(RdfMappedDatatype::Selected(datatype))) => {
-                DATATYPES + (Rdf12Datatype::ALL.len() + datatype.index()) as u64
+        }
+    }
+    fn position(datatype: RdfMappedDatatype) -> u64 {
+        let position = match datatype {
+            RdfMappedDatatype::Default(datatype) => Rdf12Datatype::ALL
+                .iter()
+                .position(|candidate| *candidate == datatype)
+                .expect("every mandatory datatype is catalogued"),
+            RdfMappedDatatype::Selected(datatype) => Rdf12Datatype::ALL.len() + datatype.index(),
+        };
+        position as u64
+    }
+    fn catalogued(position: usize) -> RdfMappedDatatype {
+        match Rdf12Datatype::ALL.get(position) {
+            Some(datatype) => RdfMappedDatatype::Default(*datatype),
+            None => {
+                let position = position - Rdf12Datatype::ALL.len();
+                RdfMappedDatatype::Selected(RdfSelectedDatatype::ALL[position])
             }
+        }
+    }
+    pub const fn is_literal(self) -> bool {
+        matches!(self, Self::Literal(_) | Self::UncertainLiteral(_))
+    }
+    /// The datatype of a literal, if any datatype map can contain it.
+    pub const fn datatype(self) -> Option<RdfMappedDatatype> {
+        match self {
+            Self::Literal(datatype) => datatype,
+            Self::UncertainLiteral(datatype) => Some(datatype),
+            _ => None,
         }
     }
     fn from_code(code: u64) -> Self {
@@ -53,21 +78,18 @@ impl TermClass {
             4 => Self::Literal(None),
             5 => Self::Witness,
             _ => {
-                let index = (code - DATATYPES) as usize;
-                Self::Literal(Some(match Rdf12Datatype::ALL.get(index) {
-                    Some(datatype) => RdfMappedDatatype::Default(*datatype),
-                    None => RdfMappedDatatype::Selected(
-                        RdfSelectedDatatype::ALL[index - Rdf12Datatype::ALL.len()],
-                    ),
-                }))
+                let position = (code - DATATYPES) as usize;
+                match position.checked_sub(CATALOGUE) {
+                    None => Self::Literal(Some(Self::catalogued(position))),
+                    Some(position) => Self::UncertainLiteral(Self::catalogued(position)),
+                }
             }
         }
     }
 }
-const _: () = assert!(
-    DATATYPES as usize + Rdf12Datatype::ALL.len() + RdfSelectedDatatype::ALL.len()
-        <= 1 << CLASS_BITS
-);
+/// Datatypes that any map can contain.
+const CATALOGUE: usize = Rdf12Datatype::ALL.len() + RdfSelectedDatatype::ALL.len();
+const _: () = assert!(DATATYPES as usize + 2 * CATALOGUE <= 1 << CLASS_BITS);
 
 /// One term of the scratch dictionary: its position there and its class.
 ///
@@ -136,7 +158,10 @@ mod tests {
             TermClass::Literal(None),
         ]
         .into_iter()
-        .chain(datatypes.map(|datatype| TermClass::Literal(Some(datatype))));
+        .chain(datatypes.flat_map(|datatype| {
+            let certain = TermClass::Literal(Some(datatype));
+            [certain, TermClass::UncertainLiteral(datatype)]
+        }));
         let last = Id::MAX.ordinal();
         for class in classes {
             for ordinal in [1, 2, 300, last] {

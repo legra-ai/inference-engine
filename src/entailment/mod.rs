@@ -33,9 +33,9 @@ pub use numeric::{
 };
 pub(crate) use partial::PartialMatches;
 pub use rdf::{
-    Rdf12Entailment, Rdf12EntailmentConfig, Rdf12EntailmentError, Rdf12EntailmentOutcome,
-    Rdf12EntailmentReport, Rdf12Refutation, Rdf12Restriction, Rdf12SelectedMap,
-    Rdf12SelectedReport,
+    LiteralDatatypes, Rdf12Entailment, Rdf12EntailmentConfig, Rdf12EntailmentError,
+    Rdf12EntailmentOutcome, Rdf12EntailmentReport, Rdf12Refutation, Rdf12Restriction,
+    Rdf12SelectedMap, Rdf12SelectedReport,
 };
 pub use values::{ValueModelError, ValueModelLimits};
 

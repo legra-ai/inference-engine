@@ -4,10 +4,11 @@ use super::{
     datatypes::Mentions,
     id::TermClass,
     input::Statements,
-    store::Batch,
+    store::{Batch, EncodedTerm, LiteralTerm, TermLimits},
 };
 use iri_rfc3987::Iri;
 use rdf_line_codec::{LineSyntax, RdfVersion};
+use rdf_reasoning::RdfMappedDatatypeSet;
 use rdf_structural_model as model;
 use std::{collections::HashMap, io, sync::Arc};
 
@@ -103,6 +104,7 @@ pub(super) struct LineParser {
     scope: usize,
     scope_iri: Iri<String>,
     syntax: LineSyntax,
+    limits: TermLimits,
 }
 impl LineParser {
     pub fn new(args: Arc<Args>, format: Format, scope: usize) -> anyhow::Result<Self> {
@@ -111,6 +113,7 @@ impl LineParser {
         let depth = args.max_depth.get() as usize;
         Ok(Self {
             syntax: LineSyntax::new(scope_iri.clone(), RdfVersion::V12, depth),
+            limits: args.term_limits(),
             args,
             format,
             scope,
@@ -242,36 +245,54 @@ impl Part<'_> {
             iri.filter(|iri| Iri::parse(iri).is_ok() && oxrdf::NamedNode::new(*iri).is_ok())
                 .map(str::to_owned)
         };
-        let cap = self.parser.args.max_term_bytes.get();
-        let (text, class, mentions) = if let Some(label) = token.strip_prefix("_:") {
+        let term = if let Some(label) = token.strip_prefix("_:") {
             let simple = |byte: u8| byte.is_ascii_alphanumeric();
             if label.is_empty() || !label.bytes().all(simple) {
                 return Ok(None);
             }
             let text = format!("_:input{}_{label}", self.parser.scope);
-            (text, TermClass::Blank, Mentions::default())
+            EncodedTerm {
+                class: TermClass::Blank,
+                text,
+                mentions: Mentions::default(),
+                members: RdfMappedDatatypeSet::EMPTY,
+            }
         } else if token.starts_with('<') {
             let Some(iri) = iri(token) else {
                 return Ok(None);
             };
-            let class = TermClass::of_iri(&iri);
-            (token.to_owned(), class, Mentions::of_iri(&iri))
+            EncodedTerm {
+                class: TermClass::of_iri(&iri),
+                text: token.to_owned(),
+                mentions: Mentions::of_iri(&iri),
+                members: RdfMappedDatatypeSet::EMPTY,
+            }
         } else {
-            let datatype = match token.rsplit_once("\"^^") {
-                Some((_, datatype)) => match iri(datatype) {
+            let (lexical, datatype) = match token.rsplit_once("\"^^") {
+                Some((lexical, datatype)) => match iri(datatype) {
                     // These have a form of their own, or are errors.
-                    Some(iri) if !Mentions::is_default(&iri) => iri,
+                    Some(iri) if !Mentions::is_default(&iri) => (lexical, iri),
                     _ => return Ok(None),
                 },
-                None => oxrdf::vocab::xsd::STRING.as_str().to_owned(),
+                None => {
+                    let string = oxrdf::vocab::xsd::STRING.as_str().to_owned();
+                    (token.trim_end_matches('"'), string)
+                }
             };
-            let class = TermClass::Literal(Mentions::datatype(&datatype));
-            (token.to_owned(), class, Mentions::of_iri(&datatype))
+            // The token has no escapes, and so its text is the lexical form.
+            let lexical = lexical.strip_prefix('"').unwrap_or_default();
+            let literal = LiteralTerm::new(&datatype, lexical, self.parser.limits.value);
+            EncodedTerm {
+                class: literal.class,
+                text: token.to_owned(),
+                mentions: Mentions::of_iri(&datatype),
+                members: literal.members,
+            }
         };
-        if text.len() > cap {
+        if term.text.len() > self.parser.limits.text {
             return Ok(None);
         }
-        let index = self.statements.batch.add(&text, class, mentions)?;
+        let index = self.statements.batch.encoded(&term)?;
         self.known.insert(token.into(), index);
         Ok(Some(index))
     }
