@@ -325,7 +325,8 @@ fn files_are_described_with_their_origin() {
         doc.assert_time(source, &format!("{DCTERMS}modified"));
         let url = doc.object(source, &format!("{DCAT}downloadURL"));
         let url = url::Url::parse(url.to_string().trim_matches(['<', '>'])).unwrap();
-        assert_eq!(&url.to_file_path().unwrap(), path);
+        let described = url.to_file_path().unwrap().canonicalize().unwrap();
+        assert_eq!(&described, path);
     }
 }
 
