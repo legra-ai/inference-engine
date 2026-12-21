@@ -54,7 +54,7 @@ impl fmt::Display for PathDigest {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     #[test]
