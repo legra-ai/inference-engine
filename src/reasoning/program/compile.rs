@@ -1,6 +1,6 @@
 //! From portable Datalog to rules over numbered variables and constants.
 use super::{Atom, Creation, ProgramError, Relation, Rule, RuleReference, Slot};
-use crate::reasoning::ExecutionProfile;
+use crate::reasoning::{ExecutionProfile, RuleSelection};
 use datalog_structural_model::{
     self as datalog, ConstantSymbol, DatalogFeature, Literal, Program, RuleIndex, Term,
     VariableSymbol,
@@ -95,6 +95,20 @@ impl RuleProgram {
             facts,
             strata,
         })
+    }
+}
+impl From<&RuleSelection> for RuleProgram {
+    fn from(selection: &RuleSelection) -> Self {
+        // bounded: at most the rules of the flat catalogue.
+        let rules: Vec<_> = selection.rules().collect();
+        let definitions = rules.iter().map(|rule| rule.definition()).collect();
+        let program = Program { rules: definitions };
+        Self::compile(
+            &program,
+            |index| rules[index.get()].into(),
+            &Signature::GRAPH,
+        )
+        .expect("every rule block has only supported rules")
     }
 }
 impl From<ExecutionProfile> for RuleProgram {

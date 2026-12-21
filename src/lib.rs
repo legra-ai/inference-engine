@@ -50,4 +50,18 @@ pub fn profiles() -> impl ExactSizeIterator<Item = &'static str> {
     Preset::ALL.iter().map(|preset| preset.name())
 }
 
+/// The rule sets that the command runs without `--rules`: every complete block
+/// that cannot grow quadratically. `owl-equality` joins once `owl:sameAs` runs
+/// through representatives; list and consistency blocks join when they exist.
+pub const DEFAULT_RULE_SETS: [&str; 2] = ["rdfs", "owl-relational"];
+
+/// Every value that `--rules` accepts: `rdfs`, the RDFS closure, and each rule
+/// block of [`reasoning::RuleBlock`].
+pub fn rule_sets() -> impl ExactSizeIterator<Item = &'static str> {
+    let blocks = reasoning::RuleBlock::ALL.map(reasoning::RuleBlock::name);
+    let mut all = [Preset::Rdfs.name(); 6];
+    all[1..].copy_from_slice(&blocks);
+    all.into_iter()
+}
+
 pub mod graph_analysis;

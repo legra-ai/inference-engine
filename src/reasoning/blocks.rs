@@ -1,0 +1,166 @@
+//! Rule blocks: named sets of shared clauses that combine by union.
+use super::ProfileError;
+use rdf_reasoning::{Preset, RuleId};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeSet, fmt, str::FromStr};
+
+/// A named block of rules from the shared catalogue. A block declares the blocks
+/// it needs, and a selection of blocks always holds what they need: OWL 2 RL
+/// repeats some RDFS rules (`cax-sco` is `rdfs9`, `prp-dom` is `rdfs2`), so
+/// `owl-relational` needs `rdfs-owl-common`, which holds them once.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Hash, Serialize, Deserialize)]
+pub enum RuleBlock {
+    /// Subclass transitivity and inherited membership: `rdfs9`, `rdfs11`.
+    #[serde(rename = "rdfs-subclass")]
+    RdfsSubclass,
+    /// The RDFS rules that OWL 2 RL repeats: domain, range, subproperty and
+    /// subclass (`prp-dom`, `prp-rng`, `prp-spo1`, `scm-spo`, `cax-sco`, `scm-sco`).
+    #[serde(rename = "rdfs-owl-common")]
+    RdfsOwlCommon,
+    /// The fourteen RDF/RDFS rules, without axioms or datatype processing.
+    #[serde(rename = "rdfs-core")]
+    RdfsCore,
+    /// The thirty-six OWL 2 RL clauses without lists or `owl:sameAs`.
+    #[serde(rename = "owl-relational")]
+    OwlRelational,
+    /// The ten `owl:sameAs` clauses: `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`,
+    /// `prp-fp`, `prp-ifp`.
+    #[serde(rename = "owl-equality")]
+    OwlEquality,
+}
+
+impl RuleBlock {
+    /// Every block, in the order of their names in help text.
+    pub const ALL: [Self; 5] = [
+        Self::RdfsSubclass,
+        Self::RdfsOwlCommon,
+        Self::RdfsCore,
+        Self::OwlRelational,
+        Self::OwlEquality,
+    ];
+    /// The name of the block on the command line and in metadata.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::RdfsSubclass => "rdfs-subclass",
+            Self::RdfsOwlCommon => "rdfs-owl-common",
+            Self::RdfsCore => "rdfs-core",
+            Self::OwlRelational => "owl-relational",
+            Self::OwlEquality => "owl-equality",
+        }
+    }
+    /// The blocks whose rules this block needs.
+    #[must_use]
+    pub const fn requires(self) -> &'static [Self] {
+        match self {
+            Self::RdfsSubclass | Self::OwlEquality => &[],
+            Self::RdfsOwlCommon => &[Self::RdfsSubclass],
+            Self::RdfsCore | Self::OwlRelational => &[Self::RdfsOwlCommon],
+        }
+    }
+    /// The rules of this block itself, without those of the blocks it needs.
+    pub fn own_rules(self) -> impl Iterator<Item = RuleId> {
+        let owned = move |rule: &RuleId| Self::of(*rule) == self;
+        Preset::RdfsOwl2RlRelationalCore
+            .rules()
+            .iter()
+            .copied()
+            .filter(owned)
+    }
+    /// The one block that holds a rule of the flat catalogue.
+    fn of(rule: RuleId) -> Self {
+        use RuleId::{Rdf1, Rdfs2, Rdfs3, Rdfs4a, Rdfs4b, Rdfs5, Rdfs6, Rdfs7, Rdfs8, Rdfs9};
+        use RuleId::{Rdfs10, Rdfs11, Rdfs12, Rdfs13};
+        match rule {
+            Rdfs9 | Rdfs11 => Self::RdfsSubclass,
+            Rdfs2 | Rdfs3 | Rdfs5 | Rdfs7 => Self::RdfsOwlCommon,
+            Rdf1 | Rdfs4a | Rdfs4b | Rdfs6 | Rdfs8 | Rdfs10 | Rdfs12 | Rdfs13 => Self::RdfsCore,
+            _ if rule.has_owl_equality_semantics() => Self::OwlEquality,
+            _ => Self::OwlRelational,
+        }
+    }
+}
+impl fmt::Display for RuleBlock {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+impl FromStr for RuleBlock {
+    type Err = ProfileError;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|block| block.name() == value)
+            .ok_or_else(|| ProfileError::new(value))
+    }
+}
+
+/// A union of rule blocks with everything they need. The order in which blocks
+/// are added does not matter, adding a block twice or one already needed changes
+/// nothing, and each rule is evaluated once.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
+pub struct RuleSelection(
+    // bounded: at most the five blocks.
+    BTreeSet<RuleBlock>,
+);
+impl RuleSelection {
+    /// Add a block and the blocks it needs.
+    #[must_use]
+    pub fn with(mut self, block: RuleBlock) -> Self {
+        if self.0.insert(block) {
+            self = block
+                .requires()
+                .iter()
+                .fold(self, |selection, needed| selection.with(*needed));
+        }
+        self
+    }
+    /// The blocks, those needed by others included, in a fixed order.
+    pub fn blocks(&self) -> impl Iterator<Item = RuleBlock> + '_ {
+        self.0.iter().copied()
+    }
+    /// Whether the selection holds a block.
+    #[must_use]
+    pub fn contains(&self, block: RuleBlock) -> bool {
+        self.0.contains(&block)
+    }
+    /// Whether no block is selected.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+    /// Each rule of the selection once, in the order of the shared catalogue.
+    pub fn rules(&self) -> impl Iterator<Item = RuleId> + '_ {
+        let all = Preset::RdfsOwl2RlRelationalCore.rules().iter().copied();
+        all.filter(|rule| self.0.contains(&RuleBlock::of(*rule)))
+    }
+    /// What the selection is, and what it is not, in one sentence.
+    #[must_use]
+    pub fn summary(&self) -> &'static str {
+        let owl = self.contains(RuleBlock::OwlRelational) || self.contains(RuleBlock::OwlEquality);
+        if owl {
+            "selected OWL 2 RL clauses, not OWL 2 RL: no list, cardinality, datatype or \
+             inconsistency rules"
+        } else {
+            "restricted profile, not full RDFS"
+        }
+    }
+}
+impl FromIterator<RuleBlock> for RuleSelection {
+    fn from_iter<I: IntoIterator<Item = RuleBlock>>(blocks: I) -> Self {
+        blocks.into_iter().fold(Self::default(), Self::with)
+    }
+}
+impl fmt::Display for RuleSelection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut first = true;
+        for block in self.blocks() {
+            if !first {
+                f.write_str(",")?;
+            }
+            first = false;
+            f.write_str(block.name())?;
+        }
+        Ok(())
+    }
+}

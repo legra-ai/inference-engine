@@ -24,6 +24,11 @@ test('complete RDFS closure through the profile and the native CLI', () => {
     assert.equal(result.stdout.includes('shacl#ValidationResult'), text === '300' && status === 0);
   }
 });
+test('rule sets and the default', () => {
+  assert.deepEqual(engine.defaultRuleSets(), ['rdfs', 'owl-relational']);
+  for (const name of ['rdfs', 'rdfs-core', 'owl-relational', 'owl-equality']) assert.ok(engine.ruleSets().includes(name));
+  assert.ok(!engine.ruleSets().includes('owl2-rl'));
+});
 test('unsupported full profile fails', () => {
   assert.throws(() => engine.compileProfile('owl2-rl'));
 });
@@ -40,7 +45,7 @@ test('installed native CLI infers RDF through its bin entry', () => {
     const modulePath = require.resolve(process.env.INFERENCE_ENGINE_PACKAGE || '..');
     const metadata = require(join(dirname(modulePath), 'package.json'));
     assert.equal(metadata.bin['inference-engine'], 'cli.cjs');
-    const result = spawnSync(process.execPath, [join(dirname(modulePath), 'cli.cjs'), '--profile', 'rdfs-subclass', input], {encoding: 'utf8', cwd: directory});
+    const result = spawnSync(process.execPath, [join(dirname(modulePath), 'cli.cjs'), '--rules', 'rdfs-subclass', input], {encoding: 'utf8', cwd: directory});
     assert.equal(result.status, 0, result.stderr);
     assert.ok(result.stdout.includes('<urn:Fido> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:Animal> .'));
   } finally { rmSync(directory, {recursive: true, force: true}); }

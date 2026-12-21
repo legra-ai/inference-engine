@@ -1,6 +1,6 @@
 use super::{
     Evidence, ExecutionProfile, Inference, Limit, Premises, ReasoningError, ReasoningStore,
-    RoundStep, RuleProgram, RuleRound, RunLimits, RunReport, Staging, TripleSource,
+    RoundStep, RuleProgram, RuleRound, RuleSelection, RunLimits, RunReport, Staging, TripleSource,
     join::{Joins, Matches},
     program::{Bindings, Rule},
 };
@@ -24,6 +24,11 @@ impl Reasoner {
             profile: Some(profile),
             limits,
         }
+    }
+    /// Select a union of rule blocks, with explicit resource limits.
+    #[must_use]
+    pub fn for_rules(selection: &RuleSelection, limits: RunLimits) -> Self {
+        Self::for_program(Arc::new(selection.into()), limits)
     }
     /// Select a program of the caller, with explicit resource limits.
     #[must_use]

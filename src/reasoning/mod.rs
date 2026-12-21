@@ -3,6 +3,7 @@
 //! Callers own immutable selected input, indexed scratch storage and publication.
 //! This module never collects a graph, chooses graphs, or promotes partial output.
 
+mod blocks;
 pub(crate) mod bulk;
 mod conflict;
 mod context;
@@ -22,6 +23,7 @@ mod staging;
 mod target;
 mod types;
 
+pub use blocks::{RuleBlock, RuleSelection};
 pub(crate) use bulk::Review;
 pub use bulk::{LiteralTyping, Roots, RoundStep, RuleRound};
 pub use conflict::{

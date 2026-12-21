@@ -14,6 +14,19 @@ pub fn profiles() -> Vec<String> {
 }
 
 #[napi]
+pub fn rule_sets() -> Vec<String> {
+    // bounded: the rule blocks are finite and independent of graph size.
+    inference_engine::rule_sets().map(str::to_owned).collect()
+}
+
+#[napi]
+pub fn default_rule_sets() -> Vec<String> {
+    inference_engine::DEFAULT_RULE_SETS
+        .map(str::to_owned)
+        .to_vec()
+}
+
+#[napi]
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }

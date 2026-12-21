@@ -29,7 +29,7 @@ fn multiple_files_infer_subclass_membership_and_stdout_contains_only_rdf() {
     .unwrap();
     fs::write(&facts, "<urn:Fido> a <urn:Dog> .").unwrap();
     let o = run(&[
-        "--profile",
+        "--rules",
         "rdfs-subclass",
         schema.to_str().unwrap(),
         facts.to_str().unwrap(),
@@ -54,7 +54,7 @@ fn late_parse_failure_leaves_no_stdout_and_preserves_existing_output() {
     fs::write(&input, "<urn:a> <urn:p> <urn:b> .\n<broken").unwrap();
     fs::write(&output, "previous result").unwrap();
     let o = run(&[
-        "--profile",
+        "--rules",
         "rdfs-subclass",
         "--buffer-output",
         input.to_str().unwrap(),
@@ -71,7 +71,7 @@ fn inference_stays_inside_named_graphs() {
     let p = directory();
     let input = p.join("graphs.nq");
     fs::write(&input,"<urn:Dog> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:Animal> <urn:g1> .\n<urn:Fido> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:Dog> <urn:g2> .\n<urn:Rex> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:Dog> <urn:g1> .").unwrap();
-    let o = run(&["--profile", "rdfs-subclass", input.to_str().unwrap()]);
+    let o = run(&["--rules", "rdfs-subclass", input.to_str().unwrap()]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let text = String::from_utf8(o.stdout).unwrap();
     assert!(text.contains(
@@ -89,7 +89,7 @@ fn inferred_only_omits_assertions_and_asserted_duplicates_win() {
     let input = p.join("facts.ttl");
     fs::write(&input,"<urn:Dog> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:Animal> . <urn:Fido> a <urn:Dog> .").unwrap();
     let o = run(&[
-        "--profile",
+        "--rules",
         "rdfs-subclass",
         "--emit",
         "inferred",
@@ -99,7 +99,7 @@ fn inferred_only_omits_assertions_and_asserted_duplicates_win() {
     assert_eq!(String::from_utf8(o.stdout).unwrap().lines().count(), 1);
     fs::write(&input,"<urn:Dog> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:Animal> . <urn:Fido> a <urn:Dog>, <urn:Animal> .").unwrap();
     let o = run(&[
-        "--profile",
+        "--rules",
         "rdfs-subclass",
         "--emit",
         "inferred",
@@ -114,7 +114,7 @@ fn generalized_facts_are_projected_only_at_output_and_still_participate_in_reaso
     let p = directory();
     let input = p.join("literal.ttl");
     fs::write(&input, r#"<urn:s> <urn:p> "text" ."#).unwrap();
-    let o = run(&["--profile", "rdfs-core", input.to_str().unwrap()]);
+    let o = run(&["--rules", "rdfs-core", input.to_str().unwrap()]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let rows = oxttl::NQuadsParser::new()
         .for_slice(&o.stdout)
@@ -132,7 +132,7 @@ fn blank_labels_are_scoped_per_input_and_reused_within_the_same_input() {
     fs::write(&a, "_:x <urn:p> <urn:a> . _:x <urn:q> <urn:b> .").unwrap();
     fs::write(&b, "_:x <urn:r> <urn:c> .").unwrap();
     let o = run(&[
-        "--profile",
+        "--rules",
         "rdfs-subclass",
         a.to_str().unwrap(),
         b.to_str().unwrap(),
@@ -152,7 +152,7 @@ fn blank_labels_are_scoped_per_input_and_reused_within_the_same_input() {
 fn stdin_and_explicit_formats_work_without_rdf_on_stderr_or_diagnostics_on_stdout() {
     use std::{io::Write, process::Stdio};
     let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
-        .args(["--profile", "rdfs-subclass", "--input-format", "ttl", "-"])
+        .args(["--rules", "rdfs-subclass", "--input-format", "ttl", "-"])
         .arg("--no-metadata")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -185,18 +185,18 @@ fn unsupported_profiles_formats_and_limits_fail_without_publishing_data() {
     ];
     for option in options {
         let input = input.to_str().unwrap();
-        let common = ["--profile", "rdfs-subclass", "--buffer-output", input];
+        let common = ["--rules", "rdfs-subclass", "--buffer-output", input];
         let o = run(&[&common, option].concat());
         assert!(!o.status.success(), "{option:?}");
         assert!(o.stdout.is_empty());
     }
     for name in ["owl2-rl", "owl-horst"] {
-        let o = run(&["--profile", name, input.to_str().unwrap()]);
+        let o = run(&["--rules", name, input.to_str().unwrap()]);
         assert!(!o.status.success());
         assert!(o.stdout.is_empty());
     }
     let datatype = [
-        "--profile",
+        "--rules",
         "rdfs-core",
         "--ignore-datatype",
         "all",
@@ -213,7 +213,7 @@ fn named_graphs_cannot_disappear_into_triple_output_and_trig_round_trips() {
     let input = p.join("input.nq");
     fs::write(&input, "<urn:a> <urn:p> <urn:b> <urn:g> .").unwrap();
     let o = run(&[
-        "--profile",
+        "--rules",
         "rdfs-subclass",
         input.to_str().unwrap(),
         "--output-format",
@@ -222,7 +222,7 @@ fn named_graphs_cannot_disappear_into_triple_output_and_trig_round_trips() {
     assert!(!o.status.success());
     assert!(o.stdout.is_empty());
     let o = run(&[
-        "--profile",
+        "--rules",
         "rdfs-subclass",
         input.to_str().unwrap(),
         "--output-format",
@@ -245,7 +245,7 @@ fn successful_file_output_replaces_the_previous_file_and_keeps_stdout_empty() {
     fs::write(&input, "<urn:a> <urn:p> <urn:b> .").unwrap();
     fs::write(&output, "old").unwrap();
     let o = run(&[
-        "--profile",
+        "--rules",
         "rdfs-subclass",
         "--buffer-output",
         input.to_str().unwrap(),
@@ -270,7 +270,7 @@ fn reasoning_limits_preserve_existing_output_and_apply_across_graphs() {
     for cap in [["--max-inferred", "1"], ["--max-rounds", "1"]] {
         fs::write(&output, "previous result").unwrap();
         let o = run(&[
-            "--profile",
+            "--rules",
             "rdfs-subclass",
             "--buffer-output",
             input.to_str().unwrap(),
@@ -291,7 +291,7 @@ fn rdf12_terms_round_trip_without_asserting_quoted_contents_or_normalizing_value
     let p = directory();
     let input = p.join("rdf12.ttl");
     fs::write(&input,"_:x <urn:claims> <<( _:x <urn:rel> \"مرحبا\"@ar--rtl )>> .\n<urn:s> <urn:p> \"+01\"^^<http://www.w3.org/2001/XMLSchema#integer> .").unwrap();
-    let o = run(&["--profile", "rdfs-subclass", input.to_str().unwrap()]);
+    let o = run(&["--rules", "rdfs-subclass", input.to_str().unwrap()]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let rows = oxttl::NQuadsParser::new()
         .for_slice(&o.stdout)
@@ -321,4 +321,90 @@ fn rdf12_terms_round_trip_without_asserting_quoted_contents_or_normalizing_value
     };
     assert_eq!(literal.value(), "+01");
     fs::remove_dir_all(p).unwrap();
+}
+
+/// `--rules` values combine by union, in any order and either syntax, and the
+/// default is `rdfs` with `owl-relational`.
+#[test]
+fn rule_sets_combine_by_union() {
+    let p = directory();
+    let input = p.join("owl.ttl");
+    fs::write(
+        &input,
+        "@prefix owl: <http://www.w3.org/2002/07/owl#> .
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+         <urn:p> a owl:SymmetricProperty ; rdfs:domain <urn:C> .
+         <urn:C> rdfs:subClassOf <urn:D> .
+         <urn:a> <urn:p> <urn:b> .",
+    )
+    .unwrap();
+    let input = input.to_str().unwrap();
+    let facts = |args: &[&str]| {
+        let o = run(&[args, &["--output-format", "nt", input]].concat());
+        assert!(
+            o.status.success(),
+            "{args:?} {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        let text = String::from_utf8(o.stdout).unwrap();
+        let mut lines: Vec<_> = text.lines().map(str::to_owned).collect();
+        lines.sort();
+        lines
+    };
+    let union = facts(&["--rules", "rdfs,owl-relational"]);
+    assert_eq!(
+        union,
+        facts(&["--rules", "owl-relational", "--rules", "rdfs"])
+    );
+    assert_eq!(
+        union,
+        facts(&["--rules", "rdfs,owl-relational,rdfs-core,owl-relational"])
+    );
+    assert_eq!(union, facts(&[]));
+    let symmetric = "<urn:b> <urn:p> <urn:a> .";
+    let typed = "<urn:b> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:D> .";
+    assert!(union.iter().any(|l| l == symmetric));
+    assert!(union.iter().any(|l| l == typed));
+    // Alone, owl-relational brings domain and subclass, but no RDFS axioms or
+    // resource typing.
+    let owl = facts(&["--rules", "owl-relational"]);
+    assert!(owl.iter().any(|l| l == typed), "{owl:?}");
+    assert!(!owl.iter().any(|l| l.contains("rdf-schema#Resource")));
+    assert!(owl.len() < union.len());
+    assert!(!facts(&["--rules", "rdfs"]).iter().any(|l| l == symmetric));
+    for refused in [
+        "owl2-rl",
+        "owl-horst",
+        "rdfs,owl2-rl",
+        "none",
+        "my-rules.dl",
+    ] {
+        let o = run(&["--rules", refused, input]);
+        assert!(!o.status.success(), "{refused}");
+        assert!(o.stdout.is_empty());
+    }
+}
+
+/// The run metadata names every selected block.
+#[test]
+fn metadata_lists_every_selected_block() {
+    let o = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
+        .args([
+            "--rules",
+            "rdfs-subclass,owl-equality",
+            "--output-format",
+            "nq",
+            "-",
+        ])
+        .output()
+        .unwrap();
+    assert!(o.status.success());
+    let text = String::from_utf8(o.stdout).unwrap();
+    for block in ["rdfs-subclass", "owl-equality"] {
+        assert!(
+            text.contains(&format!("urn:inference-engine:rules:{block}>")),
+            "{text}"
+        );
+    }
+    assert!(!text.contains("urn:inference-engine:rules:rdfs>"));
 }

@@ -169,7 +169,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('command', type=Path, nargs='?', help='the inference-engine executable')
     parser.add_argument('sizes', type=int, nargs='*', help='input triples, about')
-    parser.add_argument('--profile', default='rdfs')
+    parser.add_argument('--rules', default='rdfs')
     parser.add_argument('--runs', type=int, default=5)
     parser.add_argument('--shape', choices=SHAPES, default='plain')
     parser.add_argument('--memory', type=int, metavar='MIB', help='the budget of the command')
@@ -183,7 +183,7 @@ def main() -> None:
         parser.error('an executable and at least one size are required')
     command = Path(shutil.which(arguments.command) or parser.error('no such executable'))
 
-    options = ['--no-metadata', '--profile', arguments.profile]
+    options = ['--no-metadata', '--rules', arguments.rules]
     for name in ('memory', 'workers'):
         if (value := getattr(arguments, name)) is not None:
             options += [{'memory': '--max-memory'}.get(name, f'--{name}'), str(value)]

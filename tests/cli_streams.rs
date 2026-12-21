@@ -45,7 +45,7 @@ fn bare_pipe_defaults_infer_membership_and_accept_literals() {
 fn direct_output_arrives_before_stdin_eof_and_buffered_output_waits() {
     for buffered in [false, true] {
         let mut command = Command::new(env!("CARGO_BIN_EXE_inference-engine"));
-        command.args(["--profile", "rdfs-subclass"]);
+        command.args(["--rules", "rdfs-subclass"]);
         if buffered {
             command.arg("--buffer-output");
         }
@@ -127,7 +127,7 @@ fn direct_and_buffered_modes_emit_the_same_unique_quads() {
 #[test]
 fn inferred_records_stream_before_a_later_reasoning_failure() {
     let input = b"<urn:A> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:B> .\n<urn:B> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:C> .\n";
-    let direct = piped(&["--profile", "rdfs-subclass", "--max-rounds", "1"], input);
+    let direct = piped(&["--rules", "rdfs-subclass", "--max-rounds", "1"], input);
     assert!(!direct.status.success());
     assert!(
         String::from_utf8_lossy(&direct.stdout)
@@ -136,7 +136,7 @@ fn inferred_records_stream_before_a_later_reasoning_failure() {
     let buffered = piped(
         &[
             "--buffer-output",
-            "--profile",
+            "--rules",
             "rdfs-subclass",
             "--max-rounds",
             "1",

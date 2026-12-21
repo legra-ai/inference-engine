@@ -13,6 +13,8 @@ if (platform === 'linux' && !process.report.getReport().header.glibcVersionRunti
 const native = require(`./inference-engine.${target}.node`);
 module.exports = {
   profiles: native.profiles,
+  ruleSets: native.ruleSets,
+  defaultRuleSets: native.defaultRuleSets,
   runCli: native.runCli,
   version: native.version,
   compileProfile(selector) { return JSON.parse(native.compileProfile(selector)); },

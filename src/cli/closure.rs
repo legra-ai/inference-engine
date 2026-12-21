@@ -17,7 +17,7 @@ use crate::{
     },
     reasoning::{
         Inference, LiteralTyping, LiteralTypingLimits, OccurrenceLimits, Rdf12WitnessStore,
-        ReasoningStore, RoundStep, RuleRound, RunLimits, SourceLiteralLimits,
+        ReasoningStore, RoundStep, RuleRound, RuleSelection, RunLimits, SourceLiteralLimits,
     },
 };
 use rdf_reasoning::{Rdf12ExistentialAxiomId, RdfMappedDatatypeSet, RdfSelectedDatatype};
@@ -48,7 +48,7 @@ pub(super) struct Closures {
     empty: Vec<(Mentions, Option<Arc<ClosedEmpty>>)>,
 }
 impl Closures {
-    pub fn new(args: &Args) -> anyhow::Result<Self> {
+    pub fn new(args: &Args, rules: &RuleSelection) -> anyhow::Result<Self> {
         // `max_steps` also bounds every storage operation of the whole command.
         let (steps, inferred) = (args.max_steps, args.max_inferred);
         let bytes = args.max_scratch_bytes.get();
@@ -62,7 +62,7 @@ impl Closures {
             iri_bytes: NonZeroU32::try_from(args.max_term_bytes).unwrap_or(NonZeroU32::MAX),
         };
         Ok(Self {
-            closure: Rdfs12Closure::new(config),
+            closure: Rdfs12Closure::new(config).with_rules(rules),
             ignored: args.ignored_datatypes.clone(),
             include_axioms: args.include_axioms,
             steps,

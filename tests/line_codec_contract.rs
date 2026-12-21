@@ -20,7 +20,7 @@ fn nested(depth: usize) -> String {
 #[test]
 fn cli_preserves_its_existing_depth_above_thirty_two() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
-        .args(["--profile", "rdfs-subclass", "--emit", "asserted"])
+        .args(["--rules", "rdfs-subclass", "--emit", "asserted"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

@@ -116,7 +116,7 @@ fn memory_and_workers_do_not_change_the_result() {
     for seed in 0..12 {
         let input = varied(seed, 4 + 3 * seed as usize);
         for profile in ["rdfs", "rdfs-core"] {
-            let profile = ["--profile", profile];
+            let profile = ["--rules", profile];
             let expected = fixture.rows(&input, &[&profile[..], &["--workers", "1"]].concat());
             let others: [&[&str]; 3] = [
                 &["--workers", "5"],
