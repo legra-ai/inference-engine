@@ -5,8 +5,7 @@ use super::{
     handle::{Failure, Handle},
     quota::QuotaBackend,
     request::{Assertion, Delivery, Reading, Reply, Request},
-    row::Position,
-    tables::Tables,
+    tables::{Progress, Tables},
 };
 use crate::cli::{
     args::Args,
@@ -108,10 +107,11 @@ enum Transaction {
 /// Everything the thread keeps between transactions.
 struct Worker {
     dictionary: Dictionary,
+    /// State of the tables, while no transaction is open.
+    progress: Option<Progress>,
     output: Option<Output>,
     flushed: Instant,
     reading_input: bool,
-    end: Position,
     asserted: u64,
     inferred: u64,
     max_inferred: u64,
@@ -121,10 +121,10 @@ impl Worker {
     fn new(args: &Args, directory: &TempDir, novel: Arc<AtomicU64>) -> io::Result<Self> {
         Ok(Self {
             dictionary: Dictionary::new(),
+            progress: None,
             output: Some(Output::create(args, directory.path())?),
             flushed: Instant::now(),
             reading_input: true,
-            end: Position::START,
             asserted: 0,
             inferred: 0,
             max_inferred: args.max_inferred.get(),
@@ -138,7 +138,10 @@ impl Worker {
         requests: &mut mpsc::Receiver<Request>,
     ) -> io::Result<Transaction> {
         let transaction = database.begin_write().map_err(io::Error::other)?;
-        let mut tables = Tables::open(&transaction)?;
+        let mut tables = Tables::open(
+            &transaction,
+            self.progress.take().unwrap_or_else(Progress::new),
+        )?;
         let rows = self.asserted + self.inferred;
         while self.asserted + self.inferred - rows < TRANSACTION_ROWS {
             let request = match requests.try_recv() {
@@ -163,7 +166,7 @@ impl Worker {
                 self.flush()?;
             }
         }
-        drop(tables);
+        self.progress = Some(tables.close());
         transaction.commit().map_err(io::Error::other)?;
         Ok(Transaction::Renew)
     }
@@ -189,20 +192,14 @@ impl Worker {
             Request::Contains(graph, triple, reply) => {
                 Self::answer(reply, tables.contains(graph, triple));
             }
-            Request::Position(reply) => Self::answer(reply, Ok(self.end)),
-            Request::Read(reading, demand) => {
-                if reading.after.is_none()
-                    && reading.visible.start > Position::START
-                    && !reading.selection.selective
-                {
-                    tables.index_added(&reading.visible)?;
-                }
-                Self::read(tables, reading, demand);
-            }
+            Request::Position(reply) => Self::answer(reply, Ok(tables.end())),
+            Request::Read(reading, demand) => Self::read(tables, reading, demand),
             Request::Resolve(term, reply) => {
                 Self::answer(reply, self.dictionary.resolve(tables, &term));
             }
-            Request::Text(id, reply) => Self::answer(reply, tables.text(id)),
+            Request::Text(id, reply) => {
+                Self::answer(reply, tables.text(id).map(|text| text.as_ref().to_owned()));
+            }
             Request::Components(id, reply) => {
                 Self::answer(reply, self.dictionary.components(tables, id));
             }
@@ -228,7 +225,7 @@ impl Worker {
         if tables.contains(graph, triple)? {
             return Ok(());
         }
-        self.store(tables, graph, triple)?;
+        tables.insert(graph, triple)?;
         tables.add_graph(graph)?;
         self.asserted += 1;
         self.emit(tables, graph, triple, false)
@@ -245,28 +242,15 @@ impl Worker {
         if self.inferred == self.max_inferred {
             return Err(io::Error::other("aggregate inferred tuple limit exceeded"));
         }
-        self.store(tables, graph, triple)?;
+        tables.insert(graph, triple)?;
         self.inferred += 1;
         self.emit(tables, graph, triple, true)?;
         self.novel.fetch_add(1, Ordering::Release);
         Ok(true)
     }
-    fn store(
-        &mut self,
-        tables: &mut Tables<'_>,
-        graph: GraphId,
-        triple: [Id; 3],
-    ) -> io::Result<()> {
-        tables.insert(graph, triple, self.end)?;
-        self.end = self
-            .end
-            .next()
-            .ok_or_else(|| io::Error::other("scratch row count overflow"))?;
-        Ok(())
-    }
     fn emit(
         &mut self,
-        tables: &Tables<'_>,
+        tables: &mut Tables<'_>,
         graph: GraphId,
         [subject, predicate, object]: [Id; 3],
         inferred: bool,
@@ -274,7 +258,7 @@ impl Worker {
         let Some(output) = self.output.as_mut().filter(|o| o.accepts(inferred)) else {
             return Ok(());
         };
-        let term = |id: Id| -> io::Result<Term> {
+        let mut term = |id: Id| -> io::Result<Term> {
             Ok(Term {
                 class: id.class(),
                 text: tables.text(id)?,
@@ -292,7 +276,7 @@ impl Worker {
     ///
     /// The reader asks only when it has room for every row and the message after
     /// them, so sending never waits. It fails when the reader is gone.
-    fn read(tables: &Tables<'_>, reading: Reading, demand: usize) {
+    fn read(tables: &mut Tables<'_>, reading: Reading, demand: usize) {
         let rows = reading.rows.clone();
         let last = match Self::deliver(tables, reading, demand) {
             Ok(None) => return,
@@ -302,7 +286,7 @@ impl Worker {
         drop(rows.try_send(last));
     }
     fn deliver(
-        tables: &Tables<'_>,
+        tables: &mut Tables<'_>,
         mut reading: Reading,
         demand: usize,
     ) -> io::Result<Option<Delivery>> {
@@ -311,7 +295,7 @@ impl Worker {
             .after
             .map_or(Bound::Included(selection.first), Bound::Excluded);
         let mut rows = tables
-            .source(&selection, &reading.visible)
+            .source(&selection, &reading.visible)?
             .range((start, Bound::Included(selection.last)))
             .map_err(io::Error::other)?;
         let mut delivered = 0;

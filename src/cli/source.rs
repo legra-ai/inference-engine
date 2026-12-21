@@ -56,7 +56,7 @@ struct StoredTriples {
     hasher: BuildHasherDefault<DefaultHasher>,
 }
 impl StoredTriples {
-    const SLOTS: usize = 1 << 16;
+    const SLOTS: usize = 1 << 18;
     fn new() -> Self {
         Self {
             slots: vec![None; Self::SLOTS].into_boxed_slice(),

@@ -5,6 +5,8 @@
 //! suspends the sender, and rows are read only on the reader's demand.
 mod dictionary;
 mod handle;
+mod index;
+mod log;
 mod quota;
 mod request;
 mod row;
