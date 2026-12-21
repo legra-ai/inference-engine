@@ -1,4 +1,4 @@
-//! Bounded forward execution of shared positive RDF/RDFS structural clauses.
+//! Bounded forward execution of positive rule programs, such as the shared RDFS rules.
 //!
 //! Callers own immutable selected input, indexed scratch storage and publication.
 //! This module never collects a graph, chooses graphs, or promotes partial output.
@@ -7,16 +7,15 @@ pub(crate) mod bulk;
 mod conflict;
 mod context;
 mod engine;
-mod joins;
+mod join;
 mod literal;
 mod literal_selection;
 mod literal_typing;
 mod numeric_source;
 mod occurrence;
 mod occurrence_typing;
-pub(crate) mod plan;
+pub(crate) mod program;
 mod proposition;
-mod rule_join;
 mod seeding;
 mod source;
 mod staging;
@@ -52,6 +51,7 @@ pub use occurrence::{
     TermPosition,
 };
 pub use occurrence_typing::{OccurrenceTypingError, OccurrenceTypingReport, Rdf12OccurrenceTyper};
+pub use program::{ProgramError, RuleProgram, RuleReference};
 pub use proposition::{PropositionLimits, PropositionReport, Rdf12PropositionConstructor};
 pub use seeding::Rdf12AxiomSeeder;
 pub(crate) use source::{ConflictSink, ContainerVocabulary, Rdf12LiteralPreflight};

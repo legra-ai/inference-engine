@@ -353,6 +353,14 @@ async fn infer<S: ReasoningStore>(store: &mut S)
 ```
 
 These limits are examples; select explicit budgets appropriate to the input.
+
+A program of your own runs the same way. `RuleProgram::try_new` takes a positive
+Datalog program of `datalog-structural-model` over the relation
+`rdf_reasoning::TRIPLE_RELATION`, with any number of premises and variables, and
+constants in any position. It refuses negation, aggregation, filters, bindings,
+created terms and other relations with a `ProgramError` that names the rule and the
+feature. `Reasoner::for_program` executes it; proofs then name the rule by its
+position in the program. See [ADR 0016](adr/0016-one-rule-program-form.md).
 `rounds` includes the final round that proves no additions remain. `matches`
 counts the rows examined to drive the joins and the pairs of premises compared,
 not just successful rule matches.
@@ -398,8 +406,10 @@ signatures live in `src/reasoning/mod.rs`; the public regression fixture
 - `stage` hands over an inference without waiting for its outcome, and `settle`
   waits for all of them and counts the new ones. The defaults call
   `insert_inferred`; override them when a round trip per triple is slow.
-- `Inference<T>` includes typed `Evidence`. A `Rule` witness contains the shared
-  `RuleId` and `Premises::One` or `Premises::Two` in definition order. An `Axiom`
+- `Inference<T>` includes typed `Evidence`. A `Rule` witness names the rule
+  and has one fact for each premise, in definition order, for any number of them.
+  A `RuleReference` is a `RuleId` of the shared catalogue, or the position of a
+  rule in the program that the caller gave. An `Axiom`
   witness records its exact standard family; its ground inference tuple completes
   the identity. Axioms have no invented premise or rule identifier.
   A rule premise can itself be inferred. This is a first witness, not every proof.

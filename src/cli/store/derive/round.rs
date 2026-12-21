@@ -7,7 +7,7 @@ use super::{
     },
     Bounds,
     join::{Join, Part},
-    rule::Bindings,
+    table::Table,
 };
 use crate::{
     cli::id::Id,
@@ -25,11 +25,11 @@ use tokio::sync::{Notify, mpsc};
 pub(super) enum Work {
     /// Some of the driving rows of a join.
     Drive(Part),
-    /// A part of one large probe, for bindings that all look for the same rows.
+    /// A part of one large probe, for partial matches that all look for the same rows.
     Probe {
         join: usize,
         depth: usize,
-        group: Arc<[Bindings]>,
+        group: Arc<Table>,
         keys: Keys,
         order: Order,
         range: Bounds,

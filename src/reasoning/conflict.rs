@@ -1,9 +1,10 @@
 use super::literal_selection::LiteralRuleSelection;
 use super::{
-    LiteralRole, ReasoningError, ReasoningStore,
-    joins::JoinCursor,
-    plan::{ConflictClause, SelectedConflictClause},
+    LiteralRole, ReasoningError, ReasoningStore, RuleProgram,
+    join::{Joins, Matches},
+    program::{Bindings, Rule, Signature},
 };
+use datalog_structural_model as datalog;
 use rdf_reasoning::{Rdf12DatatypeConflictId, RdfSelectedDatatypeConflictId};
 use serde::{Deserialize, Serialize};
 use std::{error::Error, fmt, future::Future, num::NonZeroU64};
@@ -116,7 +117,8 @@ impl Rdf12DatatypeConflictChecker {
 
     /// Stream all detected witnesses from one immutable selected source snapshot.
     ///
-    /// At most two cursors and one fixed shared clause are retained. The sink
+    /// One fixed shared clause, and per premise a bounded number of cursors and
+    /// matches, are retained. The sink
     /// owns scope/snapshot provenance and durable/spilled storage. An empty
     /// successful report only excludes these three witnessed default-map clashes
     /// in the supplied closure; it does not prove overall consistency.
@@ -134,38 +136,13 @@ impl Rdf12DatatypeConflictChecker {
         S: ReasoningStore,
         D: DatatypeConflictSink<Term = S::Term, Error = S::Error>,
     {
-        if role != LiteralRole::Source {
-            return Err(DatatypeConflictError::WrongRole);
+        let mut check = Check::begin(store, role, self.limits).await?;
+        for &id in Rdf12DatatypeConflictId::ALL {
+            let (rule, relation) = (id.definition(), id.witness_relation());
+            let records = DefaultConflicts { id, sink };
+            check.rule(store, rule, relation, records).await?;
         }
-        Self::cancel(store)?;
-        let source = store.snapshot().await.map_err(ReasoningError::Storage)?;
-        let mut report = DatatypeConflictReport::default();
-        for id in Rdf12DatatypeConflictId::ALL {
-            let clause = ConflictClause::compile(*id, store).await?;
-            let mut rows = JoinCursor::new(&source, &clause.body);
-            while rows
-                .next(store, &mut report.matches, self.limits.matches)
-                .await?
-            {
-                let [Some(member)] = clause.head.probe(rows.bindings()) else {
-                    return Err(ReasoningError::UnsupportedDatatypeConflict(clause.id).into());
-                };
-                Self::cancel(store)?;
-                if report.diagnostics == self.limits.diagnostics.get() {
-                    return Err(DatatypeConflictError::DiagnosticsLimitExceeded);
-                }
-                sink.record(DatatypeConflict {
-                    id: clause.id,
-                    member,
-                    premises: rows.premises(),
-                })
-                .await
-                .map_err(ReasoningError::Storage)?;
-                report.diagnostics += 1;
-            }
-        }
-        Self::cancel(store)?;
-        Ok(report)
+        check.finish(store)
     }
     fn cancel<S: ReasoningStore>(store: &S) -> Result<(), ReasoningError<S::Error>> {
         if store.is_cancelled() {
@@ -214,7 +191,7 @@ impl NumericDatatypeConflictChecker {
         }
     }
     /// Inspect only the supplied immutable source closure, before target augmentation.
-    /// At most one fixed two-premise clause and its indexed join path are retained.
+    /// One fixed two-premise clause and its indexed join are retained.
     /// All chosen clauses must reach EOF; late read, cancellation and budget errors
     /// invalidate every pending diagnostic. The sink owns attempt provenance and
     /// promotion policy. Integer/decimal overlap is never classified as disjointness;
@@ -229,38 +206,151 @@ impl NumericDatatypeConflictChecker {
         S: ReasoningStore,
         D: NumericDatatypeConflictSink<Term = S::Term, Error = S::Error>,
     {
+        let mut check = Check::begin(store, role, self.limits).await?;
+        for id in self.selected.conflicts() {
+            let (rule, relation) = (id.definition(), id.witness_relation());
+            let records = SelectedConflicts { id, sink };
+            check.rule(store, rule, &relation, records).await?;
+        }
+        check.finish(store)
+    }
+}
+
+/// Stores what one rule reports about a member, with both of its types.
+trait Records<S: ReasoningStore>: Send {
+    fn record(
+        &mut self,
+        member: S::Term,
+        premises: [[S::Term; 3]; 2],
+    ) -> impl Future<Output = Result<(), S::Error>> + Send;
+}
+struct DefaultConflicts<'a, D> {
+    id: Rdf12DatatypeConflictId,
+    sink: &'a mut D,
+}
+impl<S, D> Records<S> for DefaultConflicts<'_, D>
+where
+    S: ReasoningStore,
+    D: DatatypeConflictSink<Term = S::Term, Error = S::Error>,
+{
+    async fn record(
+        &mut self,
+        member: S::Term,
+        premises: [[S::Term; 3]; 2],
+    ) -> Result<(), S::Error> {
+        let conflict = DatatypeConflict {
+            id: self.id,
+            member,
+            premises,
+        };
+        self.sink.record(conflict).await
+    }
+}
+struct SelectedConflicts<'a, D> {
+    id: RdfSelectedDatatypeConflictId,
+    sink: &'a mut D,
+}
+impl<S, D> Records<S> for SelectedConflicts<'_, D>
+where
+    S: ReasoningStore,
+    D: NumericDatatypeConflictSink<Term = S::Term, Error = S::Error>,
+{
+    async fn record(
+        &mut self,
+        member: S::Term,
+        premises: [[S::Term; 3]; 2],
+    ) -> Result<(), S::Error> {
+        let conflict = NumericDatatypeConflict {
+            id: self.id,
+            member,
+            premises,
+        };
+        self.sink.record(conflict).await
+    }
+}
+
+/// One check of a source snapshot by several rules, within common limits.
+struct Check<P> {
+    source: P,
+    limits: DatatypeConflictLimits,
+    report: DatatypeConflictReport,
+}
+impl<P> Check<P> {
+    async fn begin<S: ReasoningStore<Snapshot = P>>(
+        store: &mut S,
+        role: LiteralRole,
+        limits: DatatypeConflictLimits,
+    ) -> Result<Self, DatatypeConflictError<S::Error>> {
         if role != LiteralRole::Source {
             return Err(DatatypeConflictError::WrongRole);
         }
         Rdf12DatatypeConflictChecker::cancel(store)?;
         let source = store.snapshot().await.map_err(ReasoningError::Storage)?;
-        let mut report = DatatypeConflictReport::default();
-        for id in self.selected.conflicts() {
-            let clause = SelectedConflictClause::compile(id, store).await?;
-            let mut rows = JoinCursor::new(&source, &clause.body);
-            while rows
-                .next(store, &mut report.matches, self.limits.matches)
-                .await?
-            {
-                let [Some(member)] = clause.head.probe(rows.bindings()) else {
-                    return Err(ReasoningError::UnsupportedSelectedDatatypeConflict(id).into());
-                };
-                Rdf12DatatypeConflictChecker::cancel(store)?;
-                if report.diagnostics == self.limits.diagnostics.get() {
-                    return Err(DatatypeConflictError::DiagnosticsLimitExceeded);
-                }
-                sink.record(NumericDatatypeConflict {
-                    id,
-                    member,
-                    premises: rows.premises(),
-                })
-                .await
-                .map_err(ReasoningError::Storage)?;
-                Rdf12DatatypeConflictChecker::cancel(store)?;
-                report.diagnostics += 1;
-            }
+        Ok(Self {
+            source,
+            limits,
+            report: DatatypeConflictReport::default(),
+        })
+    }
+    /// Record every match of one rule.
+    async fn rule<S: ReasoningStore<Snapshot = P>, R: Records<S>>(
+        &mut self,
+        store: &mut S,
+        rule: datalog::Rule,
+        relation: &str,
+        records: R,
+    ) -> Result<(), DatatypeConflictError<S::Error>> {
+        let program = RuleProgram::native(vec![rule], &Signature::diagnostic(relation));
+        let program = program.map_err(ReasoningError::from)?;
+        let mut witnesses = Witnesses {
+            records,
+            maximum: self.limits.diagnostics,
+            diagnostics: &mut self.report.diagnostics,
+        };
+        let mut joins = Joins {
+            store,
+            matches: &mut witnesses,
+            examined: &mut self.report.matches,
+            limit: self.limits.matches,
+        };
+        for rule in program.resolve(joins.store).await?.into_rules() {
+            joins.apply(&rule, &self.source).await?;
         }
+        Ok(())
+    }
+    fn finish<S: ReasoningStore<Snapshot = P>>(
+        self,
+        store: &S,
+    ) -> Result<DatatypeConflictReport, DatatypeConflictError<S::Error>> {
         Rdf12DatatypeConflictChecker::cancel(store)?;
-        Ok(report)
+        Ok(self.report)
+    }
+}
+
+/// Counts and records the matches of one rule.
+struct Witnesses<'a, R> {
+    records: R,
+    maximum: NonZeroU64,
+    diagnostics: &'a mut u64,
+}
+impl<S: ReasoningStore, R: Records<S>> Matches<S> for Witnesses<'_, R> {
+    type Error = DatatypeConflictError<S::Error>;
+    async fn found(
+        &mut self,
+        store: &mut S,
+        rule: &Rule<S::Term>,
+        bindings: Bindings<S::Term>,
+    ) -> Result<(), Self::Error> {
+        Rdf12DatatypeConflictChecker::cancel(store)?;
+        if *self.diagnostics == self.maximum.get() {
+            return Err(DatatypeConflictError::DiagnosticsLimitExceeded);
+        }
+        let [member] = rule.head.ground(&bindings);
+        let premises = rule.fixed_evidence(&bindings);
+        let recorded = self.records.record(member, premises).await;
+        recorded.map_err(ReasoningError::Storage)?;
+        Rdf12DatatypeConflictChecker::cancel(store)?;
+        *self.diagnostics += 1;
+        Ok(())
     }
 }

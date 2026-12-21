@@ -1,0 +1,33 @@
+//! Rule programs in the one form that every evaluator of this crate executes.
+//!
+//! A program arrives as portable Datalog of `datalog-structural-model`, whatever
+//! wrote it. Compiling it checks each feature it uses, so an evaluator never meets a
+//! rule that it cannot apply. The result is independent of a store; resolving its
+//! constants in one gives the rules as terms of that store.
+//!
+//! # Where further features belong
+//!
+//! - A **negated premise** is checked once every variable is bound. Its relation is
+//!   complete by then, because it belongs to an earlier [stratum](RuleProgram::strata).
+//! - An **aggregate** reads complete relations too, and binds its result as a premise
+//!   does. It starts a stratum in the same way.
+//! - A **created term** is a [`Creation`]: a variable that gets its value after the
+//!   premises matched and before the head is made. The construction of triple terms
+//!   already works like this.
+//!
+//! Until an evaluator has them, compiling a program that uses one is an error that
+//! names the feature.
+mod atom;
+mod compile;
+mod error;
+mod relation;
+mod resolved;
+mod rule;
+
+pub(crate) use atom::{Atom, Bindings, Slot};
+pub use compile::RuleProgram;
+pub(super) use compile::Signature;
+pub use error::ProgramError;
+pub(crate) use relation::Relation;
+pub use rule::RuleReference;
+pub(crate) use rule::{Creation, Rule};

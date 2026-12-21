@@ -1,23 +1,47 @@
 use super::{
-    ExecutionProfile, Limit, ReasoningError, ReasoningStore, RoundStep, RuleRound, RunLimits,
-    RunReport, Staging, TripleSource,
-    plan::Clause,
-    rule_join::{Drive, RuleJoin, unbound},
+    Evidence, ExecutionProfile, Inference, Limit, Premises, ReasoningError, ReasoningStore,
+    RoundStep, RuleProgram, RuleRound, RunLimits, RunReport, Staging, TripleSource,
+    join::{Joins, Matches},
+    program::{Bindings, Rule},
 };
+use std::sync::Arc;
 
-/// One native, storage-independent executor for the named RDF/RDFS profiles.
+/// One native, storage-independent executor for rule programs over the triples of a
+/// graph: one of the named profiles, or a program of the caller.
+#[derive(Clone)]
 pub struct Reasoner {
-    profile: ExecutionProfile,
+    program: Arc<RuleProgram>,
+    profile: Option<ExecutionProfile>,
     limits: RunLimits,
 }
 
 impl Reasoner {
     /// Select an exact supported profile and explicit resource limits.
-    pub const fn new(profile: ExecutionProfile, limits: RunLimits) -> Self {
-        Self { profile, limits }
+    #[must_use]
+    pub fn new(profile: ExecutionProfile, limits: RunLimits) -> Self {
+        Self {
+            program: Arc::new(profile.into()),
+            profile: Some(profile),
+            limits,
+        }
     }
-    /// Exact selected execution contract.
-    pub const fn profile(&self) -> ExecutionProfile {
+    /// Select a program of the caller, with explicit resource limits.
+    #[must_use]
+    pub const fn for_program(program: Arc<RuleProgram>, limits: RunLimits) -> Self {
+        Self {
+            program,
+            profile: None,
+            limits,
+        }
+    }
+    /// The rules that this executor applies.
+    #[must_use]
+    pub fn program(&self) -> &RuleProgram {
+        &self.program
+    }
+    /// The named profile, unless the program is one of the caller.
+    #[must_use]
+    pub const fn profile(&self) -> Option<ExecutionProfile> {
         self.profile
     }
     /// Implementation package version to record alongside input/profile identity.
@@ -36,12 +60,11 @@ impl Reasoner {
     /// derives only what needs at least one tuple added by the round before, when
     /// the view offers [`TripleSource::scan_added`].
     ///
-    /// Memory is at most fourteen clauses and, per join, a fixed number of premise
-    /// rows and open cursors. Stores must implement indexed probes and disk spill.
+    /// Memory is the program and, per premise of a join, a fixed number of partial
+    /// matches and open cursors. Stores must implement indexed probes and disk spill.
     ///
     /// # Errors
-    /// Cancellation, resource exhaustion, unsupported shared rule shapes or any
-    /// storage failure abort the run. Staged output must then be discarded.
+    /// Cancellation, resource exhaustion or any storage failure abort the run. Staged output must then be discarded.
     pub async fn run<S: ReasoningStore>(
         &self,
         store: &mut S,
@@ -57,13 +80,31 @@ impl Reasoner {
         closed: Option<&S::Snapshot>,
     ) -> Result<RunReport, ReasoningError<S::Error>> {
         Self::check_cancelled(store)?;
-        // bounded: the executable shared selections contain at most fourteen clauses.
-        let mut clauses = Vec::with_capacity(self.profile.rules().len());
-        for &rule in self.profile.rules() {
-            clauses.push(Clause::compile(rule, store).await?);
-        }
+        let program = self.program.resolve(store).await?;
         let mut report = RunReport::default();
         let mut staging = Staging::new(self.limits.inferred);
+        for fact in &program.facts {
+            staging.found(store, fact, fact.unbound()).await?;
+        }
+        staging.settle(store).await?;
+        report.inferred = staging.inferred();
+        for rules in &program.strata {
+            self.close(store, rules, closed, &mut staging, &mut report)
+                .await?;
+        }
+        Self::check_cancelled(store)?;
+        Ok(report)
+    }
+
+    /// Apply the rules of one stratum until they derive nothing new.
+    async fn close<S: ReasoningStore>(
+        &self,
+        store: &mut S,
+        rules: &[Rule<S::Term>],
+        closed: Option<&S::Snapshot>,
+        staging: &mut Staging,
+        report: &mut RunReport,
+    ) -> Result<(), ReasoningError<S::Error>> {
         let mut previous: Option<S::Snapshot> = None;
         loop {
             Self::check_cancelled(store)?;
@@ -76,45 +117,58 @@ impl Reasoner {
                 view: &view,
                 earlier: previous.as_ref().or(closed),
             };
-            let bulk = RuleRound {
-                clauses: &clauses,
-                view: round.view,
-                earlier: round.earlier,
-                hidden: std::sync::Arc::new([]),
-                review: None,
-            };
-            let in_bulk = store.begin_round(bulk).await;
-            let in_bulk = in_bulk.map_err(ReasoningError::Storage)?;
-            let mut unfinished = in_bulk;
-            while unfinished {
-                match store.next_step().await.map_err(ReasoningError::Storage)? {
-                    RoundStep::Review(inference) => staging.stage(store, inference).await?,
-                    RoundStep::Done { matches } => {
-                        report.matches = report.matches.saturating_add(matches);
-                        if report.matches > self.limits.matches.get() {
-                            return Err(ReasoningError::LimitExceeded(Limit::Matches));
-                        }
-                        unfinished = false;
-                    }
+            if !self.in_bulk(store, rules, &round, staging, report).await? {
+                for rule in rules {
+                    let mut joins = Joins {
+                        store,
+                        matches: staging,
+                        examined: &mut report.matches,
+                        limit: self.limits.matches,
+                    };
+                    round.apply(rule, &mut joins).await?;
                 }
-            }
-            for clause in clauses.iter().filter(|_| !in_bulk) {
-                let mut join = RuleJoin {
-                    clause,
-                    store,
-                    staging: &mut staging,
-                    examined: &mut report.matches,
-                    limit: self.limits.matches,
-                };
-                round.apply(&mut join).await?;
             }
             staging.settle(store).await?;
             Self::check_cancelled(store)?;
             if staging.inferred() == report.inferred {
-                return Ok(report);
+                return Ok(());
             }
             report.inferred = staging.inferred();
             previous = Some(view);
+        }
+    }
+
+    /// Let the store evaluate a round by itself, if it can.
+    async fn in_bulk<S: ReasoningStore>(
+        &self,
+        store: &mut S,
+        rules: &[Rule<S::Term>],
+        round: &Round<'_, S::Snapshot>,
+        staging: &mut Staging,
+        report: &mut RunReport,
+    ) -> Result<bool, ReasoningError<S::Error>> {
+        let bulk = RuleRound {
+            rules,
+            view: round.view,
+            earlier: round.earlier,
+            hidden: Arc::new([]),
+            review: None,
+        };
+        let begun = store.begin_round(bulk).await;
+        if !begun.map_err(ReasoningError::Storage)? {
+            return Ok(false);
+        }
+        loop {
+            match store.next_step().await.map_err(ReasoningError::Storage)? {
+                RoundStep::Review(inference) => staging.stage(store, inference).await?,
+                RoundStep::Done { matches } => {
+                    report.matches = report.matches.saturating_add(matches);
+                    if report.matches > self.limits.matches.get() {
+                        return Err(ReasoningError::LimitExceeded(Limit::Matches));
+                    }
+                    return Ok(true);
+                }
+            }
         }
     }
 
@@ -136,40 +190,50 @@ struct Round<'a, P> {
 }
 impl<P: TripleSource> Round<'_, P> {
     /// Derive every consequence that `earlier` alone does not have.
-    async fn apply<S>(&self, join: &mut RuleJoin<'_, S>) -> Result<(), ReasoningError<S::Error>>
-    where
-        S: ReasoningStore<Term = P::Term, Error = P::Error, Snapshot = P>,
-    {
-        let patterns = join.clause.body.patterns();
-        if let Some(earlier) = self.earlier {
-            for (atom, pattern) in patterns.iter().enumerate() {
-                let added = self.view.scan_added(earlier, pattern.probe(&unbound()));
-                let Some(rows) = added.await.map_err(ReasoningError::Storage)? else {
-                    return self.apply_to_all(join).await;
-                };
-                // A pair of two new tuples is found from the first atom only: from
-                // the second one, the first reads the earlier view.
-                let other = if atom == 0 { self.view } else { earlier };
-                join.run(Drive { atom, other }, rows).await?;
-            }
-            return Ok(());
-        }
-        self.apply_to_all(join).await
-    }
-    async fn apply_to_all<S>(
+    async fn apply<S>(
         &self,
-        join: &mut RuleJoin<'_, S>,
+        rule: &Rule<P::Term>,
+        joins: &mut Joins<'_, S, Staging>,
     ) -> Result<(), ReasoningError<S::Error>>
     where
         S: ReasoningStore<Term = P::Term, Error = P::Error, Snapshot = P>,
     {
-        let first = join.clause.body.patterns()[0].probe(&unbound());
-        let rows = self.view.scan(first).await;
-        let rows = rows.map_err(ReasoningError::Storage)?;
-        let drive = Drive {
-            atom: 0,
-            other: self.view,
+        let Some(earlier) = self.earlier else {
+            return joins.apply(rule, self.view).await;
         };
-        join.run(drive, rows).await
+        for (first, premise) in rule.premises.iter().enumerate() {
+            let probe = premise.probe(&rule.unbound());
+            let added = self.view.scan_added(earlier, probe).await;
+            let Some(rows) = added.map_err(ReasoningError::Storage)? else {
+                return joins.apply(rule, self.view).await;
+            };
+            // A match with several new tuples is found from the first of them only:
+            // the premises before it read the earlier view.
+            let relation = |premise| if premise < first { earlier } else { self.view };
+            joins.apply_from(first, rows, rule, relation).await?;
+        }
+        Ok(())
+    }
+}
+
+impl<S: ReasoningStore> Matches<S> for Staging {
+    type Error = ReasoningError<S::Error>;
+    async fn found(
+        &mut self,
+        store: &mut S,
+        rule: &Rule<S::Term>,
+        bindings: Bindings<S::Term>,
+    ) -> Result<(), Self::Error> {
+        let triple = rule.head.ground(&bindings);
+        let premises = rule.evidence(&bindings);
+        // Reflexive schema facts make many rules restate one of their premises.
+        if premises.contains(&triple) {
+            return Ok(());
+        }
+        let evidence = Evidence::Rule {
+            rule: rule.id,
+            premises: Premises::new(premises),
+        };
+        self.stage(store, Inference { triple, evidence }).await
     }
 }

@@ -31,7 +31,7 @@ use xsd_datatypes::XSD_NUMERIC_INTERPRETATION_MAX_BYTES;
 
 /// Closes graphs one at a time and sums their notes for the final statistics.
 pub(super) struct Closures {
-    config: Rdfs12ClosureConfig,
+    closure: Rdfs12Closure,
     /// Which datatypes to leave out, and the limits of reading the others.
     // bounded: one per command-line argument.
     ignored: Vec<IgnoredDatatype>,
@@ -62,7 +62,7 @@ impl Closures {
             iri_bytes: NonZeroU32::try_from(args.max_term_bytes).unwrap_or(NonZeroU32::MAX),
         };
         Ok(Self {
-            config,
+            closure: Rdfs12Closure::new(config),
             ignored: args.ignored_datatypes.clone(),
             include_axioms: args.include_axioms,
             steps,
@@ -94,7 +94,7 @@ impl Closures {
             self.steps,
             self.models,
         );
-        Rdfs12Closure::new(self.config).with_selected(map)
+        self.closure.clone().with_selected(map)
     }
     /// The datatypes to interpret in one graph. Those without consequences for the
     /// terms of the graph are needed for the complete closure only.

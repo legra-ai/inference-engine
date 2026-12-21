@@ -42,16 +42,22 @@ use rdf_reasoning::Rdf12ExistentialAxiomId;
 /// matched as equal; and no literal is used as a class or property. The standard
 /// states the completeness of its closure as a conjecture, so this is an argument
 /// and a tested property, not a theorem.
+///
+/// Clones share the compiled rules, so close many graphs with clones of one value.
+#[derive(Clone)]
 pub struct Rdfs12Closure {
     pub(super) config: Rdfs12ClosureConfig,
+    pub(super) reasoner: Reasoner,
     pub(super) selected: Option<Rdf12SelectedMap>,
 }
 impl Rdfs12Closure {
     /// Close under the mandatory map: `xsd:string`, `rdf:langString` and
     /// `rdf:dirLangString`.
-    pub const fn new(config: Rdfs12ClosureConfig) -> Self {
+    #[must_use]
+    pub fn new(config: Rdfs12ClosureConfig) -> Self {
         Self {
             config,
+            reasoner: Reasoner::new(ExecutionProfile::RdfsCore, config.structural),
             selected: None,
         }
     }
@@ -152,9 +158,7 @@ impl Rdfs12Closure {
         let terms = MappedLiterals { access, map };
         let mut closed = axioms;
         let closure = loop {
-            let run = Reasoner::new(ExecutionProfile::RdfsCore, self.config.structural)
-                .extend(store, closed.as_ref())
-                .await?;
+            let run = self.reasoner.extend(store, closed.as_ref()).await?;
             report.add(|r| &mut r.inferred, run.inferred)?;
             report.add(|r| &mut r.structural.inferred, run.inferred)?;
             report.add(|r| &mut r.structural.matches, run.matches)?;

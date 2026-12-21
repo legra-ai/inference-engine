@@ -47,8 +47,9 @@ impl Rdfs12SchemaEntailment {
         A: ValueTerms<Term = S::Term, Error = S::Error>,
     {
         let mut inferred = 0_u64;
+        let reasoner = Reasoner::new(ExecutionProfile::RdfsCore, self.structural);
         loop {
-            let run = Reasoner::new(ExecutionProfile::RdfsCore, self.structural)
+            let run = reasoner
                 .run(store)
                 .await
                 .map_err(Rdfs12FragmentError::Core)?;

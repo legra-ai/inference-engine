@@ -1,10 +1,9 @@
 use super::{
     LiteralOccurrenceCursor, LiteralRole, LiteralTypingError, LiteralTypingLimits,
-    LiteralTypingReport,
+    LiteralTypingReport, rules::TypingRules,
 };
 use crate::reasoning::{
     Evidence, Inference, Rdf12LiteralValidator, ReasoningError, ReasoningStore, Staging,
-    plan::LiteralClause,
 };
 use rdf_reasoning::Rdf12LiteralRuleId;
 
@@ -57,15 +56,9 @@ impl Rdf12LiteralTyper {
         C: LiteralOccurrenceCursor<Term = S::Term, Error = S::Error>,
     {
         Self::check_cancelled(store)?;
-        // bounded: exactly three default-map clauses, independent of graph size.
-        let mut clauses = Vec::with_capacity(3);
-        for &id in Rdf12LiteralRuleId::ALL {
-            clauses.push(
-                LiteralClause::compile(id, store)
-                    .await
-                    .map_err(LiteralTypingError::Reasoning)?,
-            );
-        }
+        let rules = TypingRules::compile(Rdf12LiteralRuleId::ALL.iter().copied(), store)
+            .await
+            .map_err(LiteralTypingError::Reasoning)?;
         let mut report = LiteralTypingReport::default();
         let mut staging = Staging::new(self.limits.inferred);
         loop {
@@ -117,16 +110,7 @@ impl Rdf12LiteralTyper {
                 continue;
             };
             let id = Rdf12LiteralRuleId::GrdfD1(datatype);
-            let clause = clauses
-                .iter()
-                .find(|clause| clause.id == id)
-                .ok_or_else(|| {
-                    LiteralTypingError::Reasoning(ReasoningError::UnsupportedLiteralRule(id))
-                })?;
-            let triple = clause
-                .metadata
-                .ground(&occurrence.literal)
-                .map_err(LiteralTypingError::Reasoning)?;
+            let triple = rules.typing(id, &occurrence.literal);
             let inference = Inference {
                 triple,
                 evidence: Evidence::Literal {

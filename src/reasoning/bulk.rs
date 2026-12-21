@@ -1,11 +1,11 @@
 //! What a store needs to evaluate one round of rules by itself.
-use super::{Inference, ReasoningError, TripleSource, plan::Clause};
+use super::{Inference, ReasoningError, TripleSource, program::Rule};
 use rdf_reasoning::{RdfMappedDatatype, RdfMappedDatatypeSet};
 use std::sync::Arc;
 
 /// Rules to apply to a view, and what the store must know about their results.
 pub struct RuleRound<'a, P: TripleSource> {
-    pub(crate) clauses: &'a [Clause<P::Term>],
+    pub(crate) rules: &'a [Rule<P::Term>],
     /// Every tuple known at the start of the round.
     pub(crate) view: &'a P,
     /// A view on which every rule was applied before.

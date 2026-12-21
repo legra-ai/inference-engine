@@ -1,6 +1,7 @@
 use super::{
     Evidence, Inference, LiteralRole, OccurrenceError, Rdf12OccurrenceCursor, ReasoningError,
-    ReasoningStore, Staging, TripleCursor, plan::OccurrenceClause,
+    ReasoningStore, RuleProgram, Staging, TermOccurrence, TripleCursor,
+    program::{Relation, Rule, Signature},
 };
 use crate::entailment::EntailmentTerms;
 use rdf_reasoning::Rdf12OccurrenceRuleId;
@@ -126,15 +127,17 @@ impl Rdf12OccurrenceTyper {
         }
         Self::cancel(store)?;
         // bounded: source selects two clauses; target context selects one.
-        let mut clauses = Vec::with_capacity(2);
-        for &id in Rdf12OccurrenceRuleId::ALL {
-            if self.role == LiteralRole::TargetContext && id == Rdf12OccurrenceRuleId::RdfD2
-                || !self.resource_typing && id == Rdf12OccurrenceRuleId::Rdfs4
-            {
-                continue;
-            }
-            clauses.push(OccurrenceClause::compile(id, store).await?);
-        }
+        let ids: Vec<_> = Rdf12OccurrenceRuleId::ALL
+            .iter()
+            .copied()
+            .filter(|id| self.selects(*id))
+            .collect();
+        let definitions = ids.iter().map(|id| id.definition()).collect();
+        let program = RuleProgram::native(definitions, &Signature::OCCURRENCES)
+            .map_err(ReasoningError::from)?;
+        let program = program.resolve(store).await?;
+        // bounded: as `ids`.
+        let rules: Vec<_> = ids.into_iter().zip(program.into_rules()).collect();
         let mut report = OccurrenceTypingReport::default();
         let mut staging = Staging::new(self.inferred);
         loop {
@@ -150,14 +153,10 @@ impl Rdf12OccurrenceTyper {
                 return Ok(report);
             };
             report.occurrences += 1;
-            for clause in &clauses {
-                let Some(bindings) = clause.bind(&occurrence) else {
+            for (id, rule) in &rules {
+                let Some(triple) = occurrence.concludes(rule) else {
                     continue;
                 };
-                let triple = clause
-                    .head
-                    .ground(&bindings)
-                    .ok_or(ReasoningError::UnsupportedOccurrenceRule(clause.id))?;
                 if self.role == LiteralRole::TargetContext
                     && cursor.current_is_triple_term()
                     && !store
@@ -171,7 +170,7 @@ impl Rdf12OccurrenceTyper {
                 let inference = Inference {
                     triple,
                     evidence: Evidence::Occurrence {
-                        rule: clause.id,
+                        rule: *id,
                         occurrence: occurrence.clone(),
                     },
                 };
@@ -179,11 +178,29 @@ impl Rdf12OccurrenceTyper {
             }
         }
     }
+    fn selects(&self, id: Rdf12OccurrenceRuleId) -> bool {
+        match id {
+            Rdf12OccurrenceRuleId::RdfD2 => self.role == LiteralRole::Source,
+            Rdf12OccurrenceRuleId::Rdfs4 => self.resource_typing,
+        }
+    }
     fn cancel<S: ReasoningStore>(store: &S) -> Result<(), ReasoningError<S::Error>> {
         if store.is_cancelled() {
             Err(ReasoningError::Cancelled)
         } else {
             Ok(())
+        }
+    }
+}
+
+impl<T: Clone + Eq> TermOccurrence<T> {
+    /// What a rule over the terms of a graph, or over their triples, says about this
+    /// one. Each triple is met once, at its predicate.
+    fn concludes(&self, rule: &Rule<T>) -> Option<[T; 3]> {
+        match rule.premises[0].relation {
+            Relation::AppearingTerm => rule.conclude(std::slice::from_ref(&self.term)),
+            Relation::AppearingTriple if self.is_predicate() => rule.conclude(&self.parent),
+            _ => None,
         }
     }
 }

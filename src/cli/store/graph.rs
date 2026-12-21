@@ -1,6 +1,6 @@
 //! One graph while it is reasoned over.
 use super::{
-    derive::{Derivation, Event, Reservations, Rule},
+    derive::{Derivation, Event, Reservations},
     key::{Key, Order},
     pattern::PatternCursor,
     relation::{Relation, View},
@@ -225,8 +225,6 @@ impl Graph {
     }
     /// Start to apply rules to a view on every worker.
     pub fn derive(&self, round: &RuleRound<'_, impl AsView>) -> Derivation {
-        // bounded: the executable rules.
-        let rules: Vec<_> = round.clauses.iter().map(Rule::compiled).collect();
         let reservations = Reservations {
             hidden: round.hidden.clone(),
             review: round.review.clone(),
@@ -234,7 +232,7 @@ impl Graph {
         let earlier = round.earlier.map(AsView::as_view);
         Derivation::start(
             self.env(),
-            &rules,
+            round.rules,
             round.view.as_view(),
             earlier,
             reservations,

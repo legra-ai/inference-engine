@@ -8,6 +8,7 @@
 mod join;
 mod round;
 mod rule;
+mod table;
 #[cfg(test)]
 mod tests;
 mod worker;
@@ -17,11 +18,13 @@ use super::{
     relation::View,
     run::{KeySession, Keys},
 };
-use crate::{cli::id::Id, reasoning::Inference};
+use crate::{
+    cli::id::Id,
+    reasoning::{Inference, program::Rule},
+};
 use join::Join;
 pub(super) use round::Reservations;
 use round::Round;
-pub(super) use rule::Rule;
 use sort_governor::ColumnSession;
 use std::{
     io,
@@ -56,7 +59,7 @@ impl Derivation {
 
     pub(super) fn start(
         env: &Arc<Env>,
-        rules: &[Rule],
+        rules: &[Rule<Id>],
         view: &View,
         earlier: Option<&View>,
         reservations: Reservations,
