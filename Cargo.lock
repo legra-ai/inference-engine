@@ -1715,7 +1715,9 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "sort-governor"
-version = "0.4.19"
+version = "0.4.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d19668be99ca557a79c875222097d49dc0c7c2e355bcd5d9d79254fadfc1d274"
 dependencies = [
  "async-fs-io",
  "ciborium",

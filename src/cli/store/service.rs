@@ -259,6 +259,7 @@ impl Handle {
             omitted: totals.written.omitted,
             metadata: totals.written.metadata,
             findings: counts,
+            scratch: shared.env.disk.peak(),
         })
     }
 }

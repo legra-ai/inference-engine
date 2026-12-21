@@ -21,6 +21,8 @@ mod service;
 mod storage;
 mod tasks;
 mod term;
+#[cfg(test)]
+mod tests;
 mod texts;
 mod tiers;
 mod volume;

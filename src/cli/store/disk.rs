@@ -8,7 +8,7 @@ use std::{
     io,
     path::PathBuf,
     sync::{
-        Arc, Mutex, OnceLock, PoisonError,
+        Arc, Mutex, OnceLock, PoisonError, Weak,
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
 };
@@ -29,10 +29,13 @@ pub(in crate::cli) struct Disk {
     /// Set when the disk fails for lack of space, so that later rows stay in memory.
     full: AtomicBool,
     files: AtomicUsize,
-    /// The file that small runs share.
-    shared: Mutex<Option<Arc<ScratchFile>>>,
+    /// The file that small runs share. They own it: it goes away with the last one.
+    shared: Mutex<Weak<ScratchFile>>,
     #[cfg(test)]
-    created: Mutex<Vec<std::sync::Weak<ScratchFile>>>,
+    created: Mutex<Vec<Weak<ScratchFile>>>,
+    /// How every write fails from now on.
+    #[cfg(test)]
+    fault: Mutex<Option<io::ErrorKind>>,
 }
 impl Disk {
     /// Files of their own that large runs can have. A process may open some hundreds,
@@ -64,9 +67,11 @@ impl Disk {
             threads: budget.workers().clamp(1, 8),
             full: AtomicBool::new(false),
             files: AtomicUsize::new(0),
-            shared: Mutex::new(None),
+            shared: Mutex::default(),
             #[cfg(test)]
             created: Mutex::default(),
+            #[cfg(test)]
+            fault: Mutex::default(),
         })
     }
     pub fn is_usable(&self) -> bool {
@@ -76,7 +81,7 @@ impl Disk {
     pub fn fill(&self) {
         self.full.store(true, Ordering::Relaxed);
     }
-    #[cfg(test)]
+    /// The most bytes that the files had together.
     pub fn peak(&self) -> u64 {
         self.peak.load(Ordering::Relaxed)
     }
@@ -100,11 +105,19 @@ impl Disk {
         self.created.lock().unwrap().push(Arc::downgrade(&file));
         Ok(file)
     }
+    #[cfg(test)]
+    pub fn break_down(&self, kind: io::ErrorKind) {
+        *self.fault.lock().unwrap() = Some(kind);
+    }
+    #[cfg(test)]
+    pub fn remove(&mut self) {
+        self.directory = None;
+    }
     /// Lose what is in all files, as a failing disk does.
     #[cfg(test)]
     pub fn lose(&self) {
         let created = self.created.lock().unwrap();
-        for file in created.iter().filter_map(std::sync::Weak::upgrade) {
+        for file in created.iter().filter_map(Weak::upgrade) {
             file.file.set_len(0).unwrap();
         }
     }
@@ -116,12 +129,12 @@ impl Disk {
         let shared = || self.shared.lock().unwrap_or_else(PoisonError::into_inner);
         let usable =
             |file: &Arc<ScratchFile>| file.length.load(Ordering::Relaxed) < Self::SHARED_BYTES;
-        if let Some(file) = shared().clone().filter(usable) {
+        if let Some(file) = shared().upgrade().filter(usable) {
             return Ok(file);
         }
         // Two tasks can come here together; each file is as good as the other.
         let file = self.create().await?;
-        *shared() = Some(file.clone());
+        *shared() = Arc::downgrade(&file);
         Ok(file)
     }
 
@@ -195,6 +208,10 @@ impl ScratchFile {
         bytes: impl AsRef<[u8]> + Send + 'static,
     ) -> io::Result<u64> {
         let count = bytes.as_ref().len() as u64;
+        #[cfg(test)]
+        if let Some(kind) = *self.disk.fault.lock().unwrap() {
+            return Err(kind.into());
+        }
         self.disk.charge(count)?;
         let offset = self.length.fetch_add(count, Ordering::Relaxed);
         let file = self.clone();

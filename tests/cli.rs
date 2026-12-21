@@ -174,21 +174,19 @@ fn unsupported_profiles_formats_and_limits_fail_without_publishing_data() {
     let p = directory();
     let input = p.join("input.ttl");
     fs::write(&input, "<urn:a> <urn:p> <urn:b> .").unwrap();
-    for option in [
-        ["--max-steps", "1"],
-        ["--max-input-bytes", "1"],
-        ["--max-term-bytes", "1"],
-        ["--max-output-bytes", "1"],
-        ["--input-format", "unknown"],
-    ] {
-        let o = run(&[
-            "--profile",
-            "rdfs-subclass",
-            "--buffer-output",
-            input.to_str().unwrap(),
-            option[0],
-            option[1],
-        ]);
+    let options: [&[&str]; 6] = [
+        &["--max-steps", "1"],
+        &["--max-input-bytes", "1"],
+        &["--max-term-bytes", "1"],
+        &["--max-output-bytes", "1"],
+        // Only with next to no memory does so small an input need scratch files.
+        &["--max-scratch-bytes", "1", "--max-memory", "1"],
+        &["--input-format", "unknown"],
+    ];
+    for option in options {
+        let input = input.to_str().unwrap();
+        let common = ["--profile", "rdfs-subclass", "--buffer-output", input];
+        let o = run(&[&common, option].concat());
         assert!(!o.status.success(), "{option:?}");
         assert!(o.stdout.is_empty());
     }
@@ -321,50 +319,4 @@ fn rdf12_terms_round_trip_without_asserting_quoted_contents_or_normalizing_value
     };
     assert_eq!(literal.value(), "+01");
     fs::remove_dir_all(p).unwrap();
-}
-
-/// The prototype's passes and its rounds are two ways to one closure.
-#[test]
-fn closing_the_schema_first_gives_the_same_triples() {
-    const SCHEMA: &str = "http://www.w3.org/2000/01/rdf-schema";
-    let graphs = [
-        // Only the typing of a subject brings in `rdfs:Resource`.
-        "<http://a/x> <http://a/p> <http://a/y> .".to_owned(),
-        // Only a derived statement uses the superproperty.
-        format!(
-            "<http://a/p> <{SCHEMA}#subPropertyOf> <http://a/q> .\n\
-             <http://a/x> <http://a/p> <http://a/y> ."
-        ),
-        // The typing of `rdfs:Resource` has a consequence of its own.
-        format!(
-            "<{SCHEMA}#Resource> <{SCHEMA}#subClassOf> <http://a/D> .\n\
-             <http://a/x> <http://a/p> <http://a/y> ."
-        ),
-        // Data that extends the schema.
-        format!(
-            "<http://a/sub> <{SCHEMA}#subPropertyOf> <{SCHEMA}#subClassOf> .\n\
-             <http://a/C> <http://a/sub> <http://a/D> .\n\
-             <http://a/x> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://a/C> ."
-        ),
-    ];
-    let directory = directory();
-    for (number, graph) in graphs.iter().enumerate() {
-        let path = directory.join(format!("{number}.nt"));
-        std::fs::write(&path, graph).unwrap();
-        for profile in ["rdfs", "rdfs-core"] {
-            let closure = |schema_first: bool| {
-                let mut command = Command::new(env!("CARGO_BIN_EXE_inference-engine"));
-                if schema_first {
-                    command.env("IE_EXPERIMENT_SCHEMA_FIRST", "1");
-                }
-                let arguments = ["--no-metadata", "--profile", profile];
-                let output = command.args(arguments).arg(&path).output().unwrap();
-                assert!(output.status.success());
-                let text = String::from_utf8(output.stdout).unwrap();
-                let lines = text.lines().map(str::to_owned);
-                lines.collect::<std::collections::BTreeSet<_>>()
-            };
-            assert_eq!(closure(true), closure(false), "{profile}: {graph}");
-        }
-    }
 }

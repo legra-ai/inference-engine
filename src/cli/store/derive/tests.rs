@@ -44,6 +44,12 @@ fn env(workers: usize, memory: Option<u64>) -> Arc<Env> {
         disk: Arc::new(disk),
     })
 }
+/// Rows with a large join for one round, and the rule for it.
+pub(in crate::cli::store) fn chain(count: u64) -> (Vec<Key>, [Rule; 2]) {
+    let rows = (0..count).flat_map(|n| [[n + 10, 1, 1 + n % 7], [1 + n % 7, 1, n + 10]]);
+    let keys = rows.map(|row| Key::new(Order::Pos, row.map(id)));
+    (keys.collect(), rules())
+}
 /// Apply rules until nothing is new. Returns the rows and the number of rounds.
 async fn close(env: &Arc<Env>, rows: &[Triple], rules: &[Rule]) -> (Relation, usize) {
     let mut relation = Relation::default();

@@ -1,4 +1,5 @@
 //! Shared native file-to-RDF command used by the Rust, Python and Node launchers.
+mod allocator;
 mod args;
 mod closure;
 mod codec_io;
@@ -32,7 +33,11 @@ use work::Work;
 /// dedicated thread, so an embedding caller's async runtime is never nested.
 /// Direct output can contain a valid prefix on failure. Buffered mode withholds
 /// data until parsing, inference and serialization succeed.
+///
+/// With the GNU C library, this process returns freed blocks of 64 KiB and more to
+/// the system from now on, so that a memory limit is not used up by them.
 pub fn run(args: Vec<OsString>) -> u8 {
+    allocator::return_freed_memory();
     let cli =
         match Args::try_parse_from(std::iter::once(OsString::from("inference-engine")).chain(args))
         {
@@ -171,6 +176,10 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
             statistics.emitted,
             statistics.metadata
         );
+        if statistics.scratch > 0 {
+            let mebibytes = statistics.scratch.div_ceil(1 << 20);
+            eprintln!("scratch files took up to {mebibytes} MiB");
+        }
         plan.print_notes();
         if statistics.hidden > 0 {
             eprintln!(

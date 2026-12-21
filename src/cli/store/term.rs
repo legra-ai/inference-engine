@@ -137,4 +137,6 @@ pub(in crate::cli) struct Statistics {
     pub hidden: u64,
     pub metadata: u64,
     pub findings: FindingCounts,
+    /// The most bytes that the scratch files had together.
+    pub scratch: u64,
 }

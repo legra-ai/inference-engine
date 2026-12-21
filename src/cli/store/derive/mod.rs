@@ -31,6 +31,9 @@ use std::{
 use tokio::{sync::mpsc, task::JoinSet};
 use worker::Worker;
 
+#[cfg(test)]
+pub(super) use tests::chain;
+
 type Bounds = (Bound<Key>, Bound<Key>);
 
 /// A round in progress. Dropping it stops the workers.
@@ -48,6 +51,8 @@ pub(super) enum Event {
 impl Derivation {
     /// Rows for the caller to review that can wait.
     const REVIEWS: usize = 256;
+    /// A graph with so few rows is not worth more than one worker.
+    const SMALL: u64 = 4096;
 
     pub(super) fn start(
         env: &Arc<Env>,
@@ -60,19 +65,26 @@ impl Derivation {
         for run in view.runs() {
             derived = derived.without(run.keys.clone());
         }
+        let rows: u64 = view.runs().iter().map(|run| run.keys.rows()).sum();
+        let workers = if rows > Self::SMALL {
+            env.budget.workers()
+        } else {
+            1
+        };
         let (sender, reviewed) = mpsc::channel(Self::REVIEWS);
         let joins = Join::all(rules, view, earlier);
         let round = Round::new(env, joins, derived.fork(), sender, reservations);
         let round = Arc::new(round);
+        let count = workers.min(round.waiting().max(1));
         let mut workers = JoinSet::new();
-        for _ in 0..env.budget.workers().min(round.waiting().max(1)) {
+        for _ in 0..count {
             workers.spawn(Worker::new(round.clone()).run());
         }
         Self {
             round,
             reviewed,
             workers,
-            derived: derived.with_workers(env.budget.workers()),
+            derived: derived.with_workers(count),
         }
     }
     pub(super) async fn next(&mut self) -> io::Result<Event> {

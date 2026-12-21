@@ -35,7 +35,6 @@ rdf-line-codec = { version = "0.0.16", optional = true }
 fs4 = { version = "1.1.1", default-features = false, optional = true }
 oxrdf = { version = "0.3.5", features = ["rdf-12"], optional = true }
 oxrdfio = { version = "0.2.7", features = ["rdf-12"], optional = true }
-postcard = { version = "1", features = ["alloc"], optional = true }
 sha2 = { version = "0.11", optional = true }
 tempfile = { version = "3", optional = true }
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "sync", "time"], optional = true }
@@ -46,7 +45,7 @@ rdf-reasoning = "2.23.21"
 rdf-structural-model = "0.7.31"
 serde = { version = "1", features = ["derive"] }
 shacl-structural-model = "6.5.23"
-sort-governor = { path = "../sort-governor-columns", optional = true }
+sort-governor = { version = "0.4.20", optional = true }
 xsd-datatypes = "0.1.0-alpha.5"
 
 [build-dependencies]
@@ -70,7 +69,7 @@ required-features = ["cli"]
 
 [features]
 default = ["cli"]
-cli = ["dep:anyhow", "dep:chrono", "dep:clap", "dep:iri-rfc3987", "dep:rdf-line-codec", "dep:fs4", "dep:oxrdf", "dep:oxrdfio", "dep:postcard", "dep:sha2", "dep:sort-governor", "dep:sysinfo", "dep:tempfile", "dep:tokio", "dep:url", "dep:uuid"]
+cli = ["dep:anyhow", "dep:chrono", "dep:clap", "dep:iri-rfc3987", "dep:libc", "dep:rdf-line-codec", "dep:fs4", "dep:oxrdf", "dep:oxrdfio", "dep:sha2", "dep:sort-governor", "dep:sysinfo", "dep:tempfile", "dep:tokio", "dep:url", "dep:uuid"]
 oxigraph-disk-tests = ["oxigraph/rocksdb"]
 
 [package.metadata.binstall]
@@ -85,14 +84,13 @@ additional_files = ["package.json", "package-lock.json"]
 
 [lints.rust]
 missing_docs = "deny"
+unsafe_code = "deny"
 
 [lints.clippy]
 all = "deny"
 
-
-
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
-libc = "0.2"
+libc = { version = "0.2", optional = true }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 sysinfo = { version = "0.40", default-features = false, features = ["system"], optional = true }
