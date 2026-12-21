@@ -44,12 +44,22 @@ impl Volume {
     }
     /// Take note of written bytes.
     pub fn written(&self, bytes: u64) -> io::Result<()> {
-        if self.unchecked.fetch_add(bytes, Ordering::Relaxed) + bytes < Self::INTERVAL {
-            return Ok(());
+        if self.is_due(bytes) {
+            self.check(self.space()?)?;
         }
-        self.unchecked.store(0, Ordering::Relaxed);
+        Ok(())
+    }
+    /// Count written bytes, and answer whether it is time to look again.
+    fn is_due(&self, bytes: u64) -> bool {
+        let due = self.unchecked.fetch_add(bytes, Ordering::Relaxed) + bytes >= Self::INTERVAL;
+        if due {
+            self.unchecked.store(0, Ordering::Relaxed);
+        }
+        due
+    }
+    fn space(&self) -> io::Result<Space> {
         let space = fs4::statvfs(&self.directory)?;
-        self.check(Space {
+        Ok(Space {
             free: space.available_space(),
             total: space.total_space(),
         })
@@ -118,11 +128,12 @@ mod tests {
     }
     #[test]
     fn the_volume_is_looked_at_once_per_interval() {
-        // Nothing is there, so a look fails.
-        let volume = Volume::new(PathBuf::from("/no/such/directory"));
-        assert!(volume.written(Volume::INTERVAL - 1).is_ok());
-        assert!(volume.written(0).is_ok());
-        assert!(volume.written(1).is_err());
-        assert!(volume.written(1).is_ok());
+        let volume = Volume::new(std::env::temp_dir());
+        assert!(!volume.is_due(Volume::INTERVAL - 1));
+        assert!(!volume.is_due(0));
+        assert!(volume.is_due(1));
+        assert!(!volume.is_due(1));
+        let space = volume.space().unwrap();
+        assert!(space.total > 0 && space.free <= space.total);
     }
 }
