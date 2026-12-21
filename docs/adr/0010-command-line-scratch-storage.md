@@ -64,6 +64,20 @@ record in memory for each page that a transaction allocates.
 Nothing is synced to disk. The database is deleted when the command ends and is
 never reopened, so there is nothing to recover after a crash.
 
+### Indexes that catch up
+
+New rows go to a log in the order of insertion. A snapshot shows no row that is
+newer than itself, so the indexes can fall behind until a scan needs them.
+
+- Each index is extended from the log, 256 Ki rows at a time in key order.
+  Neighbouring rows then change the same page once, instead of a random page each.
+- An index that no rule reads is never built. The profiles of the command never
+  read the one that starts with the object.
+- The rows added in one round also get a small index of their own, because each
+  rule scans them.
+- Whether a row is new is decided first by an 8 MiB bit filter and the set of rows
+  that are not indexed yet. The index is read only when these cannot tell.
+
 ### Compact keys
 
 Term identifiers are 40 bits. Six of these state the kind of the term and, for a
@@ -81,10 +95,35 @@ The storage thread also writes the output. While input is read, records are
 flushed whenever the thread has no more work. During inference they are flushed
 at most 50 ms after they were written.
 
+## Measurements
+
+`scripts/bench-rdfs.py` generates a class tree, properties with domains and ranges,
+and items with a type, a link and a string each, and runs the command over it with
+`--profile rdfs`. These are results on an Apple M3 Max with 16 CPUs that was also
+building other software; the last column is its load average. The two smaller
+sizes ran five times and the others three times. Memory and scratch are the
+highest of the runs.
+
+| Input | Output | Time, median (range) | CPU time | Memory | Scratch | Load |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3,059 | 14,536 | 0.10 s (0.09–0.27) | 0.12 s | 28 MiB | 2 MiB | 41–41 |
+| 30,059 | 140,536 | 0.87 s (0.83–0.88) | 1.25 s | 62 MiB | 34 MiB | 41–41 |
+| 300,059 | 1,400,536 | 12.28 s (12.09–12.46) | 16.43 s | 262 MiB | 272 MiB | 41–68 |
+| 1,000,058 | 4,173,141 | 51.45 s (48.43–62.46) | 62.73 s | 321 MiB | 1088 MiB | 44–65 |
+
+Version 0.1.16 took 9.08 s for the smallest graph (7.25–10.81, three runs at load
+28–46) and one run of 153 s, at load 60, for the second one, with a raised scratch
+limit. Of the improvement for the second graph, one storage thread and one open
+transaction brought the median to 6.0 s. [Rounds over added
+triples](0011-incremental-rounds.md) and indexes that catch up did the rest.
+
+What remains is mostly the cost of `redb` itself: each stored row is one search and
+one insertion in each index that is used.
+
 ## Consequences
 
-- Memory is bounded by the 64 MiB database cache, the queues and the open
-  cursors.
+- Memory is bounded by the 64 MiB database cache, the queues, the open cursors
+  and the fixed structures above. It does not grow with the graph beyond that.
 - The number of new triples can lag behind the sent ones, so a run can notice
   that it exceeded `--max-inferred` slightly later. Storage itself never stores
   more than the limit.

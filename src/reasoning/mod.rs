@@ -15,6 +15,7 @@ mod occurrence;
 mod occurrence_typing;
 mod plan;
 mod proposition;
+mod rule_join;
 mod seeding;
 mod source;
 mod staging;
@@ -97,6 +98,21 @@ pub trait TripleSource: Send + Sync {
         &self,
         pattern: [Option<Self::Term>; 3],
     ) -> impl Future<Output = Result<Self::Cursor, Self::Error>> + Send;
+    /// Open a scan over only the rows that `earlier`, a previous snapshot of the
+    /// same store, does not have. `None` means that this source cannot tell them
+    /// apart, which is the default.
+    ///
+    /// The executor then finds new consequences by reading only new premises.
+    /// Without it, each round applies every rule to the whole store again.
+    /// The rows must be exact: leaving one out loses consequences.
+    fn scan_added(
+        &self,
+        earlier: &Self,
+        pattern: [Option<Self::Term>; 3],
+    ) -> impl Future<Output = Result<Option<Self::Cursor>, Self::Error>> + Send {
+        let _ = (earlier, pattern);
+        async { Ok(None) }
+    }
 }
 
 /// Backend capabilities for one fresh, isolated inference attempt.

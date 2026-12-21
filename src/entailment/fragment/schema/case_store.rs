@@ -76,6 +76,18 @@ where
             added: self.added.scan(pattern).await?,
         })
     }
+    // Every view of a case has the same frozen closure under the same equalities.
+    async fn scan_added(
+        &self,
+        earlier: &Self,
+        pattern: [Option<S::Term>; 3],
+    ) -> Result<Option<Self::Cursor>, S::Error> {
+        let added = self.added.scan_added(&earlier.added, pattern).await?;
+        Ok(added.map(|added| CaseCursor {
+            closure: None,
+            added,
+        }))
+    }
 }
 
 pub(super) struct CaseCursor<C, K> {

@@ -3,7 +3,7 @@ use crate::cli::id::{GraphId, ID_BYTES, Id};
 use redb::{Key, TypeName, Value};
 use std::cmp::Ordering;
 
-const ROW_BYTES: usize = 4 * ID_BYTES;
+pub(super) const ROW_BYTES: usize = 4 * ID_BYTES;
 
 /// Field order of one index. Every combination of bound fields is a prefix of
 /// one of the three.
@@ -34,7 +34,7 @@ impl Order {
 }
 
 /// A row as stored: byte order is the order of its fields.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(in crate::cli) struct RowKey([u8; ROW_BYTES]);
 impl RowKey {
     pub fn new(order: Order, graph: GraphId, triple: [Id; 3]) -> Self {
@@ -51,8 +51,18 @@ impl RowKey {
         }
         Self(bytes)
     }
+    pub const fn bytes(&self) -> &[u8; ROW_BYTES] {
+        &self.0
+    }
+    pub const fn from_array(bytes: &[u8; ROW_BYTES]) -> Self {
+        Self(*bytes)
+    }
     fn field(&self, index: usize) -> [u8; ID_BYTES] {
         std::array::from_fn(|i| self.0[index * ID_BYTES + i])
+    }
+    /// The same row in the key order of another index.
+    pub fn reordered(&self, from: Order, to: Order) -> Self {
+        Self::new(to, GraphId::from_bytes(self.field(0)), self.triple(from))
     }
     pub fn triple(&self, order: Order) -> [Id; 3] {
         let mut triple = [Id::MIN; 3];
@@ -98,6 +108,13 @@ impl Key for RowKey {
 pub(in crate::cli) struct Position(u64);
 impl Position {
     pub const START: Self = Self(0);
+    pub const fn number(self) -> u64 {
+        self.0
+    }
+    /// The position with this number, which must be that of a stored row or an end.
+    pub const fn from_number(number: u64) -> Self {
+        Self(number)
+    }
     /// The next position, or `None` when the stored width cannot hold it.
     pub fn next(self) -> Option<Self> {
         (self.0 < (1 << (ID_BYTES * 8)) - 1).then(|| Self(self.0 + 1))
@@ -156,6 +173,8 @@ pub(in crate::cli) struct Selection {
     pub order: Order,
     pub first: RowKey,
     pub last: RowKey,
+    /// Whether the pattern has at least two terms, so that few rows match.
+    pub selective: bool,
 }
 impl Selection {
     pub fn new(graph: GraphId, pattern: [Option<Id>; 3]) -> Self {
@@ -170,6 +189,7 @@ impl Selection {
             order,
             first: bound(Id::MIN),
             last: bound(Id::MAX),
+            selective: pattern.iter().flatten().count() > 1,
         }
     }
 }

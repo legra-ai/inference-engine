@@ -105,8 +105,8 @@ consequences of its own that the witness does not show. The report has
 
 ### Storage and memory
 
-Each tuple is written as soon as it is derived, and the next one is derived only
-after that write completes. Reads are streamed from snapshots. Memory holds the
+Each tuple goes to the store as soon as it is derived. The store decides whether the
+next one waits for that write. Reads are streamed from snapshots. Memory holds the
 finite datatype catalogue, the open cursors, and one term and its bounded nesting.
 No structure grows with the graph.
 
@@ -167,11 +167,7 @@ the target's names itself.
 - `tests/rdfs_closure_disk.rs` closes a persisted graph, reopens the database and
   reads the closure and its proposition typings back.
 
-One release-build run of the command on an Apple silicon Mac, over 30,049 triples
-with 10,000 distinct integers, wrote 88,099 triples with `--profile rdfs` and two
-selected datatypes in 115 s, at a peak of 110 MiB. `rdfs-core` took 52 s and
-108 MiB for the same file. Other builds were running on the machine, so the
-times are only indicative.
+[ADR 0010](0010-command-line-scratch-storage.md) has measurements of the command.
 
 ## Consequences
 

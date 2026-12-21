@@ -33,7 +33,7 @@ impl TripleCursor for Cursor {
     }
 }
 
-pub struct Snapshot(BTreeSet<Triple>, bool, bool);
+pub struct Snapshot(BTreeSet<Triple>, bool, bool, bool);
 
 impl TripleSource for Snapshot {
     type Term = u64;
@@ -59,6 +59,21 @@ impl TripleSource for Snapshot {
             self.1,
         ))
     }
+    async fn scan_added(
+        &self,
+        earlier: &Self,
+        pattern: [Option<u64>; 3],
+    ) -> io::Result<Option<Cursor>> {
+        if self.3 {
+            return Ok(None);
+        }
+        // bounded: a subset of one capped test snapshot.
+        let added = self.0.difference(&earlier.0).copied().collect();
+        Snapshot(added, self.1, self.2, false)
+            .scan(pattern)
+            .await
+            .map(Some)
+    }
 }
 
 #[derive(Default)]
@@ -72,6 +87,8 @@ pub struct Store {
     pub fail_write: bool,
     pub fail_cursor: bool,
     pub mismatched_probe: bool,
+    /// Snapshots do not tell which rows were added, so every round reads all.
+    pub hide_additions: bool,
     pub fail_after_writes: Option<usize>,
     // bounded: at most four standard existential descriptors per capped test attempt.
     pub witnesses: BTreeMap<Rdf12ExistentialAxiomId, u64>,
@@ -126,6 +143,7 @@ impl ReasoningStore for Store {
             self.asserted.union(&self.inferred).copied().collect(),
             self.fail_cursor,
             self.mismatched_probe,
+            self.hide_additions,
         ))
     }
     async fn contains(&mut self, triple: &Triple) -> io::Result<bool> {

@@ -7,6 +7,7 @@ use std::{
     fs::File,
     io::{self, BufWriter, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
+    rc::Rc,
 };
 use tempfile::NamedTempFile;
 
@@ -33,7 +34,7 @@ impl Write for LimitedSink<'_> {
 /// One term in the dictionary's N-Triples syntax.
 pub(super) struct Term {
     pub class: TermClass,
-    pub text: String,
+    pub text: Rc<str>,
 }
 impl Term {
     // Only an IRI or a blank can be the subject of an RDF triple, or name a graph.
