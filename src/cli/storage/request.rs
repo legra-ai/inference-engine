@@ -1,12 +1,12 @@
 //! Messages to the storage thread.
 use super::row::{Position, RowKey, Selection};
 use crate::cli::{
+    datatypes::Mentions,
     finding::{Finding, FindingCounts},
     id::{GraphId, Id, TermClass},
     metadata::Metadata,
 };
 use oxrdf::Term;
-use rdf_reasoning::{Rdf12Datatype, RdfMappedDatatype, RdfSelectedDatatype};
 use std::{
     fmt::{self, Write as _},
     io,
@@ -38,6 +38,7 @@ impl fmt::Write for Capped {
 pub(in crate::cli) struct EncodedTerm {
     pub class: TermClass,
     pub text: String,
+    pub mentions: Mentions,
 }
 impl EncodedTerm {
     pub fn new(term: &Term, cap: usize) -> io::Result<Self> {
@@ -49,7 +50,7 @@ impl EncodedTerm {
             Term::BlankNode(_) => TermClass::Blank,
             Term::Triple(_) => TermClass::Triple,
             Term::Literal(literal) => {
-                TermClass::Literal(Self::datatype(literal.datatype().as_str()))
+                TermClass::Literal(Mentions::datatype(literal.datatype().as_str()))
             }
         };
         let mut text = Capped {
@@ -60,12 +61,17 @@ impl EncodedTerm {
         Ok(Self {
             class,
             text: text.text,
+            mentions: Mentions::of(term),
         })
     }
-    fn datatype(iri: &str) -> Option<RdfMappedDatatype> {
-        Rdf12Datatype::recognize_iri(iri)
-            .map(RdfMappedDatatype::Default)
-            .or_else(|| RdfSelectedDatatype::from_iri(iri).map(RdfMappedDatatype::Selected))
+    /// A blank node made by a closure.
+    pub fn witness(label: &str) -> io::Result<Self> {
+        let blank = oxrdf::BlankNode::new(label).map_err(io::Error::other)?;
+        Ok(Self {
+            class: TermClass::Witness,
+            text: blank.to_string(),
+            mentions: Mentions::default(),
+        })
     }
 }
 
@@ -91,6 +97,8 @@ pub(in crate::cli) struct Statistics {
     pub inferred: u64,
     pub emitted: u64,
     pub omitted: u64,
+    /// Inferred facts left out because they hold in every graph.
+    pub hidden: u64,
     pub metadata: u64,
     pub findings: FindingCounts,
 }
@@ -129,6 +137,8 @@ pub(super) enum Request {
     Resolve(EncodedTerm, Reply<Id>),
     Text(Id, Reply<String>),
     Components(Id, Reply<[Id; 3]>),
+    /// The datatypes that one graph mentions, or all graphs together.
+    Mentions(Option<GraphId>, Reply<Mentions>),
     NextGraph(Option<GraphId>, Reply<Option<GraphId>>),
     /// Keep one finding, unless it is known.
     Report(Finding),

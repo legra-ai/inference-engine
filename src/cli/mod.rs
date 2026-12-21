@@ -2,6 +2,7 @@
 mod args;
 mod closure;
 mod codec_io;
+mod datatypes;
 mod finding;
 mod findings;
 mod id;
@@ -125,6 +126,11 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
         error = storage.stopped() => return Err(error.into()),
     };
     let mut plan = Plan::new(&args)?;
+    if args.hides_axioms() && storage.next_graph(None).await?.is_some() {
+        // Learn what holds in every graph, to tell it from facts about the input.
+        let store = source::Store::new(storage.clone(), GraphId::EMPTY, work.clone());
+        plan.run(store).await?;
+    }
     let mut earlier = EarlierRuns::default();
     let mut after = None;
     let mut graphs = 0_u64;
@@ -141,7 +147,7 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
         }
         after = Some(graph);
     }
-    if graphs == 0 && matches!(plan, Plan::Closure(_)) {
+    if graphs == 0 && args.include_axioms {
         // An empty input is one empty default graph, with a nonempty closure.
         let store = source::Store::new(storage.clone(), GraphId::DEFAULT, work.clone());
         plan.run(store).await?;
@@ -160,6 +166,13 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
             statistics.metadata
         );
         plan.print_notes();
+        if statistics.hidden > 0 {
+            eprintln!(
+                "{} inferred triples hold in every graph and are not listed; \
+                 --include-axioms adds them",
+                statistics.hidden
+            );
+        }
     }
     if statistics.findings.total() > 0 {
         eprintln!(

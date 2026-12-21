@@ -3,6 +3,7 @@
 //! `redb` blocks its caller, so one dedicated thread owns the database and the
 //! output. Everything else talks to it through bounded channels: a full channel
 //! suspends the sender, and rows are read only on the reader's demand.
+mod axioms;
 mod dictionary;
 mod handle;
 mod index;

@@ -73,7 +73,8 @@ The same selected APIs also type validated literals and detect supported
 numeric/XMLLiteral/string contradictions and float/double/decimal/XMLLiteral
 value-space disjointness. Source consistency
 is decided only inside a separately checked grammar. See [numeric datatypes](numeric-datatypes.md);
-the CLI adds datatypes to its map only through `--datatype`.
+the CLI recognizes every supported datatype, except those named with
+`--ignore-datatype`.
 
 These parts do not yet form a complete RDFS decision procedure. Their individual
 contracts matter when integrating a database adapter.

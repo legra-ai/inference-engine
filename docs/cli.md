@@ -7,8 +7,8 @@ grapharch:
 ---
 # Infer facts from RDF files
 
-The `inference-engine` command reads one or more RDF files, runs a selected rule
-profile and writes the asserted and inferred facts together. It uses the same
+The `inference-engine` command reads one or more RDF files, infers what follows
+under RDFS and writes the asserted and inferred facts together. It uses the same
 Rust executor as the library, including when installed through Python or npm.
 
 ```sh
@@ -37,7 +37,7 @@ default features to omit the command's parsing and storage dependencies.
 
 ## Select a profile
 
-`rdfs-core` is the default. Use `--profile` to select a different rule set:
+`rdfs` is the default. Use `--profile` to select a smaller rule set:
 
 | Profile | Execution |
 | --- | --- |
@@ -45,29 +45,37 @@ default features to omit the command's parsing and storage dependencies.
 | `rdfs-core` | The fourteen shared RDF/RDFS structural clauses. |
 | `rdfs` | The finite RDFS closure: axioms, those clauses, datatypes and container properties, with checks for datatype errors. |
 
-The first two are restricted profiles, without axioms, datatypes or consistency
+`rdfs-subclass` and `rdfs-core` are restricted profiles, without axioms, datatypes or consistency
 checking. OWL-RL, general Datalog and SHACL execution selectors are not available
 through this command yet; unsupported selectors fail instead of choosing a smaller
 profile. See [Current capabilities](alpha-scope.md) and
 [RDF/RDFS profiles](rdfs-subclass.md).
 
-## Compute the RDFS closure
+## The RDFS closure
 
 ```sh
-inference-engine --profile rdfs schema.ttl facts.ttl -o closed.nq
-inference-engine --profile rdfs --datatype xsd:integer --datatype xsd:date facts.ttl
+inference-engine schema.ttl facts.ttl -o closed.nq
 ```
 
-`xsd:string`, `rdf:langString` and `rdf:dirLangString` are always recognized.
-Each `--datatype` adds one datatype, by its `xsd:` or `rdf:` name or its full IRI:
-any [supported XSD datatype](numeric-datatypes.md), `rdf:JSON` or
-`rdf:XMLLiteral`. Literals of other datatypes are kept as they are, and their
-lexical forms are not checked.
+Each graph is closed separately. The output has everything that follows for the
+terms of the input. It leaves out what holds in every graph, such as
+`rdf:type rdf:type rdf:Property`, and the blank nodes, labelled `_:rdfs…`, that the
+standard requires as members of some classes. They are still used for reasoning.
+Use `--include-axioms` to write them too.
 
-Each graph is closed separately and receives its own axioms, so `--emit inferred`
-includes them for every graph. An empty input is one empty default graph, whose
-closure has 180 triples. Blank nodes labelled `_:rdfs…` stand for the members that
-the standard requires some classes to have.
+Every [supported XSD datatype](numeric-datatypes.md), `rdf:JSON` and
+`rdf:XMLLiteral` are recognized. To leave some out, name each by its `xsd:` or
+`rdf:` name or its full IRI, or use `all`:
+
+```sh
+inference-engine --ignore-datatype xsd:date --ignore-datatype xsd:gYear facts.ttl
+inference-engine --ignore-datatype all facts.ttl
+```
+
+Literals of an ignored or unknown datatype are kept as they are, and their lexical
+forms are not checked. `xsd:string`, `rdf:langString` and `rdf:dirLangString` are
+always recognized. [ADR 0014](adr/0014-command-line-defaults.md) states the
+defaults exactly.
 
 ### Datatype errors
 
@@ -80,13 +88,14 @@ two disjoint datatypes and for false statements about the datatypes themselves.
 what is kept.
 
 Each error is one result in the [validation report](#metadata-about-the-run) at
-the end of the output, and stderr shows the number of errors of each kind. The exit status is 0, so pipes keep working. Use `--strict` to fail with
-status 1 instead. Add `--buffer-output` to withhold the partial output that was
+the end of the output, and stderr shows the number of errors of each kind. The
+exit status is 0, so pipes keep working. Use `--strict` to fail with status 1
+instead. Add `--buffer-output` to withhold the partial output that was
 already written.
 
 The closure is finite, and the command reports what that leaves out:
 
-- The axioms of container properties cover `rdf:_1` and those that occur in the
+- With `--include-axioms`, the axioms of container properties cover `rdf:_1` and those that occur in the
   graph. RDFS has them for every `rdf:_n`.
 - Triple terms are not typed as `rdfs:Proposition`. RDF output cannot hold such
   triples, because a triple term cannot be a subject.

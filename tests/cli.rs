@@ -196,7 +196,13 @@ fn unsupported_profiles_formats_and_limits_fail_without_publishing_data() {
     let o = run(&["--profile", "owl2-rl", input.to_str().unwrap()]);
     assert!(!o.status.success());
     assert!(o.stdout.is_empty());
-    let datatype = ["--datatype", "xsd:integer", input.to_str().unwrap()];
+    let datatype = [
+        "--profile",
+        "rdfs-core",
+        "--ignore-datatype",
+        "all",
+        input.to_str().unwrap(),
+    ];
     let o = run(&datatype);
     assert!(!o.status.success(), "rdfs-core has no datatype map");
     assert!(o.stdout.is_empty());

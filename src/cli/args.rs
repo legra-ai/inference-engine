@@ -1,4 +1,4 @@
-use super::profile::{DatatypeName, Profile};
+use super::profile::{IgnoredDatatype, Profile};
 use clap::{Parser, ValueEnum};
 use std::{
     num::{NonZeroU32, NonZeroU64, NonZeroUsize},
@@ -61,14 +61,19 @@ pub(super) struct Args {
     /// RDF files; no files means stdin. Use - once to mix stdin with files.
     #[arg(num_args=0.., default_value = "-")]
     pub inputs: Vec<PathBuf>,
-    /// What to infer: rdfs-subclass, rdfs-core or the complete closure, rdfs.
-    #[arg(long, default_value = "rdfs-core")]
+    /// What to infer: the RDFS closure, rdfs, or only the rules of rdfs-core or
+    /// rdfs-subclass.
+    #[arg(long, default_value = "rdfs")]
     pub profile: Profile,
-    /// Add a datatype to the rdfs profile's map, such as xsd:integer, rdf:JSON or
-    /// a full IRI. Repeat for more. xsd:string, rdf:langString and
-    /// rdf:dirLangString are always in it.
-    #[arg(long = "datatype", value_name = "DATATYPE")]
-    pub datatypes: Vec<DatatypeName>,
+    /// Do not interpret a datatype, such as xsd:date, rdf:JSON or a full IRI, or all
+    /// of them with "all". Repeat for more. Literals of the datatype stay as they
+    /// are. xsd:string, rdf:langString and rdf:dirLangString cannot be ignored.
+    #[arg(long = "ignore-datatype", value_name = "DATATYPE")]
+    pub ignored_datatypes: Vec<IgnoredDatatype>,
+    /// Also emit the triples that hold in every graph, such as the RDFS axioms, and
+    /// the blank nodes that the standard requires.
+    #[arg(long)]
+    pub include_axioms: bool,
     /// Fail with status 1 if a graph is inconsistent under the rdfs profile's
     /// datatypes. By default the command reports the errors and continues.
     #[arg(long)]
@@ -138,6 +143,10 @@ impl Args {
     pub fn quality(&self) -> bool {
         !self.no_quality && self.profile == Profile::Rdfs
     }
+    /// Whether inferred triples that hold in every graph are left out.
+    pub fn hides_axioms(&self) -> bool {
+        self.profile == Profile::Rdfs && !self.include_axioms
+    }
     pub fn metadata(&self) -> bool {
         !self.no_metadata && (self.quality() || !self.no_provenance || !self.no_distribution)
     }
@@ -187,8 +196,15 @@ impl Args {
         {
             Format::from_path(p)?;
         }
-        if self.profile != Profile::Rdfs && !self.datatypes.is_empty() {
-            anyhow::bail!("--datatype requires --profile rdfs");
+        if self.profile != Profile::Rdfs {
+            for (used, name) in [
+                (!self.ignored_datatypes.is_empty(), "--ignore-datatype"),
+                (self.include_axioms, "--include-axioms"),
+            ] {
+                if used {
+                    anyhow::bail!("{name} requires --profile rdfs");
+                }
+            }
         }
         if self.profile != Profile::Rdfs && self.strict {
             anyhow::bail!("--strict requires --profile rdfs; other profiles check nothing");

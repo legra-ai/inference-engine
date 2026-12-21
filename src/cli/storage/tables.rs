@@ -5,6 +5,7 @@ use super::{
     row::{Order, Position, RowKey, Selection},
 };
 use crate::cli::{
+    datatypes::Mentions,
     finding::Finding,
     id::{GraphId, ID_BYTES, Id},
 };
@@ -23,6 +24,8 @@ const TERMS: TableDefinition<Id, &str> = TableDefinition::new("id_to_term");
 const COMPONENTS: TableDefinition<Id, [Id; 3]> = TableDefinition::new("components");
 const ADDED: TableDefinition<RowKey, Position> = TableDefinition::new("added");
 const GRAPHS: TableDefinition<GraphId, ()> = TableDefinition::new("graphs");
+/// The datatypes that a graph mentions, one bit each.
+const DATATYPES: TableDefinition<GraphId, u64> = TableDefinition::new("datatypes");
 const FINDINGS: TableDefinition<Finding, ()> = TableDefinition::new("findings");
 
 /// Key order of the index of recent additions. Rules bind the predicate, or the
@@ -111,6 +114,7 @@ pub(super) struct Tables<'t> {
     terms: Table<'t, Id, &'static str>,
     components: Table<'t, Id, [Id; 3]>,
     graphs: Table<'t, GraphId, ()>,
+    datatypes: Table<'t, GraphId, u64>,
     findings: Table<'t, Finding, ()>,
 }
 impl<'t> Tables<'t> {
@@ -138,6 +142,9 @@ impl<'t> Tables<'t> {
                 .open_table(COMPONENTS)
                 .map_err(io::Error::other)?,
             graphs: transaction.open_table(GRAPHS).map_err(io::Error::other)?,
+            datatypes: transaction
+                .open_table(DATATYPES)
+                .map_err(io::Error::other)?,
             findings: transaction.open_table(FINDINGS).map_err(io::Error::other)?,
         })
     }
@@ -283,6 +290,16 @@ impl<'t> Tables<'t> {
 
     pub fn add_graph(&mut self, graph: GraphId) -> io::Result<()> {
         self.graphs.insert(graph, ()).map_err(io::Error::other)?;
+        Ok(())
+    }
+    pub fn mentions(&self, graph: GraphId) -> io::Result<Mentions> {
+        let bits = self.datatypes.get(graph).map_err(io::Error::other)?;
+        Ok(bits.map_or_else(Mentions::default, |bits| Mentions::from_bits(bits.value())))
+    }
+    pub fn set_mentions(&mut self, graph: GraphId, mentions: Mentions) -> io::Result<()> {
+        self.datatypes
+            .insert(graph, mentions.to_bits())
+            .map_err(io::Error::other)?;
         Ok(())
     }
     pub fn next_graph(&self, after: Option<GraphId>) -> io::Result<Option<GraphId>> {

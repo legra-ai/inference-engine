@@ -4,6 +4,7 @@ use super::{
     row::{Position, Selection},
 };
 use crate::cli::{
+    datatypes::Mentions,
     finding::Finding,
     id::{GraphId, Id},
     metadata::Metadata,
@@ -121,6 +122,10 @@ impl Handle {
     }
     pub async fn components(&self, id: Id) -> io::Result<[Id; 3]> {
         self.ask(|reply| Request::Components(id, reply)).await
+    }
+    /// The datatypes that one graph mentions, or all graphs together.
+    pub async fn mentions(&self, graph: Option<GraphId>) -> io::Result<Mentions> {
+        self.ask(|reply| Request::Mentions(graph, reply)).await
     }
     pub async fn next_graph(&self, after: Option<GraphId>) -> io::Result<Option<GraphId>> {
         self.ask(|reply| Request::NextGraph(after, reply)).await

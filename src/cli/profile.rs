@@ -1,6 +1,7 @@
 //! What the command executes: a rule selection or the complete RDFS closure.
+use super::datatypes::Mentions;
 use crate::reasoning::{ExecutionProfile, LiteralRuleSelection, ProfileError};
-use rdf_reasoning::{Preset, Rdf12Datatype, RdfSelectedDatatype};
+use rdf_reasoning::{Preset, RdfMappedDatatype, RdfSelectedDatatype};
 use std::{fmt, str::FromStr};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -29,46 +30,64 @@ impl FromStr for Profile {
     }
 }
 
-/// One datatype of the map, by IRI or by its `xsd:` or `rdf:` name.
+/// Which datatypes the map leaves out: one by IRI or `xsd:` or `rdf:` name, or all
+/// that can be left out.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum DatatypeName {
-    /// `xsd:string`, `rdf:langString` and `rdf:dirLangString` are always mapped.
-    Mandatory,
-    Selected(RdfSelectedDatatype),
+pub(super) enum IgnoredDatatype {
+    All,
+    One(RdfSelectedDatatype),
 }
-impl DatatypeName {
-    pub fn selection(names: &[Self]) -> LiteralRuleSelection {
-        names
+impl IgnoredDatatype {
+    fn covers(self, datatype: RdfSelectedDatatype) -> bool {
+        match self {
+            Self::All => true,
+            Self::One(ignored) => ignored == datatype,
+        }
+    }
+    /// The datatypes among `mentioned` that are recognized. The mandatory ones are
+    /// always recognized and are not part of a selection.
+    pub fn selection(ignored: &[Self], mentioned: Mentions) -> LiteralRuleSelection {
+        mentioned
+            .0
             .iter()
-            .filter_map(|name| match name {
-                Self::Mandatory => None,
-                Self::Selected(datatype) => Some(*datatype),
+            .filter_map(|datatype| match datatype {
+                RdfMappedDatatype::Default(_) => None,
+                RdfMappedDatatype::Selected(datatype) => Some(datatype),
             })
+            .filter(|datatype| !ignored.iter().any(|ignored| ignored.covers(*datatype)))
             .fold(LiteralRuleSelection::default(), LiteralRuleSelection::with)
     }
 }
-impl FromStr for DatatypeName {
-    type Err = UnknownDatatype;
+impl FromStr for IgnoredDatatype {
+    type Err = DatatypeError;
     fn from_str(value: &str) -> Result<Self, Self::Err> {
+        if value == "all" {
+            return Ok(Self::All);
+        }
         let iri = match value.split_once(':') {
             Some(("xsd", name)) => format!("http://www.w3.org/2001/XMLSchema#{name}"),
             Some(("rdf", name)) => format!("http://www.w3.org/1999/02/22-rdf-syntax-ns#{name}"),
             _ => value.to_owned(),
         };
-        if Rdf12Datatype::recognize_iri(&iri).is_some() {
-            return Ok(Self::Mandatory);
+        match Mentions::datatype(&iri) {
+            Some(RdfMappedDatatype::Selected(datatype)) => Ok(Self::One(datatype)),
+            Some(RdfMappedDatatype::Default(_)) => Err(DatatypeError::Mandatory(value.to_owned())),
+            None => Err(DatatypeError::Unknown(value.to_owned())),
         }
-        RdfSelectedDatatype::from_iri(&iri)
-            .map(Self::Selected)
-            .ok_or_else(|| UnknownDatatype(value.to_owned()))
     }
 }
 
 #[derive(Debug)]
-pub(super) struct UnknownDatatype(String);
-impl fmt::Display for UnknownDatatype {
+pub(super) enum DatatypeError {
+    Unknown(String),
+    Mandatory(String),
+}
+impl fmt::Display for DatatypeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "unsupported datatype: {}", self.0)
+        match self {
+            Self::Unknown(name) => write!(f, "unsupported datatype: {name}"),
+            Self::Mandatory(name) => write!(f, "RDF requires {name}, so it cannot be ignored"),
+        }
     }
 }
-impl std::error::Error for UnknownDatatype {}
+impl std::error::Error for DatatypeError {}

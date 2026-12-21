@@ -30,7 +30,10 @@ impl EntailmentTerms for Terms {
     type Term = Id;
     type Error = io::Error;
     async fn is_blank(&self, term: &Id) -> io::Result<bool> {
-        Ok(term.class() == TermClass::Blank)
+        Ok(matches!(
+            term.class(),
+            TermClass::Blank | TermClass::Witness
+        ))
     }
     async fn triple_term(&self, term: &Id) -> io::Result<Option<[Id; 3]>> {
         if term.class() != TermClass::Triple {

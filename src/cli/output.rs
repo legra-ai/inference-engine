@@ -41,7 +41,7 @@ impl Term {
     const fn is_resource(&self) -> bool {
         matches!(
             self.class,
-            TermClass::Iri | TermClass::ContainerIri | TermClass::Blank
+            TermClass::Iri | TermClass::ContainerIri | TermClass::Blank | TermClass::Witness
         )
     }
     const fn is_iri(&self) -> bool {

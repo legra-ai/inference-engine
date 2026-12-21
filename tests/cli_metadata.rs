@@ -21,14 +21,7 @@ const SPDX: &str = "http://spdx.org/rdf/terms#";
 const SH: &str = "http://www.w3.org/ns/shacl#";
 const DCTERMS: &str = "http://purl.org/dc/terms/";
 const RAW: &str = "https://ekgf.org/ontology/raw#";
-const QUALITY: [&str; 6] = [
-    "--profile",
-    "rdfs",
-    "--datatype",
-    "xsd:integer",
-    "--datatype",
-    "xsd:byte",
-];
+const QUALITY: [&str; 0] = [];
 
 fn run(input: &[u8], args: &[&str]) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
