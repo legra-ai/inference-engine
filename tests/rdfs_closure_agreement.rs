@@ -6,7 +6,7 @@
 mod closure_support;
 #[allow(dead_code)]
 mod source_support;
-use closure_support::{Triple, close, matches, models, rows, search};
+use closure_support::{Triple, close, matches, models, repair, rows, search};
 use inference_engine::{
     entailment::{
         IriTermAccess, PropositionTypings, Rdfs12ClosureOutcome, Rdfs12FragmentLimits,
@@ -299,4 +299,39 @@ async fn closure_and_matching_agree_with_the_schema_procedure() {
          decided by cases only {by_cases}, undecided {undecided}"
     );
     assert!(entailed > 50 && refuted > 50 && inconsistent > 10);
+}
+
+#[tokio::test]
+async fn the_tolerant_closure_differs_only_for_inconsistent_graphs() {
+    let selection = LiteralRuleSelection::new(&SELECTED.map(N::Xsd));
+    let (mut equal, mut repaired) = (0, 0);
+    for seed in (1..=640).step_by(2) {
+        let mut fixtures = [Fixture::new(), Fixture::new()];
+        for f in &mut fixtures {
+            let graph = if seed <= 240 {
+                unrestricted(f, seed).await
+            } else {
+                ordinary(f, seed).0
+            };
+            f.store.inner.asserted.extend(graph);
+        }
+        let [mut exact, mut tolerant] = fixtures;
+        let (outcome, _) = close(&mut exact, selection).await.unwrap();
+        let (report, findings) = repair(&mut tolerant, selection).await;
+        if let Rdfs12ClosureOutcome::Closed(expected) = outcome {
+            assert_eq!(findings, [], "seed {seed}");
+            assert_eq!(report.closure, expected, "seed {seed}");
+            assert_eq!(
+                spelled(&mut tolerant, false).await,
+                spelled(&mut exact, false).await,
+                "seed {seed}"
+            );
+            equal += 1;
+        } else {
+            assert_ne!(findings, [], "seed {seed}");
+            repaired += 1;
+        }
+    }
+    println!("equal {equal}, repaired {repaired}");
+    assert!(equal > 200 && repaired > 8);
 }

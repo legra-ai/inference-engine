@@ -3,7 +3,10 @@ use super::{
     request::{Assertion, Delivery, EncodedTerm, Reading, Reply, Request, Statistics},
     row::{Position, Selection},
 };
-use crate::cli::id::{GraphId, Id};
+use crate::cli::{
+    finding::Finding,
+    id::{GraphId, Id},
+};
 use std::{
     io,
     ops::Range,
@@ -120,6 +123,10 @@ impl Handle {
     }
     pub async fn next_graph(&self, after: Option<GraphId>) -> io::Result<Option<GraphId>> {
         self.ask(|reply| Request::NextGraph(after, reply)).await
+    }
+    /// Keep one finding, and answer whether it is new.
+    pub async fn report(&self, finding: Finding) -> io::Result<bool> {
+        self.ask(|reply| Request::Report(finding, reply)).await
     }
     pub async fn finish(&self) -> io::Result<Statistics> {
         self.ask(Request::Finish).await

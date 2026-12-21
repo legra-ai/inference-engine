@@ -60,7 +60,8 @@ Rules only rearrange terms that already occur, so every step is finite.
 
 An inconsistent graph is reported with a witness, and the partial closure must be
 discarded. Everything follows from an inconsistent graph, so none of its
-consequences is useful. An exhausted budget is an error, never a completed
+consequences is useful. [ADR 0012](0012-datatype-errors.md) describes a separate
+tolerant closure, which the command uses. An exhausted budget is an error, never a completed
 closure.
 
 ### Datatype map

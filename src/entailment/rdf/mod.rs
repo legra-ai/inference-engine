@@ -7,7 +7,9 @@ mod selected;
 mod types;
 pub use engine::Rdf12Entailment;
 pub use error::Rdf12EntailmentError;
-pub(in crate::entailment) use selected::{MembershipTyper, SelectedReads};
+pub(in crate::entailment) use selected::{
+    MembershipTyper, SelectedReads, SelectedViolation, Unvalued, ViolationSink,
+};
 pub use selected::{Rdf12SelectedMap, Rdf12SelectedReport};
 pub use types::{
     Rdf12EntailmentConfig, Rdf12EntailmentOutcome, Rdf12EntailmentReport, Rdf12Refutation,

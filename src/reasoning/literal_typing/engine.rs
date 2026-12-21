@@ -15,11 +15,21 @@ use rdf_reasoning::Rdf12LiteralRuleId;
 pub struct Rdf12LiteralTyper {
     limits: LiteralTypingLimits,
     role: LiteralRole,
+    skip_ill_typed: bool,
 }
 impl Rdf12LiteralTyper {
     /// Select explicit aggregate budgets and one source/target-context phase.
     pub const fn new(limits: LiteralTypingLimits, role: LiteralRole) -> Self {
-        Self { limits, role }
+        Self {
+            limits,
+            role,
+            skip_ill_typed: false,
+        }
+    }
+    /// Leave ill-typed literals untyped, which the caller already reported.
+    pub(crate) const fn skip_ill_typed(mut self, skip: bool) -> Self {
+        self.skip_ill_typed = skip;
+        self
     }
 
     /// Inspect selected literals and stage conclusions from shared GrdfD1 patterns.
@@ -83,13 +93,24 @@ impl Rdf12LiteralTyper {
             crate::cooperative::checkpoint(report.occurrences).await;
             Self::check_cancelled(store)?;
             let inspection = Rdf12LiteralValidator::new(self.limits.bytes - report.bytes)
-                .validate(&mut reader)
+                .inspect(&mut reader)
                 .await
+                .and_then(|inspection| {
+                    if self.skip_ill_typed && inspection.violation.is_some() {
+                        report.bytes += inspection.report.bytes;
+                        Ok(None)
+                    } else {
+                        inspection.well_typed().map(Some)
+                    }
+                })
                 .map_err(|error| LiteralTypingError::Literal {
                     occurrence: occurrence.clone(),
                     error,
                 })?;
             Self::check_cancelled(store)?;
+            let Some(inspection) = inspection else {
+                continue;
+            };
             report.bytes += inspection.bytes;
             let Some(datatype) = inspection.datatype else {
                 report.opaque += 1;

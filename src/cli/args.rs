@@ -52,7 +52,7 @@ pub(super) enum Emit {
     after_help = "Turtle/N-Triples inputs share the default graph. Named graphs are isolated.
 Assertions stream during parsing; inference follows input EOF. Diagnostics use stderr.
 Use --buffer-output to withhold data until parsing and inference succeed.
-The rdfs profile computes the finite RDFS closure and reports inconsistent graphs;
+The rdfs profile computes the finite RDFS closure and reports datatype errors;
 rdfs-subclass and rdfs-core run only their rules, without axioms or datatypes."
 )]
 pub(super) struct Args {
@@ -67,6 +67,10 @@ pub(super) struct Args {
     /// rdf:dirLangString are always in it.
     #[arg(long = "datatype", value_name = "DATATYPE")]
     pub datatypes: Vec<DatatypeName>,
+    /// Fail with status 1 if a graph is inconsistent under the rdfs profile's
+    /// datatypes. By default the command reports the errors and continues.
+    #[arg(long)]
+    pub strict: bool,
     /// Destination file; defaults to stdout. Direct output may contain a partial result.
     #[arg(short, long)]
     pub output: Option<PathBuf>,
@@ -124,6 +128,9 @@ impl Args {
         }
         if self.profile != Profile::Rdfs && !self.datatypes.is_empty() {
             anyhow::bail!("--datatype requires --profile rdfs");
+        }
+        if self.profile != Profile::Rdfs && self.strict {
+            anyhow::bail!("--strict requires --profile rdfs; other profiles check nothing");
         }
         if self.inputs.iter().filter(|p| p.as_os_str() == "-").count() > 1 {
             anyhow::bail!("stdin can be read only once");

@@ -5,7 +5,7 @@ use super::{
 use crate::{
     entailment::{
         Rdf12SelectedMap,
-        rdf::{MembershipTyper, SelectedReads},
+        rdf::{MembershipTyper, SelectedReads, Unvalued},
         values::{Isolation, ValueCatalogue, ValueClassifier, ValueResources},
     },
     reasoning::{
@@ -47,8 +47,8 @@ use rdf_reasoning::{
 /// states the completeness of its closure as a conjecture, so this is an argument
 /// and a tested property, not a theorem.
 pub struct Rdfs12Closure {
-    config: Rdfs12ClosureConfig,
-    selected: Option<Rdf12SelectedMap>,
+    pub(super) config: Rdfs12ClosureConfig,
+    pub(super) selected: Option<Rdf12SelectedMap>,
 }
 impl Rdfs12Closure {
     /// Close under the mandatory map: `xsd:string`, `rdf:langString` and
@@ -109,8 +109,15 @@ impl Rdfs12Closure {
         }
         if !ill_typed {
             self.seed(store, access, &mut report).await?;
-            self.type_terms(store, &source, access, reads.as_mut(), &mut report)
-                .await?;
+            self.type_terms(
+                store,
+                &source,
+                access,
+                reads.as_mut(),
+                Unvalued::Refuse,
+                &mut report,
+            )
+            .await?;
         }
         if let Some(reads) = &reads {
             report.add(|r| &mut r.lexical_bytes, reads.report.lexical_bytes)?;
@@ -128,7 +135,7 @@ impl Rdfs12Closure {
     /// The nonempty classes that need a blank witness.
     // bounded: four standard requirements, one per selected datatype and at most one
     // per profile region of the finite catalogue.
-    fn witnesses(&self) -> Vec<Rdf12ExistentialAxiomId> {
+    pub(super) fn witnesses(&self) -> Vec<Rdf12ExistentialAxiomId> {
         let mut witnesses = Rdf12ExistentialAxiomId::ALL.to_vec();
         if let Some(map) = self.selected {
             let selection = map.selection();
@@ -160,7 +167,7 @@ impl Rdfs12Closure {
         witnesses
     }
 
-    async fn seed<S, A>(
+    pub(super) async fn seed<S, A>(
         &self,
         store: &mut S,
         access: &A,
@@ -199,12 +206,13 @@ impl Rdfs12Closure {
 
     // GrdfD1 with the datatype iff-condition, rdfD2 and rdfs4. No rule creates a
     // literal or a triple term, so one pass before the rules is enough.
-    async fn type_terms<S, G, A>(
+    pub(super) async fn type_terms<S, G, A>(
         &self,
         store: &mut S,
         source: &G,
         access: &A,
         reads: Option<&mut SelectedReads>,
+        unvalued: Unvalued,
         report: &mut Rdfs12ClosureReport,
     ) -> Result<(), Rdfs12ClosureError<S::Term, S::Error>>
     where
@@ -220,6 +228,7 @@ impl Rdfs12Closure {
         let mut literals =
             Rdf12LiteralOccurrences::new(roots, access, LiteralRole::Source, config.traversal);
         let typed = Rdf12LiteralTyper::new(config.literals, LiteralRole::Source)
+            .skip_ill_typed(unvalued == Unvalued::Skip)
             .run(store, &mut literals)
             .await
             .map_err(Rdfs12SourceError::Literals)?;
@@ -231,6 +240,7 @@ impl Rdfs12Closure {
                 traversal: config.traversal,
                 occurrences: config.literals.occurrences(),
                 inferred: config.literals.inferred(),
+                unvalued,
             }
             .run(store, source, access)
             .await?;
@@ -340,7 +350,7 @@ impl Rdfs12Closure {
     }
 }
 impl Rdfs12ClosureReport {
-    fn add<T, E>(
+    pub(super) fn add<T, E>(
         &mut self,
         counter: impl FnOnce(&mut Self) -> &mut u64,
         count: u64,

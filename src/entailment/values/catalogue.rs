@@ -76,6 +76,28 @@ impl<T: Clone + Eq> ValueCatalogue<T> {
             .unwrap_or(typing)
     }
 
+    /// The datatypes that some consistent subset of `typing` entails, and `typing`
+    /// itself. For a consistent `typing` these are its entailed datatypes.
+    pub fn supported(&self, typing: RdfMappedDatatypeSet) -> RdfMappedDatatypeSet {
+        if self.within(typing).next().is_some() {
+            return self.entailed(typing);
+        }
+        // A subset is consistent when it is within the profile of some region.
+        self.regions
+            .iter()
+            .map(|region| region.profile().intersection(typing))
+            .filter(|subset| !subset.is_empty())
+            .flat_map(|subset| self.entailed(subset).iter())
+            .chain(typing.iter())
+            .collect()
+    }
+
+    /// Whether `typing` leaves a finite or a divided set of values.
+    pub fn confines(&self, typing: RdfMappedDatatypeSet) -> bool {
+        self.minimum(typing)
+            .is_none_or(|region| self.is_finite(region))
+    }
+
     /// The region whose profile is exactly the entailed profile, if one exists.
     pub fn minimum(&self, typing: RdfMappedDatatypeSet) -> Option<usize> {
         let entailed = self.entailed(typing);

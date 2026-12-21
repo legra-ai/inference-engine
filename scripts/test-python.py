@@ -59,10 +59,11 @@ class NativeTests(unittest.TestCase):
         self.assertIn('rdfs', engine.profiles())
         result = engine.compile_profile('rdfs')
         self.assertEqual(len(result['program']['rules']), 71)
-        for text, status in [('300', 1), ('30', 0)]:
-            result = subprocess.run([sys.executable, '-m', 'inference_engine', '--profile', 'rdfs', '--datatype', 'xsd:byte'],
+        for text, options, status in [('300', [], 0), ('300', ['--strict'], 1), ('30', ['--strict'], 0)]:
+            result = subprocess.run([sys.executable, '-m', 'inference_engine', '--profile', 'rdfs', '--datatype', 'xsd:byte', *options],
                 input=f'<urn:s> <urn:p> "{text}"^^<http://www.w3.org/2001/XMLSchema#byte> .\n', capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, status, result.stderr)
+            self.assertEqual('1 data quality findings' in result.stderr, text == '300' and status == 0)
 
     def test_full_unsupported_profile_fails(self):
         with self.assertRaises(ValueError):

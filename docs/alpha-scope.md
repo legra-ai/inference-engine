@@ -28,7 +28,7 @@ Rust storage-adapter API and the command line:
 | --- | --- |
 | `rdfs-subclass` | Class membership inherited through subclasses, and subclass chains; shared rules `rdfs9` and `rdfs11`. |
 | `rdfs-core` | Fourteen shared RDF/RDFS clauses, covering the supported structural consequences. |
-| `rdfs` | The finite RDFS closure, with axioms, datatypes, container properties and inconsistency reports. In Rust this is `entailment::Rdfs12Closure`. |
+| `rdfs` | The finite RDFS closure, with axioms, datatypes, container properties and reports of datatype errors. In Rust this is `entailment::Rdfs12Closure`. |
 
 See [RDF/RDFS profiles](rdfs-subclass.md) for examples and the exact execution
 contract of the first two, which are restricted selections.

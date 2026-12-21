@@ -59,6 +59,19 @@ pub struct LiteralInspection {
     pub violation: Option<LexicalViolation>,
 }
 
+impl LiteralInspection {
+    /// The report of a literal without a violation.
+    pub(crate) fn well_typed<E>(self) -> Result<LiteralReport, LiteralError<E>> {
+        match self.violation {
+            None => Ok(self.report),
+            Some(violation) => Err(LiteralError::Lexical {
+                fragment_offset: violation.fragment_offset,
+                error: violation.error,
+            }),
+        }
+    }
+}
+
 /// Bounded lexical inspection under the three mandatory RDF 1.2 datatypes.
 ///
 /// Uses shared structural metadata checks and `rdf-reasoning` lexical semantics.
@@ -90,14 +103,7 @@ impl Rdf12LiteralValidator {
         &self,
         reader: &mut R,
     ) -> Result<LiteralReport, LiteralError<R::Error>> {
-        let inspection = self.inspect(reader).await?;
-        if let Some(violation) = inspection.violation {
-            return Err(LiteralError::Lexical {
-                fragment_offset: violation.fragment_offset,
-                error: violation.error,
-            });
-        }
-        Ok(inspection.report)
+        self.inspect(reader).await?.well_typed()
     }
 
     /// Inspect the entire payload, retaining only its first shared lexical violation.

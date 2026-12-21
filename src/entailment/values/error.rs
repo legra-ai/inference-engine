@@ -25,6 +25,13 @@ pub struct ValueModelLimits {
     inferred: NonZeroU64,
 }
 impl ValueModelLimits {
+    /// For uses that search no value models.
+    pub(in crate::entailment) const MINIMUM: Self = Self::new(
+        NonZeroU32::MIN,
+        NonZeroU32::MIN,
+        NonZeroU64::MIN,
+        NonZeroU64::MIN,
+    );
     /// Select every bound explicitly.
     pub const fn new(
         resources: NonZeroU32,

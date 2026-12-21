@@ -25,6 +25,22 @@ pub(in crate::entailment) trait ViolationSink<T, E>: Send {
         &mut self,
         violation: SelectedViolation<T>,
     ) -> impl Future<Output = Result<(), Rdfs12SourceError<T, E>>> + Send;
+    /// The interpreter refused one literal because of a bound of that literal
+    /// alone. By default this ends the inspection.
+    fn refused(
+        &mut self,
+        _rule: RdfSelectedDatatype,
+        occurrence: LiteralOccurrence<T>,
+        error: ValueError<E>,
+    ) -> impl Future<Output = Result<(), Rdfs12SourceError<T, E>>> + Send
+    where
+        T: Send,
+        E: Send,
+    {
+        std::future::ready(Err(Rdfs12SourceError::Literals(
+            LiteralTypingError::NumericValue { occurrence, error },
+        )))
+    }
 }
 
 /// Attempt-wide selected value reads: one lexical budget and one work budget.
@@ -32,6 +48,8 @@ pub(in crate::entailment) struct SelectedReads {
     map: Rdf12SelectedMap,
     budget: LexicalBudget,
     work: Work,
+    /// Bytes charged before the last literal that was read.
+    start: u64,
     pub report: Rdf12SelectedReport,
 }
 impl SelectedReads {
@@ -40,6 +58,7 @@ impl SelectedReads {
             map,
             budget: LexicalBudget::new(map.values),
             work: Work::new(map.work.get()),
+            start: 0,
             report: Rdf12SelectedReport::default(),
         }
     }
@@ -101,6 +120,9 @@ impl SelectedReads {
                         })
                         .await?;
                 }
+                Err(error) if self.refuses_one(&error) => {
+                    violations.refused(rule, occurrence, error).await?;
+                }
                 Err(error) => {
                     return Err(Rdfs12SourceError::Literals(
                         LiteralTypingError::NumericValue { occurrence, error },
@@ -143,12 +165,25 @@ impl SelectedReads {
         Ok(violations.found != 0)
     }
 
+    /// Whether the error is a bound of the literal that was read, so that other
+    /// literals can still be read.
+    pub fn refuses_one<E>(&self, error: &ValueError<E>) -> bool {
+        match error {
+            ValueError::Interpretation(_) => true,
+            ValueError::Bytes => {
+                self.budget.maximum_total - self.start > self.budget.maximum_literal as u64
+            }
+            _ => false,
+        }
+    }
+
     /// Read one literal through EOF and interpret it, if recognized.
     pub async fn value<R: LiteralReader>(
         &mut self,
         reader: &mut R,
         recognition: Recognition,
     ) -> Result<Option<RdfSelectedValue>, ValueError<R::Error>> {
+        self.start = self.budget.bytes;
         let value = values::inspect(
             reader,
             self.map.selected,
