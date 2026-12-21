@@ -47,5 +47,6 @@ terms! {
         DATATYPE_INCLUSION = "DatatypeInclusion",
         COMMON_VALUE = "CommonValue",
         CHECKABLE_LITERAL = "CheckableLiteral",
+        NO_PERSONAL_DATA = "NoPersonalData",
     }
 }

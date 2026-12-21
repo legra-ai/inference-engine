@@ -43,6 +43,18 @@ impl Run {
             stdin: Vec::new(),
         }
     }
+    /// A run with the `rdfs` profile, which writes the quality report.
+    pub fn checked(home: &Path) -> Self {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_inference-engine"));
+        command
+            .env("HOME", home)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .arg("--quiet");
+        Self {
+            command,
+            stdin: Vec::new(),
+        }
+    }
     pub fn args<I: AsRef<std::ffi::OsStr>>(mut self, args: impl IntoIterator<Item = I>) -> Self {
         self.command.args(args);
         self

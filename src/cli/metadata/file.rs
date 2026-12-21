@@ -86,7 +86,7 @@ impl SourceFile {
         self.read = Some(blob);
         Ok(())
     }
-    pub fn describe(&self, input: &NamedNode, out: &mut Statements<'_>) -> io::Result<()> {
+    pub fn describe(&self, input: &NamedNode, out: &mut Statements<'_, '_>) -> io::Result<()> {
         out.state(input, rdf::TYPE, raw::FILE)?;
         let name = Literal::new_simple_literal(self.name.as_str());
         out.state(input, raw::FILE_NAME, name.clone())?;

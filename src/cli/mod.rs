@@ -22,7 +22,7 @@ use crate::reasoning::{ExecutionProfile, Reasoner, RunLimits};
 use args::{Args, Emit};
 use clap::Parser;
 use closure::Closures;
-use metadata::{EarlierRuns, Metadata, Run};
+use metadata::{DatasetMarking, EarlierRuns, Metadata, Run};
 use profile::Profile;
 use std::{ffi::OsString, io, sync::Arc};
 use store::{Handle, Service};
@@ -144,11 +144,13 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
         plan.run(store).await?;
     }
     let mut earlier = EarlierRuns::default();
+    let mut marking = DatasetMarking::default();
     let mut after = None;
     let mut graphs = 0_u64;
     while let Some(graph) = storage.next_graph(after).await? {
         after = Some(graph.name);
         let mut store = source::Store::new(storage.clone(), graph, work.clone());
+        marking.observe(&mut store).await?;
         // What an earlier run stated about itself is passed on, not reasoned over.
         if earlier.recognize(&mut store).await? {
             if args.emit == Emit::Inferred {
@@ -166,7 +168,7 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
     }
     let metadata = args
         .metadata()
-        .then(|| Metadata::new(&args, run, inputs, earlier.runs));
+        .then(|| Metadata::new(&args, run, inputs, earlier.runs, &marking));
     let statistics = storage.finish(metadata).await?;
     if !args.quiet {
         eprintln!(

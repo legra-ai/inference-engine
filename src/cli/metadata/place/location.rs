@@ -29,7 +29,7 @@ impl RecordedLocation {
         };
         Ok(Self { iri, digest })
     }
-    pub fn describe(&self, input: &NamedNode, out: &mut Statements<'_>) -> io::Result<()> {
+    pub fn describe(&self, input: &NamedNode, out: &mut Statements<'_, '_>) -> io::Result<()> {
         out.state(input, prov::AT_LOCATION, self.iri.clone())?;
         out.state(&self.iri, rdf::TYPE, prov::LOCATION)?;
         let name = format!("location/{}/checksum", self.digest);

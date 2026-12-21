@@ -70,7 +70,7 @@ impl GitRemote {
         url::Url::parse(&text).ok()?;
         NamedNode::new(text).ok()
     }
-    pub fn describe(&self, input: &NamedNode, out: &mut Statements<'_>) -> io::Result<()> {
+    pub fn describe(&self, input: &NamedNode, out: &mut Statements<'_, '_>) -> io::Result<()> {
         let text = self.text();
         out.state(
             input,

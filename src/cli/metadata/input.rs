@@ -69,7 +69,7 @@ impl Input {
         Namespace::shared().iri(&format!("source/{}", self.digest))
     }
     /// State what this input is and where it came from.
-    pub fn describe(&self, out: &mut Statements<'_>) -> io::Result<()> {
+    pub fn describe(&self, out: &mut Statements<'_, '_>) -> io::Result<()> {
         let input = self.iri();
         for class in [raw::SOURCE, prov::ENTITY, dcat::DISTRIBUTION] {
             out.state(&input, rdf::TYPE, class)?;

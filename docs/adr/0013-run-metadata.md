@@ -139,11 +139,39 @@ more.
 | False datatype inclusion | the datatype | `rdfs:subClassOf` | the other datatype | `urn:inference-engine:constraint:DatatypeInclusion` |
 | No common value | the resource | `rdf:type` | none | `urn:inference-engine:constraint:CommonValue` |
 | Unchecked literal | subject of the triple | its predicate | the literal | `urn:inference-engine:constraint:CheckableLiteral` |
+| Personal data in the run's metadata | subject of the statement | its predicate | none | `urn:inference-engine:constraint:NoPersonalData` |
 
-The severity is `sh:Violation`, or `sh:Warning` for an unchecked literal. The
+The severity is `sh:Violation`, or `sh:Warning` for an unchecked literal and for
+personal data. The
 message names the datatypes. For a literal inside a triple term, the focus node
 and path are those of the asserted triple that contains the term. A result about
 a named graph has that graph as its `dcterms:source`.
+
+### Personal data in the metadata
+
+The run checks what it states about itself, never the user's data, for personal
+data of four exact kinds:
+
+| Kind | Pattern |
+| --- | --- |
+| a local account name in a path | `/Users/<x>`, `/home/<x>` or `<drive>:\Users\<x>`, also in percent-decoded `file:` IRIs |
+| the host name | the machine's current host name, case-insensitive, as a whole label |
+| an e-mail address | `local@domain.tld` |
+| a credential in a URL | a user or password in an `http`, `https` or `ssh` URL, or a query parameter `token`, `access_token`, `private_token`, `password`, `key`, `secret` or `sig` |
+
+There is no guessing. Each statement with such a subject or object adds a result
+to the validation report: severity `sh:Warning`, constraint component
+`urn:inference-engine:constraint:NoPersonalData`, the statement's subject as focus
+node and its predicate as path, and a message that names the kind only. The
+result has no `sh:value`, so the report does not repeat the data. A report with
+such a result does not conform. The typical cause is `--record-paths=full`.
+
+The check is left out when the input marks a dataset as sensitive or personal:
+when any graph, data or earlier metadata, has a statement with
+`dprod:informationSensitivityClassification`
+(`https://ekgf.github.io/dprod/`) or `dpv:hasPersonalDataCategory`
+(`https://w3id.org/dpv#`). Only profiles with a report, `rdfs`, write these
+results, and `--no-quality` leaves them out. At most 1024 are reported.
 
 ### Pipes
 

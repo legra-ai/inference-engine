@@ -96,7 +96,7 @@ impl GitOrigin {
         &self,
         input: &NamedNode,
         blob: GitBlobId,
-        out: &mut Statements<'_>,
+        out: &mut Statements<'_, '_>,
     ) -> io::Result<()> {
         if let Some(remote) = &self.remote {
             remote.describe(input, out)?;

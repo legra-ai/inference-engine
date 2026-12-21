@@ -1,6 +1,7 @@
 //! Findings as a SHACL validation report.
 use super::{
     describe::{Metadata, Statements},
+    personal::Sighting,
     vocab::{constraint, dcterms, sh},
 };
 use crate::cli::{
@@ -77,6 +78,24 @@ impl<'m> Report<'m> {
             report,
             results: 0,
         })
+    }
+    /// Warn that the run's own metadata holds personal data, by kind only.
+    pub fn personal(&mut self, output: &mut Output, sighting: &Sighting) -> io::Result<()> {
+        let result = self.metadata.part("result", self.results);
+        self.results += 1;
+        let out = &mut Statements::new(&self.metadata.run, output);
+        out.state(&self.report, sh::RESULT, result.clone())?;
+        out.state(&result, rdf::TYPE, sh::VALIDATION_RESULT)?;
+        out.state(&result, sh::FOCUS_NODE, sighting.focus.clone())?;
+        out.state(&result, sh::RESULT_PATH, sighting.path.clone())?;
+        out.state(&result, sh::RESULT_SEVERITY, sh::WARNING)?;
+        out.state(
+            &result,
+            sh::SOURCE_CONSTRAINT_COMPONENT,
+            constraint::NO_PERSONAL_DATA,
+        )?;
+        let message = Literal::new_simple_literal(sighting.kind.message());
+        out.state(&result, sh::RESULT_MESSAGE, message)
     }
     /// Add the result of one finding. `text` gives the N-Triples form of a term.
     pub fn result<'t>(
