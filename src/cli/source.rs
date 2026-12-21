@@ -168,6 +168,13 @@ impl TripleSource for Snapshot {
     async fn scan(&self, pattern: [Option<Id>; 3]) -> io::Result<Cursor> {
         self.read(pattern, Position::START..self.end).await
     }
+    async fn scan_added(
+        &self,
+        earlier: &Self,
+        pattern: [Option<Id>; 3],
+    ) -> io::Result<Option<Cursor>> {
+        self.read(pattern, earlier.end..self.end).await.map(Some)
+    }
 }
 impl TripleCursor for Cursor {
     type Term = Id;

@@ -34,7 +34,8 @@ const QUEUE: usize = 1024;
 const CACHE_BYTES: usize = 64 * 1024 * 1024;
 /// Rows added in one transaction. `redb` keeps a small record in memory of each
 /// page a transaction allocates; committing now and then bounds those records.
-const TRANSACTION_ROWS: u64 = 4 * 1024 * 1024;
+/// Tests use a small number to cross transactions with few rows.
+const TRANSACTION_ROWS: u64 = if cfg!(test) { 1000 } else { 4 * 1024 * 1024 };
 /// Longest time that an inferred fact stays in the output buffer while more are
 /// being derived.
 const OUTPUT_DELAY: Duration = Duration::from_millis(50);
@@ -189,7 +190,15 @@ impl Worker {
                 Self::answer(reply, tables.contains(graph, triple));
             }
             Request::Position(reply) => Self::answer(reply, Ok(self.end)),
-            Request::Read(reading, demand) => Self::read(tables, reading, demand),
+            Request::Read(reading, demand) => {
+                if reading.after.is_none()
+                    && reading.visible.start > Position::START
+                    && !reading.selection.selective
+                {
+                    tables.index_added(&reading.visible)?;
+                }
+                Self::read(tables, reading, demand);
+            }
             Request::Resolve(term, reply) => {
                 Self::answer(reply, self.dictionary.resolve(tables, &term));
             }
@@ -302,7 +311,7 @@ impl Worker {
             .after
             .map_or(Bound::Included(selection.first), Bound::Excluded);
         let mut rows = tables
-            .index(selection.order)
+            .source(&selection, &reading.visible)
             .range((start, Bound::Included(selection.last)))
             .map_err(io::Error::other)?;
         let mut delivered = 0;

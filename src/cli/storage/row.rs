@@ -54,6 +54,10 @@ impl RowKey {
     fn field(&self, index: usize) -> [u8; ID_BYTES] {
         std::array::from_fn(|i| self.0[index * ID_BYTES + i])
     }
+    /// The same row in the key order of another index.
+    pub fn reordered(&self, from: Order, to: Order) -> Self {
+        Self::new(to, GraphId::from_bytes(self.field(0)), self.triple(from))
+    }
     pub fn triple(&self, order: Order) -> [Id; 3] {
         let mut triple = [Id::MIN; 3];
         for (index, field) in order.fields().into_iter().enumerate() {
@@ -156,6 +160,8 @@ pub(in crate::cli) struct Selection {
     pub order: Order,
     pub first: RowKey,
     pub last: RowKey,
+    /// Whether the pattern has at least two terms, so that few rows match.
+    pub selective: bool,
 }
 impl Selection {
     pub fn new(graph: GraphId, pattern: [Option<Id>; 3]) -> Self {
@@ -170,6 +176,7 @@ impl Selection {
             order,
             first: bound(Id::MIN),
             last: bound(Id::MAX),
+            selective: pattern.iter().flatten().count() > 1,
         }
     }
 }

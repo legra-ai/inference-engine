@@ -66,18 +66,22 @@ where
                 Some(self.catalogue.rdf_type.clone()),
                 Some(class.clone()),
             ];
-            let mut rows = Self::open(self.closure, pattern).await?;
+            let mut rows = Self::open(self.source, pattern.clone()).await?;
             while let Some(row) = self.next(&mut rows, &mut steps).await? {
-                let literal = self.terms.is_literal(&row[0]).await;
-                if !literal.map_err(ReasoningError::Storage)? {
-                    continue;
-                }
-                let probe = row.clone().map(Some);
-                if self.any(self.source, probe.clone()).await? {
+                if self.is_literal(&row[0]).await? {
                     return Err(Rdfs12ClosureError::GeneralizedSource { triple: row });
                 }
-                // The value-based typings are complete: any other one is false.
-                if !self.any(self.typed, probe).await? {
+            }
+            // The value-based typings are complete: any later one is false.
+            let added = self.closure.scan_added(self.typed, pattern.clone()).await;
+            let (mut rows, exact) = match added.map_err(ReasoningError::Storage)? {
+                Some(rows) => (rows, true),
+                None => (Self::open(self.closure, pattern).await?, false),
+            };
+            while let Some(row) = self.next(&mut rows, &mut steps).await? {
+                if self.is_literal(&row[0]).await?
+                    && (exact || !self.any(self.typed, row.clone().map(Some)).await?)
+                {
                     let [literal, _, _] = row;
                     return Ok(Some(Rdf12SourceDiagnostic::LiteralOutsideDatatype {
                         literal,
@@ -87,6 +91,13 @@ where
             }
         }
         Ok(None)
+    }
+    async fn is_literal(
+        &self,
+        term: &S::Term,
+    ) -> Result<bool, Rdfs12ClosureError<S::Term, S::Error>> {
+        let literal = self.terms.is_literal(term).await;
+        Ok(literal.map_err(ReasoningError::Storage)?)
     }
 
     /// The first stated subclass relation between two mapped datatypes whose

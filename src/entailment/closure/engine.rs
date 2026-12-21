@@ -273,9 +273,10 @@ impl Rdfs12Closure {
         // Every datatype typing of a literal so far follows from its value.
         let typed = store.snapshot().await.map_err(ReasoningError::Storage)?;
         let terms = MappedLiterals { access, map };
+        let mut closed = None;
         let closure = loop {
             let run = Reasoner::new(ExecutionProfile::RdfsCore, self.config.structural)
-                .run(store)
+                .extend(store, closed.as_ref())
                 .await?;
             report.add(|r| &mut r.inferred, run.inferred)?;
             report.add(|r| &mut r.structural.inferred, run.inferred)?;
@@ -302,6 +303,7 @@ impl Rdfs12Closure {
                 break closure;
             }
             report.add(|r| &mut r.inferred, resources.inferred)?;
+            closed = Some(closure);
         };
         let survey = Survey {
             source,
