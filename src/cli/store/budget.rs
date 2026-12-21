@@ -128,7 +128,7 @@ impl Budget {
         let total = budget.saturating_sub(Self::PROGRAM).max(Self::LEAST);
         // A worker needs room of its own. With little memory, few workers that
         // each sort more rows do less work in total.
-        let affordable = (total / (24 * MIB)).max(1) as usize;
+        let affordable = (total / (32 * MIB)).max(1) as usize;
         Self {
             total,
             enforced: limits.enforced && memory.is_none_or(|bytes| bytes <= limits.memory),
@@ -158,8 +158,9 @@ impl Budget {
         if self.stress {
             return 97;
         }
-        // Sorting is in place. Half of the working part is for these buffers.
-        let bytes = self.working() / 2 / self.workers as u64;
+        // Sorting is in place. A quarter of the working part is for these buffers;
+        // while a buffer is taken apart or grows, it takes up to twice that.
+        let bytes = self.working() / 4 / self.workers as u64;
         ((bytes / size_of::<super::key::Key>() as u64) as usize).clamp(16 * 1024, 2 * 1024 * 1024)
     }
     /// Runs that one of `tasks` simultaneous merges can read at a time.
@@ -167,14 +168,28 @@ impl Budget {
         if self.stress {
             return 4;
         }
-        // One decoded block, its encoded form and one read-ahead each.
-        const CURSOR: u64 = 200 * 1024;
-        ((self.working() / 2 / tasks as u64 / CURSOR) as usize).clamp(4, 64)
+        // One decoded block, and for a file the bytes of this read and the next one.
+        let cursor = 64 * 1024 + 2 * self.read_bytes() as u64;
+        ((self.working() / 4 / tasks as u64 / cursor) as usize).clamp(4, 64)
+    }
+    /// Bytes of neighbouring blocks that one read fetches during a scan.
+    pub fn read_bytes(&self) -> usize {
+        ((self.working() / 512) as usize).clamp(32 * 1024, 256 * 1024)
     }
 
+    /// Bytes of parsed input that are looked up together when terms are on disk.
+    pub fn group_bytes(&self) -> usize {
+        (self.working() / 6) as usize
+    }
     pub fn has_room(&self, bytes: u64) -> bool {
         let expected = self.expected.load(Ordering::Relaxed);
-        self.held.load(Ordering::Relaxed) + expected + bytes <= self.resident()
+        self.held.load(Ordering::Relaxed) + expected + bytes <= self.resident() && !self.is_tight()
+    }
+    /// Whether the process itself, with what no counter sees, is close to a limit
+    /// that kills it.
+    fn is_tight(&self) -> bool {
+        self.enforced
+            && Self::resident_set().is_some_and(|rss| rss > (self.total + Self::PROGRAM) / 100 * 95)
     }
     /// Keep this much free for the term index.
     pub fn expect(&self, bytes: u64) {

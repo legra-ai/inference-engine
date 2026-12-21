@@ -729,6 +729,7 @@ dependencies = [
  "datalog-structural-model",
  "fs4",
  "iri-rfc3987",
+ "libc",
  "memmap2",
  "oxigraph",
  "oxrdf",

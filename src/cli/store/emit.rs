@@ -88,6 +88,14 @@ impl Emission {
         let wanted = self.axioms.is_none() || self.style.accepts(true);
         let mut rows = RunCursor::over(self.run.clone(), KeyRange::ALL, blocks);
         while let Some(keys) = rows.next().await? {
+            if wanted {
+                // bounded: the terms of one block.
+                let ids: Vec<Id> = keys.iter().flat_map(|k| k.triple(Order::Pos)).collect();
+                let fetched = Arc::new(self.texts.fetch(&ids).await?);
+                for cached in &mut terms {
+                    cached.reader.expect(&fetched);
+                }
+            }
             for key in keys {
                 let triple = key.triple(Order::Pos);
                 if self.axioms.as_ref().is_some_and(|a| a.hides(&triple)) {

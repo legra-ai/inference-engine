@@ -16,7 +16,7 @@ use std::{
     ops::Range,
     sync::{
         Arc, Mutex, OnceLock, PoisonError, RwLock,
-        atomic::{AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
 };
 
@@ -30,7 +30,9 @@ fn malformed() -> io::Error {
 
 enum Place {
     Memory(Held),
-    File(Arc<ScratchFile>, u64, u32),
+    /// Where the segment is, its length, and its chunk starts, which stay in memory:
+    /// one chunk can then be read without the others.
+    File(Arc<ScratchFile>, u64, u32, Held),
 }
 /// The complete segments. Entries are only added, so reading needs no lock.
 struct Segments {
@@ -262,12 +264,14 @@ fn read_varint(data: &[u8], at: &mut usize) -> io::Result<u64> {
     Err(malformed())
 }
 
-type Cached = Option<(u64, Arc<Extent>)>;
+/// A segment, and its bytes once a second chunk of it was wanted.
+type Cached = Option<(u64, Option<Arc<Extent>>)>;
 
 /// The texts of a run. Appending is for one task, reading for any number.
 pub(super) struct Texts {
     env: Arc<Env>,
     segments: Segments,
+    spilled: AtomicBool,
     open: RwLock<Open>,
     file: tokio::sync::Mutex<Option<Arc<ScratchFile>>>,
     /// Segments read back from disk lately, each in the slot of its number.
@@ -280,6 +284,7 @@ impl Texts {
         Self {
             env: env.clone(),
             segments: Segments::new(),
+            spilled: AtomicBool::new(false),
             open: RwLock::default(),
             file: tokio::sync::Mutex::new(None),
             cache: (0..slots).map(|_| Mutex::new(None)).collect(),
@@ -297,6 +302,10 @@ impl Texts {
             open.data.append(&mut open.rests);
             open.chunk.clear();
         }
+    }
+    /// Whether some texts are on disk.
+    pub fn is_spilled(&self) -> bool {
+        self.spilled.load(Ordering::Relaxed)
     }
     /// Close full segments: keep them in memory, or write them out.
     pub async fn seal(&self) -> io::Result<()> {
@@ -339,13 +348,18 @@ impl Texts {
     async fn place(&self, bytes: Vec<u8>) -> io::Result<Place> {
         let count = bytes.len() as u64;
         if !self.env.budget.has_room(count) && self.env.disk.is_usable() {
+            self.spilled.store(true, Ordering::Relaxed);
             let mut file = self.file.lock().await;
             let file = match &*file {
                 Some(file) => file.clone(),
                 None => file.insert(self.env.disk.create().await?).clone(),
             };
             match file.append(bytes.clone()).await {
-                Ok(offset) => return Ok(Place::File(file, offset, count as u32)),
+                Ok(offset) => {
+                    let table = Self::table(&bytes)?;
+                    let starts = Held::new(&self.env, bytes[table..].into());
+                    return Ok(Place::File(file, offset, count as u32, starts));
+                }
                 Err(error) if error.kind() == io::ErrorKind::StorageFull => {
                     self.env.disk.fill(&error);
                 }
@@ -363,7 +377,7 @@ impl Texts {
         for segment in self.segments.iter() {
             match &segment.place {
                 Place::Memory(held) => sums[0] += held.bytes.len() as u64,
-                Place::File(_, _, bytes) => sums[1] += u64::from(*bytes),
+                Place::File(_, _, bytes, _) => sums[1] += u64::from(*bytes),
             }
         }
         let open = self.open.read().unwrap_or_else(PoisonError::into_inner);
@@ -392,21 +406,29 @@ impl Texts {
         let position = self.segments.of_chunk(number)?;
         let segment = self.segments.get(position)?;
         let index = (number - segment.first) as usize;
-        let (file, offset, bytes) = match &segment.place {
+        let (file, offset, bytes, starts) = match &segment.place {
             Place::Memory(held) => {
                 return Ok(Encoded::Segment(position, Self::chunk(&held.bytes, index)?));
             }
-            Place::File(file, offset, bytes) => (file, *offset, *bytes),
+            Place::File(file, offset, bytes, starts) => (file, *offset, *bytes, starts),
         };
         let slot = &self.cache[position % self.cache.len()];
         let cached = slot.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let extent = match cached {
-            Some((known, extent)) if known == segment.first => extent,
-            _ => {
+            Some((known, Some(extent))) if known == segment.first => extent,
+            Some((known, None)) if known == segment.first => {
                 let extent = Arc::new(file.read(offset, bytes as usize).await?);
                 *slot.lock().unwrap_or_else(PoisonError::into_inner) =
-                    Some((segment.first, extent.clone()));
+                    Some((segment.first, Some(extent.clone())));
                 extent
+            }
+            // Terms in no special order: read no more than the chunk.
+            _ => {
+                *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some((segment.first, None));
+                let range = Self::between(&starts.bytes, index)?;
+                let length = range.len();
+                let extent = file.read(offset + range.start as u64, length).await?;
+                return Ok(Encoded::Extent(Arc::new(extent), 0..length));
             }
         };
         let range = Self::chunk(&extent, index)?;
@@ -414,13 +436,83 @@ impl Texts {
     }
     /// Where a chunk of a segment is.
     fn chunk(bytes: &[u8], index: usize) -> io::Result<Range<usize>> {
-        let word = |at: usize| -> io::Result<usize> {
-            let word = bytes.get(at..at + 4).ok_or_else(malformed)?;
-            Ok(u32::from_le_bytes(word.try_into().expect("four bytes")) as usize)
-        };
-        let table = word(bytes.len().checked_sub(4).ok_or_else(malformed)?)?;
-        // The end of the last chunk is the word after the starts.
-        Ok(word(table + 4 * index)?..word(table + 4 * index + 4)?)
+        Self::between(&bytes[Self::table(bytes)?..], index)
+    }
+    /// Where the chunk starts of a segment begin.
+    fn table(bytes: &[u8]) -> io::Result<usize> {
+        let last = bytes.len().checked_sub(4).ok_or_else(malformed)?;
+        let table = Self::word(bytes, last)?;
+        if table > last {
+            return Err(malformed());
+        }
+        Ok(table)
+    }
+    fn word(bytes: &[u8], at: usize) -> io::Result<usize> {
+        let word = bytes.get(at..at + 4).ok_or_else(malformed)?;
+        Ok(u32::from_le_bytes(word.try_into().expect("four bytes")) as usize)
+    }
+    /// The end of the last chunk is the word after the starts.
+    fn between(starts: &[u8], index: usize) -> io::Result<Range<usize>> {
+        Ok(Self::word(starts, 4 * index)?..Self::word(starts, 4 * index + 4)?)
+    }
+    /// Read all chunks on disk that some terms are in, before the terms are used in
+    /// any order. The terms are those of a bounded number of rows.
+    pub async fn fetch(&self, terms: &[Id]) -> io::Result<Fetched> {
+        let mut fetched = Fetched::default();
+        if !self.is_spilled() {
+            return Ok(fetched);
+        }
+        // bounded: the terms of the rows that the caller formats together.
+        let mut chunks: Vec<u64> = terms
+            .iter()
+            .filter_map(|id| Some(id.ordinal().checked_sub(1)? / CHUNK_TERMS as u64))
+            .collect();
+        chunks.sort_unstable();
+        chunks.dedup();
+        let known = self.segments.chunks.load(Ordering::Acquire);
+        let mut parts = Vec::new();
+        let mut source = None;
+        let (mut segment, mut end) = (None, 0);
+        for number in chunks.into_iter().take_while(|number| *number < known) {
+            if number >= end {
+                let position = self.segments.of_chunk(number)?;
+                let next = self.segments.get(position + 1);
+                end = next.map_or(known, |next| next.first);
+                segment = Some(self.segments.get(position)?);
+            }
+            if let Some(segment) = segment
+                && let Place::File(file, offset, _, starts) = &segment.place
+            {
+                let range = Self::between(&starts.bytes, (number - segment.first) as usize)?;
+                let length = range.len() as u32;
+                fetched.chunks.push((number, fetched.length, length));
+                fetched.length += length;
+                parts.push((offset + range.start as u64, length));
+                source = Some(file);
+            }
+        }
+        if let Some(file) = source {
+            fetched.bytes = Arc::new(Extent::Read(file.read_parts(parts).await?));
+        }
+        Ok(fetched)
+    }
+}
+
+/// Chunks that were read together.
+#[derive(Default)]
+pub(super) struct Fetched {
+    /// The number of each chunk, and its start and length in the bytes.
+    chunks: Vec<(u64, u32, u32)>,
+    length: u32,
+    bytes: Arc<Extent>,
+}
+impl Fetched {
+    fn get(&self, number: u64) -> Option<Encoded> {
+        let at = self.chunks.binary_search_by_key(&number, |c| c.0).ok()?;
+        let (_, start, length) = self.chunks[at];
+        let start = start as usize;
+        let range = start..start + length as usize;
+        Some(Encoded::Extent(self.bytes.clone(), range))
     }
 }
 
@@ -429,6 +521,7 @@ pub(super) struct TextReader {
     texts: Arc<Texts>,
     chunk: Option<(u64, Encoded, Pieces)>,
     text: Vec<u8>,
+    fetched: Arc<Fetched>,
 }
 impl TextReader {
     pub fn new(texts: &Arc<Texts>) -> Self {
@@ -436,7 +529,12 @@ impl TextReader {
             texts: texts.clone(),
             chunk: None,
             text: Vec::new(),
+            fetched: Arc::default(),
         }
+    }
+    /// Use these chunks before any others.
+    pub fn expect(&mut self, fetched: &Arc<Fetched>) {
+        self.fetched = fetched.clone();
     }
     /// The bytes of the term with this ordinal.
     pub async fn bytes(&mut self, ordinal: u64) -> io::Result<&[u8]> {
@@ -448,7 +546,10 @@ impl TextReader {
         let (_, encoded, pieces) = self.chunk.insert(match known {
             Some(known) => known,
             None => {
-                let encoded = self.texts.load(number).await?;
+                let encoded = match self.fetched.get(number) {
+                    Some(encoded) => encoded,
+                    None => self.texts.load(number).await?,
+                };
                 let pieces = Pieces::read(encoded.bytes(&self.texts)?, encoded.texts())?;
                 (number, encoded, pieces)
             }

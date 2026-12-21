@@ -13,8 +13,6 @@ use std::{
 };
 use tokio::{sync::OnceCell, task::JoinHandle};
 
-/// Bytes of neighbouring blocks that one read fetches during a scan.
-const READ_BYTES: usize = 256 * 1024;
 /// Encoded bytes that a builder collects before it writes them.
 const WRITE_BYTES: usize = 512 * 1024;
 
@@ -262,7 +260,6 @@ pub(super) struct RunCursor {
     run: Arc<Run>,
     range: KeyRange,
     blocks: Range<usize>,
-    codec: Codec,
     keys: Vec<Key>,
     /// The part of `keys` that is not consumed yet.
     window: Range<usize>,
@@ -283,7 +280,6 @@ impl RunCursor {
             run,
             range,
             blocks,
-            codec: Codec::default(),
             keys: Vec::new(),
             window: 0..0,
             fetched: None,
@@ -359,7 +355,7 @@ impl RunCursor {
         let run = self.run.clone();
         let block = &run.blocks[index];
         if let Place::Memory(held) = &block.place {
-            return self.codec.decode(&held.bytes, &mut self.keys);
+            return held.env.disk.codecs.decode(&held.bytes, &mut self.keys);
         }
         if !self
             .fetched
@@ -392,6 +388,9 @@ impl RunCursor {
             }
             self.fetched = Some(fetched);
         }
+        let Place::File(file, _) = &block.place else {
+            return Err(io::Error::other("a block is in memory or in a file"));
+        };
         let fetched = self.fetched.as_ref().expect("just fetched");
         let before = &run.blocks[fetched.blocks.start..index];
         let start: usize = before.iter().map(|b| b.bytes as usize).sum();
@@ -399,20 +398,21 @@ impl RunCursor {
             .extent
             .get(start..start + block.bytes as usize)
             .ok_or(io::ErrorKind::UnexpectedEof)?;
-        self.codec.decode(bytes, &mut self.keys)
+        file.disk.codecs.decode(bytes, &mut self.keys)
     }
     /// Read neighbouring blocks of one file together, from the first of `blocks`.
     async fn fetch(run: Arc<Run>, blocks: Range<usize>) -> io::Result<Fetched> {
         let Place::File(file, offset) = &run.blocks[blocks.start].place else {
             return Err(io::Error::other("a block in memory needs no read"));
         };
+        let most = file.disk.read_bytes;
         let mut length = 0;
         let mut end = blocks.start;
         while end < blocks.end {
             let block = &run.blocks[end];
             let follows = matches!(&block.place,
                 Place::File(other, at) if Arc::ptr_eq(other, file) && *at == offset + length as u64);
-            if !follows || (length > 0 && length + block.bytes as usize > READ_BYTES) {
+            if !follows || (length > 0 && length + block.bytes as usize > most) {
                 break;
             }
             length += block.bytes as usize;

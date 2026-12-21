@@ -64,6 +64,12 @@ impl Batch {
     pub(super) fn len(&self) -> usize {
         self.terms.len()
     }
+    /// Bytes that this takes until it is stored.
+    pub(super) fn bytes(&self) -> usize {
+        self.texts.len()
+            + self.terms.len() * (size_of::<LocalTerm>() + 32)
+            + self.rows.len() * size_of::<Row>()
+    }
     pub(super) fn term(&self, index: usize) -> NewTerm<'_> {
         let LocalTerm { class, hash, .. } = self.terms[index];
         NewTerm {

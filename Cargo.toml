@@ -90,3 +90,6 @@ missing_docs = "deny"
 all = "deny"
 
 
+
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+libc = "0.2"

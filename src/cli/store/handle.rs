@@ -178,6 +178,8 @@ impl Handle {
         /// How long rows wait for more input before they are written.
         const PATIENCE: Duration = Duration::from_millis(20);
         let started = Instant::now();
+        // bounded: `Budget::group_bytes`, or one batch.
+        let (mut group, mut group_bytes, mut group_terms) = (Vec::new(), 0, 0);
         let mut state = self.0.state.lock().await;
         loop {
             let next = async {
@@ -200,7 +202,20 @@ impl Handle {
             };
             let Some(mut batch) = batch else { break };
             let failure = batch.failure.take();
-            self.collect(&mut state, batch.seal()).await?;
+            group_bytes += batch.bytes();
+            group_terms += batch.len();
+            group.push(batch.seal());
+            // With terms on disk, many batches share one pass over the known terms.
+            let dictionary = &self.0.dictionary;
+            if failure.is_none()
+                && dictionary.is_external()
+                && group_bytes < self.0.env.budget.group_bytes()
+                && group_terms < dictionary.group_terms() / 2
+            {
+                continue;
+            }
+            (group_bytes, group_terms) = (0, 0);
+            self.collect(&mut state, &mut group).await?;
             if failure.is_some() || state.loading >= state.load_limit {
                 let largest = self.0.env.budget.sorted_rows() * self.workers();
                 state.load_limit = (state.load_limit * 2).min(largest);
@@ -210,12 +225,19 @@ impl Handle {
                 return Err(error);
             }
         }
+        self.collect(&mut state, &mut group).await?;
         self.store_loaded(&mut state).await?;
         Times::add(&self.0.env.times.load, started);
         Ok(())
     }
-    async fn collect(&self, state: &mut State, batch: Arc<Batch>) -> io::Result<()> {
-        let ids = self.0.dictionary.resolve(&batch).await?;
+    async fn collect(&self, state: &mut State, batches: &mut Vec<Arc<Batch>>) -> io::Result<()> {
+        let resolved = self.0.dictionary.resolve(batches).await?;
+        for (batch, ids) in batches.drain(..).zip(resolved) {
+            self.take(state, &batch, &ids)?;
+        }
+        Ok(())
+    }
+    fn take(&self, state: &mut State, batch: &Batch, ids: &[Id]) -> io::Result<()> {
         state.loading += batch.rows.len();
         // Statements of one graph usually come together.
         for rows in batch.rows.chunk_by(|a, b| a.graph == b.graph) {
@@ -410,8 +432,8 @@ impl Handle {
         batch.encoded(&term)?;
         // The lock is for the order of new terms, too.
         let _state = self.0.state.lock().await;
-        let ids = self.0.dictionary.resolve(&batch.seal()).await?;
-        Ok(ids[0])
+        let ids = self.0.dictionary.resolve(&[batch.seal()]).await?;
+        Ok(ids[0][0])
     }
     pub async fn text(&self, id: Id) -> io::Result<String> {
         let mut reader = TextReader::new(&self.0.dictionary.texts);

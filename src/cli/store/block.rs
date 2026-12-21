@@ -8,7 +8,10 @@
 //! its own group.
 use super::key::Key;
 use crate::cli::id::CLASS_BITS;
-use std::io;
+use std::{
+    io,
+    sync::{Mutex, PoisonError},
+};
 
 /// Rows of a full block.
 pub(super) const BLOCK_ROWS: usize = 4096;
@@ -329,6 +332,25 @@ impl Codec {
                 }),
         );
         Ok(())
+    }
+}
+
+/// Decoding buffers, so that an idle cursor keeps only its rows.
+#[derive(Default)]
+pub(super) struct Codecs {
+    // bounded: one per worker that decodes at the same time.
+    idle: Mutex<Vec<Codec>>,
+}
+impl Codecs {
+    fn idle(&self) -> std::sync::MutexGuard<'_, Vec<Codec>> {
+        self.idle.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+    pub fn decode(&self, bytes: &[u8], keys: &mut Vec<Key>) -> io::Result<()> {
+        let idle = self.idle().pop();
+        let mut codec = idle.unwrap_or_default();
+        let decoded = codec.decode(bytes, keys);
+        self.idle().push(codec);
+        decoded
     }
 }
 

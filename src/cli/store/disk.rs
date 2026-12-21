@@ -2,6 +2,7 @@
 //!
 //! File calls block, so they run on a few dedicated threads behind a bounded
 //! queue, and tasks wait for the answers without blocking a worker.
+use super::block::Codecs;
 use super::budget::Budget;
 use super::volume::Volume;
 use std::{
@@ -48,6 +49,9 @@ pub(in crate::cli) struct Disk {
     jobs: OnceLock<mpsc::Sender<Job>>,
     threads: usize,
     mode: ReadMode,
+    /// Bytes of neighbouring blocks that one read fetches during a scan.
+    pub read_bytes: usize,
+    pub(super) codecs: Codecs,
     /// Set when the disk fails for lack of space, so that later rows stay in memory.
     full: Mutex<Option<String>>,
 }
@@ -75,6 +79,8 @@ impl Disk {
             jobs: OnceLock::new(),
             threads: budget.workers().clamp(1, 8),
             mode: ReadMode::chosen(),
+            read_bytes: budget.read_bytes(),
+            codecs: Codecs::default(),
             full: Mutex::new(None),
         })
     }
@@ -158,7 +164,7 @@ pub(in crate::cli) struct ScratchFile {
     file: File,
     length: AtomicU64,
     map: OnceLock<memmap2::Mmap>,
-    disk: Arc<Disk>,
+    pub disk: Arc<Disk>,
 }
 impl Drop for ScratchFile {
     fn drop(&mut self) {
@@ -171,6 +177,11 @@ impl Drop for ScratchFile {
 pub(in crate::cli) enum Extent {
     Read(Vec<u8>),
     Mapped(Arc<ScratchFile>, usize, usize),
+}
+impl Default for Extent {
+    fn default() -> Self {
+        Self::Read(Vec::new())
+    }
 }
 impl std::ops::Deref for Extent {
     type Target = [u8];
@@ -237,6 +248,43 @@ impl ScratchFile {
         // raise SIGBUS, which is one reason not to use this in a product.
         let map = unsafe { memmap2::Mmap::map(&self.file)? };
         Ok(self.map.get_or_init(|| map))
+    }
+    /// Read many small parts, given in the order of the file, as one task of a disk
+    /// thread. They follow each other in the result.
+    pub async fn read_parts(self: &Arc<Self>, parts: Vec<(u64, u32)>) -> io::Result<Vec<u8>> {
+        /// Reading the bytes between two parts is cheaper than another call.
+        const GAP: u64 = 2 * 1024;
+        let total: usize = parts.iter().map(|(_, length)| *length as usize).sum();
+        let file = self.clone();
+        let read = move || {
+            let mut out = Vec::with_capacity(total);
+            let mut buffer = Vec::new();
+            let mut rest = parts.as_slice();
+            while let Some((first, _)) = rest.first() {
+                let mut end = *first;
+                let near = rest.iter().take_while(|(offset, length)| {
+                    let near =
+                        *offset <= end + GAP && offset + u64::from(*length) - first <= 1 << 18;
+                    if near || end == *first {
+                        end = offset + u64::from(*length);
+                        return true;
+                    }
+                    false
+                });
+                let count = near.count();
+                buffer.resize((end - first) as usize, 0);
+                file.read_at(&mut buffer, *first)?;
+                let bytes = buffer.len() as u64;
+                file.disk.read.fetch_add(bytes, Ordering::Relaxed);
+                for (offset, length) in &rest[..count] {
+                    let start = (offset - first) as usize;
+                    out.extend_from_slice(&buffer[start..start + *length as usize]);
+                }
+                rest = &rest[count..];
+            }
+            Ok(out)
+        };
+        self.disk.run(read).await?
     }
     pub async fn read(self: &Arc<Self>, offset: u64, length: usize) -> io::Result<Extent> {
         self.disk.read.fetch_add(length as u64, Ordering::Relaxed);
