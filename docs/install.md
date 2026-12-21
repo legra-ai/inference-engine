@@ -147,4 +147,4 @@ it using the installer's version option or package specifier. All registries
 use the same `major.minor.patch` release number.
 
 See [Command line](cli.md) to infer facts from RDF files and
-[Alpha capabilities](alpha-scope.md) for the available reasoning profiles.
+[Current capabilities](alpha-scope.md) for the available reasoning profiles.

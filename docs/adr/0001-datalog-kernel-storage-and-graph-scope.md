@@ -19,7 +19,7 @@ profiles compile into this shared representation. The kernel executes their
 rules through asynchronous storage adapters, with bounded memory and explicit
 input and output graph scope.
 
-This decision specifies architecture requirements. [Alpha capabilities](../alpha-scope.md)
+This decision specifies architecture requirements. [Current capabilities](../alpha-scope.md)
 describes implemented features and [Conformance and testing](../conformance.md)
 records their evidence. An architectural requirement is not a capability claim.
 

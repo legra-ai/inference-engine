@@ -60,9 +60,9 @@ Document measured capabilities and exclusions. Full RDFS 1.2 entailment is in
 development; finite authored fixtures do not establish complete conformance.
 OWL-RL, general Datalog and SHACL 1.2 reasoning follow the RDFS work.
 
-Cargo controls the alpha version shared by Rust, Python and npm. All three
+Cargo controls the version shared by Rust, Python and npm. All three
 registries publish from the tested revision through the existing main workflow.
-See [Alpha publication](docs/publication.md) for artifact retention and recovery.
+See [Publication](docs/publication.md) for artifact retention and recovery.
 
 ## Shared foundation migration
 

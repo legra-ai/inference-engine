@@ -221,5 +221,5 @@ checkout tests and tests from the packaged crate run in the publication workflow
 Complete RDFS support still needs broader consistency checking and a justified,
 integrated entailment procedure outside the current fragment, including sufficient
 construction of target-relevant terms. Further standard cases and storage-adapter
-qualification must accompany that work. See [Alpha capabilities](alpha-scope.md)
+qualification must accompany that work. See [Current capabilities](alpha-scope.md)
 for the available APIs and the development order.
