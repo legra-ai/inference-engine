@@ -11,7 +11,7 @@
 //!   complete by then, because it belongs to an earlier [stratum](RuleProgram::strata).
 //! - An **aggregate** reads complete relations too, and binds its result as a premise
 //!   does. It starts a stratum in the same way.
-//! - A **created term** is a [`Creation`]: a variable that gets its value after the
+//! - A **created term** is a variable that gets its value after the
 //!   premises matched and before the head is made. The construction of triple terms
 //!   already works like this.
 //!

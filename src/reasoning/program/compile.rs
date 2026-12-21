@@ -10,7 +10,7 @@ use std::collections::HashMap;
 /// A checked rule program that this engine can execute.
 ///
 /// Every premise and conclusion is a triple of the graph, that is the relation
-/// [`TRIPLE_RELATION`](rdf_reasoning::TRIPLE_RELATION). Any number of premises and
+/// `rdf_reasoning::TRIPLE_RELATION`. Any number of premises and
 /// variables is possible, and constants in every position. Constants are IRIs. Rules
 /// can depend on their own conclusions. A rule without premises is a fact.
 ///
