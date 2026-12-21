@@ -11,7 +11,7 @@ use crate::{
 };
 use rdf_reasoning::RdfMappedDatatypeSet;
 
-const RDFS: &str = "http://www.w3.org/2000/01/rdf-schema#";
+pub(super) const RDFS: &str = "http://www.w3.org/2000/01/rdf-schema#";
 
 /// Term access in which only literals of a mapped datatype have a fixed value.
 ///
@@ -143,11 +143,7 @@ where
         let mut confined = 0_u64;
         let mut typed = TypedResources::new(self.closure, self.catalogue, self.terms);
         while let Some(resource) = typed.next().await? {
-            let free = self
-                .catalogue
-                .minimum(resource.typing)
-                .is_some_and(|region| !self.catalogue.is_finite(region));
-            if !free && !witnesses.contains(&resource.term) {
+            if self.catalogue.confines(resource.typing) && !witnesses.contains(&resource.term) {
                 confined += 1;
             }
         }
@@ -188,7 +184,7 @@ where
         Ok(PropositionTypings::Complete)
     }
 
-    async fn open(
+    pub async fn open(
         graph: &S,
         pattern: [Option<S::Term>; 3],
     ) -> Result<S::Cursor, Rdfs12ClosureError<S::Term, S::Error>> {
@@ -211,7 +207,14 @@ where
     ) -> Result<Option<[S::Term; 3]>, Rdfs12ClosureError<S::Term, S::Error>> {
         *steps += 1;
         crate::cooperative::checkpoint(*steps).await;
-        if self.terms.is_cancelled() {
+        Self::read(self.terms, rows).await
+    }
+
+    pub async fn read(
+        terms: &A,
+        rows: &mut S::Cursor,
+    ) -> Result<Option<[S::Term; 3]>, Rdfs12ClosureError<S::Term, S::Error>> {
+        if terms.is_cancelled() {
             return Err(ReasoningError::Cancelled.into());
         }
         Ok(rows.next().await.map_err(ReasoningError::Storage)?)

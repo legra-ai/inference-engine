@@ -43,7 +43,7 @@ default features to omit the command's parsing and storage dependencies.
 | --- | --- |
 | `rdfs-subclass` | Subclass chains and inherited class membership. |
 | `rdfs-core` | The fourteen shared RDF/RDFS structural clauses. |
-| `rdfs` | The finite RDFS closure: axioms, those clauses, datatypes and container properties, with consistency checking. |
+| `rdfs` | The finite RDFS closure: axioms, those clauses, datatypes and container properties, with checks for datatype errors. |
 
 The first two are restricted profiles, without axioms, datatypes or consistency
 checking. OWL-RL, general Datalog and SHACL execution selectors are not available
@@ -69,9 +69,20 @@ includes them for every graph. An empty input is one empty default graph, whose
 closure has 180 triples. Blank nodes labelled `_:rdfs…` stand for the members that
 the standard requires some classes to have.
 
-If a graph is inconsistent, the command prints the literal or resource that causes
-it to stderr and exits with status 1. Use `--buffer-output` to withhold the
-partial output that was already written.
+### Datatype errors
+
+Data errors do not stop the run. A literal such as `"abc"^^xsd:integer` stays in
+the output unchanged and is treated as having no value: nothing is derived from a
+value it does not have. Everything else is inferred as usual. The same holds for
+a literal outside a datatype that a property range requires, for a resource in
+two disjoint datatypes and for false statements about the datatypes themselves.
+[ADR 0012](adr/0012-datatype-errors.md) states for each case what is withheld and
+what is kept.
+
+Each error is printed once to stderr, followed by the number of errors of each
+kind. The exit status is 0, so pipes keep working. Use `--strict` to fail with
+status 1 instead. Add `--buffer-output` to withhold the partial output that was
+already written.
 
 The closure is finite, and the command reports what that leaves out:
 
@@ -166,7 +177,7 @@ cat facts.nt | inference-engine | another-rdf-tool
 cat facts.nt | inference-engine > expanded.nt
 ```
 
-A late parse, inference or write error, or an inconsistent graph under `rdfs`, returns a nonzero exit status. In direct
+A late parse, inference or write error, or an inconsistent graph with `--strict`, returns a nonzero exit status. In direct
 mode, stdout or the destination file can already contain a partial result; direct
 file output truncates the previous file when opened. Shell pipelines normally
 report the last command's status; enable your shell's pipeline error checking
@@ -224,4 +235,4 @@ ten million aggregate work steps, 1 GiB each for scratch/output/total input,
 64 MiB per document, 1 MiB per serialized term and depth 64 for triple terms.
 Use `--help` for the corresponding `--max-*` options. Exceeding a cap is an error,
 not a truncated successful result. `--quiet` suppresses successful-run statistics;
-errors and an actual projection-omission count remain visible.
+errors, data quality findings and an actual projection-omission count remain visible.

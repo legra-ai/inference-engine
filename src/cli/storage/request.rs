@@ -1,6 +1,9 @@
 //! Messages to the storage thread.
 use super::row::{Position, RowKey, Selection};
-use crate::cli::id::{GraphId, Id, TermClass};
+use crate::cli::{
+    finding::{Finding, FindingCounts},
+    id::{GraphId, Id, TermClass},
+};
 use oxrdf::Term;
 use rdf_reasoning::{Rdf12Datatype, RdfMappedDatatype, RdfSelectedDatatype};
 use std::{
@@ -87,6 +90,7 @@ pub(in crate::cli) struct Statistics {
     pub inferred: u64,
     pub emitted: u64,
     pub omitted: u64,
+    pub findings: FindingCounts,
 }
 
 /// One cursor: what it selects, how far it got and where its rows go.
@@ -124,5 +128,7 @@ pub(super) enum Request {
     Text(Id, Reply<String>),
     Components(Id, Reply<[Id; 3]>),
     NextGraph(Option<GraphId>, Reply<Option<GraphId>>),
+    /// Keep one finding if it is new, and answer whether it was.
+    Report(Finding, Reply<bool>),
     Finish(Reply<Statistics>),
 }

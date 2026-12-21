@@ -9,6 +9,7 @@ use super::{
 };
 use crate::cli::{
     args::Args,
+    finding::{Finding, FindingCounts},
     id::{GraphId, Id},
     output::{Output, Record, Term},
 };
@@ -116,6 +117,7 @@ struct Worker {
     inferred: u64,
     max_inferred: u64,
     novel: Arc<AtomicU64>,
+    findings: FindingCounts,
 }
 impl Worker {
     fn new(args: &Args, directory: &TempDir, novel: Arc<AtomicU64>) -> io::Result<Self> {
@@ -129,6 +131,7 @@ impl Worker {
             inferred: 0,
             max_inferred: args.max_inferred.get(),
             novel,
+            findings: FindingCounts::default(),
         })
     }
 
@@ -204,6 +207,9 @@ impl Worker {
                 Self::answer(reply, self.dictionary.components(tables, id));
             }
             Request::NextGraph(after, reply) => Self::answer(reply, tables.next_graph(after)),
+            Request::Report(finding, reply) => {
+                Self::answer(reply, self.report(tables, finding));
+            }
             Request::Finish(reply) => Self::answer(reply, self.finish()),
         }
         Ok(())
@@ -318,6 +324,13 @@ impl Worker {
         Ok(Some(Delivery::More(reading)))
     }
 
+    fn report(&mut self, tables: &mut Tables<'_>, finding: Finding) -> io::Result<bool> {
+        let novel = tables.add_finding(finding)?;
+        if novel {
+            self.findings.add(finding.kind);
+        }
+        Ok(novel)
+    }
     fn finish(&mut self) -> io::Result<Statistics> {
         let output = self
             .output
@@ -329,6 +342,7 @@ impl Worker {
             inferred: self.inferred,
             emitted,
             omitted,
+            findings: self.findings,
         })
     }
 }

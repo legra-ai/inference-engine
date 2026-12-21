@@ -1,17 +1,16 @@
 //! The complete RDFS closure of each graph, over the command's scratch storage.
 use super::{
-    args::Args, id::Id, profile::DatatypeName, source::Store, storage::EncodedTerm, terms::Terms,
+    args::Args, findings::Findings, id::Id, printer::Printer, profile::DatatypeName, source::Store,
+    storage::EncodedTerm, terms::Terms,
 };
 use crate::{
     entailment::{
         NumericValueLimits, PropositionTypings, Rdf12SelectedMap, Rdfs12Closure,
-        Rdfs12ClosureConfig, Rdfs12ClosureError, Rdfs12ClosureOutcome, Rdfs12ClosureReport,
-        ValueModelLimits,
+        Rdfs12ClosureConfig, Rdfs12ClosureError, Rdfs12ClosureOutcome, ValueModelLimits,
     },
     reasoning::{
-        Inference, LiteralTypingLimits, OccurrenceLimits, Rdf12SourceDiagnostic,
-        Rdf12SourceDiagnosticSink, Rdf12WitnessStore, ReasoningStore, RunLimits,
-        SourceLiteralLimits,
+        Inference, LiteralTypingLimits, OccurrenceLimits, Rdf12WitnessStore, ReasoningStore,
+        RunLimits, SourceLiteralLimits,
     },
 };
 use rdf_reasoning::Rdf12ExistentialAxiomId;
@@ -22,14 +21,10 @@ use std::{
 };
 use xsd_datatypes::XSD_NUMERIC_INTERPRETATION_MAX_BYTES;
 
-/// Contradictions printed before the command gives up on listing them.
-const MAXIMUM_WITNESSES: NonZeroU64 = NonZeroU64::new(100).unwrap();
-/// Printed prefix of one term, whose whole text can take a mebibyte.
-const PRINTED_CHARACTERS: usize = 200;
-
 /// Closes graphs one at a time and sums their notes for the final statistics.
 pub(super) struct Closures {
     closure: Rdfs12Closure,
+    strict: bool,
     confined: u64,
     partial_propositions: bool,
 }
@@ -43,7 +38,7 @@ impl Closures {
             structural: RunLimits::new(args.max_rounds, inferred, steps),
             // A triple term at the maximum input depth still has components.
             traversal: OccurrenceLimits::new(args.max_depth.saturating_add(1), steps, steps),
-            inspection: SourceLiteralLimits::new(steps, MAXIMUM_WITNESSES, bytes),
+            inspection: SourceLiteralLimits::new(steps, NonZeroU64::MAX, bytes),
             literals: LiteralTypingLimits::new(steps, inferred, bytes),
             iri_bytes: NonZeroU32::try_from(args.max_term_bytes).unwrap_or(NonZeroU32::MAX),
         };
@@ -61,51 +56,56 @@ impl Closures {
         );
         Ok(Self {
             closure: Rdfs12Closure::new(config).with_selected(map),
+            strict: args.strict,
             confined: 0,
             partial_propositions: false,
         })
     }
 
-    /// Close one graph, or print why no interpretation satisfies it and fail.
+    /// Close one graph and record its findings. A strict run instead prints why no
+    /// interpretation satisfies the graph, and fails.
     pub async fn run(&mut self, store: Store) -> anyhow::Result<()> {
         let terms = Terms {
             storage: store.storage.clone(),
             work: store.work.clone(),
         };
-        let mut witnesses = Witnesses {
-            terms: Terms {
-                storage: store.storage.clone(),
-                work: store.work.clone(),
-            },
+        let mut printer = Printer {
+            storage: store.storage.clone(),
         };
         let graph = store.graph;
         let mut store = ClosureStore {
             store,
             blanks: BTreeMap::new(),
         };
-        let outcome = self
-            .closure
-            .run(&mut store, &terms, &mut witnesses)
-            .await
-            .map_err(ClosureFailure)?;
-        match outcome {
-            Rdfs12ClosureOutcome::Closed(Rdfs12ClosureReport {
-                confined,
-                propositions,
-                ..
-            }) => {
-                self.confined = self.confined.saturating_add(confined);
-                self.partial_propositions |= propositions == PropositionTypings::Partial;
-                Ok(())
-            }
-            Rdfs12ClosureOutcome::Inconsistent(_) => {
-                let graph = match graph.name() {
-                    None => "the default graph".to_owned(),
-                    Some(name) => format!("graph {}", witnesses.text(name).await?),
-                };
-                anyhow::bail!("{graph} is inconsistent under the selected datatypes")
-            }
-        }
+        let report = if self.strict {
+            let outcome = self
+                .closure
+                .run(&mut store, &terms, &mut printer)
+                .await
+                .map_err(ClosureFailure)?;
+            let Rdfs12ClosureOutcome::Closed(report) = outcome else {
+                anyhow::bail!(
+                    "{} is inconsistent under the selected datatypes",
+                    printer.graph(graph).await?
+                );
+            };
+            report
+        } else {
+            let mut findings = Findings {
+                storage: store.store.storage.clone(),
+                graph,
+                printer,
+            };
+            let report = self
+                .closure
+                .run_tolerant(&mut store, &terms, &mut findings)
+                .await
+                .map_err(ClosureFailure)?;
+            report.closure
+        };
+        self.confined = self.confined.saturating_add(report.confined);
+        self.partial_propositions |= report.propositions == PropositionTypings::Partial;
+        Ok(())
     }
 
     pub fn print_notes(&self) {
@@ -183,68 +183,5 @@ impl Rdf12WitnessStore for ClosureStore {
         let blank = self.store.storage.resolve(term).await?;
         self.blanks.insert(id, blank);
         Ok(blank)
-    }
-}
-
-/// Prints each contradiction to stderr as it is found.
-struct Witnesses {
-    terms: Terms,
-}
-impl Witnesses {
-    async fn text(&self, term: Id) -> io::Result<String> {
-        let text = self.terms.storage.text(term).await?;
-        Ok(match text.char_indices().nth(PRINTED_CHARACTERS) {
-            Some((end, _)) => format!("{}...", &text[..end]),
-            None => text,
-        })
-    }
-    async fn describe(&self, diagnostic: Rdf12SourceDiagnostic<Id>) -> io::Result<String> {
-        use Rdf12SourceDiagnostic as D;
-        Ok(match diagnostic {
-            D::IllTypedLiteral { occurrence, .. }
-            | D::SelectedIllTypedLiteral { occurrence, .. } => {
-                format!("ill-typed literal {}", self.text(occurrence.literal).await?)
-            }
-            D::DatatypeConflict(conflict) => format!(
-                "{} is in two disjoint datatypes",
-                self.text(conflict.member).await?
-            ),
-            D::SelectedDatatypeConflict(conflict) => format!(
-                "{} is in two disjoint datatypes",
-                self.text(conflict.member).await?
-            ),
-            D::EmptyValueIntersection { member, datatypes } => {
-                // bounded: the finite datatype catalogue.
-                let names: Vec<_> = datatypes.iter().map(|d| format!("<{}>", d.iri())).collect();
-                format!(
-                    "{} is in datatypes without a common value: {}",
-                    self.text(member).await?,
-                    names.join(", ")
-                )
-            }
-            D::DatatypeAsValue { member, datatype } => format!(
-                "the datatype {} is typed as a value of <{}>",
-                self.text(member).await?,
-                datatype.iri()
-            ),
-            D::LiteralOutsideDatatype { literal, datatype } => format!(
-                "{} is typed by <{}>, which does not contain its value",
-                self.text(literal).await?,
-                datatype.iri()
-            ),
-            D::FalseDatatypeInclusion { subset, superset } => format!(
-                "<{}> is stated to be a subclass of <{}>, which lacks some of its values",
-                subset.iri(),
-                superset.iri()
-            ),
-        })
-    }
-}
-impl Rdf12SourceDiagnosticSink for Witnesses {
-    type Term = Id;
-    type Error = io::Error;
-    async fn record(&mut self, diagnostic: Rdf12SourceDiagnostic<Id>) -> io::Result<()> {
-        eprintln!("inconsistent: {}", self.describe(diagnostic).await?);
-        Ok(())
     }
 }

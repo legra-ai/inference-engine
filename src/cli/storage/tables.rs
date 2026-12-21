@@ -4,7 +4,10 @@ use super::{
     log::{Entry, Log},
     row::{Order, Position, RowKey, Selection},
 };
-use crate::cli::id::{GraphId, ID_BYTES, Id};
+use crate::cli::{
+    finding::Finding,
+    id::{GraphId, ID_BYTES, Id},
+};
 use redb::{ReadableTable, Table, TableDefinition, WriteTransaction};
 use std::{
     io,
@@ -20,6 +23,7 @@ const TERMS: TableDefinition<Id, &str> = TableDefinition::new("id_to_term");
 const COMPONENTS: TableDefinition<Id, [Id; 3]> = TableDefinition::new("components");
 const ADDED: TableDefinition<RowKey, Position> = TableDefinition::new("added");
 const GRAPHS: TableDefinition<GraphId, ()> = TableDefinition::new("graphs");
+const FINDINGS: TableDefinition<Finding, ()> = TableDefinition::new("findings");
 
 /// Key order of the index of recent additions. Rules bind the predicate, or the
 /// predicate and the object, or nothing.
@@ -107,6 +111,7 @@ pub(super) struct Tables<'t> {
     terms: Table<'t, Id, &'static str>,
     components: Table<'t, Id, [Id; 3]>,
     graphs: Table<'t, GraphId, ()>,
+    findings: Table<'t, Finding, ()>,
 }
 impl<'t> Tables<'t> {
     pub fn open(transaction: &'t WriteTransaction, progress: Progress) -> io::Result<Self> {
@@ -133,6 +138,7 @@ impl<'t> Tables<'t> {
                 .open_table(COMPONENTS)
                 .map_err(io::Error::other)?,
             graphs: transaction.open_table(GRAPHS).map_err(io::Error::other)?,
+            findings: transaction.open_table(FINDINGS).map_err(io::Error::other)?,
         })
     }
 
@@ -287,6 +293,15 @@ impl<'t> Tables<'t> {
             .map_err(io::Error::other)?;
         let next = graphs.next().transpose().map_err(io::Error::other)?;
         Ok(next.map(|(graph, _)| graph.value()))
+    }
+
+    /// Add a finding, and answer whether it was absent.
+    pub fn add_finding(&mut self, finding: Finding) -> io::Result<bool> {
+        let known = self
+            .findings
+            .insert(finding, ())
+            .map_err(io::Error::other)?;
+        Ok(known.is_none())
     }
 }
 const _: () = assert!(ID_BYTES * 8 < u64::BITS as usize);

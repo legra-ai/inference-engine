@@ -12,6 +12,15 @@ use std::num::NonZeroU64;
 
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 
+/// What to do with a source literal that has no known value.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::entailment) enum Unvalued {
+    /// Fail: the source inspection already found every literal well-typed.
+    Refuse,
+    /// Leave the literal untyped: the source inspection already reported it.
+    Skip,
+}
+
 /// The datatype iff-condition over source literals: each recognized literal is
 /// typed by every selected datatype, and by `xsd:string`, whose value space
 /// contains its value. A literal's own datatype is one of them.
@@ -20,6 +29,7 @@ pub(in crate::entailment) struct MembershipTyper<'a> {
     pub traversal: OccurrenceLimits,
     pub occurrences: NonZeroU64,
     pub inferred: NonZeroU64,
+    pub unvalued: Unvalued,
 }
 impl MembershipTyper<'_> {
     pub async fn run<S, G, A>(
@@ -61,6 +71,13 @@ impl MembershipTyper<'_> {
             let value = match self.reads.value(&mut reader, Recognition::Comparable).await {
                 Ok(Some(value)) => value,
                 Ok(None) => continue,
+                Err(error)
+                    if self.unvalued == Unvalued::Skip
+                        && (matches!(error, ValueError::Lexical(_))
+                            || self.reads.refuses_one(&error)) =>
+                {
+                    continue;
+                }
                 // Source inspection already proved every selected literal well-typed.
                 Err(ValueError::Lexical(_)) => {
                     return Err(Rdfs12SourceError::Literals(

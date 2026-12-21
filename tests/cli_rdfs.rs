@@ -88,7 +88,7 @@ fn selected_datatypes_type_values_and_reach_rules() {
 }
 
 #[test]
-fn an_inconsistent_graph_fails_with_its_witness() {
+fn a_strict_run_fails_with_the_contradiction() {
     let range = format!("<urn:p> <{RDFS}range> <{XSD}byte> .\n");
     for (literal, expected) in [
         (
@@ -106,6 +106,7 @@ fn an_inconsistent_graph_fails_with_its_witness() {
                 "xsd:byte",
                 "--datatype",
                 "xsd:integer",
+                "--strict",
                 "--buffer-output",
             ],
         );
@@ -122,6 +123,82 @@ fn an_inconsistent_graph_fails_with_its_witness() {
         );
         assert!(stderr.contains("the default graph is inconsistent"));
     }
+}
+
+const DATATYPES: [&str; 6] = [
+    "--datatype",
+    "xsd:byte",
+    "--datatype",
+    "xsd:integer",
+    "--datatype",
+    "xsd:date",
+];
+
+#[test]
+fn datatype_errors_are_reported_and_the_run_completes() {
+    let input = format!(
+        "<urn:p> <{RDFS}range> <{XSD}byte> .\n<urn:p> <{RDFS}domain> <urn:D> .\n\
+         <urn:a> <urn:p> \"300\"^^<{XSD}integer> .\n\
+         <urn:b> <urn:p> \"many\"^^<{XSD}integer> <urn:g> .\n\
+         <urn:x> <{RDF}type> <{XSD}byte> .\n<urn:x> <{RDF}type> <{XSD}date> .\n\
+         <{XSD}byte> <{RDF}type> <{XSD}integer> .\n\
+         <{XSD}integer> <{RDFS}subClassOf> <{XSD}byte> .\n"
+    );
+    let output = run(&input, &DATATYPES);
+    let rows = rows(&output);
+    // Every input triple is still there, and so is what follows from the valid part.
+    for line in input.lines() {
+        assert!(rows.contains(line), "{line}");
+    }
+    assert!(rows.contains(&format!("<urn:a> <{RDF}type> <urn:D> .")));
+    assert!(!rows.contains(&format!("<urn:x> <{RDF}type> <{RDF}langString> .")));
+    let stderr = text(&output.stderr);
+    for line in [
+        "5 data quality findings",
+        "\"300\"^^<http://www.w3.org/2001/XMLSchema#integer> is typed by",
+        ", at <urn:a> <urn:p>\n",
+        ", at <urn:b> <urn:p>, in graph <urn:g>\n",
+        "<urn:x> is in datatypes without a common value",
+        "  1 literals without a valid lexical form",
+        "  1 datatypes used as a literal value",
+    ] {
+        assert!(stderr.contains(line), "{line}: {stderr}");
+    }
+    assert_eq!(stderr.matches("is typed by").count(), 1);
+}
+
+#[test]
+fn neither_mode_limits_the_number_of_reported_errors() {
+    let input: String = (0..250)
+        .map(|n| format!("<urn:a> <urn:p{n}> \"x{n}\"^^<{XSD}integer> .\n"))
+        .collect();
+    let output = run(&input, &DATATYPES);
+    assert!(output.status.success());
+    assert_eq!(
+        text(&output.stderr)
+            .matches("ill-typed literal \"x")
+            .count(),
+        250
+    );
+    let output = run(&input, &[&DATATYPES[..], &["--strict"]].concat());
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        text(&output.stderr)
+            .matches("ill-typed literal \"x")
+            .count(),
+        250
+    );
+}
+
+#[test]
+fn strict_needs_the_profile_that_checks() {
+    let output = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
+        .args(["--strict", "--profile", "rdfs-core"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(text(&output.stderr).contains("--strict requires --profile rdfs"));
 }
 
 #[test]

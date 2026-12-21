@@ -2,7 +2,7 @@ use super::{
     Rdf12EntailmentConfig, Rdf12EntailmentError, Rdf12EntailmentOutcome, Rdf12EntailmentReport,
     Rdf12Refutation, Rdf12SelectedMap,
     admission::{Admitted, Rdf12Admission},
-    selected::{MembershipTyper, SelectedReads},
+    selected::{MembershipTyper, SelectedReads, Unvalued},
 };
 use crate::{
     entailment::{IriTermAccess, SimpleEntailment},
@@ -167,6 +167,7 @@ impl Rdf12Entailment {
                 traversal: config.traversal,
                 occurrences: config.literals.occurrences(),
                 inferred: config.literals.inferred(),
+                unvalued: Unvalued::Refuse,
             }
             .run(store, &source, access)
             .await?;

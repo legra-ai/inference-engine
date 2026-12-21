@@ -15,7 +15,8 @@ mod rdf;
 mod values;
 pub use closure::{
     PropositionTypings, Rdfs12Closure, Rdfs12ClosureConfig, Rdfs12ClosureError,
-    Rdfs12ClosureOutcome, Rdfs12ClosureReport, Rdfs12PropositionCursor, Rdfs12PropositionView,
+    Rdfs12ClosureOutcome, Rdfs12ClosureReport, Rdfs12Finding, Rdfs12FindingSink,
+    Rdfs12PropositionCursor, Rdfs12PropositionView, Rdfs12TolerantReport,
 };
 pub use fragment::{
     Rdfs12FragmentEntailment, Rdfs12FragmentError, Rdfs12FragmentLimits, Rdfs12FragmentOutcome,

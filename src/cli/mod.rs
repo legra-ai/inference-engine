@@ -2,10 +2,13 @@
 mod args;
 mod closure;
 mod codec_io;
+mod finding;
+mod findings;
 mod id;
 mod input;
 mod lines;
 mod output;
+mod printer;
 mod profile;
 mod source;
 mod storage;
@@ -141,6 +144,15 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
             statistics.emitted
         );
         plan.print_notes();
+    }
+    if statistics.findings.total() > 0 {
+        eprintln!(
+            "{} data quality findings; conflicting facts were not derived",
+            statistics.findings.total()
+        );
+        for (kind, count) in statistics.findings.iter() {
+            eprintln!("  {count} {}", kind.counted());
+        }
     }
     if statistics.omitted > 0 {
         eprintln!(

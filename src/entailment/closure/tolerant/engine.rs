@@ -1,0 +1,251 @@
+use super::{
+    Rdfs12Finding, Rdfs12FindingSink, Rdfs12TolerantReport,
+    guard::{DatatypeFacts, Guard},
+    literals::Unvalued as UnvaluedLiterals,
+    view::SoundView,
+};
+use crate::{
+    entailment::{
+        Rdf12SelectedMap, Rdfs12Closure, Rdfs12ClosureError, ValueModelError,
+        closure::resources::{MappedLiterals, RDFS, Survey},
+        rdf::{SelectedReads, Unvalued},
+        values::{TypedResources, ValueCatalogue, ValueTerms},
+    },
+    reasoning::{
+        Evidence, ExecutionProfile, Inference, LiteralRole, LiteralTermAccess,
+        Rdf12ContainerAccess, Rdf12LiteralPreflight, Rdf12WitnessStore, Reasoner, ReasoningError,
+        ReasoningStore, TripleSource,
+    },
+};
+use rdf_reasoning::{Rdf12ExistentialAxiomId, RdfMappedDatatypeSet};
+
+type ClosureError<S> =
+    Rdfs12ClosureError<<S as ReasoningStore>::Term, <S as ReasoningStore>::Error>;
+
+impl Rdfs12Closure {
+    /// Stage a closure of `store` even if the graph is inconsistent under the
+    /// datatype map, and report every conflict to `sink`.
+    ///
+    /// Everything follows from an inconsistent graph, so its RDFS closure is of no
+    /// use. This closure is a repair, not an entailment decision: use
+    /// [`Self::run`] to decide consistency. For a graph without findings both give
+    /// the same closure. Otherwise:
+    ///
+    /// - A literal without a known value ([`Rdfs12Finding::IllTypedLiteral`],
+    ///   [`Rdfs12Finding::UncheckedLiteral`]) is an unknown resource. It is not
+    ///   typed by its datatype nor by any other mapped datatype. The rules still
+    ///   use the triples that contain it.
+    /// - A tuple that is false under the map alone is not derived, and has no
+    ///   consequences when it is asserted: a literal typed by a datatype that lacks
+    ///   its value ([`Rdfs12Finding::LiteralOutsideDatatype`]), a mapped datatype
+    ///   typed by one ([`Rdfs12Finding::DatatypeAsValue`]), and a mapped datatype as
+    ///   a subclass of one that lacks some of its values
+    ///   ([`Rdfs12Finding::FalseDatatypeInclusion`]).
+    /// - A resource in datatypes without a common value
+    ///   ([`Rdfs12Finding::EmptyValueIntersection`]) keeps those typings and what the
+    ///   rules derive from each. Of the datatypes that contain its possible values
+    ///   it gets those that some consistent subset of its typings entails.
+    ///
+    /// No order of rules or rows changes the result. `store` has the same contract
+    /// as for [`Self::run`].
+    ///
+    /// # Errors
+    /// Storage, metadata, cancellation or an exhausted budget abort the attempt;
+    /// discard the store. Findings are never an error.
+    pub async fn run_tolerant<S, A, D>(
+        &self,
+        store: &mut S,
+        access: &A,
+        sink: &mut D,
+    ) -> Result<Rdfs12TolerantReport, ClosureError<S>>
+    where
+        S: Rdf12WitnessStore,
+        A: LiteralTermAccess<Term = S::Term, Error = S::Error>
+            + Rdf12ContainerAccess<Term = S::Term, Error = S::Error>,
+        D: Rdfs12FindingSink<Term = S::Term, Error = S::Error>,
+    {
+        let config = self.config;
+        let mut report = Rdfs12TolerantReport::default();
+        let source = store.snapshot().await.map_err(ReasoningError::Storage)?;
+        let mut unvalued = UnvaluedLiterals::new(sink);
+        let inspected =
+            Rdf12LiteralPreflight::new(config.traversal, config.inspection, LiteralRole::Source)
+                .run(&source, access, &mut unvalued)
+                .await?;
+        report.closure.literals = inspected.literals;
+        report.closure.lexical_bytes = inspected.lexical_bytes;
+        let mut reads = self.selected.map(SelectedReads::new);
+        if let Some(reads) = reads.as_mut() {
+            reads
+                .inspect(
+                    &source,
+                    access,
+                    LiteralRole::Source,
+                    config.traversal,
+                    config.inspection.occurrences(),
+                    &mut unvalued,
+                )
+                .await?;
+        }
+        report.findings = unvalued.findings;
+        let datatypes = unvalued.datatypes;
+        self.seed(store, access, &mut report.closure).await?;
+        self.type_terms(
+            store,
+            &source,
+            access,
+            reads.as_mut(),
+            Unvalued::Skip,
+            &mut report.closure,
+        )
+        .await?;
+        if let Some(reads) = &reads {
+            let bytes = reads.report.lexical_bytes;
+            report.closure.add(|r| &mut r.lexical_bytes, bytes)?;
+        }
+        self.repair(store, source, access, sink, datatypes, &mut report)
+            .await?;
+        Ok(report)
+    }
+
+    /// Run the rules and value-space inclusion to their common fixpoint behind a
+    /// guard, then report the resources in conflicting datatypes.
+    async fn repair<S, A, D>(
+        &self,
+        store: &mut S,
+        source: S::Snapshot,
+        access: &A,
+        sink: &mut D,
+        unvalued: RdfMappedDatatypeSet,
+        report: &mut Rdfs12TolerantReport,
+    ) -> Result<(), ClosureError<S>>
+    where
+        S: Rdf12WitnessStore,
+        A: LiteralTermAccess<Term = S::Term, Error = S::Error>,
+        D: Rdfs12FindingSink<Term = S::Term, Error = S::Error>,
+    {
+        let (map, limits) = Rdf12SelectedMap::value_map(self.selected);
+        let catalogue = ValueCatalogue::resolve(store, map).await?;
+        let subclass = store.resolve_iri(&format!("{RDFS}subClassOf")).await;
+        let subclass = subclass.map_err(ReasoningError::Storage)?;
+        let terms = MappedLiterals { access, map };
+        // bounded: one term per witness of the finite catalogue.
+        let mut witnesses = Vec::new();
+        for id in self.witnesses() {
+            let witness = store.resolve_existential_blank(id).await;
+            witnesses.push((id, witness.map_err(ReasoningError::Storage)?));
+        }
+        let rules = DatatypeFacts::new(&catalogue, subclass.clone(), unvalued);
+        let mut guard = Guard::new(store, access, sink, rules, self.selected);
+        for (_, class) in &catalogue.classes {
+            let typed = [None, Some(catalogue.rdf_type.clone()), Some(class.clone())];
+            let included = [Some(class.clone()), Some(subclass.clone()), None];
+            for pattern in [typed, included] {
+                let mut rows =
+                    Survey::<S::Snapshot, MappedLiterals<'_, A>>::open(&source, pattern).await?;
+                while let Some(row) =
+                    Survey::<S::Snapshot, MappedLiterals<'_, A>>::read(&terms, &mut rows).await?
+                {
+                    let literal = terms.is_literal(&row[0]).await;
+                    if literal.map_err(ReasoningError::Storage)? {
+                        return Err(Rdfs12ClosureError::GeneralizedSource { triple: row });
+                    }
+                    let refuted = guard.refute_assertion(&row).await;
+                    refuted.map_err(ReasoningError::Storage)?;
+                }
+            }
+        }
+        let mut closed = None;
+        let closure = loop {
+            let run = Reasoner::new(ExecutionProfile::RdfsCore, self.config.structural)
+                .extend(&mut guard, closed.as_ref())
+                .await?;
+            report.closure.add(|r| &mut r.inferred, run.inferred)?;
+            report
+                .closure
+                .add(|r| &mut r.structural.inferred, run.inferred)?;
+            report
+                .closure
+                .add(|r| &mut r.structural.matches, run.matches)?;
+            let rounds = &mut report.closure.structural.rounds;
+            *rounds = rounds.saturating_add(run.rounds);
+            let closure = guard.snapshot().await.map_err(ReasoningError::Storage)?;
+            let included =
+                Self::include(&mut guard, &closure, &catalogue, &terms, limits.inferred()).await?;
+            if included == 0 {
+                break closure;
+            }
+            report.closure.add(|r| &mut r.inferred, included)?;
+            closed = Some(closure);
+        };
+        let mut typed = TypedResources::new(&closure, &catalogue, &terms);
+        while let Some(resource) = typed.next().await? {
+            // A conflict of a witness follows from a false inclusion, reported above.
+            if witnesses.iter().any(|(_, term)| *term == resource.term) {
+                continue;
+            }
+            if !resource.typing.has_common_value() {
+                let recorded = guard
+                    .record(Rdfs12Finding::EmptyValueIntersection {
+                        member: resource.term,
+                        datatypes: resource.typing,
+                    })
+                    .await;
+                recorded.map_err(ReasoningError::Storage)?;
+            } else if catalogue.confines(resource.typing) {
+                report.closure.add(|r| &mut r.confined, 1)?;
+            }
+        }
+        let survey = Survey {
+            source: &closure,
+            typed: &closure,
+            closure: &closure,
+            catalogue: &catalogue,
+            terms: &terms,
+        };
+        for (id, witness) in &witnesses {
+            if *id == Rdf12ExistentialAxiomId::Rdfs14a {
+                report.closure.propositions =
+                    survey.proposition_typings(&mut guard, witness).await?;
+            }
+        }
+        report.findings += guard.findings;
+        Ok(())
+    }
+
+    /// Type each resource by the datatypes that its own typings entail.
+    async fn include<S, C, A>(
+        store: &mut S,
+        closure: &SoundView<C>,
+        catalogue: &ValueCatalogue<S::Term>,
+        terms: &A,
+        maximum: u64,
+    ) -> Result<u64, ClosureError<S>>
+    where
+        S: ReasoningStore,
+        C: TripleSource<Term = S::Term, Error = S::Error>,
+        A: ValueTerms<Term = S::Term, Error = S::Error>,
+    {
+        let mut included = 0;
+        let mut typed = TypedResources::new(closure, catalogue, terms);
+        while let Some(resource) = typed.next().await? {
+            let typing = resource.typing;
+            for datatype in catalogue.supported(typing).iter() {
+                if typing.contains(datatype) {
+                    continue;
+                }
+                if included == maximum {
+                    return Err(ValueModelError::InferredLimit.into());
+                }
+                let class = catalogue.class(datatype).clone();
+                let inference = Inference {
+                    triple: [resource.term.clone(), catalogue.rdf_type.clone(), class],
+                    evidence: Evidence::ValueSpaceInclusion { datatype, typing },
+                };
+                let novel = store.insert_inferred(inference).await;
+                included += u64::from(novel.map_err(ReasoningError::Storage)?);
+            }
+        }
+        Ok(included)
+    }
+}

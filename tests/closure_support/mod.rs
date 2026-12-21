@@ -5,8 +5,8 @@ use inference_engine::{
     entailment::{
         EntailmentError, EntailmentLimits, NumericProofOutcome, NumericProofSearch,
         NumericValueError, NumericValueLimits, Rdf12SelectedMap, Rdfs12Closure,
-        Rdfs12ClosureConfig, Rdfs12ClosureError, Rdfs12ClosureOutcome, Rdfs12PropositionView,
-        ValueModelLimits,
+        Rdfs12ClosureConfig, Rdfs12ClosureError, Rdfs12ClosureOutcome, Rdfs12Finding,
+        Rdfs12FindingSink, Rdfs12PropositionView, Rdfs12TolerantReport, ValueModelLimits,
     },
     reasoning::{
         LiteralRuleSelection, Rdf12SourceDiagnostic, ReasoningStore, TripleCursor, TripleSource,
@@ -68,6 +68,38 @@ pub async fn close(
         .run(&mut fixture.store, &fixture.access, &mut diagnostics)
         .await?;
     Ok((outcome, diagnostics.0))
+}
+
+/// Distinct findings; the flag makes the sink fail.
+#[derive(Default)]
+pub struct Findings(pub Vec<Rdfs12Finding<u64>>, pub bool);
+impl Rdfs12FindingSink for Findings {
+    type Term = u64;
+    type Error = io::Error;
+    async fn record(&mut self, finding: Rdfs12Finding<u64>) -> io::Result<()> {
+        if self.1 {
+            return Err(io::Error::other("finding sink failed"));
+        }
+        assert!(self.0.len() < 1000); // bounded: authored fixtures.
+        if !self.0.contains(&finding) {
+            self.0.push(finding);
+        }
+        Ok(())
+    }
+}
+
+/// Close the fixture's store in spite of datatype errors.
+pub async fn repair(
+    fixture: &mut Fixture,
+    selected: LiteralRuleSelection,
+) -> (Rdfs12TolerantReport, Vec<Rdfs12Finding<u64>>) {
+    let mut findings = Findings::default();
+    let report = closure(selected)
+        .run_tolerant(&mut fixture.store, &fixture.access, &mut findings)
+        .await
+        .unwrap();
+    assert_eq!(report.findings == 0, findings.0.is_empty());
+    (report, findings.0)
 }
 
 /// Whether `target` matches the closed store, with triple-term typings derived

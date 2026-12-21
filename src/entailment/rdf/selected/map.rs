@@ -4,16 +4,11 @@ use crate::{
 };
 use rdf_reasoning::RdfMappedDatatypeSet;
 use serde::{Deserialize, Serialize};
-use std::num::{NonZeroU32, NonZeroU64};
+use std::num::NonZeroU64;
 
 // Under the mandatory map every region is infinite: no resource is constrained
 // and no typing beyond its own datatype is entailed, so these bounds never bind.
-const DEFAULT_MAP_LIMITS: ValueModelLimits = ValueModelLimits::new(
-    NonZeroU32::MIN,
-    NonZeroU32::MIN,
-    NonZeroU64::MIN,
-    NonZeroU64::MIN,
-);
+const DEFAULT_MAP_LIMITS: ValueModelLimits = ValueModelLimits::MINIMUM;
 
 /// Explicitly selected datatypes extending the RDF regime's mandatory map.
 ///
