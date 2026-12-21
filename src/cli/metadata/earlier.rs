@@ -2,8 +2,9 @@
 use super::{name::RunId, vocab::prov};
 use crate::{
     cli::{
-        id::{GraphId, Id, TermClass},
+        id::{GraphId, TermClass},
         source::Store,
+        store::AsView,
     },
     reasoning::{ReasoningStore, TripleCursor, TripleSource},
 };
@@ -58,11 +59,7 @@ impl EarlierRuns {
     /// Write a recognized graph to an output that omits the other assertions.
     pub async fn publish(store: &mut Store) -> io::Result<()> {
         let graph: GraphId = store.graph;
-        let mut rows = store.snapshot().await?.scan([None; 3]).await?;
-        while let Some(row) = rows.next().await? {
-            let row: [Id; 3] = row;
-            store.storage.publish(graph, row).await?;
-        }
-        Ok(())
+        let snapshot = store.snapshot().await?;
+        store.storage.publish(graph, snapshot.as_view()).await
     }
 }

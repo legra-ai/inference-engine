@@ -2,7 +2,7 @@
 use super::{
     finding::{Finding, FindingKind},
     id::{GraphId, Id},
-    storage::{EncodedTerm, Handle},
+    store::{EncodedTerm, Handle},
 };
 use crate::entailment::{Rdfs12Finding, Rdfs12FindingSink};
 use rdf_reasoning::{RdfMappedDatatype, RdfMappedDatatypeSet};
@@ -101,6 +101,7 @@ impl Rdfs12FindingSink for Findings {
     type Error = io::Error;
     async fn record(&mut self, finding: Rdfs12Finding<Id>) -> io::Result<()> {
         let finding = self.stored(finding).await?;
-        self.storage.report(finding).await
+        self.storage.report(finding).await;
+        Ok(())
     }
 }

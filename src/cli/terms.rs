@@ -1,7 +1,7 @@
 //! Structural and literal access to the terms in scratch storage.
 use super::{
     id::{Id, TermClass},
-    storage::Handle,
+    store::Handle,
     work::Work,
 };
 use crate::{

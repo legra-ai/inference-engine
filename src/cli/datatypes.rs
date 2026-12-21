@@ -18,6 +18,17 @@ impl Mentions {
             .map(RdfMappedDatatype::Default)
             .or_else(|| RdfSelectedDatatype::from_iri(iri).map(RdfMappedDatatype::Selected))
     }
+    /// What an IRI mentions, as a term or as the datatype of a literal.
+    pub fn of_iri(iri: &str) -> Self {
+        Self(Self::datatype(iri).into_iter().collect())
+    }
+    /// Whether literals of the datatype are written without or with other syntax.
+    pub fn is_default(iri: &str) -> bool {
+        use oxrdf::vocab::{rdf, xsd};
+        [xsd::STRING, rdf::LANG_STRING, rdf::DIR_LANG_STRING]
+            .iter()
+            .any(|datatype| datatype.as_str() == iri)
+    }
     pub fn of(term: &Term) -> Self {
         let iri = match term {
             Term::NamedNode(iri) => iri.as_str(),
@@ -81,10 +92,6 @@ impl Mentions {
             .map(|(bit, _)| bit)
             .sum()
     }
-    pub fn from_bits(bits: u64) -> Self {
-        let datatypes = Self::catalogue().filter(|(bit, _)| bits & bit != 0);
-        Self(datatypes.map(|(_, datatype)| datatype).collect())
-    }
 }
 
 #[cfg(test)]
@@ -111,7 +118,6 @@ mod tests {
             format!("<<( <{XSD}byte> <urn:p> <<( <urn:a> <urn:q> \"1\"^^<{XSD}integer> )>> )>>");
         let names = |text: &str| {
             let mentions = Mentions::of(&Term::from_str(text).unwrap());
-            assert_eq!(Mentions::from_bits(mentions.to_bits()), mentions);
             let names = mentions.0.iter().map(|d| d.iri().to_owned());
             names.collect::<Vec<_>>()
         };

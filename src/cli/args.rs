@@ -110,9 +110,16 @@ pub(super) struct Args {
     /// File replacement is atomic; stdout writes cannot be rolled back.
     #[arg(long)]
     pub buffer_output: bool,
-    /// Parent directory for an isolated, automatically removed disk scratch database.
+    /// Directory for scratch files, used when memory is short and removed at the end.
     #[arg(long)]
     pub scratch_dir: Option<PathBuf>,
+    /// Memory to use, in MiB. By default it follows from the memory of the machine or
+    /// the limit of the container.
+    #[arg(long, value_name = "MIB")]
+    pub max_memory: Option<NonZeroU64>,
+    /// Threads that reason; by default as many as the machine or container allows.
+    #[arg(long, value_name = "COUNT")]
+    pub workers: Option<NonZeroUsize>,
     /// Maximum rounds of each run of the rules; unlimited by default.
     #[arg(long, default_value_t = NonZeroU32::MAX, hide_default_value = true)]
     pub max_rounds: NonZeroU32,
@@ -122,7 +129,7 @@ pub(super) struct Args {
     /// Maximum work steps of all graphs together; unlimited by default.
     #[arg(long, default_value_t = NonZeroU64::MAX, hide_default_value = true)]
     pub max_steps: NonZeroU64,
-    /// Maximum size of the scratch database. By default it can grow until little
+    /// Maximum size of the scratch files. By default it can grow until little
     /// space is left on its volume.
     #[arg(long, default_value_t = NonZeroU64::MAX, hide_default_value = true)]
     pub max_scratch_bytes: NonZeroU64,
@@ -147,6 +154,10 @@ pub(super) struct Args {
 }
 
 impl Args {
+    pub fn budget(&self) -> super::store::Budget {
+        let memory = self.max_memory.map(|mib| mib.get().saturating_mul(1 << 20));
+        super::store::Budget::new(memory, self.workers)
+    }
     /// Whether the run reports the quality of the data; only `rdfs` checks it.
     pub fn quality(&self) -> bool {
         !self.no_quality && self.profile == Profile::Rdfs

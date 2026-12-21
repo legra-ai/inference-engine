@@ -6,10 +6,11 @@ use super::{
 use crate::cli::{
     finding::{Finding, FindingKind},
     id::{Id, TermClass},
+    output::Output,
 };
 use oxrdf::{Literal, NamedNode, NamedNodeRef, vocab::rdf};
 use rdf_reasoning::RdfMappedDatatypeSet;
-use std::{io, rc::Rc};
+use std::io;
 
 impl FindingKind {
     /// Which check failed. SHACL defines the first; the others are this command's.
@@ -60,47 +61,44 @@ impl FindingKind {
 }
 
 /// Writes one report, result by result.
-pub(in crate::cli) struct Report<'m, 'o> {
+pub(in crate::cli) struct Report<'m> {
     metadata: &'m Metadata,
-    out: Statements<'o>,
     report: NamedNode,
     results: u64,
 }
-impl<'m, 'o> Report<'m, 'o> {
-    pub fn start(
-        metadata: &'m Metadata,
-        mut out: Statements<'o>,
-        conforms: bool,
-    ) -> io::Result<Self> {
-        let report = metadata.product("report", &mut out)?;
+impl<'m> Report<'m> {
+    pub fn start(metadata: &'m Metadata, output: &mut Output, conforms: bool) -> io::Result<Self> {
+        let out = &mut Statements::new(&metadata.run, output);
+        let report = metadata.product("report", out)?;
         out.state(&report, rdf::TYPE, sh::VALIDATION_REPORT)?;
         out.state(&report, sh::CONFORMS, Literal::from(conforms))?;
         Ok(Self {
             metadata,
-            out,
             report,
             results: 0,
         })
     }
     /// Add the result of one finding. `text` gives the N-Triples form of a term.
-    pub fn result(
+    pub fn result<'t>(
         &mut self,
+        output: &mut Output,
         finding: &Finding,
-        mut text: impl FnMut(Id) -> io::Result<Rc<str>>,
+        text: impl Fn(Id) -> &'t str,
     ) -> io::Result<()> {
         let result = self.metadata.part("result", self.results);
         self.results += 1;
-        let Self { out, report, .. } = self;
+        let report = &self.report;
+        let out = &mut Statements::new(&self.metadata.run, output);
         out.state(report, sh::RESULT, result.clone())?;
         out.state(&result, rdf::TYPE, sh::VALIDATION_RESULT)?;
         // Without a statement about it, the member itself is the focus.
         let focus = finding.statement.map_or(finding.member, |[s, _, _]| s);
-        out.state_text(&result, sh::FOCUS_NODE, &text(focus)?)?;
+        out.state_text(&result, sh::FOCUS_NODE, text(focus))?;
         let is_iri = |id: &Id| matches!(id.class(), TermClass::Iri | TermClass::ContainerIri);
         let path = match finding.statement {
-            Some([_, predicate, _]) => Some(predicate).filter(is_iri).map(&mut text).transpose()?,
+            Some([_, predicate, _]) => Some(predicate).filter(is_iri).map(|id| text(id).to_owned()),
             None if finding.kind == FindingKind::EmptyValueIntersection => {
-                Some(rdf::TYPE.to_string().into())
+                Some(rdf::TYPE.to_string())
             }
             None => None,
         };
@@ -116,7 +114,7 @@ impl<'m, 'o> Report<'m, 'o> {
             _ => Some(finding.member),
         };
         if let Some(value) = value {
-            out.state_text(&result, sh::VALUE, &text(value)?)?;
+            out.state_text(&result, sh::VALUE, text(value))?;
         }
         out.state(&result, sh::RESULT_SEVERITY, finding.kind.severity())?;
         out.state(
@@ -127,7 +125,7 @@ impl<'m, 'o> Report<'m, 'o> {
         let message = Literal::new_simple_literal(finding.kind.message(finding.datatypes));
         out.state(&result, sh::RESULT_MESSAGE, message)?;
         if let Some(graph) = finding.graph.name() {
-            out.state_text(&result, dcterms::SOURCE, &text(graph)?)?;
+            out.state_text(&result, dcterms::SOURCE, text(graph))?;
         }
         Ok(())
     }

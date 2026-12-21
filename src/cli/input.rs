@@ -1,19 +1,27 @@
-//! Reads and parses the input files on a thread of their own.
+//! Reads the input files on a thread of their own, and parses them on the workers.
 use super::{
     args::{Args, Format},
+    lines::LineParser,
     metadata::{Fingerprint, Input},
-    storage::{Assertion, EncodedTerm, Handle},
+    store::{Batch, EncodedTerm, Handle},
     work::Work,
 };
 use oxrdf::{BlankNode, GraphName, NamedOrBlankNode, Quad, Term};
 use oxrdfio::RdfParser;
 use std::{
+    cell::RefCell,
     fs::File,
     io::{self, Read},
     path::Path,
     sync::Arc,
 };
-use tokio::sync::oneshot;
+use tokio::{
+    runtime::Handle as Runtime,
+    sync::{mpsc, oneshot},
+    task::JoinHandle,
+};
+type Batches = mpsc::Sender<JoinHandle<Batch>>;
+
 struct LimitedReader<'a> {
     inner: Box<dyn Read>,
     document: u64,
@@ -73,34 +81,77 @@ fn scoped(mut q: Quad, scope: usize, max: u32) -> io::Result<Quad> {
     Ok(q)
 }
 
-/// Turns parsed statements into storage requests, one at a time.
+/// Collects the statements of one input.
+pub(super) struct Statements<'a> {
+    pub args: &'a Args,
+    pub scope: usize,
+    pub batch: Batch,
+}
+impl Statements<'_> {
+    pub fn state(&mut self, quad: Quad) -> io::Result<()> {
+        let quad = scoped(quad, self.scope, self.args.max_depth.get())?;
+        let graph = match quad.graph_name {
+            GraphName::DefaultGraph => None,
+            GraphName::NamedNode(n) => Some(Term::from(n)),
+            GraphName::BlankNode(b) => Some(Term::from(b)),
+        };
+        let mut encode = |term: Term| {
+            let term = EncodedTerm::new(&term, self.args.max_term_bytes.get())?;
+            self.batch.encoded(&term)
+        };
+        let triple = [
+            encode(quad.subject.into())?,
+            encode(quad.predicate.into())?,
+            encode(quad.object)?,
+        ];
+        let graph = graph.map(encode).transpose()?;
+        self.batch.state(triple, graph);
+        Ok(())
+    }
+}
+
+/// Reads the inputs on a thread of its own and parses them on the workers.
 pub(super) struct Loader {
     pub storage: Handle,
     pub work: Arc<Work>,
     pub args: Arc<Args>,
 }
 impl Loader {
-    /// Read every input on a new thread. The descriptions of the inputs arrive
-    /// after the last statement was handed to storage.
+    /// Bytes of lines that one task parses.
+    const PART: usize = 512 * 1024;
+    /// Statements of another format that are stored together.
+    const ROWS: usize = 8 * 1024;
+
+    /// Store every input, and describe them.
     ///
     /// Reading an open pipe blocks for as long as its writer likes. The thread is
     /// therefore not joined: when the run fails first, it ends at its next read.
-    pub fn start(self) -> io::Result<oneshot::Receiver<anyhow::Result<Vec<Input>>>> {
-        let (done, result) = oneshot::channel();
+    pub async fn load(self) -> anyhow::Result<Vec<Input>> {
+        // bounded: a few parts for each worker.
+        let (batches, parsed) = mpsc::channel(self.storage.workers() + 1);
+        let (done, inputs) = oneshot::channel();
+        let storage = self.storage.clone();
+        let runtime = Runtime::current();
         std::thread::Builder::new()
             .name("inference-engine-input".into())
             .spawn(move || {
-                let loaded = tokio::runtime::Builder::new_current_thread()
-                    .build()
-                    .map_err(anyhow::Error::from)
-                    .and_then(|runtime| runtime.block_on(self.load()));
-                // Nobody waits for the result of a run that already failed.
-                drop(done.send(loaded));
+                match self.read(&batches, &runtime) {
+                    // Nobody waits for the result of a run that already failed.
+                    Ok(inputs) => drop(done.send(inputs)),
+                    Err(error) => {
+                        let mut batch = self.storage.batch();
+                        batch.fail(error);
+                        drop(batches.blocking_send(runtime.spawn(async { batch })));
+                    }
+                }
             })?;
-        Ok(result)
+        storage.load(parsed).await?;
+        inputs
+            .await
+            .map_err(|_| anyhow::anyhow!("the input parser panicked"))
     }
 
-    async fn load(&self) -> anyhow::Result<Vec<Input>> {
+    fn read(&self, batches: &Batches, runtime: &Runtime) -> anyhow::Result<Vec<Input>> {
         if self.args.inputs.len() > 1024 {
             anyhow::bail!("input file count exceeds 1024");
         }
@@ -110,16 +161,21 @@ impl Loader {
         for (scope, path) in self.args.inputs.iter().enumerate() {
             use anyhow::Context;
             let input = self
-                .load_one(path, scope, &mut total)
-                .await
+                .read_one(path, scope, &mut total, batches, runtime)
                 .with_context(|| format!("reading {}", path.display()))?;
             inputs.push(input);
         }
-        self.storage.end_input().await?;
         Ok(inputs)
     }
 
-    async fn load_one(&self, path: &Path, scope: usize, total: &mut u64) -> anyhow::Result<Input> {
+    fn read_one(
+        &self,
+        path: &Path,
+        scope: usize,
+        total: &mut u64,
+        batches: &Batches,
+        runtime: &Runtime,
+    ) -> anyhow::Result<Input> {
         let stdin = path == Path::new("-");
         let format = match self.args.input_format {
             Some(f) => f,
@@ -138,56 +194,141 @@ impl Loader {
             fingerprint: Fingerprint::default(),
         };
         if matches!(format, Format::Nt | Format::Nq) {
-            super::lines::load(self, &mut reader, format, scope).await?;
+            let parser = LineParser::new(self.args.clone(), format, scope)?;
+            let parts = Parts {
+                loader: self,
+                parser: Arc::new(parser),
+                path: path.display().to_string().into(),
+                batches,
+                runtime,
+            };
+            parts.read(&mut reader)?;
         } else {
-            self.load_document(&mut reader, (!stdin).then_some(path), format, scope)
-                .await?;
+            let base = (!stdin).then_some(path);
+            self.read_document(&mut reader, base, format, scope, batches, runtime)?;
         }
         // The checksum covers every byte, also those after the last statement.
         io::copy(&mut reader, &mut io::sink())?;
         let read = reader.fingerprint;
         Ok(Input::new((!stdin).then_some(path), format, read)?)
     }
-    async fn load_document(
+    fn read_document(
         &self,
         reader: impl Read,
         path: Option<&Path>,
         format: Format,
         scope: usize,
+        batches: &Batches,
+        runtime: &Runtime,
     ) -> anyhow::Result<()> {
         let mut parser = RdfParser::from_format(format.rdf());
+        // A pipe can stay silent for long; what was read before then goes on.
+        let is_file = path.is_some_and(Path::is_file);
         if let Some(path) = path {
             let absolute = path.canonicalize()?;
             let base = url::Url::from_file_path(absolute)
                 .map_err(|_| io::Error::other("input path cannot be represented as a file IRI"))?;
             parser = parser.with_base_iri(base.to_string())?;
         }
-        // No rename_blank_nodes HashMap: scope labels directly, including nested/graph blanks.
-        for quad in parser.for_reader(reader) {
-            self.store(quad?, scope).await?;
-        }
-        Ok(())
-    }
-
-    /// Hand one statement to storage, suspending while its queue is full.
-    pub async fn store(&self, quad: Quad, scope: usize) -> io::Result<()> {
-        self.work.step()?;
-        let quad = scoped(quad, scope, self.args.max_depth.get())?;
-        let graph = match quad.graph_name {
-            GraphName::DefaultGraph => None,
-            GraphName::NamedNode(n) => Some(Term::from(n)),
-            GraphName::BlankNode(b) => Some(Term::from(b)),
+        let statements = || Statements {
+            args: &self.args,
+            scope,
+            batch: self.storage.batch(),
         };
-        let encode = |term: Term| EncodedTerm::new(&term, self.args.max_term_bytes.get());
-        self.storage
-            .assert(Assertion {
-                triple: [
-                    encode(quad.subject.into())?,
-                    encode(quad.predicate.into())?,
-                    encode(quad.object)?,
-                ],
-                graph: graph.map(encode).transpose()?,
-            })
-            .await
+        let shared = RefCell::new(statements());
+        let pass_on = |least: usize| -> io::Result<()> {
+            if shared.borrow().batch.rows() < least {
+                return Ok(());
+            }
+            let batch = shared.replace(statements()).batch;
+            self.work.steps(batch.rows() as u64)?;
+            let sent = batches.blocking_send(runtime.spawn(async { batch }));
+            sent.map_err(|_| io::Error::other("the run has stopped"))
+        };
+        let reader = Announced {
+            reader,
+            before: || pass_on(if is_file { Self::ROWS } else { 1 }),
+        };
+        // No rename_blank_nodes HashMap: scope labels directly, including nested/graph blanks.
+        let read = || -> anyhow::Result<()> {
+            for quad in parser.for_reader(reader) {
+                shared.borrow_mut().state(quad?)?;
+                pass_on(Self::ROWS)?;
+            }
+            Ok(())
+        };
+        let result = read();
+        pass_on(1)?;
+        result
+    }
+}
+/// Calls a function before each read, which can wait.
+struct Announced<R, F> {
+    reader: R,
+    before: F,
+}
+impl<R: Read, F: FnMut() -> io::Result<()>> Read for Announced<R, F> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        (self.before)()?;
+        self.reader.read(out)
+    }
+}
+
+/// Cuts one line document into parts and has them parsed in parallel, in order.
+struct Parts<'a> {
+    loader: &'a Loader,
+    parser: Arc<LineParser>,
+    path: Arc<str>,
+    batches: &'a Batches,
+    runtime: &'a Runtime,
+}
+impl Parts<'_> {
+    fn read(&self, reader: &mut LimitedReader<'_>) -> anyhow::Result<()> {
+        let limit = self.loader.args.max_line_bytes().get();
+        let is_end = |byte: &u8| matches!(byte, b'\n' | b'\r');
+        // bounded: one part, or one line of at most `limit` bytes.
+        let mut lines: Vec<u8> = Vec::new();
+        loop {
+            let start = lines.len();
+            lines.resize(start.max(Loader::PART / 2) + Loader::PART / 2, 0);
+            let read = loop {
+                match reader.read(&mut lines[start..]) {
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                    read => break read,
+                }
+            };
+            let count = *read.as_ref().unwrap_or(&0);
+            lines.truncate(start + count);
+            if count == 0 {
+                self.parse(lines)?;
+                return read.map(|_| ()).map_err(Into::into);
+            }
+            let Some(end) = lines[start..].iter().rposition(is_end) else {
+                if lines.len() > limit {
+                    anyhow::bail!("line exceeds {limit} bytes");
+                }
+                continue;
+            };
+            // A short read is one from a pipe, whose next bytes can take long.
+            let rest = lines.split_off(start + end + 1);
+            self.parse(std::mem::replace(&mut lines, rest))?;
+        }
+    }
+    fn parse(&self, lines: Vec<u8>) -> io::Result<()> {
+        if lines.is_empty() {
+            return Ok(());
+        }
+        let (parser, path) = (self.parser.clone(), self.path.clone());
+        let (work, batch) = (self.loader.work.clone(), self.loader.storage.batch());
+        let task = self.runtime.spawn(async move {
+            let mut batch = parser.parse(&lines, batch);
+            if let Err(error) = work.steps(batch.rows() as u64) {
+                batch.fail(error.into());
+            }
+            batch.explain(|error| error.context(format!("reading {path}")));
+            batch
+        });
+        let sent = self.batches.blocking_send(task);
+        sent.map_err(|_| io::Error::other("the run has stopped"))
     }
 }

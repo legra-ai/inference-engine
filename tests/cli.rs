@@ -179,7 +179,6 @@ fn unsupported_profiles_formats_and_limits_fail_without_publishing_data() {
         ["--max-input-bytes", "1"],
         ["--max-term-bytes", "1"],
         ["--max-output-bytes", "1"],
-        ["--max-scratch-bytes", "1"],
         ["--input-format", "unknown"],
     ] {
         let o = run(&[

@@ -2,10 +2,10 @@
 use rdf_reasoning::{Rdf12Datatype, RdfMappedDatatype, RdfSelectedDatatype};
 
 /// Bits of an identifier that hold its class.
-const CLASS_BITS: u32 = 6;
+pub(super) const CLASS_BITS: u32 = 6;
 const CLASS_MASK: u64 = (1 << CLASS_BITS) - 1;
 /// Bytes of a stored identifier.
-pub(super) const ID_BYTES: usize = 5;
+const ID_BYTES: usize = 5;
 /// First class code of a literal whose datatype can be in a datatype map.
 const DATATYPES: u64 = 6;
 
@@ -92,13 +92,13 @@ impl Id {
     pub const fn ordinal(self) -> u64 {
         self.0 >> CLASS_BITS
     }
-    pub fn to_bytes(self) -> [u8; ID_BYTES] {
-        let [_, _, _, bytes @ ..] = self.0.to_be_bytes();
-        bytes
+    /// The identifier as a number, in its key order.
+    pub const fn number(self) -> u64 {
+        self.0
     }
-    pub fn from_bytes(bytes: [u8; ID_BYTES]) -> Self {
-        let [a, b, c, d, e] = bytes;
-        Self(u64::from_be_bytes([0, 0, 0, a, b, c, d, e]))
+    /// The identifier with a number made by [`Self::number`].
+    pub const fn from_number(number: u64) -> Self {
+        Self(number)
     }
 }
 
@@ -115,14 +115,6 @@ impl GraphId {
     }
     pub const fn name(self) -> Option<Id> {
         self.0
-    }
-    // No dictionary entry has ordinal zero, so its identifier is free.
-    pub fn to_bytes(self) -> [u8; ID_BYTES] {
-        self.0.unwrap_or(Id::MIN).to_bytes()
-    }
-    pub fn from_bytes(bytes: [u8; ID_BYTES]) -> Self {
-        let id = Id::from_bytes(bytes);
-        Self((id != Id::MIN).then_some(id))
     }
 }
 
@@ -149,7 +141,7 @@ mod tests {
         for class in classes {
             for ordinal in [1, 2, 300, last] {
                 let id = Id::new(ordinal, class).unwrap();
-                let id = Id::from_bytes(id.to_bytes());
+                let id = Id::from_number(id.number());
                 assert_eq!((id.ordinal(), id.class()), (ordinal, class));
             }
             assert_eq!(Id::new(last + 1, class), None);
@@ -158,9 +150,6 @@ mod tests {
     #[test]
     fn the_default_graph_differs_from_every_named_one() {
         let named = GraphId::named(Id::new(1, TermClass::Iri).unwrap());
-        for graph in [GraphId::DEFAULT, named] {
-            assert_eq!(GraphId::from_bytes(graph.to_bytes()), graph);
-        }
         assert!(GraphId::DEFAULT < named);
     }
 }

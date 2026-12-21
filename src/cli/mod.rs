@@ -13,7 +13,7 @@ mod output;
 mod printer;
 mod profile;
 mod source;
-mod storage;
+mod store;
 mod terms;
 mod work;
 use crate::reasoning::{Reasoner, RunLimits};
@@ -24,7 +24,7 @@ use id::GraphId;
 use metadata::{EarlierRuns, Metadata, Run};
 use profile::Profile;
 use std::{ffi::OsString, io, sync::Arc};
-use storage::{Handle, Service};
+use store::{Handle, Service};
 use work::Work;
 
 /// Run the command with arguments excluding its executable name and return an exit code.
@@ -48,10 +48,19 @@ pub fn run(args: Vec<OsString>) -> u8 {
         .spawn(move || -> anyhow::Result<()> {
             cli.validate()?;
             let args = Arc::new(cli);
-            let runtime = tokio::runtime::Builder::new_current_thread().build()?;
-            let (service, storage) = Service::start(args.clone())?;
+            let (service, storage) = Service::start(&args)?;
+            let mut runtime = match storage.workers() {
+                1 => tokio::runtime::Builder::new_current_thread(),
+                workers => {
+                    let mut runtime = tokio::runtime::Builder::new_multi_thread();
+                    runtime.worker_threads(workers);
+                    runtime
+                }
+            };
+            let runtime = runtime.enable_time().build()?;
             // Every handle is dropped with this future, which ends the service.
             let result = runtime.block_on(execute(args, storage));
+            drop(runtime);
             service.join()?;
             result
         });
@@ -115,18 +124,15 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
         work: work.clone(),
         args: args.clone(),
     };
-    let loaded = loader.start()?;
     let inputs = tokio::select! {
         // Prefer the parser's own report of a failure.
         biased;
-        loaded = loaded => {
-            loaded.map_err(|_| io::Error::other("the input parser panicked"))??
-        }
-        // Storage can fail while the parser waits for a pipe.
+        loaded = loader.load() => loaded?,
+        // The output can fail while the parser waits for a pipe.
         error = storage.stopped() => return Err(error.into()),
     };
     let mut plan = Plan::new(&args)?;
-    if args.hides_axioms() && storage.next_graph(None).await?.is_some() {
+    if args.hides_axioms() && storage.next_graph(None).await.is_some() {
         // Learn what holds in every graph, to tell it from facts about the input.
         let store = source::Store::new(storage.clone(), GraphId::EMPTY, work.clone());
         plan.run(store).await?;
@@ -134,7 +140,7 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
     let mut earlier = EarlierRuns::default();
     let mut after = None;
     let mut graphs = 0_u64;
-    while let Some(graph) = storage.next_graph(after).await? {
+    while let Some(graph) = storage.next_graph(after).await {
         let mut store = source::Store::new(storage.clone(), graph, work.clone());
         // What an earlier run stated about itself is passed on, not reasoned over.
         if earlier.recognize(&mut store).await? {

@@ -1,15 +1,16 @@
 //! One graph of the scratch store, as the reasoner reads and extends it.
 use super::{
     id::{GraphId, Id},
-    storage::{EncodedTerm, Handle, Position, RowStream, Selection},
+    store::{AsView, Derivation, EncodedTerm, Handle, PatternCursor, View},
     work::Work,
 };
-use crate::reasoning::{Inference, ReasoningStore, TripleCursor, TripleSource};
+use crate::reasoning::{
+    Inference, ReasoningStore, RoundStep, RuleRound, TripleCursor, TripleSource,
+};
 use std::{
     collections::HashMap,
     hash::{BuildHasher, BuildHasherDefault, DefaultHasher},
     io,
-    ops::Range,
     sync::Arc,
 };
 
@@ -23,25 +24,22 @@ pub(super) struct Store {
     stored: StoredTriples,
     // bounded: KNOWN_IRIS vocabulary terms.
     iris: HashMap<String, Id>,
-    /// New triples already reported to the reasoner.
-    reported: u64,
+    /// New triples not yet reported to the reasoner.
+    novel: u64,
+    /// The round that the store evaluates itself.
+    derivation: Option<Derivation>,
 }
 impl Store {
     pub fn new(storage: Handle, graph: GraphId, work: Arc<Work>) -> Self {
-        let reported = storage.novel();
         Self {
             storage,
             graph,
             work,
             stored: StoredTriples::new(),
             iris: HashMap::new(),
-            reported,
+            novel: 0,
+            derivation: None,
         }
-    }
-    // New triples stored since the last report.
-    fn report(&mut self) -> u64 {
-        let novel = self.storage.novel();
-        novel - std::mem::replace(&mut self.reported, novel)
     }
 }
 
@@ -78,22 +76,30 @@ impl StoredTriples {
 /// The rows that a graph had when the snapshot was taken.
 pub(super) struct Snapshot {
     storage: Handle,
-    graph: GraphId,
-    end: Position,
+    view: View,
     work: Arc<Work>,
 }
 impl Snapshot {
-    async fn read(&self, pattern: [Option<Id>; 3], visible: Range<Position>) -> io::Result<Cursor> {
+    fn cursor(&self, view: PatternCursor) -> io::Result<Cursor> {
         self.work.step()?;
-        let selection = Selection::new(self.graph, pattern);
         Ok(Cursor {
-            rows: self.storage.read(selection, visible).await?,
+            source: view,
+            rows: Vec::new(),
+            next: 0,
             work: self.work.clone(),
         })
     }
 }
+impl AsView for Snapshot {
+    fn as_view(&self) -> &View {
+        &self.view
+    }
+}
 pub(super) struct Cursor {
-    rows: RowStream,
+    source: PatternCursor,
+    // bounded: the rows of one block.
+    rows: Vec<[Id; 3]>,
+    next: usize,
     work: Arc<Work>,
 }
 impl ReasoningStore for Store {
@@ -115,10 +121,11 @@ impl ReasoningStore for Store {
     }
     async fn snapshot(&mut self) -> io::Result<Snapshot> {
         self.work.step()?;
+        let (view, novel) = self.storage.view(self.graph).await?;
+        self.novel += novel;
         Ok(Snapshot {
             storage: self.storage.clone(),
-            graph: self.graph,
-            end: self.storage.position().await?,
+            view,
             work: self.work.clone(),
         })
     }
@@ -141,21 +148,37 @@ impl ReasoningStore for Store {
         }
         self.work.step()?;
         let novel = self.storage.insert(self.graph, inference.triple).await?;
-        self.reported += u64::from(novel);
         self.stored.add(inference.triple);
         Ok(novel)
     }
     async fn stage(&mut self, inference: Inference<Id>) -> io::Result<u64> {
         if !self.stored.contains(&inference.triple) {
             self.work.step()?;
-            self.storage.offer(self.graph, inference.triple).await?;
+            self.novel += self.storage.offer(self.graph, inference.triple).await?;
             self.stored.add(inference.triple);
         }
-        Ok(self.report())
+        Ok(std::mem::take(&mut self.novel))
     }
     async fn settle(&mut self) -> io::Result<u64> {
-        self.storage.position().await?;
-        Ok(self.report())
+        self.novel += self.storage.settle(self.graph).await?;
+        Ok(std::mem::take(&mut self.novel))
+    }
+    async fn begin_round(&mut self, round: RuleRound<'_, Snapshot>) -> io::Result<bool> {
+        self.derivation = Some(self.storage.derive(&round));
+        Ok(true)
+    }
+    async fn next_step(&mut self) -> io::Result<RoundStep<Id>> {
+        let derivation = self.derivation.as_mut();
+        let derivation = derivation.ok_or_else(|| io::Error::other("no round is active"))?;
+        match self.storage.advance(self.graph, derivation).await? {
+            Ok(inference) => Ok(RoundStep::Review(inference)),
+            Err([novel, matches]) => {
+                self.derivation = None;
+                self.work.steps(matches)?;
+                self.novel += novel;
+                Ok(RoundStep::Done { matches })
+            }
+        }
     }
     fn is_cancelled(&self) -> bool {
         false
@@ -166,14 +189,15 @@ impl TripleSource for Snapshot {
     type Error = io::Error;
     type Cursor = Cursor;
     async fn scan(&self, pattern: [Option<Id>; 3]) -> io::Result<Cursor> {
-        self.read(pattern, Position::START..self.end).await
+        self.cursor(self.storage.scan(self.view.runs(), pattern))
     }
     async fn scan_added(
         &self,
         earlier: &Self,
         pattern: [Option<Id>; 3],
     ) -> io::Result<Option<Cursor>> {
-        self.read(pattern, earlier.end..self.end).await.map(Some)
+        let added = self.view.added(&earlier.view);
+        self.cursor(self.storage.scan(added, pattern)).map(Some)
     }
 }
 impl TripleCursor for Cursor {
@@ -181,17 +205,21 @@ impl TripleCursor for Cursor {
     type Error = io::Error;
     async fn next(&mut self) -> io::Result<Option<[Id; 3]>> {
         self.work.step()?;
-        self.rows.next().await
+        while self.next == self.rows.len() {
+            self.next = 0;
+            if !self.source.next(&mut self.rows).await? {
+                return Ok(None);
+            }
+        }
+        self.next += 1;
+        Ok(Some(self.rows[self.next - 1]))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cli::{
-        args::Args,
-        storage::{Assertion, Service},
-    };
+    use crate::cli::{args::Args, store::Service};
     use crate::reasoning::{ExecutionProfile, Reasoner, RunLimits};
     use clap::Parser;
     use std::num::{NonZeroU32, NonZeroU64};
@@ -209,7 +237,7 @@ mod tests {
             let directory = tempfile::tempdir().unwrap();
             let output = directory.path().join("out.nq");
             let args = Args::parse_from(["inference-engine", "-o", output.to_str().unwrap()]);
-            let (service, storage) = Service::start(Arc::new(args)).unwrap();
+            let (service, storage) = Service::start(&args).unwrap();
             Self {
                 _output: directory,
                 service,
@@ -221,11 +249,14 @@ mod tests {
                 let node = oxrdf::NamedNode::new(iri).unwrap();
                 EncodedTerm::new(&node.into(), 1024).unwrap()
             };
-            let assertion = Assertion {
-                triple: triple.map(encode),
-                graph: graph.map(encode),
-            };
-            self.store.storage.assert(assertion).await.unwrap();
+            let mut batch = self.store.storage.batch();
+            let triple = triple.map(|iri| batch.encoded(&encode(iri)).unwrap());
+            let graph = graph.map(|iri| batch.encoded(&encode(iri)).unwrap());
+            batch.state(triple, graph);
+            let (sender, batches) = tokio::sync::mpsc::channel(1);
+            sender.send(tokio::spawn(async { batch })).await.unwrap();
+            drop(sender);
+            self.store.storage.load(batches).await.unwrap();
         }
         fn finish(self) {
             let Self { service, store, .. } = self;
@@ -322,7 +353,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_storage_failure_reaches_the_next_operation() {
+    async fn a_missing_scratch_directory_is_an_error() {
         let directory = tempfile::tempdir().unwrap();
         let missing = directory.path().join("missing");
         let args = Args::parse_from([
@@ -330,10 +361,7 @@ mod tests {
             "--scratch-dir",
             missing.to_str().unwrap(),
         ]);
-        let (service, storage) = Service::start(Arc::new(args)).unwrap();
-        let error = storage.position().await.unwrap_err();
+        let error = Service::start(&args).err().unwrap();
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
-        drop(storage);
-        service.join().unwrap();
     }
 }

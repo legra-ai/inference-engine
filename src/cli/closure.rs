@@ -7,7 +7,7 @@ use super::{
     printer::Printer,
     profile::IgnoredDatatype,
     source::Store,
-    storage::EncodedTerm,
+    store::EncodedTerm,
     terms::Terms,
 };
 use crate::{
@@ -17,7 +17,7 @@ use crate::{
     },
     reasoning::{
         Inference, LiteralTypingLimits, OccurrenceLimits, Rdf12WitnessStore, ReasoningStore,
-        RunLimits, SourceLiteralLimits,
+        RoundStep, RuleRound, RunLimits, SourceLiteralLimits,
     },
 };
 use rdf_reasoning::{Rdf12ExistentialAxiomId, RdfMappedDatatypeSet, RdfSelectedDatatype};
@@ -98,9 +98,9 @@ impl Closures {
                 RdfSelectedDatatype::ALL,
             ))
         } else if store.graph == GraphId::EMPTY {
-            store.storage.mentions(None).await?
+            store.storage.mentions(None).await
         } else {
-            store.storage.mentions(Some(store.graph)).await?
+            store.storage.mentions(Some(store.graph)).await
         };
         Ok(self.under(mentioned.consequential()))
     }
@@ -205,6 +205,12 @@ impl ReasoningStore for ClosureStore {
     }
     async fn settle(&mut self) -> io::Result<u64> {
         self.store.settle().await
+    }
+    async fn begin_round(&mut self, round: RuleRound<'_, Self::Snapshot>) -> io::Result<bool> {
+        self.store.begin_round(round).await
+    }
+    async fn next_step(&mut self) -> io::Result<RoundStep<Id>> {
+        self.store.next_step().await
     }
     fn is_cancelled(&self) -> bool {
         self.store.is_cancelled()

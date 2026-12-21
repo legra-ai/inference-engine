@@ -3,6 +3,7 @@
 //! Callers own immutable selected input, indexed scratch storage and publication.
 //! This module never collects a graph, chooses graphs, or promotes partial output.
 
+pub(crate) mod bulk;
 mod conflict;
 mod context;
 mod engine;
@@ -13,7 +14,7 @@ mod literal_typing;
 mod numeric_source;
 mod occurrence;
 mod occurrence_typing;
-mod plan;
+pub(crate) mod plan;
 mod proposition;
 mod rule_join;
 mod seeding;
@@ -22,6 +23,8 @@ mod staging;
 mod target;
 mod types;
 
+pub(crate) use bulk::Review;
+pub use bulk::{RoundStep, RuleRound};
 pub use conflict::{
     DatatypeConflict, DatatypeConflictError, DatatypeConflictLimits, DatatypeConflictReport,
     DatatypeConflictSink, NumericDatatypeConflict, NumericDatatypeConflictChecker,
@@ -178,6 +181,26 @@ pub trait ReasoningStore: Send {
     /// that no earlier call returned. A store that overrides `stage` overrides this.
     fn settle(&mut self) -> impl Future<Output = Result<u64, Self::Error>> + Send {
         async { Ok(0) }
+    }
+    /// Begin to derive a whole round of rules in bulk, if this store can.
+    ///
+    /// A store that knows its own indexes can join them faster than the executor
+    /// can one row at a time. It evaluates the clauses that the executor compiled
+    /// from the shared definitions, so there is still one definition of each rule.
+    /// After `true`, the executor calls [`Self::next_step`] until the round is done.
+    /// The default, `false`, leaves the joins to the executor.
+    fn begin_round(
+        &mut self,
+        round: RuleRound<'_, Self::Snapshot>,
+    ) -> impl Future<Output = Result<bool, Self::Error>> + Send {
+        let _ = round;
+        async { Ok(false) }
+    }
+    /// The next event of a round that [`Self::begin_round`] accepted.
+    fn next_step(
+        &mut self,
+    ) -> impl Future<Output = Result<RoundStep<Self::Term>, Self::Error>> + Send {
+        async { Ok(RoundStep::Done { matches: 0 }) }
     }
     /// Whether this attempt is cancelled/superseded. Awaited operations must also
     /// support cancellation through the backend's own error/control boundary.

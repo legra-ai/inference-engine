@@ -1,10 +1,9 @@
 //! What the datatype checks of the `rdfs` profile found, in terms of scratch storage.
 use super::{
     datatypes::Mentions,
-    id::{GraphId, ID_BYTES, Id},
+    id::{GraphId, Id},
 };
 use rdf_reasoning::RdfMappedDatatypeSet;
-use redb::{Key, TypeName, Value};
 use std::cmp::Ordering;
 
 /// The kinds of finding, in the order in which they are listed.
@@ -52,70 +51,19 @@ pub(super) struct Finding {
     pub datatypes: RdfMappedDatatypeSet,
 }
 
-/// Bytes of a stored finding: graph, kind, statement, member and datatypes.
-const FINDING_BYTES: usize = 5 * ID_BYTES + 1 + size_of::<u64>();
-
-impl Finding {
-    fn to_bytes(self) -> [u8; FINDING_BYTES] {
-        let datatypes = Mentions(self.datatypes).to_bits();
-        // No dictionary entry is `Id::MIN`, so it stands for an absent statement.
-        let [subject, predicate, object] = self.statement.unwrap_or([Id::MIN; 3]);
-        let mut fields = self
-            .graph
-            .to_bytes()
-            .into_iter()
-            .chain([self.kind as u8])
-            .chain(
-                [subject, predicate, object, self.member]
-                    .into_iter()
-                    .flat_map(Id::to_bytes),
-            )
-            .chain(datatypes.to_be_bytes());
-        std::array::from_fn(|_| fields.next().expect("a finding has a fixed width"))
-    }
-    fn from_bytes(data: &[u8]) -> Self {
-        let (graph, rest) = data.split_first_chunk().expect("a graph");
-        let (kind, rest) = rest.split_first().expect("a kind");
-        let (ids, rest) = rest.split_at(4 * ID_BYTES);
-        let [subject, predicate, object, member] = std::array::from_fn(|index| {
-            let start = index * ID_BYTES;
-            Id::from_bytes(std::array::from_fn(|byte| ids[start + byte]))
-        });
-        let datatypes = u64::from_be_bytes(rest.try_into().expect("datatypes"));
-        Self {
-            graph: GraphId::from_bytes(*graph),
-            kind: FindingKind::ALL[usize::from(*kind)],
-            statement: (subject != Id::MIN).then_some([subject, predicate, object]),
-            member,
-            datatypes: Mentions::from_bits(datatypes).0,
-        }
+impl Ord for Finding {
+    /// By graph, kind, statement, member and datatypes, as a report lists them.
+    fn cmp(&self, other: &Self) -> Ordering {
+        let key = |f: &Self| {
+            let bits = Mentions(f.datatypes).to_bits();
+            (f.graph, f.kind as u8, f.statement, f.member, bits)
+        };
+        key(self).cmp(&key(other))
     }
 }
-impl Value for Finding {
-    type SelfType<'a> = Self;
-    type AsBytes<'a> = [u8; FINDING_BYTES];
-    fn fixed_width() -> Option<usize> {
-        Some(FINDING_BYTES)
-    }
-    fn from_bytes<'a>(data: &'a [u8]) -> Self
-    where
-        Self: 'a,
-    {
-        Self::from_bytes(data)
-    }
-    fn as_bytes<'a, 'b: 'a>(value: &'a Self) -> [u8; FINDING_BYTES]
-    where
-        Self: 'b,
-    {
-        value.to_bytes()
-    }
-    fn type_name() -> TypeName {
-        TypeName::new("inference-engine::finding")
-    }
-}
-impl Key for Finding {
-    fn compare(left: &[u8], right: &[u8]) -> Ordering {
-        left.cmp(right)
+impl PartialOrd for Finding {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
     }
 }
 
@@ -135,34 +83,5 @@ impl FindingCounts {
             .into_iter()
             .zip(self.0)
             .filter(|(_, count)| *count > 0)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::cli::id::TermClass;
-    use rdf_reasoning::RdfSelectedDatatype;
-
-    #[test]
-    fn findings_survive_the_stored_form() {
-        let id = |ordinal| Id::new(ordinal, TermClass::Iri).unwrap();
-        let all = RdfMappedDatatypeSet::with_defaults(RdfSelectedDatatype::ALL);
-        for (index, kind) in FindingKind::ALL.into_iter().enumerate() {
-            assert_eq!(kind as usize, index);
-            for (graph, statement, datatypes) in [
-                (GraphId::DEFAULT, None, RdfMappedDatatypeSet::EMPTY),
-                (GraphId::named(id(9)), Some([id(1), id(2), id(3)]), all),
-            ] {
-                let finding = Finding {
-                    graph,
-                    kind,
-                    statement,
-                    member: id(4),
-                    datatypes,
-                };
-                assert_eq!(Finding::from_bytes(&finding.to_bytes()), finding);
-            }
-        }
     }
 }
