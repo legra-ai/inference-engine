@@ -14,6 +14,9 @@ the [command-line tool](docs/cli.md) to infer facts from RDF files.
 
 The command accepts piped input and streams RDF output by default.
 Use `--buffer-output` to withhold output until the run succeeds.
+The output ends with metadata about the run and its inputs. It records no local
+file path unless `--record-paths` asks for one; a file in a Git clone is named by
+its remote, commit and path instead.
 See the [command-line guide](docs/cli.md) for formats and failure behavior.
 
 ## Current status

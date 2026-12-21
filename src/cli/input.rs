@@ -1,8 +1,9 @@
 //! Reads the input files on a thread of their own, and parses them on the workers.
 use super::{
     args::{Args, Format},
+    base::DocumentBase,
     lines::LineParser,
-    metadata::{Fingerprint, Input},
+    metadata::{Fingerprint, Input, SourceFile},
     store::{Batch, EncodedTerm, Handle},
     work::Work,
 };
@@ -182,6 +183,10 @@ impl Loader {
             None if stdin => Format::Nq,
             None => Format::from_path(path)?,
         };
+        let mut file = match stdin {
+            true => None,
+            false => SourceFile::open(path, self.args.record_paths)?,
+        };
         let reader: Box<dyn Read> = if stdin {
             Box::new(io::stdin())
         } else {
@@ -191,7 +196,7 @@ impl Loader {
             inner: reader,
             document: self.args.max_document_bytes.get(),
             total,
-            fingerprint: Fingerprint::default(),
+            fingerprint: Fingerprint::new(file.as_ref()),
         };
         if matches!(format, Format::Nt | Format::Nq) {
             let parser = LineParser::new(self.args.clone(), format, scope)?;
@@ -204,32 +209,31 @@ impl Loader {
             };
             parts.read(&mut reader)?;
         } else {
-            let base = (!stdin).then_some(path);
-            self.read_document(&mut reader, base, format, scope, batches, runtime)?;
+            let base = match stdin {
+                true => DocumentBase::stdin(),
+                false => DocumentBase::of(path, file.as_mut(), self.args.record_paths)?,
+            };
+            let is_file = file.is_some();
+            let document = Document { base, is_file };
+            self.read_document(&mut reader, &document, format, scope, batches, runtime)?;
         }
         // The checksum covers every byte, also those after the last statement.
         io::copy(&mut reader, &mut io::sink())?;
         let read = reader.fingerprint;
-        Ok(Input::new((!stdin).then_some(path), format, read)?)
+        Ok(Input::new(file, format, read)?)
     }
     fn read_document(
         &self,
         reader: impl Read,
-        path: Option<&Path>,
+        document: &Document,
         format: Format,
         scope: usize,
         batches: &Batches,
         runtime: &Runtime,
     ) -> anyhow::Result<()> {
-        let mut parser = RdfParser::from_format(format.rdf());
+        let parser = document.base.apply(RdfParser::from_format(format.rdf()))?;
         // A pipe can stay silent for long; what was read before then goes on.
-        let is_file = path.is_some_and(Path::is_file);
-        if let Some(path) = path {
-            let absolute = path.canonicalize()?;
-            let base = url::Url::from_file_path(absolute)
-                .map_err(|_| io::Error::other("input path cannot be represented as a file IRI"))?;
-            parser = parser.with_base_iri(base.to_string())?;
-        }
+        let is_file = document.is_file;
         let statements = || Statements {
             args: &self.args,
             scope,
@@ -252,7 +256,8 @@ impl Loader {
         // No rename_blank_nodes HashMap: scope labels directly, including nested/graph blanks.
         let read = || -> anyhow::Result<()> {
             for quad in parser.for_reader(reader) {
-                shared.borrow_mut().state(quad?)?;
+                let quad = quad.map_err(|error| document.base.explain(error))?;
+                shared.borrow_mut().state(quad)?;
                 pass_on(Self::ROWS)?;
             }
             Ok(())
@@ -261,6 +266,12 @@ impl Loader {
         pass_on(1)?;
         result
     }
+}
+/// How to parse one Turtle or TriG document.
+struct Document {
+    base: DocumentBase,
+    /// A regular file, as opposed to a pipe that can stay silent for long.
+    is_file: bool,
 }
 /// Calls a function before each read, which can wait.
 struct Announced<R, F> {

@@ -27,7 +27,7 @@ By default the command writes metadata after the facts, to the same stream:
 | --- | --- | --- |
 | Quality | A `sh:ValidationReport` with one `sh:ValidationResult` per finding. | `--no-quality` |
 | Provenance | The run as a `prov:Activity`: start and end, software, profile, inputs, output, earlier runs. | `--no-provenance` |
-| Distribution | A `dcat:Distribution` per input: media type, size, SHA-256 checksum, and for a file its name, address and time of change. | `--no-distribution` |
+| Distribution | A `dcat:Distribution` per input: media type, size, SHA-256 checksum, and for a file its name, time of change and Git origin. | `--no-distribution` |
 
 `--no-metadata` leaves out all three. `--metadata-output <FILE>` writes them to
 another file, and the output then holds facts only.
@@ -62,9 +62,67 @@ an event and has a time-ordered UUIDv7. Inputs with equal contents are one
 resource, described once.
 
 The checksum and size are computed over the bytes that the parser reads, so they
-are available for stdin too. Stdin and other pipes have no name, address or time
-of change, and none is made up. Unlike `triplify`, the command does not record a
-file's Git origin.
+are available for stdin too. Stdin and other pipes have no name, location, Git
+origin or time of change, and none is made up.
+
+### Local paths
+
+Output is shared, and a path such as
+`file:///Users/<name>/Work/clients/<client>/export.ttl` names a user, a client
+and folders. By default no local path is anywhere in the output: neither in the
+metadata nor in the facts. `--record-paths[=MODE]` records the path of each input
+file, for forensic and audit use:
+
+| Mode | `prov:atLocation` of the input |
+| --- | --- |
+| none (default) | not stated |
+| `full`, also bare `--record-paths` | the `file:` IRI of the canonical path |
+| `hash` | the shared-namespace UUIDv8 of `location/<pathsha256>` |
+
+The canonical path is absolute, with symbolic links resolved. `<pathsha256>` is
+the lowercase hex SHA-256 of its bytes: the raw bytes of the path on Unix, UTF-8
+elsewhere. The location is a `prov:Location` with an `spdx:checksum`, the UUIDv8
+of `location/<pathsha256>/checksum`, which states the SHA-256 algorithm and the
+`xsd:hexBinary` value as the file checksum does. The hash is not salted: a key
+would need key management, and an auditor who knows the path could not check it
+without the key. Whoever can guess a path, from likely user and client names, can
+confirm it, so `hash` hides paths only from casual readers. A local path is never
+a `dcat:downloadURL`. The option has no effect with `--no-distribution` and none
+on stdin.
+
+### Git origin
+
+A file in a Git work tree has an origin: the work tree's `HEAD` commit, the
+file's path in it, the Git blob id of the bytes that were read, and whether they
+differ from the blob in `HEAD`; an untracked file differs. The default fetch
+remote is stated without its user and password, since tokens are often in the
+user part and ssh user names can be personal. A remote with the `file` scheme or
+without a host is a local path; any other remote is usable.
+
+| Term | Value | Stated |
+| --- | --- | --- |
+| `raw:gitRepository` | the remote, as a plain literal | with a usable remote; in `full` also a local-path remote, verbatim |
+| `prov:wasDerivedFrom` | the remote, if it is an absolute IRI | with a usable remote |
+| `raw:gitCommit`, `raw:gitPath`, `raw:gitModified`, `raw:gitBlob` | commit id, `/`-separated path, boolean, blob id | with a usable remote, or in `full` |
+| `dcat:downloadURL` | the forge URL of the file at the commit | unmodified, on a known forge |
+
+The known forges are `github.com`
+(`https://raw.githubusercontent.com/<owner>/<repo>/<commit>/<path>`), `gitlab.com`
+(`https://gitlab.com/<namespace>/<repo>/-/raw/<commit>/<path>`), `codeberg.org`
+(`https://codeberg.org/<owner>/<repo>/raw/commit/<commit>/<path>`) and
+`bitbucket.org` (`https://bitbucket.org/<owner>/<repo>/raw/<commit>/<path>`), over
+https, ssh or scp-style remotes. A trailing `.git` is removed and each path
+segment is percent-encoded.
+
+### Base IRI
+
+Relative IRIs in Turtle and TriG resolve against a base IRI, which then appears
+in the facts. The base of a file is its `file:` IRI in `full` mode, else its forge
+download URL, else none: a relative IRI then fails the run with an error that
+names the file and `--record-paths`. To know whether a file is unmodified before
+it is parsed, the command reads a Turtle or TriG file on a known forge once more,
+and fails if the parsed bytes differ from those. Files without relative IRIs, and
+N-Triples and N-Quads, which have none, are unaffected. Stdin has no base.
 
 ### The validation report
 
@@ -92,7 +150,8 @@ A run recognizes the metadata of an earlier run in its input by structure: the
 graph types a `prov:Activity`, and its name is the one that the run's UUID gives.
 No other data has that form by accident. The metadata of `triplify` has it too.
 
-Such a graph is copied to the output and never reasoned over, whatever `--emit`
+Such a graph is copied to the output verbatim, with any location that the
+earlier run recorded, and never reasoned over, whatever `--emit`
 selects between asserted and inferred facts. The new run records
 `prov:wasInformedBy` for each earlier one. A pipeline of *n* runs therefore has
 *n* records. The run is typed as `prov:Activity` even with `--no-provenance`,
@@ -114,5 +173,8 @@ asserted, inferred and emitted facts. A failed run writes none.
 
 - Two runs over the same input differ in their run identifiers and times. Use
   `--no-metadata` for output that is compared byte by byte.
-- The output contains the address of each input file, which includes the names of
-  its directories. Use `--no-distribution` to leave it out.
+- Output contains no local path by default. It names each file and states its
+  time of change, and in a Git work tree its repository-relative path and remote.
+  Use `--no-distribution` to leave all of that out.
+- A Turtle or TriG file with relative IRIs needs a clean clone of a known forge,
+  `--record-paths`, or an `@base` of its own.

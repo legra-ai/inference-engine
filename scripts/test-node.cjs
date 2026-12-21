@@ -59,3 +59,29 @@ test('installed native CLI accepts bare Unix pipes with optional buffering', () 
     assert.ok(result.stderr.includes('profile=rdfs;'));
   }
 });
+
+test('installed native CLI records paths only when asked for', () => {
+  const {mkdtempSync, writeFileSync, rmSync, realpathSync} = require('node:fs');
+  const {tmpdir} = require('node:os');
+  const {join, dirname} = require('node:path');
+  const {spawnSync} = require('node:child_process');
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'inference-paths-')));
+  try {
+    const input = join(directory, 'input.ttl');
+    writeFileSync(input, '<urn:a> <urn:p> <urn:b> .\n');
+    const modulePath = require.resolve(process.env.INFERENCE_ENGINE_PACKAGE || '..');
+    const run = (options) => spawnSync(process.execPath, [join(dirname(modulePath), 'cli.cjs'), '--profile', 'rdfs-core', ...options, input], {encoding: 'utf8', cwd: directory});
+    const plain = run([]);
+    assert.equal(plain.status, 0, plain.stderr);
+    assert.ok(!plain.stdout.includes(directory));
+    assert.ok(!plain.stdout.includes('prov#atLocation'));
+    const hashed = run(['--record-paths=hash']);
+    assert.equal(hashed.status, 0, hashed.stderr);
+    assert.ok(!hashed.stdout.includes(directory));
+    assert.ok(hashed.stdout.includes('prov#atLocation> <urn:uuid:'));
+    const full = run(['--record-paths']);
+    assert.equal(full.status, 0, full.stderr);
+    assert.ok(full.stdout.includes('prov#atLocation> <file://'));
+    assert.notEqual(run(['--record-paths=partial']).status, 0);
+  } finally { rmSync(directory, {recursive: true, force: true}); }
+});

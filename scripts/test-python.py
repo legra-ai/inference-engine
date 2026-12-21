@@ -70,6 +70,23 @@ class NativeTests(unittest.TestCase):
             self.assertEqual('shacl#ValidationReport' in result.stdout, status == 0)
             self.assertEqual('shacl#ValidationResult' in result.stdout, text == '300' and status == 0)
 
+    def test_paths_are_recorded_only_when_asked_for(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'input.ttl'
+            path.write_text('<urn:a> <urn:p> <urn:b> .\n')
+            folder = str(path.resolve().parent)
+            outputs = {}
+            for option in [[], ['--record-paths=hash'], ['--record-paths']]:
+                result = subprocess.run([sys.executable, '-m', 'inference_engine', '--profile', 'rdfs-core', *option, str(path)], capture_output=True, text=True, check=True, cwd=directory)
+                outputs[tuple(option)] = result.stdout
+            self.assertNotIn(folder, outputs[()])
+            self.assertNotIn('prov#atLocation', outputs[()])
+            self.assertNotIn(folder, outputs[('--record-paths=hash',)])
+            self.assertIn('prov#atLocation> <urn:uuid:', outputs[('--record-paths=hash',)])
+            self.assertIn('prov#atLocation> <file://', outputs[('--record-paths',)])
+            result = subprocess.run([sys.executable, '-m', 'inference_engine', '--record-paths=partial', str(path)], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+
     def test_full_unsupported_profile_fails(self):
         with self.assertRaises(ValueError):
             engine.compile_profile('owl2-rl')

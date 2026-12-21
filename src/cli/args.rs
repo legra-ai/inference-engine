@@ -1,4 +1,7 @@
-use super::profile::{IgnoredDatatype, Profile};
+use super::{
+    metadata::PathRecording,
+    profile::{IgnoredDatatype, Profile},
+};
 use clap::{Parser, ValueEnum};
 use std::{
     num::{NonZeroU32, NonZeroU64, NonZeroUsize},
@@ -97,6 +100,18 @@ pub(super) struct Args {
     /// Leave out the description of each input: name, size, checksum.
     #[arg(long)]
     pub no_distribution: bool,
+    /// Record the local path of each input file: "full" as a file: IRI, which is
+    /// also the base of its relative IRIs, or "hash" as its SHA-256, which only
+    /// hides it from casual readers. Without it no path is in the output.
+    #[arg(
+        long,
+        value_enum,
+        value_name = "MODE",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "full"
+    )]
+    pub record_paths: Option<PathRecording>,
     /// Write facts only; the same as the three options above together.
     #[arg(long)]
     pub no_metadata: bool,

@@ -4,12 +4,17 @@
 //! the same IRI in the output of both.
 mod describe;
 mod earlier;
+mod file;
+mod git;
 mod input;
 mod name;
+mod place;
 mod report;
 mod timestamp;
 mod vocab;
 pub(super) use describe::{Metadata, Run, Statements};
 pub(super) use earlier::EarlierRuns;
+pub(super) use file::SourceFile;
 pub(super) use input::{Fingerprint, Input};
+pub(super) use place::{LocalPath, PathRecording};
 pub(super) use report::Report;

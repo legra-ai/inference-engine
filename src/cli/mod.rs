@@ -1,6 +1,7 @@
 //! Shared native file-to-RDF command used by the Rust, Python and Node launchers.
 mod allocator;
 mod args;
+mod base;
 mod closure;
 mod codec_io;
 mod datatypes;
