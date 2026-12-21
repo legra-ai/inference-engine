@@ -96,13 +96,14 @@ A file in a Git work tree has an origin: the work tree's `HEAD` commit, the
 file's path in it, the Git blob id of the bytes that were read, and whether they
 differ from the blob in `HEAD`; an untracked file differs. The default fetch
 remote is stated without its user and password, since tokens are often in the
-user part and ssh user names can be personal. A remote with the `file` scheme or
-without a host is a local path; any other remote is usable.
+user part and ssh user names can be personal; an HTTP query and fragment are
+dropped too. A `git`, `ssh`, `http` or `https` remote with a host is usable; any
+other remote, such as a path, a `file:` URL or a remote helper, is local.
 
 | Term | Value | Stated |
 | --- | --- | --- |
 | `raw:gitRepository` | the remote, as a plain literal | with a usable remote; in `full` also a local-path remote, verbatim |
-| `prov:wasDerivedFrom` | the remote, if it is an absolute IRI | with a usable remote |
+| `prov:wasDerivedFrom` | the remote, if it is a URL and not scp-style | with a usable remote |
 | `raw:gitCommit`, `raw:gitPath`, `raw:gitModified`, `raw:gitBlob` | commit id, `/`-separated path, boolean, blob id | with a usable remote, or in `full` |
 | `dcat:downloadURL` | the forge URL of the file at the commit | unmodified, on a known forge |
 

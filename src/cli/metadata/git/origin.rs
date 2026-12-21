@@ -52,7 +52,7 @@ impl GitOrigin {
         let remote = repo
             .find_default_remote(Direction::Fetch)
             .and_then(Result::ok)
-            .and_then(|remote| remote.url(Direction::Fetch).map(GitRemote::new));
+            .and_then(|remote| remote.url(Direction::Fetch).and_then(GitRemote::new));
         Ok(Some(Self {
             remote,
             commit: commit.id,

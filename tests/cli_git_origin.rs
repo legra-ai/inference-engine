@@ -92,6 +92,8 @@ fn an_scp_remote_has_a_download_url() {
         Some("\"github.com:o/r.git\"".into())
     );
     assert!(!doc.text.contains("git@"));
+    let derived = doc.objects(&doc.file(), &format!("{PROV}wasDerivedFrom"));
+    assert!(derived.is_empty(), "{derived:?}");
     case.assert_origin(&doc, false);
     assert_eq!(doc.download_url(), Some(case.raw_url()));
 }
