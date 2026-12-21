@@ -36,7 +36,7 @@ use tokio::{
 
 type Bindings = [Id; VARIABLES];
 
-/// Blocks of the driving rows that make one piece of work.
+/// The most blocks of the driving rows that make one piece of work.
 const DRIVING_BLOCKS: usize = 16;
 /// Blocks of one probe that are worth dividing.
 const LARGE_PROBE: usize = 32;
@@ -320,14 +320,18 @@ impl Derivation {
             // Rows with a bound object but no bound predicate are filtered instead.
             let covered = [None, pattern[1], pattern[1].and(pattern[2])];
             let range = Order::Pos.range(&covered);
+            // Few rows can still have many matches, so they get small pieces.
+            let blocks = sources[0].iter().map(|run| run.covering(&range).len());
+            let piece = blocks.sum::<usize>() / (4 * env.budget.workers());
+            let piece = piece.clamp(1, DRIVING_BLOCKS);
             for run in sources[0].iter() {
                 let covering = run.covering(&range);
-                for start in covering.clone().step_by(DRIVING_BLOCKS) {
+                for start in covering.clone().step_by(piece) {
                     work.push_back(Work::Drive {
                         join,
                         run: run.clone(),
                         range,
-                        blocks: start..covering.end.min(start + DRIVING_BLOCKS),
+                        blocks: start..covering.end.min(start + piece),
                     });
                 }
             }

@@ -5,6 +5,8 @@ mod batch;
 mod block;
 mod budget;
 mod derive;
+#[cfg(test)]
+mod derive_tests;
 mod dictionary;
 mod disk;
 mod emit;
