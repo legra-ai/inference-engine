@@ -5,6 +5,7 @@
 //! detection and target-relevant vocabulary seeding are separate prerequisites
 //! for the stronger entailment regimes. A simple match is not full RDFS support.
 
+mod closure;
 mod fragment;
 mod iri;
 mod matcher;
@@ -12,6 +13,10 @@ pub(crate) mod numeric;
 mod partial;
 mod rdf;
 mod values;
+pub use closure::{
+    PropositionTypings, Rdfs12Closure, Rdfs12ClosureConfig, Rdfs12ClosureError,
+    Rdfs12ClosureOutcome, Rdfs12ClosureReport, Rdfs12PropositionCursor, Rdfs12PropositionView,
+};
 pub use fragment::{
     Rdfs12FragmentEntailment, Rdfs12FragmentError, Rdfs12FragmentLimits, Rdfs12FragmentOutcome,
     Rdfs12FragmentRefutation, Rdfs12FragmentReport, Rdfs12FragmentRestriction,

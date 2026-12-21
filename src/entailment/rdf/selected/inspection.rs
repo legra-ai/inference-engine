@@ -3,15 +3,16 @@ use crate::{
     entailment::numeric::values::{self, LexicalBudget, Recognition, ValueError, Work},
     reasoning::{
         LiteralOccurrence, LiteralOccurrenceCursor, LiteralReader, LiteralRole, LiteralTermAccess,
-        LiteralTypingError, OccurrenceLimits, Rdf12LiteralOccurrences, Rdfs12SourceError,
-        ReasoningError, TripleSource,
+        LiteralTypingError, OccurrenceLimits, Rdf12LiteralOccurrences, Rdf12SourceDiagnostic,
+        Rdf12SourceDiagnosticSink, Rdfs12SourceError, ReasoningError, SourceLiteralLimits,
+        TripleSource,
     },
 };
 use rdf_reasoning::{RdfSelectedDatatype, RdfSelectedValue, RdfSelectedValueError};
 use std::num::NonZeroU64;
 
 /// One selected literal whose lexical form has no value.
-pub(in crate::entailment::rdf) struct SelectedViolation<T> {
+pub(in crate::entailment) struct SelectedViolation<T> {
     pub rule: RdfSelectedDatatype,
     pub occurrence: LiteralOccurrence<T>,
     pub lexical_bytes: u64,
@@ -19,7 +20,7 @@ pub(in crate::entailment::rdf) struct SelectedViolation<T> {
 }
 
 /// Receives each selected lexical violation of one inspected graph.
-pub(in crate::entailment::rdf) trait ViolationSink<T, E>: Send {
+pub(in crate::entailment) trait ViolationSink<T, E>: Send {
     fn record(
         &mut self,
         violation: SelectedViolation<T>,
@@ -27,7 +28,7 @@ pub(in crate::entailment::rdf) trait ViolationSink<T, E>: Send {
 }
 
 /// Attempt-wide selected value reads: one lexical budget and one work budget.
-pub(in crate::entailment::rdf) struct SelectedReads {
+pub(in crate::entailment) struct SelectedReads {
     map: Rdf12SelectedMap,
     budget: LexicalBudget,
     work: Work,
@@ -110,6 +111,38 @@ impl SelectedReads {
         Ok(())
     }
 
+    /// Stream every selected source literal, nested ones included; record each
+    /// ill-typed one. Returns whether any was found.
+    pub async fn inspect_source<G, A, D>(
+        &mut self,
+        source: &G,
+        access: &A,
+        sink: &mut D,
+        traversal: OccurrenceLimits,
+        inspection: SourceLiteralLimits,
+    ) -> Result<bool, Rdfs12SourceError<G::Term, G::Error>>
+    where
+        G: TripleSource,
+        A: LiteralTermAccess<Term = G::Term, Error = G::Error>,
+        D: Rdf12SourceDiagnosticSink<Term = G::Term, Error = G::Error>,
+    {
+        let mut violations = SourceViolations {
+            sink,
+            found: 0,
+            limit: inspection.diagnostics().get(),
+        };
+        self.inspect(
+            source,
+            access,
+            LiteralRole::Source,
+            traversal,
+            inspection.occurrences(),
+            &mut violations,
+        )
+        .await?;
+        Ok(violations.found != 0)
+    }
+
     /// Read one literal through EOF and interpret it, if recognized.
     pub async fn value<R: LiteralReader>(
         &mut self,
@@ -129,5 +162,33 @@ impl SelectedReads {
         }
         self.report.lexical_bytes = self.budget.bytes;
         value
+    }
+}
+
+// Records each source violation in the caller's diagnostic sink, capped.
+struct SourceViolations<'a, D> {
+    sink: &'a mut D,
+    found: u64,
+    limit: u64,
+}
+impl<D: Rdf12SourceDiagnosticSink> ViolationSink<D::Term, D::Error> for SourceViolations<'_, D> {
+    async fn record(
+        &mut self,
+        violation: SelectedViolation<D::Term>,
+    ) -> Result<(), Rdfs12SourceError<D::Term, D::Error>> {
+        if self.found == self.limit {
+            return Err(Rdfs12SourceError::DiagnosticLimit);
+        }
+        self.sink
+            .record(Rdf12SourceDiagnostic::SelectedIllTypedLiteral {
+                rule: violation.rule,
+                occurrence: violation.occurrence,
+                lexical_bytes: violation.lexical_bytes,
+                error: violation.error,
+            })
+            .await
+            .map_err(ReasoningError::Storage)?;
+        self.found += 1;
+        Ok(())
     }
 }

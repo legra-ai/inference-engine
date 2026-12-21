@@ -35,8 +35,7 @@ property membership after checking every selected source predicate occurrence.
 Admission streams the complete original source and then the complete target.
 An excluded occurrence returns `Unsupported` with its term, original root,
 source/target role and recursive path. A storage, metadata, cancellation or budget
-failure returns an error. Neither is `NotEntailed`. The full `rdfs` execution
-selector remains unavailable.
+failure returns an error. Neither is `NotEntailed`.
 
 ## The countermodel
 

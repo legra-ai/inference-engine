@@ -1,4 +1,7 @@
 //! Official default-map RDFS positives through the existing context and matcher.
+#[allow(dead_code)]
+#[path = "../closure_support/mod.rs"]
+mod closure_support;
 #[allow(dead_code, unused_imports)]
 #[path = "../source_support/mod.rs"]
 mod source_support;
@@ -7,9 +10,9 @@ mod source_support;
 mod syntax;
 use inference_engine::{
     entailment::{
-        EntailmentLimits, Rdfs12FragmentEntailment, Rdfs12FragmentLimits, Rdfs12FragmentOutcome,
-        Rdfs12SchemaConsistencyOutcome, Rdfs12SchemaEntailment, Rdfs12SchemaOutcome,
-        SimpleEntailment,
+        EntailmentLimits, Rdfs12ClosureOutcome, Rdfs12FragmentEntailment, Rdfs12FragmentLimits,
+        Rdfs12FragmentOutcome, Rdfs12SchemaConsistencyOutcome, Rdfs12SchemaEntailment,
+        Rdfs12SchemaOutcome, SimpleEntailment,
     },
     reasoning::{
         Rdfs12Context, Rdfs12ContextOutcome, Rdfs12Source, Rdfs12SourceOutcome, ReasoningStore,
@@ -120,6 +123,30 @@ async fn run(input: Vec<Triple>, target: Target, search: Search) -> Result<Decis
         Decision::Unsupported
     })
 }
+/// Materialize the RDFS closure and match the target in it. An inconsistent source
+/// entails every target.
+pub(super) async fn closure_holds(
+    input: Vec<Triple>,
+    target: Target,
+    selected: inference_engine::reasoning::LiteralRuleSelection,
+) -> Result<bool, String> {
+    let mut parser = Parser::new();
+    let source = convert(&mut parser, input, 0).await?;
+    parser.fixture.store.inner.asserted.extend(source);
+    let (outcome, _) = closure_support::close(&mut parser.fixture, selected)
+        .await
+        .map_err(|e| format!("RDFS closure: {e}"))?;
+    if matches!(outcome, Rdfs12ClosureOutcome::Inconsistent(_)) {
+        return Ok(true);
+    }
+    let Target::Graph(target) = target else {
+        return Ok(false);
+    };
+    let target = convert(&mut parser, target, 1).await?;
+    let fixture = &mut parser.fixture;
+    Ok(closure_support::matches(&mut fixture.store, &fixture.access, target, selected).await)
+}
+
 type SelectedSnapshot = <source_support::MemoryStore as ReasoningStore>::Snapshot;
 
 /// Complete RDF-regime decision for triple-term-free graphs under the mandatory

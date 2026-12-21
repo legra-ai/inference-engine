@@ -21,16 +21,19 @@ Consider these facts: every Dog is an Animal, and Fido is a Dog. A subclass rule
 lets the engine add the conclusion that Fido is an Animal. The engine can also
 follow chains of subclass relationships.
 
-A **profile** is a named set of rules. Two profiles currently execute through the
-Rust storage-adapter API:
+A **profile** is a named set of rules. Three profiles currently execute through the
+Rust storage-adapter API and the command line:
 
 | Profile | What it provides |
 | --- | --- |
 | `rdfs-subclass` | Class membership inherited through subclasses, and subclass chains; shared rules `rdfs9` and `rdfs11`. |
 | `rdfs-core` | Fourteen shared RDF/RDFS clauses, covering the supported structural consequences. |
+| `rdfs` | The finite RDFS closure, with axioms, datatypes, container properties and inconsistency reports. In Rust this is `entailment::Rdfs12Closure`. |
 
 See [RDF/RDFS profiles](rdfs-subclass.md) for examples and the exact execution
-contract. Neither profile is a claim of complete RDFS 1.2 support.
+contract of the first two, which are restricted selections.
+[ADR 0009](adr/0009-rdfs-closure.md) states what the `rdfs` closure contains and
+the conditions under which it is complete.
 
 ## Connecting a graph database
 
@@ -70,7 +73,7 @@ The same selected APIs also type validated literals and detect supported
 numeric/XMLLiteral/string contradictions and float/double/decimal/XMLLiteral
 value-space disjointness. Source consistency
 is decided only inside a separately checked grammar. See [numeric datatypes](numeric-datatypes.md);
-the CLI profiles do not implicitly enable this map.
+the CLI adds datatypes to its map only through `--datatype`.
 
 These parts do not yet form a complete RDFS decision procedure. Their individual
 contracts matter when integrating a database adapter.

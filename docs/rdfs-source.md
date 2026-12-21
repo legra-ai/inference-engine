@@ -35,7 +35,8 @@ requested semantics, input currentness and atomic publication remain caller-owne
 The [context controller](rdfs-context.md) now composes this operation with
 original-target augmentation. Adequately substituted proposition candidates,
 bounded goal scheduling and complete negative decisions remain outstanding.
-The executable full `rdfs` selector remains unsupported.
+[`Rdfs12Closure`](adr/0009-rdfs-closure.md) materializes a closure for use without
+a target; it does not store the proposition typings that this operation adds.
 
 ## Adapter contract
 

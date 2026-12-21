@@ -15,7 +15,7 @@ const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 /// The datatype iff-condition over source literals: each recognized literal is
 /// typed by every selected datatype, and by `xsd:string`, whose value space
 /// contains its value. A literal's own datatype is one of them.
-pub(in crate::entailment::rdf) struct MembershipTyper<'a> {
+pub(in crate::entailment) struct MembershipTyper<'a> {
     pub reads: &'a mut SelectedReads,
     pub traversal: OccurrenceLimits,
     pub occurrences: NonZeroU64,

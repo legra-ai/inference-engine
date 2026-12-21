@@ -40,7 +40,8 @@ for snapshot identity, on-demand reads and bounded working state.
 | Authored RDF 1.2 regressions, revision 4 | All 24 pass: 16 positive and 8 negative decisions | The covered source/context, triple-term, blank-node and countermodel behavior. These are project-authored cases, separate from official W3C conformance. |
 | Authored literal-value countermodel cases | 27 pass: 9 RDF-regime (`tests/rdf12_value_models.rs`) and 18 RDFS (`tests/schema_datatype_values.rs`, `tests/schema_value_cases.rs`) | Resources denoting literal values: boolean exhaustion, forced equality in a one-value region, `byte` ∩ `unsignedByte` and empty intersections, typings entailed by intersections, equality with named literal values, case splits without a minimal region, disjoint typings, datatype IRIs as values, used domain/range declarations into datatype classes, RDFS value cases closed separately, target typings into datatype classes, and the remaining `DatatypeRestrictedExtension` shapes. Project-authored, separate from W3C conformance. |
 | Generated RDF/RDFS agreement (`tests/schema_value_agreement.rs`) | 600 graphs agree | On graphs without declarations, where both regimes coincide, the RDFS value cases and the RDF value assignments give the same verdict. Every verdict occurs, with and without cases. |
-| Persisted Oxigraph/RocksDB fixtures | 28 pass | Selected-graph isolation, durable reopen, and changes after inserting or deleting relevant source facts in the test adapter, including numeric, float/double and int/XMLLiteral consistency, RDF-regime decisions, boolean value exhaustion, fixed-datatype declarations, RDFS value cases and reification checks over frozen sources. |
+| Materialized RDFS closure (`tests/rdfs_closure.rs`, `tests/rdfs_closure_propositions.rs`, `tests/rdfs_closure_agreement.rs`) | All agree | The [closure](adr/0009-rdfs-closure.md) and matching decide 35 inherited W3C entries as expected, and both RDF 1.2 RDFS entries. On generated graphs, 240 closures agree with the saturated source construction, and 324 decided questions of 400 agree with the RDFS decision procedure, which leaves the other 76 undecided. |
+| Persisted Oxigraph/RocksDB fixtures | 29 pass | Selected-graph isolation, durable reopen, and changes after inserting or deleting relevant source facts in the test adapter, including numeric, float/double and int/XMLLiteral consistency, RDF-regime decisions, boolean value exhaustion, fixed-datatype declarations, RDFS value cases, reification checks over frozen sources and a closure read back after reopening. |
 
 The W3C harness dispatches by each manifest entry's regime and datatype-map
 request. The two RDFS cases are counted separately from simple entailment;
@@ -208,7 +209,7 @@ From a checkout using the pinned Rust toolchain:
 ```sh
 cargo test --locked --test w3c_simple
 cargo test --locked --test rdf12_authored -- --nocapture
-cargo test --locked --features oxigraph-disk-tests --test schema_free_ground_disk --test ordinary_schema_disk
+cargo test --locked --features oxigraph-disk-tests --test schema_free_ground_disk --test ordinary_schema_disk --test rdfs_closure_disk
 ```
 
 The disk-backed tests require a C++ toolchain and libclang. The crate includes

@@ -27,6 +27,14 @@ async fn inherited_semantic_suite_is_packaged_for_execution() {
 }
 
 #[tokio::test]
+async fn the_materialized_rdfs_closure_decides_the_inherited_suite() {
+    let [agreed, differed] = w3c_support::run_inherited_closure().await;
+    eprintln!("closure and matching agree on {}: {agreed:?}", agreed.len());
+    assert_eq!(differed, Vec::<String>::new());
+    assert_eq!(agreed.len(), 35);
+}
+
+#[tokio::test]
 async fn w3c_rdf12_simple_entailment() {
     let report = w3c_support::run_simple().await;
     assert_eq!(

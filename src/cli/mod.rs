@@ -1,15 +1,20 @@
 //! Shared native file-to-RDF command used by the Rust, Python and Node launchers.
 mod args;
+mod closure;
 mod codec_io;
 mod db;
 mod input;
 mod lines;
 mod output;
+mod profile;
 mod quota;
 mod source;
+mod terms;
 use crate::reasoning::{Reasoner, RunLimits};
 use args::Args;
 use clap::Parser;
+use closure::Closures;
+use profile::Profile;
 use std::{
     ffi::OsString,
     io,
@@ -52,6 +57,40 @@ pub fn run(args: Vec<OsString>) -> u8 {
         }
     }
 }
+/// The configured execution of one profile, applied to each graph in turn.
+enum Plan {
+    Rules(Reasoner),
+    Closure(Closures),
+}
+impl Plan {
+    fn new(args: &Args) -> anyhow::Result<Self> {
+        Ok(match args.profile {
+            Profile::Rules(profile) => Self::Rules(Reasoner::new(
+                profile,
+                RunLimits::new(args.max_rounds, args.max_inferred, args.max_steps),
+            )),
+            Profile::Rdfs => Self::Closure(Closures::new(args)?),
+        })
+    }
+    async fn run(&mut self, mut store: source::Store) -> anyhow::Result<()> {
+        match self {
+            Self::Rules(reasoner) => {
+                reasoner.run(&mut store).await?;
+                Ok(())
+            }
+            Self::Closure(closures) => closures.run(store).await,
+        }
+    }
+    fn print_notes(&self) {
+        match self {
+            Self::Rules(reasoner) => eprintln!(
+                "restricted profile, not full RDFS; exclusions: {:?}",
+                reasoner.profile().exclusions()
+            ),
+            Self::Closure(closures) => closures.print_notes(),
+        }
+    }
+}
 async fn execute(args: Args) -> anyhow::Result<()> {
     args.validate()?;
     let work = Arc::new(db::Work::new(args.max_steps.get()));
@@ -68,28 +107,51 @@ async fn execute(args: Args) -> anyhow::Result<()> {
     })
     .await??;
     let (directory, state, args) = loaded;
+    let mut plan = Plan::new(&args)?;
     let mut after = None;
-    while let Some(graph) = source::next_graph(&state, after).await? {
-        let mut store = source::Store {
+    loop {
+        let graph = match source::next_graph(&state, after).await? {
+            Some(graph) => graph,
+            // An empty input is one empty default graph, with a nonempty closure.
+            None if after.is_none() && matches!(plan, Plan::Closure(_)) => 0,
+            None => break,
+        };
+        let store = source::Store {
             state: state.clone(),
             graph,
             work: work.clone(),
         };
-        Reasoner::new(
-            args.profile,
-            RunLimits::new(args.max_rounds, args.max_inferred, args.max_steps),
-        )
-        .run(&mut store)
-        .await?;
+        plan.run(store).await?;
         after = Some(graph);
     }
-    tokio::task::spawn_blocking(move||->anyhow::Result<()> {
-        let mut state=Arc::try_unwrap(state).map_err(|_|io::Error::other("scratch readers outlived reasoning"))?.into_inner().map_err(|_|io::Error::other("scratch state poisoned"))?;
+    tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+        let mut state = Arc::try_unwrap(state)
+            .map_err(|_| io::Error::other("scratch readers outlived reasoning"))?
+            .into_inner()
+            .map_err(|_| io::Error::other("scratch state poisoned"))?;
         state.flush()?;
-        let(emitted,omitted)=state.output.take().expect("CLI output initialized").finish()?;
-        if !args.quiet {eprintln!("profile={}; asserted={}; inferred={}; emitted={}; restricted profile, not full RDFS",args.profile.name(),state.asserted,state.inferred,emitted);eprintln!("profile exclusions: {:?}",args.profile.exclusions());}
-        if omitted>0 {eprintln!("RDF projection omitted {omitted} generalized tuples after reasoning");}
-        drop(state);directory.close()?;Ok(())
-    }).await??;
+        let (emitted, omitted) = state
+            .output
+            .take()
+            .expect("CLI output initialized")
+            .finish()?;
+        if !args.quiet {
+            eprintln!(
+                "profile={}; asserted={}; inferred={}; emitted={}",
+                args.profile.name(),
+                state.asserted,
+                state.inferred,
+                emitted
+            );
+            plan.print_notes();
+        }
+        if omitted > 0 {
+            eprintln!("RDF projection omitted {omitted} generalized tuples after reasoning");
+        }
+        drop(state);
+        directory.close()?;
+        Ok(())
+    })
+    .await??;
     Ok(())
 }

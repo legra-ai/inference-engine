@@ -43,12 +43,48 @@ default features to omit the command's parsing and storage dependencies.
 | --- | --- |
 | `rdfs-subclass` | Subclass chains and inherited class membership. |
 | `rdfs-core` | The fourteen shared RDF/RDFS structural clauses. |
+| `rdfs` | The finite RDFS closure: axioms, those clauses, datatypes and container properties, with consistency checking. |
 
-Both are restricted profiles. They do not perform full RDFS 1.2 entailment or
-complete consistency checking. Full `rdfs`, OWL-RL, general Datalog and SHACL
-execution selectors are not available through this command yet; unsupported
-selectors fail instead of choosing a smaller profile. See
-[Alpha capabilities](alpha-scope.md) and [RDF/RDFS profiles](rdfs-subclass.md).
+The first two are restricted profiles, without axioms, datatypes or consistency
+checking. OWL-RL, general Datalog and SHACL execution selectors are not available
+through this command yet; unsupported selectors fail instead of choosing a smaller
+profile. See [Alpha capabilities](alpha-scope.md) and
+[RDF/RDFS profiles](rdfs-subclass.md).
+
+## Compute the RDFS closure
+
+```sh
+inference-engine --profile rdfs schema.ttl facts.ttl -o closed.nq
+inference-engine --profile rdfs --datatype xsd:integer --datatype xsd:date facts.ttl
+```
+
+`xsd:string`, `rdf:langString` and `rdf:dirLangString` are always recognized.
+Each `--datatype` adds one datatype, by its `xsd:` or `rdf:` name or its full IRI:
+any [supported XSD datatype](numeric-datatypes.md), `rdf:JSON` or
+`rdf:XMLLiteral`. Literals of other datatypes are kept as they are, and their
+lexical forms are not checked.
+
+Each graph is closed separately and receives its own axioms, so `--emit inferred`
+includes them for every graph. An empty input is one empty default graph, whose
+closure has 180 triples. Blank nodes labelled `_:rdfs…` stand for the members that
+the standard requires some classes to have.
+
+If a graph is inconsistent, the command prints the literal or resource that causes
+it to stderr and exits with status 1. Use `--buffer-output` to withhold the
+partial output that was already written.
+
+The closure is finite, and the command reports what that leaves out:
+
+- The axioms of container properties cover `rdf:_1` and those that occur in the
+  graph. RDFS has them for every `rdf:_n`.
+- Triple terms are not typed as `rdfs:Proposition`. RDF output cannot hold such
+  triples, because a triple term cannot be a subject.
+- Facts that hold only by checking each value of a small datatype, such as
+  `xsd:byte`, are not included. The command prints a note when a graph has
+  resources to which this applies. An inconsistency that depends on such a check
+  is not detected either.
+
+[ADR 0009](adr/0009-rdfs-closure.md) states exactly what the closure contains.
 
 ## Read files or stdin
 
@@ -90,7 +126,7 @@ named graphs too. There is no implicit union-dataset inference mode.
 
 ## Choose the output
 
-Stdout defaults to N-Quads. Progress, the selected profile's exclusions and errors
+Stdout defaults to N-Quads. The selected profile's exclusions, statistics and errors
 go to stderr, so stdout can feed another RDF tool.
 
 ```sh
@@ -109,7 +145,7 @@ when selected output contains named graphs. Use N-Quads or TriG for a dataset.
 ## Generalized internal facts
 
 Some rules can derive tuples outside standard RDF syntax. For example,
-`rdfs-core` can give a literal a type, producing a tuple with a literal subject.
+`rdfs-core` and `rdfs` can give a literal a type, producing a tuple with a literal subject.
 Such tuples are retained during inference because later rules may need them.
 
 The CLI always emits their standard-RDF projection and reports how many
@@ -129,7 +165,7 @@ cat facts.nt | inference-engine | another-rdf-tool
 cat facts.nt | inference-engine > expanded.nt
 ```
 
-A late parse, inference or write error returns a nonzero exit status. In direct
+A late parse, inference or write error, or an inconsistent graph under `rdfs`, returns a nonzero exit status. In direct
 mode, stdout or the destination file can already contain a partial result; direct
 file output truncates the previous file when opened. Shell pipelines normally
 report the last command's status; enable your shell's pipeline error checking
@@ -175,6 +211,9 @@ the CLI's blocking workers, including when Python or Node embeds the command.
 The line writer validates and preserves the scratch dictionary's already
 document-qualified blank labels, avoiding an additional encoded namespace on
 output. Labels from separate input documents remain distinct.
+
+The `rdfs` profile uses the same caps; `--max-rounds` applies to each run of its
+rules, which can run more than once for a graph.
 
 Defaults are 128 rounds per graph, one million inferred tuples across all graphs,
 ten million aggregate work steps, 1 GiB each for scratch/output/total input,

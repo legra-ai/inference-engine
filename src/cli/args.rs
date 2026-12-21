@@ -1,4 +1,4 @@
-use crate::reasoning::ExecutionProfile;
+use super::profile::{DatatypeName, Profile};
 use clap::{Parser, ValueEnum};
 use std::{
     num::{NonZeroU32, NonZeroU64, NonZeroUsize},
@@ -48,19 +48,25 @@ pub(super) enum Emit {
 #[command(
     name = "inference-engine",
     version,
-    about = "Run a restricted RDF/RDFS rule profile over RDF files.",
+    about = "Infer RDF/RDFS facts from RDF files.",
     after_help = "Turtle/N-Triples inputs share the default graph. Named graphs are isolated.
 Assertions stream during parsing; inference follows input EOF. Diagnostics use stderr.
 Use --buffer-output to withhold data until parsing and inference succeed.
-Profiles are restricted selections, not full RDFS/OWL-RL conformance."
+The rdfs profile computes the finite RDFS closure and reports inconsistent graphs;
+rdfs-subclass and rdfs-core run only their rules, without axioms or datatypes."
 )]
 pub(super) struct Args {
     /// RDF files; no files means stdin. Use - once to mix stdin with files.
     #[arg(num_args=0.., default_value = "-")]
     pub inputs: Vec<PathBuf>,
-    /// Exact executable rule selection: rdfs-subclass or rdfs-core.
+    /// What to infer: rdfs-subclass, rdfs-core or the complete closure, rdfs.
     #[arg(long, default_value = "rdfs-core")]
-    pub profile: ExecutionProfile,
+    pub profile: Profile,
+    /// Add a datatype to the rdfs profile's map, such as xsd:integer, rdf:JSON or
+    /// a full IRI. Repeat for more. xsd:string, rdf:langString and
+    /// rdf:dirLangString are always in it.
+    #[arg(long = "datatype", value_name = "DATATYPE")]
+    pub datatypes: Vec<DatatypeName>,
     /// Destination file; defaults to stdout. Direct output may contain a partial result.
     #[arg(short, long)]
     pub output: Option<PathBuf>,
@@ -115,6 +121,9 @@ impl Args {
             && let Some(p) = destination
         {
             Format::from_path(p)?;
+        }
+        if self.profile != Profile::Rdfs && !self.datatypes.is_empty() {
+            anyhow::bail!("--datatype requires --profile rdfs");
         }
         if self.inputs.iter().filter(|p| p.as_os_str() == "-").count() > 1 {
             anyhow::bail!("stdin can be read only once");

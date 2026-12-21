@@ -217,8 +217,15 @@ fn query(fixtures: &Fixtures, value: &Term) -> Query {
     }
 }
 
-pub async fn run() -> Report {
-    let fixtures = Fixtures::inherited().await;
+/// One manifest entry; execution sees only its request.
+struct Entry {
+    name: String,
+    approval: String,
+    expected: bool,
+    request: Request,
+}
+
+async fn entries(fixtures: &Fixtures) -> Vec<Entry> {
     fixtures.verify_all().await;
     let manifest = fixtures.parse("manifest.ttl").await;
     let root = &manifest
@@ -229,16 +236,14 @@ pub async fn run() -> Report {
         })
         .expect("manifest root")
         .subject;
-    let entries = list(
+    let nodes = list(
         &manifest,
         object(&manifest, root, &format!("{MF}entries")).clone(),
     );
-    assert_eq!(entries.len(), 48);
-    // bounded: exactly one result per the 48 active, pinned main-manifest entries.
-    let mut report = Report {
-        cases: Vec::with_capacity(48),
-    };
-    for entry in entries {
+    assert_eq!(nodes.len(), 48);
+    // bounded: the 48 active, pinned main-manifest entries.
+    let mut entries = Vec::with_capacity(48);
+    for entry in nodes {
         let entry = NamedOrBlankNode::try_from(entry).expect("manifest entry");
         let kind = object(&manifest, &entry, &format!("{RDF}type"));
         let expected = if *kind == named(&format!("{MF}PositiveEntailmentTest")) {
@@ -247,38 +252,85 @@ pub async fn run() -> Report {
             assert_eq!(*kind, named(&format!("{MF}NegativeEntailmentTest")));
             false
         };
-        let request = Request {
-            regime: Regime::parse(literal(object(
-                &manifest,
-                &entry,
-                &format!("{MF}entailmentRegime"),
-            ))),
-            recognized: datatypes(&manifest, &entry, "recognizedDatatypes"),
-            unrecognized: datatypes(&manifest, &entry, "unrecognizedDatatypes"),
-            input: fixtures
-                .filename(object(&manifest, &entry, &format!("{MF}action")))
-                .to_owned(),
-            query: query(&fixtures, object(&manifest, &entry, &format!("{MF}result"))),
-        };
-        // Execution cannot inspect the case name, approval label or expected answer.
-        let result = execute(&fixtures, &request).await.grade(expected);
-        report.cases.push(ResultRow {
+        let approval = object(&manifest, &entry, "http://www.w3.org/ns/rdftest#approval");
+        entries.push(Entry {
             name: literal(object(&manifest, &entry, &format!("{MF}name"))).to_owned(),
-            regime: request.regime,
-            approval: iri(object(
-                &manifest,
-                &entry,
-                "http://www.w3.org/ns/rdftest#approval",
-            ))
-            .to_owned(),
-            query: request.query.kind(),
-            recognized: request.recognized,
-            unrecognized: request.unrecognized,
+            approval: iri(approval).to_owned(),
             expected,
+            request: Request {
+                regime: Regime::parse(literal(object(
+                    &manifest,
+                    &entry,
+                    &format!("{MF}entailmentRegime"),
+                ))),
+                recognized: datatypes(&manifest, &entry, "recognizedDatatypes"),
+                unrecognized: datatypes(&manifest, &entry, "unrecognizedDatatypes"),
+                input: fixtures
+                    .filename(object(&manifest, &entry, &format!("{MF}action")))
+                    .to_owned(),
+                query: query(fixtures, object(&manifest, &entry, &format!("{MF}result"))),
+            },
+        });
+    }
+    entries
+}
+
+pub async fn run() -> Report {
+    let fixtures = Fixtures::inherited().await;
+    // bounded: exactly one result per pinned entry.
+    let mut report = Report {
+        cases: Vec::with_capacity(48),
+    };
+    for entry in entries(&fixtures).await {
+        // Execution cannot inspect the case name, approval label or expected answer.
+        let result = execute(&fixtures, &entry.request)
+            .await
+            .grade(entry.expected);
+        report.cases.push(ResultRow {
+            name: entry.name,
+            regime: entry.request.regime,
+            approval: entry.approval,
+            query: entry.request.query.kind(),
+            recognized: entry.request.recognized,
+            unrecognized: entry.request.unrecognized,
+            expected: entry.expected,
             result,
         });
     }
     report
+}
+
+/// Decide by materializing the RDFS closure and matching: every RDFS entry, and
+/// each positive entry of a weaker regime, which RDFS entails too. Returns the
+/// names of the entries that got the expected verdict and of those that did not.
+pub async fn run_closure() -> [Vec<String>; 2] {
+    let fixtures = Fixtures::inherited().await;
+    let [mut agreed, mut differed] = [Vec::new(), Vec::new()];
+    for entry in entries(&fixtures).await {
+        let request = &entry.request;
+        if request.regime != Regime::Rdfs && !entry.expected {
+            continue;
+        }
+        let selected = match request.numeric_selection() {
+            Some(selected) => selected,
+            None if request.default_map() => LiteralRuleSelection::default(),
+            None => panic!("{}: unsupported datatype map", entry.name),
+        };
+        let target = match &request.query {
+            Query::Graph(path) => rdfs::Target::Graph(fixtures.parse(path).await),
+            Query::Inconsistency => rdfs::Target::Inconsistency,
+        };
+        let input = fixtures.parse(&request.input).await;
+        let holds = rdfs::closure_holds(input, target, selected)
+            .await
+            .unwrap_or_else(|error| panic!("{}: {error}", entry.name));
+        if holds == entry.expected {
+            agreed.push(entry.name);
+        } else {
+            differed.push(entry.name);
+        }
+    }
+    [agreed, differed]
 }
 
 async fn execute(fixtures: &Fixtures, request: &Request) -> Observation {

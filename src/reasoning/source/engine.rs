@@ -1,6 +1,6 @@
 use super::{
-    Rdf12ContainerAccess, Rdfs12SourceConfig, Rdfs12SourceError, Rdfs12SourceOutcome,
-    Rdfs12SourceReport,
+    ContainerVocabulary, Rdf12ContainerAccess, Rdfs12SourceConfig, Rdfs12SourceError,
+    Rdfs12SourceOutcome, Rdfs12SourceReport,
 };
 use crate::reasoning::{
     ExecutionProfile, LiteralRole, LiteralTermAccess, Rdf12AxiomSeeder,
@@ -83,7 +83,12 @@ impl Rdfs12Source {
             }
             report.rounds += 1;
             let before = report.inferred;
-            self.vocabulary(store, access, &mut seeds).await?;
+            ContainerVocabulary {
+                traversal: self.config.traversal,
+                iri_bytes: self.config.iri_bytes,
+            }
+            .run(store, access, &mut seeds)
+            .await?;
             Rdfs12SourceReport::add(&mut report.inferred, seeds.inferred() - report.seeded)?;
             report.seeded = seeds.inferred();
             self.literals(store, access, &mut report).await?;
@@ -129,50 +134,6 @@ impl Rdfs12Source {
         } else {
             Rdfs12SourceOutcome::Conflicting(report)
         })
-    }
-    async fn vocabulary<S, A>(
-        &self,
-        store: &mut S,
-        access: &A,
-        seeds: &mut Rdf12AxiomSeeder,
-    ) -> Result<(), Rdfs12SourceError<S::Term, S::Error>>
-    where
-        S: ReasoningStore,
-        A: Rdf12ContainerAccess<Term = S::Term, Error = S::Error>,
-    {
-        let roots = store
-            .snapshot()
-            .await
-            .map_err(ReasoningError::Storage)?
-            .scan([None, None, None])
-            .await
-            .map_err(ReasoningError::Storage)?;
-        let mut cursor =
-            Rdf12OccurrenceCursor::new(roots, access, LiteralRole::Source, self.config.traversal);
-        while let Some(occurrence) = cursor.next().await.map_err(Rdfs12SourceError::Traversal)? {
-            let descriptor = access
-                .container_property(&occurrence.term, self.config.iri_bytes)
-                .await
-                .map_err(|error| Rdfs12SourceError::Vocabulary {
-                    occurrence: occurrence.clone(),
-                    error,
-                })?;
-            let Some(descriptor) = descriptor else {
-                continue;
-            };
-            if descriptor.iri().len() > self.config.iri_bytes.get() as usize {
-                return Err(Rdfs12SourceError::VocabularyLimit);
-            }
-            let resolved = store
-                .resolve_iri(descriptor.iri())
-                .await
-                .map_err(ReasoningError::Storage)?;
-            if resolved != occurrence.term {
-                return Err(Rdfs12SourceError::VocabularyIdentity);
-            }
-            seeds.seed_container(store, &descriptor).await?;
-        }
-        Ok(())
     }
     async fn literals<S, A>(
         &self,

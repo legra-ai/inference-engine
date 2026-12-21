@@ -18,9 +18,9 @@ See the [command-line guide](docs/cli.md) for formats and failure behavior.
 
 ## Current status
 
-Rust can execute selected RDF/RDFS inference rules;
-All distributions include the command-line tool. Full RDFS 1.2
-reasoning is in development, followed by OWL-RL, general Datalog and SHACL 1.2.
+Rust and the CLI run selected RDF/RDFS rules or compute the finite
+[RDFS closure](docs/adr/0009-rdfs-closure.md). Deciding all RDFS 1.2 entailments
+is in development, followed by OWL-RL, general Datalog and SHACL 1.2.
 
 [Alpha capabilities](docs/alpha-scope.md) explains what works today and how to use
 it. [Conformance and testing](docs/conformance.md) explains the test results,

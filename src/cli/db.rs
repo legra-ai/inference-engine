@@ -225,7 +225,7 @@ impl State {
         }
         Ok(true)
     }
-    fn term(&mut self, id: u64) -> io::Result<Term> {
+    pub fn term(&mut self, id: u64) -> io::Result<Term> {
         let table = self.write()?.open_table(TERMS).map_err(io::Error::other)?;
         let value = table
             .get(id)

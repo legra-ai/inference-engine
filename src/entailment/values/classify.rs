@@ -1,5 +1,5 @@
 use super::{TypedResources, ValueCatalogue, ValueModelError, ValueModelLimits, ValueTerms};
-use crate::reasoning::{Evidence, Inference, ReasoningStore, TripleSource};
+use crate::reasoning::{Evidence, Inference, Rdf12SourceDiagnostic, ReasoningStore, TripleSource};
 use rdf_reasoning::{RdfMappedDatatype, RdfMappedDatatypeSet, RdfSelectedValue};
 
 /// Whether isolated typed blanks need a value choice.
@@ -31,6 +31,27 @@ pub(in crate::entailment) enum ValueConflict<T> {
         resource: T,
         datatype: RdfMappedDatatype,
     },
+}
+
+impl<T> ValueConflict<T> {
+    /// The source diagnostic of a conflict found without an enclosing case.
+    pub fn into_diagnostic(self) -> Rdf12SourceDiagnostic<T> {
+        match self {
+            Self::EmptyIntersection { resource, typing } => {
+                Rdf12SourceDiagnostic::EmptyValueIntersection {
+                    member: resource,
+                    datatypes: typing,
+                }
+            }
+            Self::DatatypeValue { resource, datatype } => Rdf12SourceDiagnostic::DatatypeAsValue {
+                member: resource,
+                datatype,
+            },
+            Self::OutsideRegion { .. } => {
+                unreachable!("only a value case fixes values to a region")
+            }
+        }
+    }
 }
 
 /// A distinct unnamed value of one region, already chosen by an enclosing case.

@@ -73,7 +73,7 @@ impl Relation {
             .map_err(io::Error::other)?
     }
     async fn insert(&mut self, row: [u64; 3]) -> io::Result<bool> {
-        if self.writes == 256 {
+        if self.writes == 512 {
             return Err(io::Error::other(
                 "bounded fixture consequence count exceeded",
             ));
