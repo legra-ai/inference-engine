@@ -1,7 +1,7 @@
 //! One graph of the scratch store, as the reasoner reads and extends it.
 use super::{
     id::{GraphId, Id},
-    store::{AsView, Derivation, EncodedTerm, Handle, PatternCursor, View},
+    store::{AsView, Derivation, EncodedTerm, Handle, Pass, PatternCursor, SchemaFirst, View},
     work::Work,
 };
 use crate::reasoning::{
@@ -28,6 +28,11 @@ pub(super) struct Store {
     novel: u64,
     /// The round that the store evaluates itself.
     derivation: Option<Derivation>,
+    /// The passes of a round that closes the schema first.
+    passes: Option<SchemaFirst>,
+    /// What these passes left for the next round: a fixpoint, or nothing.
+    closed: Option<Option<View>>,
+    matches: u64,
 }
 impl Store {
     pub fn new(storage: Handle, graph: GraphId, work: Arc<Work>) -> Self {
@@ -39,7 +44,34 @@ impl Store {
             iris: HashMap::new(),
             novel: 0,
             derivation: None,
+            passes: None,
+            closed: None,
+            matches: 0,
         }
+    }
+    /// Start the next pass, or end them.
+    async fn next_pass(&mut self) -> io::Result<()> {
+        let Some(mut passes) = self.passes.take() else {
+            return Ok(());
+        };
+        let (view, novel) = self.storage.view(self.graph).await?;
+        self.novel += novel;
+        match passes.next(&self.storage, view.clone()).await? {
+            Pass::Rules(rules, earlier) => {
+                let storage = &self.storage;
+                let derivation = storage.derive_with(&passes, &rules, &view, earlier.as_ref());
+                self.derivation = Some(derivation);
+                self.passes = Some(passes);
+            }
+            Pass::Closed(view) => self.closed = Some(Some(view)),
+            Pass::Incomplete => {
+                if std::env::var_os("IE_EXPERIMENT_STATS").is_some() {
+                    eprintln!("store: the general evaluator takes over");
+                }
+                self.closed = Some(None);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -164,21 +196,38 @@ impl ReasoningStore for Store {
         Ok(std::mem::take(&mut self.novel))
     }
     async fn begin_round(&mut self, round: RuleRound<'_, Snapshot>) -> io::Result<bool> {
-        self.derivation = Some(self.storage.derive(&round));
+        self.matches = 0;
+        if round.earlier.is_none() && self.storage.closes_schema_first() {
+            self.passes = SchemaFirst::new(&round);
+            if self.passes.is_some() {
+                self.next_pass().await?;
+                return Ok(true);
+            }
+        }
+        let earlier = round.earlier.map(AsView::as_view);
+        let closed = self.closed.take();
+        let earlier = closed.as_ref().map_or(earlier, Option::as_ref);
+        self.derivation = Some(self.storage.derive(&round, earlier));
         Ok(true)
     }
     async fn next_step(&mut self) -> io::Result<RoundStep<Id>> {
-        let derivation = self.derivation.as_mut();
-        let derivation = derivation.ok_or_else(|| io::Error::other("no round is active"))?;
-        match self.storage.advance(self.graph, derivation).await? {
-            Ok(inference) => Ok(RoundStep::Review(inference)),
-            Err([novel, matches]) => {
-                self.derivation = None;
-                self.work.steps(matches)?;
-                self.novel += novel;
-                Ok(RoundStep::Done { matches })
+        while let Some(derivation) = self.derivation.as_mut() {
+            match self.storage.advance(self.graph, derivation).await? {
+                Ok(inference) => return Ok(RoundStep::Review(inference)),
+                Err([novel, matches]) => {
+                    self.derivation = None;
+                    self.work.steps(matches)?;
+                    self.novel += novel;
+                    self.matches += matches;
+                    self.next_pass().await?;
+                    if self.derivation.is_none() {
+                        let matches = self.matches;
+                        return Ok(RoundStep::Done { matches });
+                    }
+                }
             }
         }
+        Err(io::Error::other("no round is active"))
     }
     fn is_cancelled(&self) -> bool {
         false

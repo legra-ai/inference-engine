@@ -114,8 +114,11 @@ pub(in crate::cli) struct Rule {
     /// Which shared rule this is; proofs name it.
     pub id: Option<RuleId>,
     pub head: Atom,
+    /// The premises of the shared rule, and then any that only limit it.
     // bounded: the premises of one finite rule.
     pub body: Vec<Atom>,
+    /// How many premises the shared rule has.
+    pub premises: usize,
 }
 impl Rule {
     pub fn compiled(clause: &Clause<Id>) -> Self {
@@ -125,14 +128,37 @@ impl Rule {
                 Slot::Variable(index) => Operand::Variable(*index),
             })
         };
+        let body = match &clause.body {
+            Body::One(first) => vec![atom(&first.0)],
+            Body::Two([first, second]) => vec![atom(&first.0), atom(&second.0)],
+        };
         Self {
             id: Some(clause.id),
             head: atom(&clause.head.0),
-            body: match &clause.body {
-                Body::One(first) => vec![atom(&first.0)],
-                Body::Two([first, second]) => vec![atom(&first.0), atom(&second.0)],
-            },
+            premises: body.len(),
+            body,
         }
+    }
+    /// The same rule, applied only where further statements hold.
+    pub fn guarded_by(&self, guards: impl IntoIterator<Item = Atom>) -> Self {
+        let mut rule = self.clone();
+        rule.body.extend(guards);
+        rule
+    }
+    /// The same rule for one value of a variable. `None` if it is a constant.
+    pub fn with(&self, variable: Operand, value: Id) -> Option<Self> {
+        let Operand::Variable(index) = variable else {
+            return None;
+        };
+        let replace = |operand: Operand| match operand {
+            Operand::Variable(other) if other == index => Operand::Constant(value),
+            operand => operand,
+        };
+        Some(Self {
+            head: self.head.map(replace),
+            body: self.body.iter().map(|atom| atom.map(replace)).collect(),
+            ..self.clone()
+        })
     }
     /// The premises in the order in which they are read, from the driving one.
     /// Next comes the premise with the most bound terms; of equals, the smallest.
@@ -661,7 +687,7 @@ impl Worker {
         let row = |atom: &Atom| atom.map(|operand| operand.value(bindings));
         let triple = row(&rule.head);
         if round.needs_review(&triple) {
-            let premises: Vec<_> = rule.body.iter().map(row).collect();
+            let premises: Vec<_> = rule.body[..rule.premises].iter().map(row).collect();
             let (Some(rule), Some(premises)) = (
                 rule.id,
                 match premises.as_slice() {

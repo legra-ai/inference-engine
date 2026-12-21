@@ -10,6 +10,7 @@ use super::{
     key::{Key, KeyRange, Order},
     relation::{PatternCursor, Relation, View},
     run::{Run, RunCursor},
+    schema::SchemaFirst,
     sort::Sorter,
     term::{EncodedTerm, Statistics},
     texts::TextReader,
@@ -157,6 +158,10 @@ impl Handle {
     /// Completes with the reason when the output stops by itself.
     pub async fn stopped(&self) -> io::Error {
         self.0.facts.stopped().await
+    }
+    /// Whether to close the schema before the data. For the measurements.
+    pub fn closes_schema_first(&self) -> bool {
+        std::env::var_os("IE_EXPERIMENT_SCHEMA_FIRST").is_some()
     }
     pub fn workers(&self) -> usize {
         self.0.env.budget.workers()
@@ -357,17 +362,28 @@ impl Handle {
         PatternCursor::new(&self.0.env, runs, pattern)
     }
     /// Start to apply rules to a view on every worker.
-    pub fn derive(&self, round: &RuleRound<'_, impl AsView>) -> Derivation {
+    pub fn derive(&self, round: &RuleRound<'_, impl AsView>, earlier: Option<&View>) -> Derivation {
         // bounded: the executable rules.
         let rules: Vec<_> = round.clauses.iter().map(Rule::compiled).collect();
         Derivation::start(
             &self.0.env,
             &rules,
             round.view.as_view(),
-            round.earlier.map(AsView::as_view),
+            earlier,
             round.hidden.clone(),
             round.review.clone(),
         )
+    }
+    /// Start one pass over a view.
+    pub fn derive_with(
+        &self,
+        passes: &SchemaFirst,
+        rules: &[Rule],
+        view: &View,
+        earlier: Option<&View>,
+    ) -> Derivation {
+        let (hidden, review) = (passes.hidden.clone(), passes.review.clone());
+        Derivation::start(&self.0.env, rules, view, earlier, hidden, review)
     }
     /// The next tuple to review, or the number of new rows and of examined ones.
     pub async fn advance(
