@@ -702,7 +702,7 @@ dependencies = [
 
 [[package]]
 name = "inference-engine"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "anyhow",
  "clap",
@@ -730,7 +730,7 @@ dependencies = [
 
 [[package]]
 name = "inference-engine-node"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "inference-engine",
  "napi",
@@ -741,7 +741,7 @@ dependencies = [
 
 [[package]]
 name = "inference-engine-python"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "inference-engine",
  "pyo3",
