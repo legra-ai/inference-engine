@@ -1,0 +1,95 @@
+//! One rule, over constants of any kind.
+use super::{Atom, Bindings};
+use datalog_structural_model::RuleIndex;
+use rdf_reasoning::RuleId;
+use serde::{Deserialize, Serialize};
+
+/// Which rule derived a fact.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+pub enum RuleReference {
+    /// A rule of the shared catalogue.
+    Catalogue(RuleId),
+    /// The position of a rule in the program that the caller gave.
+    Program(RuleIndex),
+}
+impl From<RuleId> for RuleReference {
+    fn from(id: RuleId) -> Self {
+        Self::Catalogue(id)
+    }
+}
+
+/// A variable that gets a new triple term as its value.
+#[derive(Clone, Debug)]
+pub(crate) struct Creation<T> {
+    pub variable: usize,
+    /// The components of the triple term. It is not a fact.
+    pub triple: Atom<T>,
+}
+
+/// A rule: what follows, and the premises that must all match.
+#[derive(Clone, Debug)]
+pub(crate) struct Rule<T> {
+    pub id: RuleReference,
+    pub head: Atom<T>,
+    // bounded: the premises of one finite rule, as the shared model limits them.
+    pub premises: Vec<Atom<T>>,
+    /// Terms to make for each match, before the head.
+    // bounded: the positions of one head.
+    pub creations: Vec<Creation<T>>,
+    /// How many variables there are.
+    pub variables: usize,
+}
+impl<T> Rule<T> {
+    /// Bindings without any value.
+    pub fn unbound(&self) -> Bindings<T> {
+        std::iter::repeat_with(|| None)
+            .take(self.variables)
+            .collect()
+    }
+    /// The order in which to read the premises, from a first one. Each next one has
+    /// the lowest rank, given which variables the ones before it bind; of equals,
+    /// the first of the rule.
+    pub fn order<R: PartialOrd>(
+        &self,
+        first: usize,
+        mut rank: impl FnMut(usize, &[bool]) -> R,
+    ) -> Vec<usize> {
+        let mut known = vec![false; self.variables];
+        self.premises[first].learn(&mut known);
+        let mut order = vec![first];
+        let mut left: Vec<_> = (0..self.premises.len()).filter(|i| *i != first).collect();
+        while !left.is_empty() {
+            let mut best = (0, rank(left[0], &known));
+            for (place, premise) in left.iter().enumerate().skip(1) {
+                let rank = rank(*premise, &known);
+                if rank < best.1 {
+                    best = (place, rank);
+                }
+            }
+            let premise = left.remove(best.0);
+            self.premises[premise].learn(&mut known);
+            order.push(premise);
+        }
+        order
+    }
+}
+impl<T: Clone + Eq> Rule<T> {
+    /// What follows from one row, for a rule with one premise.
+    pub fn conclude(&self, row: &[T]) -> Option<[T; 3]> {
+        let [premise] = self.premises.as_slice() else {
+            unreachable!("only rules with one premise are applied to a row");
+        };
+        let bindings = premise.bind(row, self.unbound())?;
+        Some(self.head.ground(&bindings))
+    }
+    /// The facts that a match uses, in the order of the premises.
+    pub fn evidence(&self, bindings: &Bindings<T>) -> Vec<[T; 3]> {
+        let premises = self.premises.iter();
+        premises.map(|premise| premise.ground(bindings)).collect()
+    }
+    /// The same facts, for a rule of the shared catalogue with `N` premises.
+    pub fn fixed_evidence<const N: usize>(&self, bindings: &Bindings<T>) -> [[T; 3]; N] {
+        let facts = self.evidence(bindings).try_into();
+        facts.unwrap_or_else(|_| unreachable!("the catalogue fixes the number of premises"))
+    }
+}

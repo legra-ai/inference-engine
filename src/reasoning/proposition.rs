@@ -1,8 +1,8 @@
 use super::{
-    Evidence, Inference, Limit, Rdf12TripleTermStore, ReasoningError, ReasoningStore, TripleCursor,
-    TripleSource,
-    joins::JoinCursor,
-    plan::{Bindings, PropositionClause},
+    Evidence, Inference, Limit, Rdf12TripleTermStore, ReasoningError, ReasoningStore, RuleProgram,
+    TripleCursor, TripleSource,
+    join::{Joins, Matches},
+    program::{Bindings, Rule, Signature},
 };
 use rdf_reasoning::Rdf12PropositionRuleId;
 use serde::{Deserialize, Serialize};
@@ -32,6 +32,9 @@ pub struct PropositionReport {
     pub inferred: u64,
 }
 
+/// The rule that makes propositions.
+const CONSTRUCTOR: Rdf12PropositionRuleId = Rdf12PropositionRuleId::Grdfs14;
+
 /// Execute shared Grdfs14 once over an immutable, explicitly selected snapshot.
 ///
 /// The controller supplies adequate typing and source/target/substitution context
@@ -49,7 +52,8 @@ impl Rdf12PropositionConstructor {
 
     /// Construct generalized triple terms from three shared typing premises.
     ///
-    /// Exactly one snapshot and at most three owned cursors are retained. There
+    /// Exactly one snapshot, and per premise a bounded number of cursors and matches,
+    /// are retained. There
     /// is no graph collection or recursive constructor feedback. Preserve this
     /// phase's snapshot, scope and origins alongside the retained rule/premises.
     /// Contents of constructed terms are never asserted into the graph.
@@ -62,23 +66,21 @@ impl Rdf12PropositionConstructor {
         store: &mut S,
     ) -> Result<PropositionReport, ReasoningError<S::Error>> {
         Self::cancel(store)?;
-        let clause = PropositionClause::compile(Rdf12PropositionRuleId::Grdfs14, store).await?;
+        let rule = Self::rule(store).await?;
         let source = store.snapshot().await.map_err(ReasoningError::Storage)?;
-        let mut report = PropositionReport::default();
-        let mut rows = JoinCursor::new(&source, &clause.body);
-        while rows
-            .next(store, &mut report.matches, self.limits.matches)
-            .await?
-        {
-            self.emit(
-                &clause,
-                rows.bindings(),
-                rows.premises(),
-                store,
-                &mut report,
-            )
-            .await?;
-        }
+        let mut constructed = Constructed::new(self.limits.inferred);
+        let mut matches = 0;
+        let mut joins = Joins {
+            store,
+            matches: &mut constructed,
+            examined: &mut matches,
+            limit: self.limits.matches,
+        };
+        joins.apply(&rule, &source).await?;
+        let report = PropositionReport {
+            matches,
+            inferred: constructed.inferred,
+        };
         Self::cancel(store)?;
         Ok(report)
     }
@@ -120,58 +122,23 @@ impl Rdf12PropositionConstructor {
         store: &mut S,
     ) -> Result<PropositionPhase<S::Snapshot>, ReasoningError<S::Error>> {
         Self::cancel(store)?;
-        let clause = PropositionClause::compile(Rdf12PropositionRuleId::Grdfs14, store).await?;
+        let rule = Self::rule(store).await?;
         let source = store.snapshot().await.map_err(ReasoningError::Storage)?;
         Ok(PropositionPhase {
             constructor: Self::new(self.limits),
-            clause,
+            rule,
             source,
             report: PropositionReport::default(),
         })
     }
-    async fn emit<S: Rdf12TripleTermStore>(
-        &self,
-        clause: &PropositionClause<S::Term>,
-        bindings: &Bindings<S::Term>,
-        premises: [[S::Term; 3]; 3],
+    async fn rule<S: ReasoningStore>(
         store: &mut S,
-        report: &mut PropositionReport,
-    ) -> Result<(), ReasoningError<S::Error>> {
-        Self::cancel(store)?;
-        let quoted = clause
-            .triple
-            .ground(bindings)
-            .ok_or(ReasoningError::UnsupportedPropositionRule(clause.id))?;
-        let term = store
-            .resolve_triple_term(quoted)
-            .await
-            .map_err(ReasoningError::Storage)?;
-        let triple = [term, clause.predicate.clone(), clause.object.clone()];
-        if store
-            .contains(&triple)
-            .await
-            .map_err(ReasoningError::Storage)?
-        {
-            return Ok(());
-        }
-        Self::cancel(store)?;
-        if report.inferred == self.limits.inferred.get() {
-            return Err(ReasoningError::LimitExceeded(Limit::Inferred));
-        }
-        if store
-            .insert_inferred(Inference {
-                triple,
-                evidence: Evidence::Proposition {
-                    rule: clause.id,
-                    premises,
-                },
-            })
-            .await
-            .map_err(ReasoningError::Storage)?
-        {
-            report.inferred += 1;
-        }
-        Ok(())
+    ) -> Result<Rule<S::Term>, ReasoningError<S::Error>> {
+        let definition = vec![CONSTRUCTOR.definition()];
+        let program = RuleProgram::native(definition, &Signature::PROPOSITIONS)?;
+        let program = program.resolve(store).await?;
+        let rule = program.into_rules().next();
+        Ok(rule.expect("a program with one definition has one rule"))
     }
     async fn next<S: ReasoningStore, C: TripleCursor<Term = S::Term, Error = S::Error>>(
         &self,
@@ -208,10 +175,56 @@ impl Rdf12PropositionConstructor {
     }
 }
 
+/// Makes a proposition of each match, and counts the new ones against their cap.
+struct Constructed {
+    maximum: NonZeroU64,
+    inferred: u64,
+}
+impl Constructed {
+    const fn new(maximum: NonZeroU64) -> Self {
+        Self {
+            maximum,
+            inferred: 0,
+        }
+    }
+}
+impl<S: Rdf12TripleTermStore> Matches<S> for Constructed {
+    type Error = ReasoningError<S::Error>;
+    async fn found(
+        &mut self,
+        store: &mut S,
+        rule: &Rule<S::Term>,
+        mut bindings: Bindings<S::Term>,
+    ) -> Result<(), Self::Error> {
+        Rdf12PropositionConstructor::cancel(store)?;
+        for creation in &rule.creations {
+            let term = store.resolve_triple_term(creation.triple.ground(&bindings));
+            let term = term.await.map_err(ReasoningError::Storage)?;
+            bindings[creation.variable] = Some(term);
+        }
+        let triple = rule.head.ground(&bindings);
+        let known = store.contains(&triple).await;
+        if known.map_err(ReasoningError::Storage)? {
+            return Ok(());
+        }
+        Rdf12PropositionConstructor::cancel(store)?;
+        if self.inferred == self.maximum.get() {
+            return Err(ReasoningError::LimitExceeded(Limit::Inferred));
+        }
+        let evidence = Evidence::Proposition {
+            rule: CONSTRUCTOR,
+            premises: rule.fixed_evidence(&bindings),
+        };
+        let novel = store.insert_inferred(Inference { triple, evidence }).await;
+        self.inferred += u64::from(novel.map_err(ReasoningError::Storage)?);
+        Ok(())
+    }
+}
+
 /// A single fixed-premise-snapshot phase shared by manual and automatic selection.
 pub(super) struct PropositionPhase<P: TripleSource> {
     constructor: Rdf12PropositionConstructor,
-    clause: PropositionClause<P::Term>,
+    rule: Rule<P::Term>,
     source: P,
     pub(super) report: PropositionReport,
 }
@@ -228,17 +241,11 @@ impl<P: TripleSource> PropositionPhase<P> {
         S: Rdf12TripleTermStore<Term = P::Term, Error = P::Error>,
     {
         Rdf12PropositionConstructor::cancel(store)?;
-        let clause = &self.clause;
-        let bindings = clause
-            .triple
-            .bind(&candidate, std::array::from_fn(|_| None))
-            .ok_or(ReasoningError::UnsupportedPropositionRule(clause.id))?;
-        // bounded: exactly three shared typing premises, independent of graph size.
-        let mut premises = std::array::from_fn(|_| candidate.clone());
-        for (index, pattern) in clause.body.iter().enumerate() {
-            let premise = pattern
-                .ground(&bindings)
-                .ok_or(ReasoningError::UnsupportedPropositionRule(clause.id))?;
+        let quoted = &self.rule.creations[0].triple;
+        let Some(bindings) = quoted.bind(&candidate, self.rule.unbound()) else {
+            return Ok(());
+        };
+        for premise in self.rule.evidence(&bindings) {
             let mut probe = self
                 .source
                 .scan(premise.clone().map(Some))
@@ -258,11 +265,14 @@ impl<P: TripleSource> PropositionPhase<P> {
             if !found {
                 return Ok(());
             }
-            premises[index] = premise;
         }
-        self.constructor
-            .emit(clause, &bindings, premises, store, &mut self.report)
-            .await
+        let mut constructed = Constructed {
+            maximum: self.constructor.limits.inferred,
+            inferred: self.report.inferred,
+        };
+        constructed.found(store, &self.rule, bindings).await?;
+        self.report.inferred = constructed.inferred;
+        Ok(())
     }
     pub(super) async fn selected<S>(
         &mut self,

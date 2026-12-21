@@ -5,7 +5,7 @@ use crate::{
         numeric::values::Recognition, rdf::SelectedReads, values::ValueCatalogue,
     },
     reasoning::{
-        Evidence, Inference, LiteralError, LiteralRuleSelection, LiteralTermAccess, Premises,
+        Evidence, Inference, LiteralError, LiteralRuleSelection, LiteralTermAccess,
         Rdf12LiteralValidator, ReasoningStore, Review, RoundStep, RuleRound,
     },
 };
@@ -232,7 +232,6 @@ where
         let Evidence::Rule { premises, .. } = &inference.evidence else {
             return None;
         };
-        let premises: &Premises<S::Term> = premises;
         premises
             .iter()
             .find(|premise| premise[2] == inference.triple[0])
@@ -281,7 +280,7 @@ where
         let rules = &self.rules;
         let classes = rules.catalogue.classes.iter().zip(&rules.certain);
         let round = RuleRound {
-            clauses: round.clauses,
+            rules: round.rules,
             view: &round.view.graph,
             earlier: round.earlier.map(|earlier| &earlier.graph),
             hidden: self.refuted.clone(),

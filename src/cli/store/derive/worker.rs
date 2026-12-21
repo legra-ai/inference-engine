@@ -6,15 +6,15 @@ use super::{
     },
     join::{Join, Part},
     round::{Round, Work},
-    rule::Bindings,
+    table::Table,
 };
 use crate::{
     cli::id::Id,
-    reasoning::{Evidence, Inference, Premises, plan::VARIABLES},
+    reasoning::{Evidence, Inference, Premises},
 };
 use std::{collections::VecDeque, io, sync::Arc};
 
-/// Bindings that are looked up together.
+/// Partial matches that are looked up together.
 const GROUP_ROWS: usize = 1024;
 /// Rows of one probe that are worth dividing.
 const LARGE_PROBE: u64 = 128 * 1024;
@@ -28,6 +28,13 @@ pub(super) struct Worker {
     seen: Seen,
     cursors: Cursors,
     matches: u64,
+}
+/// What became of the conclusion of a match.
+#[derive(PartialEq)]
+enum Derived {
+    Done,
+    /// It needs [`Worker::deliver`], which can suspend.
+    Waiting,
 }
 /// Rows seen lately; rules derive the same row many times in a row.
 struct Seen {
@@ -89,32 +96,35 @@ impl Cursors {
     }
 }
 
-/// How the next premise is looked up for some bindings.
+/// The rows that a partial match looks for, and its place in the group.
+type Wanted = (KeyRange, u32);
+
+/// How the next premise is looked up for some partial matches.
 struct Lookup {
     order: Order,
-    /// The rows of each binding, sorted by them.
-    // bounded: GROUP_ROWS bindings.
-    wanted: Vec<(KeyRange, Bindings)>,
+    /// Sorted.
+    // bounded: GROUP_ROWS partial matches.
+    wanted: Vec<Wanted>,
 }
 impl Lookup {
-    fn new(join: &Join, depth: usize, group: &mut Vec<Bindings>) -> Option<Self> {
+    fn new(join: &Join, depth: usize, group: &Table) -> Option<Self> {
         let step = &join.steps[depth];
-        let pattern = step.pattern(group.first()?);
+        let pattern = step.pattern(group.rows().next()?);
         let order = match Order::covering(&pattern) {
             // Every order covers three bound terms.
             Order::Pso if pattern[2].is_some() => Order::Pos,
             order => order,
         };
-        let ranges = group.drain(..);
+        let ranges = group.rows().zip(0..);
         let mut wanted: Vec<_> = ranges
-            .map(|bindings| (order.range(&step.pattern(&bindings)), bindings))
+            .map(|(bindings, place)| (order.range(&step.pattern(bindings)), place))
             .collect();
-        wanted.sort_unstable_by_key(|(range, _)| range.first);
+        wanted.sort_unstable_by_key(|(range, place)| (range.first, *place));
         Some(Self { order, wanted })
     }
-    /// Bindings that one copy of a run serves. A copy by subject has the rows of one
+    /// Partial matches that one copy of a run serves. A copy by subject has the rows of one
     /// predicate.
-    fn copies(&self) -> impl Iterator<Item = (Copied, &[(KeyRange, Bindings)])> {
+    fn copies(&self) -> impl Iterator<Item = (Copied, &[Wanted])> {
         let predicate =
             |range: &KeyRange| (self.order == Order::Pso).then(|| range.first.fields()[0]);
         let parts = self
@@ -165,7 +175,7 @@ impl Worker {
                 range,
             } => {
                 let mut rows = keys.range(range);
-                let mut next = Vec::new();
+                let mut next = Table::new(round.joins[join].rule.variables);
                 let place = (join, depth);
                 self.matching(round, place, &group, &mut rows, order, &mut next)
                     .await?;
@@ -174,24 +184,31 @@ impl Worker {
         }
     }
     async fn drive(&mut self, round: &Round, part: Part) -> io::Result<()> {
-        let step = &round.joins[part.join].steps[0];
-        let constants = step.constants();
+        let join = &round.joins[part.join];
+        let Join { rule, steps, .. } = join;
+        let constants = rule.premises[steps[0].premise].constants();
+        let unbound = vec![Id::MIN; rule.variables];
         let mut rows = part.keys.range(part.range);
-        // bounded: GROUP_ROWS bindings.
-        let mut group = Vec::new();
+        // bounded: GROUP_ROWS partial matches.
+        let mut group = Table::new(rule.variables);
         while let Some(keys) = rows.next().await? {
             self.matches += keys.len() as u64;
             for key in keys {
                 let row = key.triple(Order::Pos);
-                let mut bindings = [Id::MIN; VARIABLES];
                 let differs = |(bound, term): (&Option<Id>, &Id)| bound.is_some_and(|b| b != *term);
                 if constants.iter().zip(&row).any(differs)
-                    || !step.bind(&row, &mut bindings)
+                    || !steps[0].admits(&row)
                     || round.hides(&row)
                 {
                     continue;
                 }
-                group.push(bindings);
+                if join.is_last(0) {
+                    if self.concludes(round, join, &row, &unbound) == Derived::Waiting {
+                        self.deliver(round, join, &row, &unbound).await?;
+                    }
+                    continue;
+                }
+                steps[0].bind(&row, &unbound, &mut group);
                 if group.len() == GROUP_ROWS {
                     self.descend(round, (part.join, 1), &mut group).await?;
                 }
@@ -199,24 +216,21 @@ impl Worker {
         }
         self.descend(round, (part.join, 1), &mut group).await
     }
-    /// Find the rows of the premise at `depth` for some bindings, which it empties.
+    /// Find the rows of the premise at `depth` for some partial matches, and empty them.
     async fn descend(
         &mut self,
         round: &Round,
         (number, depth): (usize, usize),
-        group: &mut Vec<Bindings>,
+        group: &mut Table,
     ) -> io::Result<()> {
         let join = &round.joins[number];
-        if depth == join.steps.len() {
-            for bindings in group.drain(..) {
-                self.derive(round, join, &bindings).await?;
-            }
+        if group.len() == 0 {
             return Ok(());
         }
         let Some(lookup) = Lookup::new(join, depth, group) else {
             return Ok(());
         };
-        let mut next = Vec::new();
+        let mut next = Table::new(join.rule.variables);
         for run in join.sources[depth].iter() {
             for (copied, wanted) in lookup.copies() {
                 // Most runs have no row of a rare predicate, and then need no copy.
@@ -231,7 +245,7 @@ impl Worker {
                     .probe(
                         round,
                         place,
-                        wanted,
+                        (group, wanted),
                         (&keys, &mut rows),
                         lookup.order,
                         &mut next,
@@ -241,23 +255,27 @@ impl Worker {
                 probed?;
             }
         }
+        group.clear();
         Box::pin(self.descend(round, (number, depth + 1), &mut next)).await
     }
-    /// Look up sorted bindings in one run.
+    /// Look up partial matches in one run, in the order of the rows that they want.
     async fn probe(
         &mut self,
         round: &Round,
         (join, depth): (usize, usize),
-        wanted: &[(KeyRange, Bindings)],
+        (matches, wanted): (&Table, &[Wanted]),
         (keys, rows): (&Keys, &mut KeyCursor),
         order: Order,
-        next: &mut Vec<Bindings>,
+        next: &mut Table,
     ) -> io::Result<()> {
         for equal in wanted.chunk_by(|(a, _), (b, _)| a == b) {
             let range = equal[0].0;
-            let group: Vec<_> = equal.iter().map(|(_, bindings)| *bindings).collect();
+            let mut group = Table::new(round.joins[join].rule.variables);
+            for (_, place) in equal {
+                group.push(matches.row(*place as usize));
+            }
             if keys.rows() > LARGE_PROBE && keys.estimate(range) > LARGE_PROBE {
-                let group: Arc<[_]> = group.as_slice().into();
+                let group = Arc::new(group.clone());
                 let parts = keys.split(range, LARGE_PROBE).into_iter();
                 let parts = parts.map(|range| Work::Probe {
                     join,
@@ -277,68 +295,84 @@ impl Worker {
         }
         Ok(())
     }
-    /// Combine rows with the bindings that look for them.
+    /// Combine rows with the partial matches that look for them.
     async fn matching(
         &mut self,
         round: &Round,
-        (join, depth): (usize, usize),
-        group: &[Bindings],
+        (number, depth): (usize, usize),
+        group: &Table,
         rows: &mut KeyCursor,
         order: Order,
-        next: &mut Vec<Bindings>,
+        next: &mut Table,
     ) -> io::Result<()> {
-        let step = &round.joins[join].steps[depth];
+        let join = &round.joins[number];
+        let step = &join.steps[depth];
         while let Some(keys) = rows.next().await? {
             self.matches += (keys.len() * group.len()) as u64;
             for key in keys {
                 let row = key.triple(order);
-                if round.hides(&row) {
+                if !step.admits(&row) || round.hides(&row) {
                     continue;
                 }
-                for bindings in group {
-                    let mut bindings = *bindings;
-                    if step.bind(&row, &mut bindings) {
-                        next.push(bindings);
+                if join.is_last(depth) {
+                    for bindings in group.rows() {
+                        if self.concludes(round, join, &row, bindings) == Derived::Waiting {
+                            self.deliver(round, join, &row, bindings).await?;
+                        }
                     }
+                    continue;
+                }
+                for bindings in group.rows() {
+                    step.bind(&row, bindings, next);
                     if next.len() == GROUP_ROWS {
-                        Box::pin(self.descend(round, (join, depth + 1), next)).await?;
+                        Box::pin(self.descend(round, (number, depth + 1), next)).await?;
                     }
                 }
             }
         }
         Ok(())
     }
-    async fn derive(&mut self, round: &Round, join: &Join, bindings: &Bindings) -> io::Result<()> {
-        let rule = &join.rule;
-        let triple = rule.head.row(bindings);
-        // Reflexive schema facts make many rules restate one of their premises.
-        let is_premise = || rule.body.iter().any(|atom| atom.row(bindings) == triple);
+    /// Keep the conclusion of a match, unless it is known or something has to happen
+    /// first.
+    fn concludes(&mut self, round: &Round, join: &Join, row: &[Id; 3], earlier: &[Id]) -> Derived {
+        if self.buffer.len() == GROUP_ROWS {
+            return Derived::Waiting;
+        }
+        let triple = join.conclusion.row(row, earlier);
         if round.needs_review(&triple) {
-            if is_premise() {
-                return Ok(());
-            }
-            let premises: Vec<_> = rule.body.iter().map(|atom| atom.row(bindings)).collect();
-            let premises = match premises.as_slice() {
-                [first] => Some(Premises::One(*first)),
-                [first, second] => Some(Premises::Two([*first, *second])),
-                _ => None,
-            };
-            let (Some(rule), Some(premises)) = (rule.id, premises) else {
-                return Err(io::Error::other("a proof of this form is not supported"));
-            };
-            let evidence = Evidence::Rule { rule, premises };
-            let sent = round.reviewed.send(Inference { triple, evidence }).await;
-            return sent.map_err(|_| io::Error::other("the round was abandoned"));
+            return Derived::Waiting;
         }
         let key = Key::new(Order::Pos, triple);
-        if !self.seen.is_new(key) || is_premise() {
-            return Ok(());
+        if self.seen.is_new(key) && !join.restates(&triple, row, earlier) {
+            self.buffer.push(key);
         }
-        self.buffer.push(key);
+        Derived::Done
+    }
+    /// Make room for the conclusion of a match, or hand it to the caller to review.
+    async fn deliver(
+        &mut self,
+        round: &Round,
+        join: &Join,
+        row: &[Id; 3],
+        earlier: &[Id],
+    ) -> io::Result<()> {
         if self.buffer.len() == GROUP_ROWS {
             self.derived.extend(&self.buffer).await?;
             self.buffer.clear();
         }
-        Ok(())
+        let triple = join.conclusion.row(row, earlier);
+        if !round.needs_review(&triple) {
+            self.concludes(round, join, row, earlier);
+            return Ok(());
+        }
+        if join.restates(&triple, row, earlier) {
+            return Ok(());
+        }
+        let evidence = Evidence::Rule {
+            rule: join.rule.id,
+            premises: Premises::new(join.premises(row, earlier)),
+        };
+        let sent = round.reviewed.send(Inference { triple, evidence }).await;
+        sent.map_err(|_| io::Error::other("the round was abandoned"))
     }
 }

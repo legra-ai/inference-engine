@@ -12,9 +12,8 @@ use crate::{
         values::{TypedResources, ValueCatalogue, ValueTerms},
     },
     reasoning::{
-        Evidence, ExecutionProfile, Inference, LiteralRole, LiteralTermAccess,
-        Rdf12ContainerAccess, Rdf12LiteralPreflight, Rdf12WitnessStore, Reasoner, ReasoningError,
-        ReasoningStore, TripleSource,
+        Evidence, Inference, LiteralRole, LiteralTermAccess, Rdf12ContainerAccess,
+        Rdf12LiteralPreflight, Rdf12WitnessStore, ReasoningError, ReasoningStore, TripleSource,
     },
 };
 use rdf_reasoning::{Rdf12ExistentialAxiomId, RdfMappedDatatypeSet};
@@ -176,9 +175,7 @@ impl Rdfs12Closure {
             refuted: Arc::new([]),
         });
         let closure = loop {
-            let run = Reasoner::new(ExecutionProfile::RdfsCore, self.config.structural)
-                .extend(&mut guard, closed.as_ref())
-                .await?;
+            let run = self.reasoner.extend(&mut guard, closed.as_ref()).await?;
             report.closure.add(|r| &mut r.inferred, run.inferred)?;
             report
                 .closure

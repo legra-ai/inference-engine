@@ -17,7 +17,7 @@ mod source;
 mod store;
 mod terms;
 mod work;
-use crate::reasoning::{Reasoner, RunLimits};
+use crate::reasoning::{ExecutionProfile, Reasoner, RunLimits};
 use args::{Args, Emit};
 use clap::Parser;
 use closure::Closures;
@@ -84,22 +84,22 @@ pub fn run(args: Vec<OsString>) -> u8 {
 }
 /// The configured execution of one profile, applied to each graph in turn.
 enum Plan {
-    Rules(Reasoner),
-    Closure(Closures),
+    Rules(ExecutionProfile, Reasoner),
+    Closure(Box<Closures>),
 }
 impl Plan {
     fn new(args: &Args) -> anyhow::Result<Self> {
         Ok(match args.profile {
-            Profile::Rules(profile) => Self::Rules(Reasoner::new(
-                profile,
-                RunLimits::new(args.max_rounds, args.max_inferred, args.max_steps),
-            )),
-            Profile::Rdfs => Self::Closure(Closures::new(args)?),
+            Profile::Rules(profile) => {
+                let limits = RunLimits::new(args.max_rounds, args.max_inferred, args.max_steps);
+                Self::Rules(profile, Reasoner::new(profile, limits))
+            }
+            Profile::Rdfs => Self::Closure(Box::new(Closures::new(args)?)),
         })
     }
     async fn run(&mut self, mut store: source::Store) -> anyhow::Result<()> {
         match self {
-            Self::Rules(reasoner) => {
+            Self::Rules(_, reasoner) => {
                 reasoner.run(&mut store).await?;
                 Ok(())
             }
@@ -108,9 +108,9 @@ impl Plan {
     }
     fn print_notes(&self) {
         match self {
-            Self::Rules(reasoner) => eprintln!(
+            Self::Rules(profile, _) => eprintln!(
                 "restricted profile, not full RDFS; exclusions: {:?}",
-                reasoner.profile().exclusions()
+                profile.exclusions()
             ),
             Self::Closure(closures) => closures.print_notes(),
         }

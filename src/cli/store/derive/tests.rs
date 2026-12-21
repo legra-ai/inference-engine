@@ -6,10 +6,13 @@ use super::{
         key::{Key, Order},
         relation::Relation,
     },
-    Derivation, Event, Reservations, Rule,
-    rule::{Atom, Operand},
+    Derivation, Event, Reservations,
 };
-use crate::cli::id::{Id, TermClass};
+use crate::{
+    cli::id::{Id, TermClass},
+    reasoning::program::{self, Atom, Rule, RuleReference, Slot},
+};
+use datalog_structural_model::RuleIndex;
 use std::{collections::BTreeSet, num::NonZeroUsize, sync::Arc, time::Instant};
 
 type Triple = [u64; 3];
@@ -17,19 +20,23 @@ type Triple = [u64; 3];
 fn id(number: u64) -> Id {
     Id::new(number, TermClass::Iri).unwrap()
 }
-fn atom(s: usize, p: u64, o: usize) -> Atom {
-    let property = Operand::Constant(id(p));
-    Atom([Operand::Variable(s), property, Operand::Variable(o)])
+fn atom(s: usize, p: u64, o: usize) -> Atom<Id> {
+    Atom {
+        relation: program::Relation::Triple,
+        slots: vec![Slot::Variable(s), Slot::Constant(id(p)), Slot::Variable(o)],
+    }
 }
-fn rule(head: Atom, body: Vec<Atom>) -> Rule {
+fn rule(head: Atom<Id>, premises: Vec<Atom<Id>>) -> Rule<Id> {
     Rule {
-        id: None,
+        id: RuleReference::Program(RuleIndex::new(0)),
         head,
-        body,
+        premises,
+        creations: Vec::new(),
+        variables: 4,
     }
 }
 /// Property 1 is transitive, and a path over properties 1, 2 and 3 gives a 4.
-fn rules() -> [Rule; 2] {
+fn rules() -> [Rule<Id>; 2] {
     let path = vec![atom(0, 1, 1), atom(1, 2, 2), atom(2, 3, 3)];
     [
         rule(atom(0, 1, 2), vec![atom(0, 1, 1), atom(1, 1, 2)]),
@@ -42,13 +49,13 @@ fn env(workers: usize, memory: Option<u64>) -> Arc<Env> {
     Arc::new(Env::new(budget, disk))
 }
 /// Rows with a large join for one round, and the rule for it.
-pub(in crate::cli::store) fn chain(count: u64) -> (Vec<Key>, [Rule; 2]) {
+pub(in crate::cli::store) fn chain(count: u64) -> (Vec<Key>, [Rule<Id>; 2]) {
     let rows = (0..count).flat_map(|n| [[n + 10, 1, 1 + n % 7], [1 + n % 7, 1, n + 10]]);
     let keys = rows.map(|row| Key::new(Order::Pos, row.map(id)));
     (keys.collect(), rules())
 }
 /// Apply rules until nothing is new. Returns the rows and the number of rounds.
-async fn close(env: &Arc<Env>, rows: &[Triple], rules: &[Rule]) -> (Relation, usize) {
+async fn close(env: &Arc<Env>, rows: &[Triple], rules: &[Rule<Id>]) -> (Relation, usize) {
     let mut relation = Relation::default();
     let mut session = env.sort();
     let keys = rows.iter().map(|row| Key::new(Order::Pos, row.map(id)));

@@ -1,8 +1,7 @@
-use super::{LiteralOccurrence, TermOccurrence};
+use super::{LiteralOccurrence, ProgramError, RuleReference, TermOccurrence};
 use rdf_reasoning::{
-    Exclusion, Preset, Rdf12AxiomId, Rdf12DatatypeConflictId, Rdf12ExistentialAxiomId,
-    Rdf12LiteralRuleId, Rdf12OccurrenceRuleId, Rdf12PropositionRuleId, RdfMappedDatatype,
-    RdfSelectedDatatype, RdfSelectedDatatypeConflictId, RuleId,
+    Exclusion, Preset, Rdf12AxiomId, Rdf12ExistentialAxiomId, Rdf12LiteralRuleId,
+    Rdf12OccurrenceRuleId, Rdf12PropositionRuleId, RdfMappedDatatype, RdfSelectedDatatype, RuleId,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -94,26 +93,35 @@ impl RunLimits {
     }
 }
 
-/// Exact bounded witness arity, without invented or repeated premise tuples.
+/// The facts that a rule used, one for each of its premises and in their order. A rule
+/// that states a fact has none.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub enum Premises<T> {
-    /// A unary rule used one matching body tuple.
-    One([T; 3]),
-    /// A join rule used two matching body tuples in shared definition order.
-    Two([[T; 3]; 2]),
-}
+#[serde(transparent)]
+pub struct Premises<T>(
+    // bounded: the premises of one finite rule.
+    Vec<[T; 3]>,
+);
 impl<T> Premises<T> {
-    /// Iterate matching body tuples in rule order, preserving exact arity.
+    /// Facts in the order of the premises of the rule.
+    #[must_use]
+    pub const fn new(facts: Vec<[T; 3]>) -> Self {
+        Self(facts)
+    }
+    /// Iterate over the facts, in the order of the premises of the rule.
     pub fn iter(&self) -> std::slice::Iter<'_, [T; 3]> {
-        match self {
-            Self::One(tuple) => std::slice::from_ref(tuple).iter(),
-            Self::Two(tuples) => tuples.iter(),
-        }
+        self.0.iter()
+    }
+    /// The facts, in the order of the premises of the rule.
+    #[must_use]
+    pub fn as_slice(&self) -> &[[T; 3]] {
+        &self.0
     }
 }
-impl<T> From<[[T; 3]; 2]> for Premises<T> {
-    fn from(tuples: [[T; 3]; 2]) -> Self {
-        Self::Two(tuples)
+impl<'a, T> IntoIterator for &'a Premises<T> {
+    type Item = &'a [T; 3];
+    type IntoIter = std::slice::Iter<'a, [T; 3]>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
     }
 }
 
@@ -134,10 +142,10 @@ pub enum AxiomFamily {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Evidence<T> {
-    /// A shared rule fired on these exact body tuples.
+    /// A rule fired on these exact body tuples.
     Rule {
-        /// Catalogue rule identity.
-        rule: RuleId,
+        /// Which rule: one of the shared catalogue, or of the caller's program.
+        rule: RuleReference,
         /// Body tuples in shared definition order.
         premises: Premises<T>,
     },
@@ -244,22 +252,15 @@ pub enum ReasoningError<E> {
     Cancelled,
     /// Explicit budget prevented complete closure.
     LimitExceeded(Limit),
-    /// Shared rule does not have a supported flat one- or two-body form.
-    UnsupportedRule(RuleId),
     /// A shared axiom is not an empty-body ground triple of IRI constants.
     UnsupportedAxiom,
-    /// A shared literal clause does not have the admitted metadata-premise shape.
-    UnsupportedLiteralRule(Rdf12LiteralRuleId),
-    /// Shared proposition constructor has an unsupported body or head shape.
-    UnsupportedPropositionRule(Rdf12PropositionRuleId),
-    /// Shared datatype conflict has an unsupported diagnostic or premise shape.
-    UnsupportedDatatypeConflict(Rdf12DatatypeConflictId),
-    /// Shared occurrence clause has an unsupported virtual-premise or head shape.
-    UnsupportedOccurrenceRule(Rdf12OccurrenceRuleId),
-    /// A selected optional metadata clause has an unsupported shape.
-    UnsupportedSelectedLiteralRule(RdfSelectedDatatype),
-    /// A selected-datatype diagnostic has an unsupported clause shape.
-    UnsupportedSelectedDatatypeConflict(RdfSelectedDatatypeConflictId),
+    /// A shared definition of another phase uses something that this phase cannot do.
+    UnsupportedProgram(ProgramError),
+}
+impl<E> From<ProgramError> for ReasoningError<E> {
+    fn from(error: ProgramError) -> Self {
+        Self::UnsupportedProgram(error)
+    }
 }
 impl<E: fmt::Display> fmt::Display for ReasoningError<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -278,28 +279,8 @@ impl<E: fmt::Display> fmt::Display for ReasoningError<E> {
                     Limit::Matches => "matches",
                 }
             ),
-            Self::UnsupportedRule(rule) => {
-                write!(f, "unsupported shared rule definition: {rule:?}")
-            }
             Self::UnsupportedAxiom => f.write_str("unsupported shared ground axiom definition"),
-            Self::UnsupportedSelectedDatatypeConflict(id) => {
-                write!(f, "unsupported selected datatype diagnostic: {id:?}")
-            }
-            Self::UnsupportedSelectedLiteralRule(rule) => {
-                write!(f, "unsupported selected literal clause: {rule:?}")
-            }
-            Self::UnsupportedLiteralRule(rule) => {
-                write!(f, "unsupported shared literal rule definition: {rule:?}")
-            }
-            Self::UnsupportedOccurrenceRule(id) => {
-                write!(f, "unsupported occurrence rule definition: {id:?}")
-            }
-            Self::UnsupportedDatatypeConflict(id) => {
-                write!(f, "unsupported datatype conflict definition: {id:?}")
-            }
-            Self::UnsupportedPropositionRule(rule) => {
-                write!(f, "unsupported proposition rule definition: {rule:?}")
-            }
+            Self::UnsupportedProgram(error) => write!(f, "unsupported shared rule: {error}"),
         }
     }
 }
@@ -307,6 +288,7 @@ impl<E: Error + 'static> Error for ReasoningError<E> {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Storage(error) => Some(error),
+            Self::UnsupportedProgram(error) => Some(error),
             _ => None,
         }
     }

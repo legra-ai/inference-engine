@@ -1,6 +1,6 @@
 use super::{
     LiteralOccurrence, LiteralOccurrenceCursor, LiteralRole, LiteralTypingError,
-    LiteralTypingLimits, LiteralTypingReport,
+    LiteralTypingLimits, LiteralTypingReport, rules::TypingRules,
 };
 use crate::{
     entailment::{
@@ -10,7 +10,6 @@ use crate::{
     reasoning::{
         Evidence, Inference, LexicalViolation, Limit, LiteralReader, Rdf12LiteralValidator,
         ReasoningError, ReasoningStore, literal_selection::LiteralRuleSelection,
-        plan::SelectedLiteralClause,
     },
 };
 use rdf_reasoning::{RdfSelectedDatatype, RdfSelectedValueError};
@@ -105,15 +104,9 @@ impl NumericLiteralTyper {
         C: LiteralOccurrenceCursor<Term = S::Term, Error = S::Error>,
     {
         Self::cancel(store)?;
-        // bounded: at most the shared selectable datatypes, independent of graph size.
-        let mut clauses = Vec::with_capacity(RdfSelectedDatatype::ALL.len());
-        for id in self.selected.rules() {
-            clauses.push(
-                SelectedLiteralClause::compile(id, store)
-                    .await
-                    .map_err(LiteralTypingError::Reasoning)?,
-            );
-        }
+        let rules = TypingRules::compile(self.selected.rules(), store)
+            .await
+            .map_err(LiteralTypingError::Reasoning)?;
         let mut report = NumericLiteralReport {
             typing: LiteralTypingReport::default(),
             value_steps: 0,
@@ -160,18 +153,7 @@ impl NumericLiteralTyper {
                 }
             }
             let Some(id) = valid else { continue };
-            let clause = clauses
-                .iter()
-                .find(|clause| clause.id == id)
-                .ok_or_else(|| {
-                    LiteralTypingError::Reasoning(ReasoningError::UnsupportedSelectedLiteralRule(
-                        id,
-                    ))
-                })?;
-            let triple = clause
-                .metadata
-                .ground(&occurrence.literal)
-                .map_err(LiteralTypingError::Reasoning)?;
+            let triple = rules.typing(id, &occurrence.literal);
             if store
                 .contains(&triple)
                 .await
