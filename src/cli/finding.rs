@@ -1,10 +1,6 @@
 //! What the datatype checks of the `rdfs` profile found, in terms of scratch storage.
-use super::{
-    datatypes::Mentions,
-    id::{GraphId, Id},
-};
+use super::id::{GraphId, Id};
 use rdf_reasoning::RdfMappedDatatypeSet;
-use std::cmp::Ordering;
 
 /// The kinds of finding, in the order in which they are listed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -49,22 +45,6 @@ pub(super) struct Finding {
     pub member: Id,
     /// The datatypes that conflict with it.
     pub datatypes: RdfMappedDatatypeSet,
-}
-
-impl Ord for Finding {
-    /// By graph, kind, statement, member and datatypes, as a report lists them.
-    fn cmp(&self, other: &Self) -> Ordering {
-        let key = |f: &Self| {
-            let bits = Mentions(f.datatypes).to_bits();
-            (f.graph, f.kind as u8, f.statement, f.member, bits)
-        };
-        key(self).cmp(&key(other))
-    }
-}
-impl PartialOrd for Finding {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
 }
 
 /// Distinct findings per kind.
