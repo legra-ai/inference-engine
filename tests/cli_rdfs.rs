@@ -12,7 +12,7 @@ const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
 
 fn run(input: &str, args: &[&str]) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
-        .args(["--profile", "rdfs", "--no-metadata"])
+        .arg("--no-metadata")
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -37,7 +37,7 @@ fn rows(output: &Output) -> BTreeSet<String> {
 
 #[test]
 fn an_empty_input_yields_the_axiomatic_closure() {
-    let output = run("", &[]);
+    let output = run("", &["--include-axioms"]);
     let rows = rows(&output);
     assert!(rows.contains(&format!("<{RDF}type> <{RDF}type> <{RDF}Property> .")));
     assert!(rows.contains(&format!("<{RDF}_1> <{RDFS}subPropertyOf> <{RDFS}member> .")));
@@ -53,7 +53,7 @@ fn each_graph_is_closed_separately_with_terms_inside_triple_terms() {
         "<urn:a> <urn:q> <<( <urn:x> <{RDF}_5> \"n\"@en--ltr )>> <urn:g> .\n\
          <urn:a> <{RDF}_7> <urn:b> <urn:h> .\n"
     );
-    let output = run(&input, &["--emit", "inferred"]);
+    let output = run(&input, &["--emit", "inferred", "--include-axioms"]);
     let rows = rows(&output);
     let member = format!("<{RDFS}subPropertyOf> <{RDFS}member>");
     assert!(rows.contains(&format!("<{RDF}_5> {member} <urn:g> .")));
@@ -76,15 +76,14 @@ fn each_graph_is_closed_separately_with_terms_inside_triple_terms() {
 }
 
 #[test]
-fn selected_datatypes_type_values_and_reach_rules() {
+fn datatypes_type_values_and_reach_rules() {
     let input =
         format!("<urn:x> <{RDF}type> <{XSD}byte> .\n<{XSD}integer> <{RDFS}subClassOf> <urn:C> .\n");
-    let selected = ["--datatype", "xsd:byte", "--datatype"];
-    let integer = format!("{XSD}integer");
-    let output = run(&input, &[&selected[..], &[&integer]].concat());
+    let output = run(&input, &[]);
     assert!(rows(&output).contains(&format!("<urn:x> <{RDF}type> <urn:C> .")));
     assert!(text(&output.stderr).contains("1 resources have few possible datatype values"));
-    assert!(!rows(&run(&input, &[])).contains(&format!("<urn:x> <{RDF}type> <urn:C> .")));
+    let ignored = ["--ignore-datatype", "all"];
+    assert!(!rows(&run(&input, &ignored)).contains(&format!("<urn:x> <{RDF}type> <urn:C> .")));
 }
 
 #[test]
@@ -99,17 +98,7 @@ fn a_strict_run_fails_with_the_contradiction() {
         ("\"a\"^^<urn:unknown>".to_owned(), ""),
     ] {
         let input = format!("{range}<urn:a> <urn:p> {literal} .\n");
-        let output = run(
-            &input,
-            &[
-                "--datatype",
-                "xsd:byte",
-                "--datatype",
-                "xsd:integer",
-                "--strict",
-                "--buffer-output",
-            ],
-        );
+        let output = run(&input, &["--strict", "--buffer-output"]);
         let stderr = text(&output.stderr);
         if expected.is_empty() {
             assert!(output.status.success(), "{stderr}");
@@ -125,15 +114,6 @@ fn a_strict_run_fails_with_the_contradiction() {
     }
 }
 
-const DATATYPES: [&str; 6] = [
-    "--datatype",
-    "xsd:byte",
-    "--datatype",
-    "xsd:integer",
-    "--datatype",
-    "xsd:date",
-];
-
 #[test]
 fn datatype_errors_are_reported_and_the_run_completes() {
     let input = format!(
@@ -144,7 +124,7 @@ fn datatype_errors_are_reported_and_the_run_completes() {
          <{XSD}byte> <{RDF}type> <{XSD}integer> .\n\
          <{XSD}integer> <{RDFS}subClassOf> <{XSD}byte> .\n"
     );
-    let output = run(&input, &DATATYPES);
+    let output = run(&input, &[]);
     let rows = rows(&output);
     // Every input triple is still there, and so is what follows from the valid part.
     for line in input.lines() {
@@ -169,10 +149,10 @@ fn neither_mode_limits_the_number_of_reported_errors() {
     let input: String = (0..250)
         .map(|n| format!("<urn:a> <urn:p{n}> \"x{n}\"^^<{XSD}integer> .\n"))
         .collect();
-    let output = run(&input, &DATATYPES);
+    let output = run(&input, &[]);
     assert!(output.status.success());
     assert!(text(&output.stderr).contains("  250 literals without a valid lexical form"));
-    let output = run(&input, &[&DATATYPES[..], &["--strict"]].concat());
+    let output = run(&input, &["--strict"]);
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         text(&output.stderr)
@@ -198,9 +178,12 @@ fn exhausted_limits_and_unknown_datatypes_fail() {
     for (args, code) in [
         (["--max-steps", "50"], 1),
         (["--max-inferred", "50"], 1),
-        (["--datatype", "xsd:unknown"], 2),
+        (["--ignore-datatype", "xsd:unknown"], 2),
     ] {
-        let output = run("", &[&args[..], &["--buffer-output"]].concat());
+        let output = run(
+            "<urn:a> <urn:b> <urn:c> .\n",
+            &[&args[..], &["--buffer-output"]].concat(),
+        );
         assert_eq!(output.status.code(), Some(code), "{args:?}");
         assert!(output.stdout.is_empty());
     }

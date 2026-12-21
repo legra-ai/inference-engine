@@ -1,6 +1,7 @@
 //! The loop of the storage thread.
 use super::{
     Statistics,
+    axioms::Axioms,
     dictionary::Dictionary,
     handle::{Failure, Handle},
     quota::QuotaBackend,
@@ -9,6 +10,7 @@ use super::{
 };
 use crate::cli::{
     args::Args,
+    datatypes::Mentions,
     finding::{Finding, FindingCounts},
     id::{GraphId, Id},
     metadata::{Metadata, Report, Statements},
@@ -121,6 +123,11 @@ struct Worker {
     max_inferred: u64,
     novel: Arc<AtomicU64>,
     findings: FindingCounts,
+    axioms: Axioms,
+    hidden: u64,
+    /// The datatypes that all graphs mention, and those of the last graph.
+    mentioned: Mentions,
+    last_mentioned: (GraphId, Mentions),
 }
 impl Worker {
     fn new(args: &Args, directory: &TempDir, novel: Arc<AtomicU64>) -> io::Result<Self> {
@@ -136,6 +143,10 @@ impl Worker {
             max_inferred: args.max_inferred.get(),
             novel,
             findings: FindingCounts::default(),
+            axioms: Axioms::new(args),
+            hidden: 0,
+            mentioned: Mentions::default(),
+            last_mentioned: (GraphId::DEFAULT, Mentions::default()),
         })
     }
 
@@ -210,6 +221,10 @@ impl Worker {
             Request::Components(id, reply) => {
                 Self::answer(reply, self.dictionary.components(tables, id));
             }
+            Request::Mentions(graph, reply) => Self::answer(
+                reply,
+                graph.map_or(Ok(self.mentioned), |graph| tables.mentions(graph)),
+            ),
             Request::NextGraph(after, reply) => Self::answer(reply, tables.next_graph(after)),
             Request::Report(finding) => self.report(tables, finding)?,
             Request::Publish(graph, triple) => self.write(tables, graph, triple)?,
@@ -238,8 +253,32 @@ impl Worker {
         }
         tables.insert(graph, triple)?;
         tables.add_graph(graph)?;
+        let mentions = assertion.triple.iter().map(|term| term.mentions);
+        self.mention(
+            tables,
+            graph,
+            mentions.fold(Mentions::default(), Mentions::with),
+        )?;
         self.asserted += 1;
         self.emit(tables, graph, triple, false)
+    }
+    fn mention(
+        &mut self,
+        tables: &mut Tables<'_>,
+        graph: GraphId,
+        mentions: Mentions,
+    ) -> io::Result<()> {
+        if self.last_mentioned.0 != graph {
+            self.last_mentioned = (graph, tables.mentions(graph)?);
+        }
+        let known = self.last_mentioned.1;
+        if !mentions.0.is_subset_of(known.0) {
+            let mentions = known.with(mentions);
+            tables.set_mentions(graph, mentions)?;
+            self.last_mentioned.1 = mentions;
+            self.mentioned = self.mentioned.with(mentions);
+        }
+        Ok(())
     }
     fn infer(
         &mut self,
@@ -255,7 +294,14 @@ impl Worker {
         }
         tables.insert(graph, triple)?;
         self.inferred += 1;
-        self.emit(tables, graph, triple, true)?;
+        if graph == GraphId::EMPTY {
+            self.axioms.learn(triple)?;
+            self.hidden += 1;
+        } else if self.axioms.hides(&triple) {
+            self.hidden += 1;
+        } else {
+            self.emit(tables, graph, triple, true)?;
+        }
         self.novel.fetch_add(1, Ordering::Release);
         Ok(true)
     }
@@ -362,7 +408,8 @@ impl Worker {
         let written = output.finish()?;
         Ok(Statistics {
             asserted: self.asserted,
-            inferred: self.inferred,
+            inferred: self.inferred - self.hidden,
+            hidden: self.hidden,
             emitted: written.facts,
             omitted: written.omitted,
             metadata: written.metadata + separate.map_or(0, |separate| separate.metadata),

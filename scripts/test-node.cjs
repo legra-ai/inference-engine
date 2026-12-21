@@ -15,11 +15,13 @@ test('complete RDFS closure through the profile and the native CLI', () => {
   assert.equal(engine.compileProfile('rdfs').program.rules.length, 71);
   const modulePath = require.resolve(process.env.INFERENCE_ENGINE_PACKAGE || '..');
   for (const [text, options, status] of [['300', [], 0], ['300', ['--strict'], 1], ['30', ['--strict'], 0]]) {
-    const result = spawnSync(process.execPath, [join(dirname(modulePath), 'cli.cjs'), '--profile', 'rdfs', '--datatype', 'xsd:byte', ...options], {
+    const result = spawnSync(process.execPath, [join(dirname(modulePath), 'cli.cjs'), ...options], {
       encoding: 'utf8', input: `<urn:s> <urn:p> "${text}"^^<http://www.w3.org/2001/XMLSchema#byte> .\n`, timeout: 30000,
     });
     assert.equal(result.status, status, result.stderr);
     assert.equal(result.stderr.includes('1 data quality findings'), text === '300' && status === 0);
+    assert.equal(result.stdout.includes('shacl#ValidationReport'), status === 0);
+    assert.equal(result.stdout.includes('shacl#ValidationResult'), text === '300' && status === 0);
   }
 });
 test('unsupported full profile fails', () => {
@@ -54,6 +56,6 @@ test('installed native CLI accepts bare Unix pipes with optional buffering', () 
     });
     assert.equal(result.status, 0, result.stderr);
     assert.ok(result.stdout.includes('<urn:s> <urn:p> "literal" .'));
-    assert.ok(result.stderr.includes('profile=rdfs-core'));
+    assert.ok(result.stderr.includes('profile=rdfs;'));
   }
 });

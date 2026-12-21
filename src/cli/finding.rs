@@ -1,6 +1,9 @@
 //! What the datatype checks of the `rdfs` profile found, in terms of scratch storage.
-use super::id::{GraphId, ID_BYTES, Id};
-use rdf_reasoning::{RdfMappedDatatypeSet, RdfSelectedDatatype};
+use super::{
+    datatypes::Mentions,
+    id::{GraphId, ID_BYTES, Id},
+};
+use rdf_reasoning::RdfMappedDatatypeSet;
 use redb::{Key, TypeName, Value};
 use std::cmp::Ordering;
 
@@ -53,18 +56,8 @@ pub(super) struct Finding {
 const FINDING_BYTES: usize = 5 * ID_BYTES + 1 + size_of::<u64>();
 
 impl Finding {
-    // Every datatype that a map can contain, one bit each.
-    fn catalogue() -> impl Iterator<Item = (u64, rdf_reasoning::RdfMappedDatatype)> {
-        RdfMappedDatatypeSet::with_defaults(RdfSelectedDatatype::ALL)
-            .iter()
-            .enumerate()
-            .map(|(index, datatype)| (1 << index, datatype))
-    }
     fn to_bytes(self) -> [u8; FINDING_BYTES] {
-        let datatypes: u64 = Self::catalogue()
-            .filter(|(_, datatype)| self.datatypes.contains(*datatype))
-            .map(|(bit, _)| bit)
-            .sum();
+        let datatypes = Mentions(self.datatypes).to_bits();
         // No dictionary entry is `Id::MIN`, so it stands for an absent statement.
         let [subject, predicate, object] = self.statement.unwrap_or([Id::MIN; 3]);
         let mut fields = self
@@ -94,10 +87,7 @@ impl Finding {
             kind: FindingKind::ALL[usize::from(*kind)],
             statement: (subject != Id::MIN).then_some([subject, predicate, object]),
             member,
-            datatypes: Self::catalogue()
-                .filter(|(bit, _)| datatypes & bit != 0)
-                .map(|(_, datatype)| datatype)
-                .collect(),
+            datatypes: Mentions::from_bits(datatypes).0,
         }
     }
 }
@@ -152,6 +142,7 @@ impl FindingCounts {
 mod tests {
     use super::*;
     use crate::cli::id::TermClass;
+    use rdf_reasoning::RdfSelectedDatatype;
 
     #[test]
     fn findings_survive_the_stored_form() {

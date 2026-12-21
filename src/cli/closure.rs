@@ -1,7 +1,14 @@
 //! The complete RDFS closure of each graph, over the command's scratch storage.
 use super::{
-    args::Args, findings::Findings, id::Id, printer::Printer, profile::DatatypeName, source::Store,
-    storage::EncodedTerm, terms::Terms,
+    args::Args,
+    datatypes::Mentions,
+    findings::Findings,
+    id::{GraphId, Id},
+    printer::Printer,
+    profile::IgnoredDatatype,
+    source::Store,
+    storage::EncodedTerm,
+    terms::Terms,
 };
 use crate::{
     entailment::{
@@ -13,7 +20,7 @@ use crate::{
         RunLimits, SourceLiteralLimits,
     },
 };
-use rdf_reasoning::Rdf12ExistentialAxiomId;
+use rdf_reasoning::{Rdf12ExistentialAxiomId, RdfMappedDatatypeSet, RdfSelectedDatatype};
 use std::{
     collections::BTreeMap,
     io,
@@ -23,7 +30,14 @@ use xsd_datatypes::XSD_NUMERIC_INTERPRETATION_MAX_BYTES;
 
 /// Closes graphs one at a time and sums their notes for the final statistics.
 pub(super) struct Closures {
-    closure: Rdfs12Closure,
+    config: Rdfs12ClosureConfig,
+    /// Which datatypes to leave out, and the limits of reading the others.
+    // bounded: one per command-line argument.
+    ignored: Vec<IgnoredDatatype>,
+    include_axioms: bool,
+    steps: NonZeroU64,
+    values: NumericValueLimits,
+    models: ValueModelLimits,
     strict: bool,
     confined: u64,
     partial_propositions: bool,
@@ -42,24 +56,53 @@ impl Closures {
             literals: LiteralTypingLimits::new(steps, inferred, bytes),
             iri_bytes: NonZeroU32::try_from(args.max_term_bytes).unwrap_or(NonZeroU32::MAX),
         };
-        let map = Rdf12SelectedMap::new(
-            DatatypeName::selection(&args.datatypes),
-            NumericValueLimits::new(
+        Ok(Self {
+            config,
+            ignored: args.ignored_datatypes.clone(),
+            include_axioms: args.include_axioms,
+            steps,
+            values: NumericValueLimits::new(
                 args.max_term_bytes
                     .get()
                     .min(XSD_NUMERIC_INTERPRETATION_MAX_BYTES),
                 bytes,
             )?,
-            steps,
             // The closure runs no value cases, so only the typing cap applies.
-            ValueModelLimits::new(NonZeroU32::MIN, NonZeroU32::MIN, NonZeroU64::MIN, inferred),
-        );
-        Ok(Self {
-            closure: Rdfs12Closure::new(config).with_selected(map),
+            models: ValueModelLimits::new(
+                NonZeroU32::MIN,
+                NonZeroU32::MIN,
+                NonZeroU64::MIN,
+                inferred,
+            ),
             strict: args.strict,
             confined: 0,
             partial_propositions: false,
         })
+    }
+
+    /// The closure under a map of the recognized datatypes among `mentioned`.
+    fn under(&self, mentioned: Mentions) -> Rdfs12Closure {
+        let map = Rdf12SelectedMap::new(
+            IgnoredDatatype::selection(&self.ignored, mentioned),
+            self.values,
+            self.steps,
+            self.models,
+        );
+        Rdfs12Closure::new(self.config).with_selected(map)
+    }
+    /// The map for one graph. Datatypes without consequences for the terms of the
+    /// graph are needed for the complete closure only.
+    async fn of(&self, store: &Store) -> io::Result<Rdfs12Closure> {
+        let mentioned = if self.include_axioms {
+            Mentions(RdfMappedDatatypeSet::with_defaults(
+                RdfSelectedDatatype::ALL,
+            ))
+        } else if store.graph == GraphId::EMPTY {
+            store.storage.mentions(None).await?
+        } else {
+            store.storage.mentions(Some(store.graph)).await?
+        };
+        Ok(self.under(mentioned.consequential()))
     }
 
     /// Close one graph and record its findings. A strict run instead prints why no
@@ -73,19 +116,19 @@ impl Closures {
             storage: store.storage.clone(),
         };
         let graph = store.graph;
+        let closure = self.of(&store).await?;
         let mut store = ClosureStore {
             store,
             blanks: BTreeMap::new(),
         };
         let report = if self.strict {
-            let outcome = self
-                .closure
+            let outcome = closure
                 .run(&mut store, &terms, &mut printer)
                 .await
                 .map_err(ClosureFailure)?;
             let Rdfs12ClosureOutcome::Closed(report) = outcome else {
                 anyhow::bail!(
-                    "{} is inconsistent under the selected datatypes",
+                    "{} is inconsistent under the recognized datatypes",
                     printer.graph(graph).await?
                 );
             };
@@ -95,8 +138,7 @@ impl Closures {
                 storage: store.store.storage.clone(),
                 graph,
             };
-            let report = self
-                .closure
+            let report = closure
                 .run_tolerant(&mut store, &terms, &mut findings)
                 .await
                 .map_err(ClosureFailure)?;
@@ -177,9 +219,11 @@ impl Rdf12WitnessStore for ClosureStore {
         // Every input label starts with `input`, so these labels are fresh.
         let graph = self.store.graph.name().map_or(0, Id::ordinal);
         let label = format!("rdfs{graph}_{}", self.blanks.len());
-        let blank = oxrdf::BlankNode::new(label).map_err(io::Error::other)?;
-        let term = EncodedTerm::new(&blank.into(), usize::MAX)?;
-        let blank = self.store.storage.resolve(term).await?;
+        let blank = self
+            .store
+            .storage
+            .resolve(EncodedTerm::witness(&label)?)
+            .await?;
         self.blanks.insert(id, blank);
         Ok(blank)
     }

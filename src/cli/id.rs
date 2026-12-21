@@ -7,7 +7,7 @@ const CLASS_MASK: u64 = (1 << CLASS_BITS) - 1;
 /// Bytes of a stored identifier.
 pub(super) const ID_BYTES: usize = 5;
 /// First class code of a literal whose datatype can be in a datatype map.
-const DATATYPES: u64 = 5;
+const DATATYPES: u64 = 6;
 
 /// What a term is, as far as it can be told without reading its text again.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -16,6 +16,8 @@ pub(super) enum TermClass {
     /// An IRI in the namespace of `rdf:_1`, `rdf:_2` and so on.
     ContainerIri,
     Blank,
+    /// A blank node that a closure adds for a member that must exist.
+    Witness,
     Triple,
     /// A literal, with its datatype if any datatype map can contain it.
     Literal(Option<RdfMappedDatatype>),
@@ -28,6 +30,7 @@ impl TermClass {
             Self::Blank => 2,
             Self::Triple => 3,
             Self::Literal(None) => 4,
+            Self::Witness => 5,
             Self::Literal(Some(RdfMappedDatatype::Default(datatype))) => {
                 DATATYPES
                     + Rdf12Datatype::ALL
@@ -48,6 +51,7 @@ impl TermClass {
             2 => Self::Blank,
             3 => Self::Triple,
             4 => Self::Literal(None),
+            5 => Self::Witness,
             _ => {
                 let index = (code - DATATYPES) as usize;
                 Self::Literal(Some(match Rdf12Datatype::ALL.get(index) {
@@ -103,6 +107,9 @@ impl Id {
 pub(super) struct GraphId(Option<Id>);
 impl GraphId {
     pub const DEFAULT: Self = Self(None);
+    /// The empty graph, closed to learn what holds in every graph. No input has it:
+    /// its name is the last identifier of the dictionary, which is never reached.
+    pub const EMPTY: Self = Self(Some(Id(Id::MAX.0 & !CLASS_MASK)));
     pub const fn named(name: Id) -> Self {
         Self(Some(name))
     }
@@ -132,6 +139,7 @@ mod tests {
             TermClass::Iri,
             TermClass::ContainerIri,
             TermClass::Blank,
+            TermClass::Witness,
             TermClass::Triple,
             TermClass::Literal(None),
         ]

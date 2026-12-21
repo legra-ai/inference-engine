@@ -77,6 +77,8 @@ A tuple whose subject is a literal or a triple term is not an RDF triple, but
 rules can need it as a premise: the range of a property can type a literal, and
 its class can have superclasses. The store therefore keeps such tuples. The
 command line omits them from its RDF output and counts them, as for `rdfs-core`.
+By default it also leaves out what holds in every graph
+([ADR 0014](0014-command-line-defaults.md)).
 A source must be an RDF graph. A source that already types a literal by a
 mapped datatype is rejected with `GeneralizedSource`.
 
