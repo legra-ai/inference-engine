@@ -21,7 +21,7 @@ mod writer;
 pub(super) use batch::Batch;
 pub(super) use budget::Budget;
 pub(super) use derive::Derivation;
-use env::Env;
+use env::{Env, Times};
 pub(super) use handle::{AsView, Handle, Service};
 pub(super) use relation::{PatternCursor, View};
 pub(super) use term::EncodedTerm;

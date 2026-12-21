@@ -1,6 +1,6 @@
 //! The scratch store of one run.
 use super::{
-    Env,
+    Env, Times,
     axioms::Axioms,
     batch::Batch,
     derive::{Derivation, Event, Rule},
@@ -33,7 +33,7 @@ use std::{
     str::FromStr,
     sync::Arc,
     thread::JoinHandle,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::sync::{Mutex, mpsc};
 
@@ -52,6 +52,7 @@ impl Service {
         let env = Arc::new(Env {
             budget,
             disk: Arc::new(disk),
+            times: Times::default(),
         });
         let scratch = args.scratch_dir.clone().unwrap_or_else(std::env::temp_dir);
         let (facts, thread) = Writer::start(args, args.facts(), &scratch)?;
@@ -171,6 +172,7 @@ impl Handle {
     ) -> anyhow::Result<()> {
         /// How long rows wait for more input before they are written.
         const PATIENCE: Duration = Duration::from_millis(20);
+        let started = Instant::now();
         let mut state = self.0.state.lock().await;
         loop {
             let next = async {
@@ -204,6 +206,7 @@ impl Handle {
             }
         }
         self.store_loaded(&mut state).await?;
+        Times::add(&self.0.env.times.load, started);
         Ok(())
     }
     async fn collect(&self, state: &mut State, batch: Arc<Batch>) -> io::Result<()> {
@@ -215,12 +218,10 @@ impl Handle {
             let graph = graph.map_or(GraphId::DEFAULT, GraphId::named);
             let graph = state.graphs.entry(graph).or_default();
             graph.asserted = true;
+            let mentions = batch.mentions(rows);
+            graph.mentions = graph.mentions.with(mentions);
+            state.mentioned = state.mentioned.with(mentions);
             for row in rows {
-                let mentions = batch.mentions(row);
-                if !mentions.0.is_subset_of(graph.mentions.0) {
-                    graph.mentions = graph.mentions.with(mentions);
-                    state.mentioned = state.mentioned.with(mentions);
-                }
                 let triple = row.triple.map(|index| ids[index as usize]);
                 graph.loading.push(Key::new(Order::Pos, triple));
             }
@@ -272,7 +273,9 @@ impl Handle {
             // The axioms are complete before any other graph is closed.
             axioms: inferred.then(|| state.axioms.clone()),
         };
+        let started = Instant::now();
         let (written, hidden) = emission.write(&self.0.facts).await?;
+        Times::add(&self.0.env.times.emit, started);
         state.written.add(written);
         state.hidden += hidden;
         Ok(())
@@ -372,7 +375,10 @@ impl Handle {
         graph: GraphId,
         derivation: &mut Derivation,
     ) -> io::Result<Result<Inference<Id>, [u64; 2]>> {
-        match derivation.next().await? {
+        let started = Instant::now();
+        let event = derivation.next().await?;
+        Times::add(&self.0.env.times.derive, started);
+        match event {
             Event::Review(inference) => Ok(Ok(inference)),
             Event::Done(run, matches) => {
                 let rows = run.rows;
@@ -551,7 +557,7 @@ impl Handle {
             "store: workers={} rows={rows} pos_bytes={pos} copy_bytes={copies} terms={} \
              text_bytes={} text_disk_bytes={texts_disk} table_bytes={table} \
              frozen_bytes={frozen} held={} held_peak={} disk_peak={} disk_written={} \
-             disk_read={}",
+             disk_read={} load_s={:.2} emit_s={:.2} derive_s={:.2}",
             env.budget.workers(),
             self.0.dictionary.len(),
             texts + texts_disk,
@@ -560,6 +566,9 @@ impl Handle {
             env.disk.peak(),
             env.disk.written.load(std::sync::atomic::Ordering::Relaxed),
             env.disk.read.load(std::sync::atomic::Ordering::Relaxed),
+            Times::seconds(&env.times.load),
+            Times::seconds(&env.times.emit),
+            Times::seconds(&env.times.derive),
         );
     }
 }

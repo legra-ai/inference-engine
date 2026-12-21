@@ -425,9 +425,14 @@ struct Worker {
     /// Cursors that keep the block they read last.
     // bounded: CURSORS cursors.
     cursors: VecDeque<(Arc<Run>, RunCursor)>,
+    /// Copies of runs in other orders that were used lately.
+    // bounded: a few times CURSORS copies.
+    copies: VecDeque<Copy>,
     matches: u64,
 }
 const CURSORS: usize = 16;
+/// A run, the order and predicate of a copy, and the copy.
+type Copy = (Arc<Run>, (Order, Option<u64>), Arc<Run>);
 
 impl Worker {
     const SEEN: usize = 1 << 15;
@@ -442,6 +447,7 @@ impl Worker {
                 subtracted: true,
             },
             cursors: VecDeque::new(),
+            copies: VecDeque::new(),
             matches: 0,
         }
     }
@@ -543,7 +549,7 @@ impl Worker {
                 continue;
             }
             let predicate = predicate.map(Id::number);
-            let run = run.ordered(&round.env, order, predicate).await?;
+            let run = self.ordered(&round.env, run, order, predicate).await?;
             let range = order.range(&pattern);
             let blocks = run.covering(&range);
             if blocks.is_empty() {
@@ -577,6 +583,33 @@ impl Worker {
             matched?;
         }
         Ok(())
+    }
+    /// The copy of a run in another order. The run's own list of copies has a lock,
+    /// which every worker would take for every probe.
+    async fn ordered(
+        &mut self,
+        env: &Arc<Env>,
+        run: &Arc<Run>,
+        order: Order,
+        predicate: Option<u64>,
+    ) -> io::Result<Arc<Run>> {
+        if order == Order::Pos {
+            return Ok(run.clone());
+        }
+        let known = self
+            .copies
+            .iter()
+            .find(|(source, wanted, _)| Arc::ptr_eq(source, run) && *wanted == (order, predicate));
+        if let Some((_, _, copy)) = known {
+            return Ok(copy.clone());
+        }
+        let copy = run.ordered(env, order, predicate).await?;
+        if self.copies.len() == 4 * CURSORS {
+            self.copies.pop_front();
+        }
+        let wanted = (order, predicate);
+        self.copies.push_back((run.clone(), wanted, copy.clone()));
+        Ok(copy)
     }
     fn cursor(&mut self, run: &Arc<Run>, range: KeyRange) -> RunCursor {
         let known = self

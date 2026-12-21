@@ -47,6 +47,7 @@ impl TextHash {
 }
 
 /// An open-addressing table of ordinals with one byte of each hash.
+#[derive(Clone)]
 struct Table {
     // bounded: the index part of the budget; see `Dictionary::quota`.
     tags: Box<[u8]>,
@@ -115,7 +116,8 @@ pub(super) struct Dictionary {
     env: Arc<Env>,
     hasher: RandomState,
     pub texts: Arc<Texts>,
-    table: RwLock<Table>,
+    /// Lookups keep the table that they started with; additions come after them.
+    table: RwLock<Arc<Table>>,
     /// Sorted hashes of all terms that the table does not have.
     frozen: RwLock<Vec<Arc<Run>>>,
 }
@@ -127,7 +129,7 @@ impl Dictionary {
             env: env.clone(),
             hasher: RandomState::new(),
             texts: Arc::new(Texts::new(env)),
-            table: RwLock::new(table),
+            table: RwLock::new(Arc::new(table)),
             frozen: RwLock::default(),
         }
     }
@@ -137,8 +139,9 @@ impl Dictionary {
     pub fn hasher(&self) -> RandomState {
         self.hasher.clone()
     }
-    fn table(&self) -> std::sync::RwLockReadGuard<'_, Table> {
-        self.table.read().unwrap_or_else(PoisonError::into_inner)
+    fn table(&self) -> Arc<Table> {
+        let table = self.table.read().unwrap_or_else(PoisonError::into_inner);
+        table.clone()
     }
     fn frozen(&self) -> Vec<Arc<Run>> {
         let frozen = self.frozen.read().unwrap_or_else(PoisonError::into_inner);
@@ -163,8 +166,8 @@ impl Dictionary {
     }
 
     /// The ordinal of a term that was added since the last freeze.
-    pub async fn find_recent(
-        &self,
+    async fn find_recent(
+        table: &Table,
         reader: &mut TextReader,
         hash: TextHash,
         text: &str,
@@ -172,10 +175,10 @@ impl Dictionary {
         let mut skipped = 0;
         loop {
             // One candidate at a time: nearly always the first one is right.
-            let Some(ordinal) = self.table().find(hash).nth(skipped) else {
+            let Some(ordinal) = table.find(hash).nth(skipped) else {
                 return Ok(None);
             };
-            if reader.ordinal(ordinal).await? == text {
+            if reader.bytes(ordinal).await? == text.as_bytes() {
                 return Ok(Some(ordinal));
             }
             skipped += 1;
@@ -190,7 +193,8 @@ impl Dictionary {
         let ordinal = {
             let mut table = self.table.write().unwrap_or_else(PoisonError::into_inner);
             let ordinal = table.base + table.count as u64;
-            table.insert(term.hash, ordinal);
+            // No lookup is active, so nothing is copied.
+            Arc::make_mut(&mut table).insert(term.hash, ordinal);
             ordinal
         };
         if ordinal.is_multiple_of(256) {
@@ -210,11 +214,11 @@ impl Dictionary {
         };
         let next = base + count;
         let mut reader = TextReader::new(&self.texts);
-        let mut table = if 2 * bytes <= self.quota() {
+        let table = if 2 * bytes <= self.quota() {
             // The old table goes first: every hash can be computed again.
             let old = std::mem::replace(
                 &mut *self.table.write().unwrap_or_else(PoisonError::into_inner),
-                Table::new(2, base),
+                Arc::new(Table::new(2, base)),
             );
             drop(old);
             self.env.budget.release(bytes);
@@ -247,10 +251,7 @@ impl Dictionary {
             self.env.budget.expect(0);
             Table::new(slots, next)
         };
-        std::mem::swap(
-            &mut table,
-            &mut *self.table.write().unwrap_or_else(PoisonError::into_inner),
-        );
+        *self.table.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(table);
         Ok(())
     }
 
@@ -271,16 +272,19 @@ impl Dictionary {
             let found = known[start..count.min(start + part)].to_vec();
             tasks.push(tokio::spawn(self.clone().find(batch.clone(), start, found)));
         }
-        let mut ids = Vec::with_capacity(count);
+        // Adding can replace the table, so every lookup ends first.
+        let mut found = Vec::with_capacity(count);
         for task in tasks {
-            for ordinal in task.await.map_err(io::Error::other)?? {
-                let term = batch.term(ids.len());
-                let ordinal = match ordinal {
-                    0 => self.add(term).await?,
-                    known => known,
-                };
-                ids.push(Self::identifier(ordinal, term.class)?);
-            }
+            found.extend(task.await.map_err(io::Error::other)??);
+        }
+        let mut ids = Vec::with_capacity(count);
+        for (index, ordinal) in found.into_iter().enumerate() {
+            let term = batch.term(index);
+            let ordinal = match ordinal {
+                0 => self.add(term).await?,
+                known => known,
+            };
+            ids.push(Self::identifier(ordinal, term.class)?);
         }
         Ok(ids)
     }
@@ -291,10 +295,11 @@ impl Dictionary {
         mut known: Vec<u64>,
     ) -> io::Result<Vec<u64>> {
         let mut reader = TextReader::new(&self.texts);
+        let table = self.table();
         for (index, ordinal) in known.iter_mut().enumerate() {
             if *ordinal == 0 {
                 let term = batch.term(start + index);
-                let found = self.find_recent(&mut reader, term.hash, term.text).await?;
+                let found = Self::find_recent(&table, &mut reader, term.hash, term.text).await?;
                 *ordinal = found.unwrap_or(0);
             }
         }
@@ -338,7 +343,8 @@ impl Dictionary {
             }
             for task in tasks {
                 for (index, ordinal) in task.await.map_err(io::Error::other)?? {
-                    if known[index] == 0 && reader.ordinal(ordinal).await? == batch.term(index).text
+                    if known[index] == 0
+                        && reader.bytes(ordinal).await? == batch.term(index).text.as_bytes()
                     {
                         known[index] = ordinal;
                     }

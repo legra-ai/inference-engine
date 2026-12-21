@@ -97,6 +97,11 @@ impl Emission {
                 if !wanted {
                     continue;
                 }
+                // Do not read texts that RDF has no place for.
+                if !Record::is_rdf(&triple) {
+                    output.written.omitted += 1;
+                    continue;
+                }
                 let [s, p, o, g] = &mut terms;
                 let graph = match self.graph.name() {
                     Some(name) => Some(g.term(name).await?),

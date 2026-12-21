@@ -72,15 +72,19 @@ impl Batch {
             text: self.text(index as u32),
         }
     }
-    pub(super) fn mentions(&self, row: &Row) -> Mentions {
-        let mentions = row.triple.iter().map(|i| self.terms[*i as usize].mentions);
-        mentions.fold(Mentions::default(), |all, one| {
-            if one == Mentions::default() {
-                all
-            } else {
-                all.with(one)
+    /// What the terms of some rows mention.
+    pub(super) fn mentions(&self, rows: &[Row]) -> Mentions {
+        let mut counted = vec![false; self.terms.len()];
+        let mut all = Mentions::default();
+        for index in rows.iter().flat_map(|row| row.triple) {
+            if !std::mem::replace(&mut counted[index as usize], true) {
+                let mentions = self.terms[index as usize].mentions;
+                if mentions != Mentions::default() && !mentions.0.is_subset_of(all.0) {
+                    all = all.with(mentions);
+                }
             }
-        })
+        }
+        all
     }
     /// The position of a term, which is added if it is new.
     pub fn add(&mut self, text: &str, class: TermClass, mentions: Mentions) -> io::Result<u32> {

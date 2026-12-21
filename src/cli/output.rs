@@ -1,7 +1,7 @@
 //! Records in the output format, and where they go.
 use super::args::{Args, Emit, Format};
 use super::codec_io::{Blocking, complete};
-use super::id::TermClass;
+use super::id::{Id, TermClass};
 use rdf_line_codec::{LineSyntax, LineWriter, RdfVersion};
 use std::num::NonZeroUsize;
 use std::{
@@ -17,17 +17,19 @@ pub(super) struct Term<'a> {
     pub class: TermClass,
     pub text: &'a str,
 }
-impl Term<'_> {
+impl TermClass {
     // Only an IRI or a blank can be the subject of an RDF triple, or name a graph.
     const fn is_resource(self) -> bool {
         matches!(
-            self.class,
+            self,
             TermClass::Iri | TermClass::ContainerIri | TermClass::Blank | TermClass::Witness
         )
     }
     const fn is_iri(self) -> bool {
-        matches!(self.class, TermClass::Iri | TermClass::ContainerIri)
+        matches!(self, TermClass::Iri | TermClass::ContainerIri)
     }
+}
+impl Term<'_> {
     /// Whether the line syntax writes the text exactly as the dictionary has it.
     fn is_plain(self) -> bool {
         self.class != TermClass::Triple
@@ -44,6 +46,12 @@ pub(super) struct Record<'a> {
     pub predicate: Term<'a>,
     pub object: Term<'a>,
     pub graph: Option<Term<'a>>,
+}
+impl Record<'_> {
+    /// Whether RDF has a place for each term where it is. Rules also derive others.
+    pub fn is_rdf([subject, predicate, _]: &[Id; 3]) -> bool {
+        subject.class().is_resource() && predicate.class().is_iri()
+    }
 }
 pub(super) enum Destination {
     Stdout(io::Stdout),
@@ -197,7 +205,7 @@ impl Output {
             object,
             graph,
         } = record;
-        if !subject.is_resource() || !predicate.is_iri() {
+        if !subject.class.is_resource() || !predicate.class.is_iri() {
             self.written.omitted += 1;
             return Ok(());
         }
@@ -207,7 +215,7 @@ impl Output {
                 "triple output cannot preserve named graphs; use nq or trig",
             ));
         }
-        if graph.is_some_and(|name| !name.is_resource()) {
+        if graph.is_some_and(|name| !name.class.is_resource()) {
             return Err(io::Error::other("invalid graph label in scratch"));
         }
         let start = self.bytes.len();
