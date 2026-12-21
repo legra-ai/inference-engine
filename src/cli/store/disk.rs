@@ -237,16 +237,19 @@ impl ScratchFile {
         }
         Ok(())
     }
-    /// Map a file that is complete. Only the measured read modes come here.
+    /// Map a file, with room to grow. Only the measured read modes come here.
     #[allow(unsafe_code)]
     fn map(&self) -> io::Result<&memmap2::Mmap> {
         if let Some(map) = self.map.get() {
             return Ok(map);
         }
-        // SAFETY: the file has no name, so no other process can open or shorten it,
-        // and its own writer has finished. A read error of the device would still
-        // raise SIGBUS, which is one reason not to use this in a product.
-        let map = unsafe { memmap2::Mmap::map(&self.file)? };
+        /// More than any scratch file of an experiment.
+        const ROOM: usize = 1 << 36;
+        // SAFETY: the file has no name, so no other process can open or shorten it.
+        // Bytes are read only after they were written, and never change. A read error
+        // of the device would still raise SIGBUS, which is one reason not to use this
+        // in a product.
+        let map = unsafe { memmap2::MmapOptions::new().len(ROOM).map(&self.file)? };
         Ok(self.map.get_or_init(|| map))
     }
     /// Read many small parts, given in the order of the file, as one task of a disk
@@ -256,8 +259,17 @@ impl ScratchFile {
         const GAP: u64 = 2 * 1024;
         let total: usize = parts.iter().map(|(_, length)| *length as usize).sum();
         let file = self.clone();
+        let mapped = self.disk.mode != ReadMode::Positioned;
         let read = move || {
             let mut out = Vec::with_capacity(total);
+            if mapped {
+                let map = file.map()?;
+                for (offset, length) in &parts {
+                    let start = *offset as usize;
+                    out.extend_from_slice(&map[start..start + *length as usize]);
+                }
+                return Ok(out);
+            }
             let mut buffer = Vec::new();
             let mut rest = parts.as_slice();
             while let Some((first, _)) = rest.first() {
