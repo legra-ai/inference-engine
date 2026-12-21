@@ -1,6 +1,5 @@
-//! Descriptions of findings and contradictions for people.
+//! Descriptions of contradictions for people.
 use super::{
-    finding::{Finding, FindingKind},
     id::{GraphId, Id},
     storage::Handle,
 };
@@ -26,48 +25,6 @@ impl Printer {
             None => "the default graph".to_owned(),
             Some(name) => format!("graph {}", self.text(name).await?),
         })
-    }
-    /// One line about one finding.
-    pub async fn finding(&self, finding: &Finding) -> io::Result<String> {
-        let member = self.text(finding.member).await?;
-        // bounded: the finite datatype catalogue.
-        let names: Vec<_> = finding
-            .datatypes
-            .iter()
-            .map(|datatype| format!("<{}>", datatype.iri()))
-            .collect();
-        let names = names.join(", ");
-        let mut line = match finding.kind {
-            FindingKind::IllTypedLiteral => format!("ill-typed literal {member}"),
-            FindingKind::UncheckedLiteral => format!("literal too large to check: {member}"),
-            FindingKind::LiteralOutsideDatatype => {
-                format!("{member} is typed by {names}, which does not contain its value")
-            }
-            FindingKind::DatatypeAsValue => {
-                format!("the datatype {member} is typed as a value of {names}")
-            }
-            FindingKind::FalseDatatypeInclusion => format!(
-                "{member} is stated to be a subclass of {names}, which lacks some of its values"
-            ),
-            FindingKind::EmptyValueIntersection => {
-                format!("{member} is in datatypes without a common value: {names}")
-            }
-        };
-        let about_datatypes = matches!(
-            finding.kind,
-            FindingKind::DatatypeAsValue | FindingKind::FalseDatatypeInclusion
-        );
-        if let Some([subject, predicate, _]) = finding.statement.filter(|_| !about_datatypes) {
-            line += &format!(
-                ", at {} {}",
-                self.text(subject).await?,
-                self.text(predicate).await?
-            );
-        }
-        if finding.graph != GraphId::DEFAULT {
-            line += &format!(", in {}", self.graph(finding.graph).await?);
-        }
-        Ok(line)
     }
     async fn contradiction(&self, diagnostic: Rdf12SourceDiagnostic<Id>) -> io::Result<String> {
         use Rdf12SourceDiagnostic as D;

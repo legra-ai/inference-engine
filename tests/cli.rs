@@ -9,8 +9,10 @@ fn directory() -> PathBuf {
     tempfile::tempdir().unwrap().keep()
 }
 
+/// Facts only; `cli_metadata.rs` covers what the command adds to them.
 fn run(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_inference-engine"))
+        .arg("--no-metadata")
         .args(args)
         .output()
         .unwrap()
@@ -151,6 +153,7 @@ fn stdin_and_explicit_formats_work_without_rdf_on_stderr_or_diagnostics_on_stdou
     use std::{io::Write, process::Stdio};
     let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
         .args(["--profile", "rdfs-subclass", "--input-format", "ttl", "-"])
+        .arg("--no-metadata")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

@@ -7,6 +7,7 @@ mod findings;
 mod id;
 mod input;
 mod lines;
+mod metadata;
 mod output;
 mod printer;
 mod profile;
@@ -15,10 +16,11 @@ mod storage;
 mod terms;
 mod work;
 use crate::reasoning::{Reasoner, RunLimits};
-use args::Args;
+use args::{Args, Emit};
 use clap::Parser;
 use closure::Closures;
 use id::GraphId;
+use metadata::{EarlierRuns, Metadata, Run};
 use profile::Profile;
 use std::{ffi::OsString, io, sync::Arc};
 use storage::{Handle, Service};
@@ -105,6 +107,7 @@ impl Plan {
 /// Storage and input parsing have their own threads. This future only exchanges
 /// messages with them, so it never blocks its executor.
 async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
+    let run = Run::start();
     let work = Arc::new(Work::new(args.max_steps.get()));
     let loader = input::Loader {
         storage: storage.clone(),
@@ -112,36 +115,49 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
         args: args.clone(),
     };
     let loaded = loader.start()?;
-    tokio::select! {
+    let inputs = tokio::select! {
         // Prefer the parser's own report of a failure.
         biased;
         loaded = loaded => {
-            loaded.map_err(|_| io::Error::other("the input parser panicked"))??;
+            loaded.map_err(|_| io::Error::other("the input parser panicked"))??
         }
         // Storage can fail while the parser waits for a pipe.
         error = storage.stopped() => return Err(error.into()),
-    }
+    };
     let mut plan = Plan::new(&args)?;
+    let mut earlier = EarlierRuns::default();
     let mut after = None;
-    loop {
-        let graph = match storage.next_graph(after).await? {
-            Some(graph) => graph,
-            // An empty input is one empty default graph, with a nonempty closure.
-            None if after.is_none() && matches!(plan, Plan::Closure(_)) => GraphId::DEFAULT,
-            None => break,
-        };
-        plan.run(source::Store::new(storage.clone(), graph, work.clone()))
-            .await?;
+    let mut graphs = 0_u64;
+    while let Some(graph) = storage.next_graph(after).await? {
+        let mut store = source::Store::new(storage.clone(), graph, work.clone());
+        // What an earlier run stated about itself is passed on, not reasoned over.
+        if earlier.recognize(&mut store).await? {
+            if args.emit == Emit::Inferred {
+                EarlierRuns::publish(&mut store).await?;
+            }
+        } else {
+            plan.run(store).await?;
+            graphs += 1;
+        }
         after = Some(graph);
     }
-    let statistics = storage.finish().await?;
+    if graphs == 0 && matches!(plan, Plan::Closure(_)) {
+        // An empty input is one empty default graph, with a nonempty closure.
+        let store = source::Store::new(storage.clone(), GraphId::DEFAULT, work.clone());
+        plan.run(store).await?;
+    }
+    let metadata = args
+        .metadata()
+        .then(|| Metadata::new(&args, run, inputs, earlier.runs));
+    let statistics = storage.finish(metadata).await?;
     if !args.quiet {
         eprintln!(
-            "profile={}; asserted={}; inferred={}; emitted={}",
+            "profile={}; asserted={}; inferred={}; emitted={}; metadata={}",
             args.profile.name(),
             statistics.asserted,
             statistics.inferred,
-            statistics.emitted
+            statistics.emitted,
+            statistics.metadata
         );
         plan.print_notes();
     }

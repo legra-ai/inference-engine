@@ -303,5 +303,15 @@ impl<'t> Tables<'t> {
             .map_err(io::Error::other)?;
         Ok(known.is_none())
     }
+    /// The finding after another one, ordered by graph and kind.
+    pub fn next_finding(&self, after: Option<Finding>) -> io::Result<Option<Finding>> {
+        let start = after.map_or(Bound::Unbounded, Bound::Excluded);
+        let mut findings = self
+            .findings
+            .range((start, Bound::Unbounded))
+            .map_err(io::Error::other)?;
+        let next = findings.next().transpose().map_err(io::Error::other)?;
+        Ok(next.map(|(finding, _)| finding.value()))
+    }
 }
 const _: () = assert!(ID_BYTES * 8 < u64::BITS as usize);

@@ -1,6 +1,7 @@
 //! Reads and parses the input files on a thread of their own.
 use super::{
     args::{Args, Format},
+    metadata::{Fingerprint, Input},
     storage::{Assertion, EncodedTerm, Handle},
     work::Work,
 };
@@ -17,6 +18,7 @@ struct LimitedReader<'a> {
     inner: Box<dyn Read>,
     document: u64,
     total: &'a mut u64,
+    fingerprint: Fingerprint,
 }
 impl Read for LimitedReader<'_> {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
@@ -35,6 +37,7 @@ impl Read for LimitedReader<'_> {
         let n = self.inner.read(&mut out[..max])?;
         self.document -= n as u64;
         *self.total -= n as u64;
+        self.fingerprint.update(&out[..n]);
         Ok(n)
     }
 }
@@ -77,12 +80,12 @@ pub(super) struct Loader {
     pub args: Arc<Args>,
 }
 impl Loader {
-    /// Read every input on a new thread. The result arrives after the last
-    /// statement was handed to storage.
+    /// Read every input on a new thread. The descriptions of the inputs arrive
+    /// after the last statement was handed to storage.
     ///
     /// Reading an open pipe blocks for as long as its writer likes. The thread is
     /// therefore not joined: when the run fails first, it ends at its next read.
-    pub fn start(self) -> io::Result<oneshot::Receiver<anyhow::Result<()>>> {
+    pub fn start(self) -> io::Result<oneshot::Receiver<anyhow::Result<Vec<Input>>>> {
         let (done, result) = oneshot::channel();
         std::thread::Builder::new()
             .name("inference-engine-input".into())
@@ -97,22 +100,26 @@ impl Loader {
         Ok(result)
     }
 
-    async fn load(&self) -> anyhow::Result<()> {
+    async fn load(&self) -> anyhow::Result<Vec<Input>> {
         if self.args.inputs.len() > 1024 {
             anyhow::bail!("input file count exceeds 1024");
         }
+        // bounded: the input count checked above.
+        let mut inputs = Vec::with_capacity(self.args.inputs.len());
         let mut total = self.args.max_input_bytes.get();
         for (scope, path) in self.args.inputs.iter().enumerate() {
             use anyhow::Context;
-            self.load_one(path, scope, &mut total)
+            let input = self
+                .load_one(path, scope, &mut total)
                 .await
                 .with_context(|| format!("reading {}", path.display()))?;
+            inputs.push(input);
         }
         self.storage.end_input().await?;
-        Ok(())
+        Ok(inputs)
     }
 
-    async fn load_one(&self, path: &Path, scope: usize, total: &mut u64) -> anyhow::Result<()> {
+    async fn load_one(&self, path: &Path, scope: usize, total: &mut u64) -> anyhow::Result<Input> {
         let stdin = path == Path::new("-");
         let format = match self.args.input_format {
             Some(f) => f,
@@ -124,16 +131,32 @@ impl Loader {
         } else {
             Box::new(File::open(path)?)
         };
-        let reader = LimitedReader {
+        let mut reader = LimitedReader {
             inner: reader,
             document: self.args.max_document_bytes.get(),
             total,
+            fingerprint: Fingerprint::default(),
         };
         if matches!(format, Format::Nt | Format::Nq) {
-            return super::lines::load(self, reader, format, scope).await;
+            super::lines::load(self, &mut reader, format, scope).await?;
+        } else {
+            self.load_document(&mut reader, (!stdin).then_some(path), format, scope)
+                .await?;
         }
+        // The checksum covers every byte, also those after the last statement.
+        io::copy(&mut reader, &mut io::sink())?;
+        let read = reader.fingerprint;
+        Ok(Input::new((!stdin).then_some(path), format, read)?)
+    }
+    async fn load_document(
+        &self,
+        reader: impl Read,
+        path: Option<&Path>,
+        format: Format,
+        scope: usize,
+    ) -> anyhow::Result<()> {
         let mut parser = RdfParser::from_format(format.rdf());
-        if !stdin {
+        if let Some(path) = path {
             let absolute = path.canonicalize()?;
             let base = url::Url::from_file_path(absolute)
                 .map_err(|_| io::Error::other("input path cannot be represented as a file IRI"))?;

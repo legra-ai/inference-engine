@@ -6,6 +6,7 @@ use super::{
 use crate::cli::{
     finding::Finding,
     id::{GraphId, Id},
+    metadata::Metadata,
 };
 use std::{
     io,
@@ -124,12 +125,18 @@ impl Handle {
     pub async fn next_graph(&self, after: Option<GraphId>) -> io::Result<Option<GraphId>> {
         self.ask(|reply| Request::NextGraph(after, reply)).await
     }
-    /// Keep one finding, and answer whether it is new.
-    pub async fn report(&self, finding: Finding) -> io::Result<bool> {
-        self.ask(|reply| Request::Report(finding, reply)).await
+    /// Keep one finding, unless it is known.
+    pub async fn report(&self, finding: Finding) -> io::Result<()> {
+        self.send(Request::Report(finding)).await
     }
-    pub async fn finish(&self) -> io::Result<Statistics> {
-        self.ask(Request::Finish).await
+    /// Write one stored triple to the output, whatever its origin.
+    pub async fn publish(&self, graph: GraphId, triple: [Id; 3]) -> io::Result<()> {
+        self.send(Request::Publish(graph, triple)).await
+    }
+    /// Write the metadata, if any, and complete the output.
+    pub async fn finish(&self, metadata: Option<Metadata>) -> io::Result<Statistics> {
+        self.ask(|reply| Request::Finish(metadata.map(Box::new), reply))
+            .await
     }
     /// Start streaming the selected rows that are stored at `visible` positions.
     pub async fn read(

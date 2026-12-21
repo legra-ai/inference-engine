@@ -12,13 +12,13 @@ profile and writes the asserted and inferred facts together. It uses the same
 Rust executor as the library, including when installed through Python or npm.
 
 ```sh
-cat facts.nt | inference-engine > expanded.nt
+cat facts.nt | inference-engine > expanded.nq
 ```
 
 For example, if the input says every Dog is an Animal and Fido is a Dog, the
 output includes those assertions and the inferred fact that Fido is an Animal.
 With no file arguments, the command reads stdin. It writes RDF to stdout and
-diagnostics to stderr.
+diagnostics to stderr. The output ends with [metadata about the run](#metadata-about-the-run).
 
 ## Install or run from source
 
@@ -79,8 +79,8 @@ two disjoint datatypes and for false statements about the datatypes themselves.
 [ADR 0012](adr/0012-datatype-errors.md) states for each case what is withheld and
 what is kept.
 
-Each error is printed once to stderr, followed by the number of errors of each
-kind. The exit status is 0, so pipes keep working. Use `--strict` to fail with
+Each error is one result in the [validation report](#metadata-about-the-run) at
+the end of the output, and stderr shows the number of errors of each kind. The exit status is 0, so pipes keep working. Use `--strict` to fail with
 status 1 instead. Add `--buffer-output` to withhold the partial output that was
 already written.
 
@@ -137,7 +137,8 @@ named graphs too. There is no implicit union-dataset inference mode.
 
 ## Choose the output
 
-Stdout defaults to N-Quads. The selected profile's exclusions, statistics and errors
+Stdout defaults to N-Quads. Give `--output-format nt` for a tool that reads only
+N-Triples. The selected profile's exclusions, statistics and errors
 go to stderr, so stdout can feed another RDF tool.
 
 ```sh
@@ -152,6 +153,39 @@ inferred fact. Output format follows the destination extension or an explicit
 `--output-format nt|nq|ttl|trig`. Turtle output uses the N-Triples-compatible form.
 N-Triples and Turtle cannot preserve named graphs, so the command rejects them
 when selected output contains named graphs. Use N-Quads or TriG for a dataset.
+
+## Metadata about the run
+
+After the facts, the command writes what it knows about the run itself:
+
+- **Quality**: a SHACL validation report with one result for each data error. Only
+  the `rdfs` profile checks data, so only it writes a report.
+- **Provenance**: a PROV description of the run, with its times, version, profile
+  and inputs.
+- **Distribution**: a DCAT description of each input, with its media type, size and
+  SHA-256 checksum. A file also has its name, address and time of change; stdin
+  has none.
+
+In N-Quads and TriG the metadata is in a named graph of its own. N-Triples and
+Turtle cannot name a graph, so there it is merged with the facts.
+
+| Option | Effect |
+| --- | --- |
+| `--no-quality` | Leave out the validation report. |
+| `--no-provenance` | Leave out the description of the run. |
+| `--no-distribution` | Leave out the descriptions of the inputs. |
+| `--no-metadata` | Write facts only. |
+| `--metadata-output <FILE>` | Write the metadata to this file and only facts to the output. Its extension selects the format. |
+
+Commands can be piped into each other. A later run passes on the metadata of
+earlier ones without inferring anything from it, and adds its own:
+
+```sh
+inference-engine < a.nq | inference-engine > b.nq
+```
+
+This needs the separate graph, so use N-Quads or TriG between runs.
+[ADR 0013](adr/0013-run-metadata.md) defines every term and identifier.
 
 ## Generalized internal facts
 
@@ -174,7 +208,7 @@ provides backpressure; no output-sized memory queue is used.
 
 ```sh
 cat facts.nt | inference-engine | another-rdf-tool
-cat facts.nt | inference-engine > expanded.nt
+cat facts.nt | inference-engine --output-format nt > expanded.nt
 ```
 
 A late parse, inference or write error, or an inconsistent graph with `--strict`, returns a nonzero exit status. In direct
@@ -187,7 +221,7 @@ Use `--buffer-output` when you want data withheld until parsing, inference and
 serialization succeed:
 
 ```sh
-cat facts.nt | inference-engine --buffer-output > expanded.nt
+cat facts.nt | inference-engine --buffer-output > expanded.nq
 inference-engine --buffer-output schema.ttl facts.ttl -o expanded.nq
 ```
 
@@ -198,7 +232,7 @@ can still leave partial output. Shell redirection (`>`) opens or truncates its
 file before the command starts, so use `-o` with buffering to preserve an existing
 result on failure. Output must not replace an input file.
 
-Both modes produce the same set of facts, with duplicates emitted once.
+Both modes produce the same facts, with duplicates emitted once.
 Assertions win identical inferences because inference starts after input EOF.
 `--emit inferred` consequently produces no data during parsing. This is streamed
 I/O around a disk-backed batch reasoner; inference before stdin EOF is a separate

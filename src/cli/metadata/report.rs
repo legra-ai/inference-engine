@@ -1,0 +1,134 @@
+//! Findings as a SHACL validation report.
+use super::{
+    describe::{Metadata, Statements},
+    vocab::{constraint, dcterms, sh},
+};
+use crate::cli::{
+    finding::{Finding, FindingKind},
+    id::{Id, TermClass},
+};
+use oxrdf::{Literal, NamedNode, NamedNodeRef, vocab::rdf};
+use rdf_reasoning::RdfMappedDatatypeSet;
+use std::{io, rc::Rc};
+
+impl FindingKind {
+    /// Which check failed. SHACL defines the first; the others are this command's.
+    const fn constraint(self) -> NamedNodeRef<'static> {
+        match self {
+            Self::IllTypedLiteral => sh::DATATYPE_CONSTRAINT_COMPONENT,
+            Self::LiteralOutsideDatatype => constraint::VALUE_IN_DATATYPE,
+            Self::DatatypeAsValue => constraint::DATATYPE_IS_NO_VALUE,
+            Self::FalseDatatypeInclusion => constraint::DATATYPE_INCLUSION,
+            Self::EmptyValueIntersection => constraint::COMMON_VALUE,
+            Self::UncheckedLiteral => constraint::CHECKABLE_LITERAL,
+        }
+    }
+    const fn severity(self) -> NamedNodeRef<'static> {
+        match self {
+            Self::UncheckedLiteral => sh::WARNING,
+            _ => sh::VIOLATION,
+        }
+    }
+    fn message(self, datatypes: RdfMappedDatatypeSet) -> String {
+        // bounded: the finite datatype catalogue.
+        let names: Vec<_> = datatypes
+            .iter()
+            .map(|datatype| format!("<{}>", datatype.iri()))
+            .collect();
+        let names = names.join(", ");
+        match self {
+            Self::IllTypedLiteral => format!("The lexical form is not valid for {names}."),
+            Self::LiteralOutsideDatatype => {
+                format!("The value is required to be in {names}, but is not in it.")
+            }
+            Self::DatatypeAsValue => {
+                format!("A datatype is typed as a value of {names}.")
+            }
+            Self::FalseDatatypeInclusion => {
+                format!(
+                    "The datatype is stated to be a subclass of {names}, which lacks some of its values."
+                )
+            }
+            Self::EmptyValueIntersection => {
+                format!("The resource is in datatypes without a common value: {names}.")
+            }
+            Self::UncheckedLiteral => {
+                format!("The literal is too large to check against {names}.")
+            }
+        }
+    }
+}
+
+/// Writes one report, result by result.
+pub(in crate::cli) struct Report<'m, 'o> {
+    metadata: &'m Metadata,
+    out: Statements<'o>,
+    report: NamedNode,
+    results: u64,
+}
+impl<'m, 'o> Report<'m, 'o> {
+    pub fn start(
+        metadata: &'m Metadata,
+        mut out: Statements<'o>,
+        conforms: bool,
+    ) -> io::Result<Self> {
+        let report = metadata.product("report", &mut out)?;
+        out.state(&report, rdf::TYPE, sh::VALIDATION_REPORT)?;
+        out.state(&report, sh::CONFORMS, Literal::from(conforms))?;
+        Ok(Self {
+            metadata,
+            out,
+            report,
+            results: 0,
+        })
+    }
+    /// Add the result of one finding. `text` gives the N-Triples form of a term.
+    pub fn result(
+        &mut self,
+        finding: &Finding,
+        mut text: impl FnMut(Id) -> io::Result<Rc<str>>,
+    ) -> io::Result<()> {
+        let result = self.metadata.part("result", self.results);
+        self.results += 1;
+        let Self { out, report, .. } = self;
+        out.state(report, sh::RESULT, result.clone())?;
+        out.state(&result, rdf::TYPE, sh::VALIDATION_RESULT)?;
+        // Without a statement about it, the member itself is the focus.
+        let focus = finding.statement.map_or(finding.member, |[s, _, _]| s);
+        out.state_text(&result, sh::FOCUS_NODE, &text(focus)?)?;
+        let is_iri = |id: &Id| matches!(id.class(), TermClass::Iri | TermClass::ContainerIri);
+        let path = match finding.statement {
+            Some([_, predicate, _]) => Some(predicate).filter(is_iri).map(&mut text).transpose()?,
+            None if finding.kind == FindingKind::EmptyValueIntersection => {
+                Some(rdf::TYPE.to_string().into())
+            }
+            None => None,
+        };
+        if let Some(path) = path {
+            out.state_text(&result, sh::RESULT_PATH, &path)?;
+        }
+        let value = match (finding.kind, finding.statement) {
+            (FindingKind::EmptyValueIntersection, _) => None,
+            (
+                FindingKind::DatatypeAsValue | FindingKind::FalseDatatypeInclusion,
+                Some([_, _, object]),
+            ) => Some(object),
+            _ => Some(finding.member),
+        };
+        if let Some(value) = value {
+            out.state_text(&result, sh::VALUE, &text(value)?)?;
+        }
+        out.state(&result, sh::RESULT_SEVERITY, finding.kind.severity())?;
+        out.state(
+            &result,
+            sh::SOURCE_CONSTRAINT_COMPONENT,
+            finding.kind.constraint(),
+        )?;
+        let message = Literal::new_simple_literal(finding.kind.message(finding.datatypes));
+        out.state(&result, sh::RESULT_MESSAGE, message)?;
+        if let Some(graph) = finding.graph.name() {
+            out.state_text(&result, dcterms::SOURCE, &text(graph)?)?;
+        }
+        Ok(())
+    }
+}

@@ -11,6 +11,7 @@ use crate::cli::{
     args::Args,
     finding::{Finding, FindingCounts},
     id::{GraphId, Id},
+    metadata::{Metadata, Report, Statements},
     output::{Output, Record, Term},
 };
 use redb::{Database, ReadableTable};
@@ -111,6 +112,8 @@ struct Worker {
     /// State of the tables, while no transaction is open.
     progress: Option<Progress>,
     output: Option<Output>,
+    /// A separate file for metadata.
+    metadata: Option<Output>,
     flushed: Instant,
     reading_input: bool,
     asserted: u64,
@@ -124,7 +127,8 @@ impl Worker {
         Ok(Self {
             dictionary: Dictionary::new(),
             progress: None,
-            output: Some(Output::create(args, directory.path())?),
+            output: Some(Output::facts(args, directory.path())?),
+            metadata: Output::metadata_file(args, directory.path())?,
             flushed: Instant::now(),
             reading_input: true,
             asserted: 0,
@@ -207,10 +211,11 @@ impl Worker {
                 Self::answer(reply, self.dictionary.components(tables, id));
             }
             Request::NextGraph(after, reply) => Self::answer(reply, tables.next_graph(after)),
-            Request::Report(finding, reply) => {
-                Self::answer(reply, self.report(tables, finding));
+            Request::Report(finding) => self.report(tables, finding)?,
+            Request::Publish(graph, triple) => self.write(tables, graph, triple)?,
+            Request::Finish(metadata, reply) => {
+                Self::answer(reply, self.finish(tables, metadata.as_deref()));
             }
-            Request::Finish(reply) => Self::answer(reply, self.finish()),
         }
         Ok(())
     }
@@ -258,12 +263,21 @@ impl Worker {
         &mut self,
         tables: &mut Tables<'_>,
         graph: GraphId,
-        [subject, predicate, object]: [Id; 3],
+        triple: [Id; 3],
         inferred: bool,
     ) -> io::Result<()> {
-        let Some(output) = self.output.as_mut().filter(|o| o.accepts(inferred)) else {
-            return Ok(());
-        };
+        if self.output.as_ref().is_some_and(|o| o.accepts(inferred)) {
+            self.write(tables, graph, triple)?;
+        }
+        Ok(())
+    }
+    fn write(
+        &mut self,
+        tables: &mut Tables<'_>,
+        graph: GraphId,
+        [subject, predicate, object]: [Id; 3],
+    ) -> io::Result<()> {
+        let output = self.output.as_mut().ok_or_else(Self::complete)?;
         let mut term = |id: Id| -> io::Result<Term> {
             Ok(Term {
                 class: id.class(),
@@ -324,25 +338,54 @@ impl Worker {
         Ok(Some(Delivery::More(reading)))
     }
 
-    fn report(&mut self, tables: &mut Tables<'_>, finding: Finding) -> io::Result<bool> {
-        let novel = tables.add_finding(finding)?;
-        if novel {
+    fn report(&mut self, tables: &mut Tables<'_>, finding: Finding) -> io::Result<()> {
+        if tables.add_finding(finding)? {
             self.findings.add(finding.kind);
         }
-        Ok(novel)
+        Ok(())
     }
-    fn finish(&mut self) -> io::Result<Statistics> {
-        let output = self
-            .output
-            .take()
-            .ok_or_else(|| io::Error::other("the output is already complete"))?;
-        let (emitted, omitted) = output.finish()?;
+    fn complete() -> io::Error {
+        io::Error::other("the output is already complete")
+    }
+    fn finish(
+        &mut self,
+        tables: &mut Tables<'_>,
+        metadata: Option<&Metadata>,
+    ) -> io::Result<Statistics> {
+        let mut output = self.output.take().ok_or_else(Self::complete)?;
+        let mut separate = self.metadata.take();
+        if let Some(metadata) = metadata {
+            let destination = separate.as_mut().unwrap_or(&mut output);
+            self.describe(tables, metadata, destination)?;
+        }
+        let separate = separate.map(Output::finish).transpose()?;
+        let written = output.finish()?;
         Ok(Statistics {
             asserted: self.asserted,
             inferred: self.inferred,
-            emitted,
-            omitted,
+            emitted: written.facts,
+            omitted: written.omitted,
+            metadata: written.metadata + separate.map_or(0, |separate| separate.metadata),
             findings: self.findings,
         })
+    }
+    /// Write the metadata, with one result at a time for each stored finding.
+    fn describe(
+        &self,
+        tables: &mut Tables<'_>,
+        metadata: &Metadata,
+        output: &mut Output,
+    ) -> io::Result<()> {
+        let mut out = Statements::new(&metadata.run, output);
+        metadata.describe(&mut out)?;
+        if metadata.has_report() {
+            let mut report = Report::start(metadata, out, self.findings.total() == 0)?;
+            let mut after = None;
+            while let Some(finding) = tables.next_finding(after)? {
+                report.result(&finding, |term| tables.text(term))?;
+                after = Some(finding);
+            }
+        }
+        Ok(())
     }
 }

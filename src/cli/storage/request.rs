@@ -3,6 +3,7 @@ use super::row::{Position, RowKey, Selection};
 use crate::cli::{
     finding::{Finding, FindingCounts},
     id::{GraphId, Id, TermClass},
+    metadata::Metadata,
 };
 use oxrdf::Term;
 use rdf_reasoning::{Rdf12Datatype, RdfMappedDatatype, RdfSelectedDatatype};
@@ -90,6 +91,7 @@ pub(in crate::cli) struct Statistics {
     pub inferred: u64,
     pub emitted: u64,
     pub omitted: u64,
+    pub metadata: u64,
     pub findings: FindingCounts,
 }
 
@@ -128,7 +130,9 @@ pub(super) enum Request {
     Text(Id, Reply<String>),
     Components(Id, Reply<[Id; 3]>),
     NextGraph(Option<GraphId>, Reply<Option<GraphId>>),
-    /// Keep one finding if it is new, and answer whether it was.
-    Report(Finding, Reply<bool>),
-    Finish(Reply<Statistics>),
+    /// Keep one finding, unless it is known.
+    Report(Finding),
+    /// Write one stored triple to the output.
+    Publish(GraphId, [Id; 3]),
+    Finish(Option<Box<Metadata>>, Reply<Statistics>),
 }
