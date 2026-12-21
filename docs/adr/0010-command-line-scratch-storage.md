@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0010: Command-line scratch storage
 
-Status: Accepted
+Status: Superseded by [ADR 0015](0015-sorted-column-runs.md)
 
 ## Context
 
