@@ -1,23 +1,99 @@
-use super::db::{self, GRAPHS, INDEX, Id, Key, Shared, Work};
+//! One graph of the scratch store, as the reasoner reads and extends it.
+use super::{
+    id::{GraphId, Id},
+    storage::{EncodedTerm, Handle, Position, RowStream, Selection},
+    work::Work,
+};
 use crate::reasoning::{Inference, ReasoningStore, TripleCursor, TripleSource};
-use redb::{ReadTransaction, ReadableDatabase, ReadableTable};
-use std::{io, ops::Bound, sync::Arc};
+use std::{
+    collections::HashMap,
+    hash::{BuildHasher, BuildHasherDefault, DefaultHasher},
+    io,
+    ops::Range,
+    sync::Arc,
+};
+
+/// Vocabulary identifiers kept in memory.
+const KNOWN_IRIS: usize = 1024;
+
 pub(super) struct Store {
-    pub state: Shared,
-    pub graph: u64,
+    pub storage: Handle,
+    pub graph: GraphId,
     pub work: Arc<Work>,
+    stored: StoredTriples,
+    // bounded: KNOWN_IRIS vocabulary terms.
+    iris: HashMap<String, Id>,
+    /// New triples already reported to the reasoner.
+    reported: u64,
 }
+impl Store {
+    pub fn new(storage: Handle, graph: GraphId, work: Arc<Work>) -> Self {
+        let reported = storage.novel();
+        Self {
+            storage,
+            graph,
+            work,
+            stored: StoredTriples::new(),
+            iris: HashMap::new(),
+            reported,
+        }
+    }
+    // New triples stored since the last report.
+    fn report(&mut self) -> u64 {
+        let novel = self.storage.novel();
+        novel - std::mem::replace(&mut self.reported, novel)
+    }
+}
+
+/// Some triples that the graph is known to hold.
+///
+/// Rules derive the same fact many times, often in a row. Triples are never
+/// removed, so remembering a stored one is always right, and forgetting one only
+/// costs a lookup.
+struct StoredTriples {
+    // bounded: SLOTS triples; a new one replaces the one in its slot.
+    slots: Box<[Option<[Id; 3]>]>,
+    hasher: BuildHasherDefault<DefaultHasher>,
+}
+impl StoredTriples {
+    const SLOTS: usize = 1 << 16;
+    fn new() -> Self {
+        Self {
+            slots: vec![None; Self::SLOTS].into_boxed_slice(),
+            hasher: BuildHasherDefault::default(),
+        }
+    }
+    fn slot(&self, triple: &[Id; 3]) -> usize {
+        self.hasher.hash_one(triple) as usize % Self::SLOTS
+    }
+    fn contains(&self, triple: &[Id; 3]) -> bool {
+        self.slots[self.slot(triple)] == Some(*triple)
+    }
+    fn add(&mut self, triple: [Id; 3]) {
+        let slot = self.slot(&triple);
+        self.slots[slot] = Some(triple);
+    }
+}
+
+/// The rows that a graph had when the snapshot was taken.
 pub(super) struct Snapshot {
-    read: Arc<ReadTransaction>,
-    graph: u64,
+    storage: Handle,
+    graph: GraphId,
+    end: Position,
     work: Arc<Work>,
 }
+impl Snapshot {
+    async fn read(&self, pattern: [Option<Id>; 3], visible: Range<Position>) -> io::Result<Cursor> {
+        self.work.step()?;
+        let selection = Selection::new(self.graph, pattern);
+        Ok(Cursor {
+            rows: self.storage.read(selection, visible).await?,
+            work: self.work.clone(),
+        })
+    }
+}
 pub(super) struct Cursor {
-    read: Arc<ReadTransaction>,
-    index: usize,
-    low: Key,
-    high: Key,
-    after: Option<Key>,
+    rows: RowStream,
     work: Arc<Work>,
 }
 impl ReasoningStore for Store {
@@ -25,37 +101,61 @@ impl ReasoningStore for Store {
     type Error = io::Error;
     type Snapshot = Snapshot;
     async fn resolve_iri(&mut self, iri: &str) -> io::Result<Id> {
+        if let Some(id) = self.iris.get(iri) {
+            return Ok(*id);
+        }
         self.work.step()?;
-        let iri = oxrdf::NamedNode::new(iri)
-            .map_err(io::Error::other)?
-            .to_string();
-        db::access(&self.state, move |s| s.resolve(&iri, 1)).await
+        let node = oxrdf::NamedNode::new(iri).map_err(io::Error::other)?;
+        let term = EncodedTerm::new(&node.into(), usize::MAX)?;
+        let id = self.storage.resolve(term).await?;
+        if self.iris.len() < KNOWN_IRIS {
+            self.iris.insert(iri.to_owned(), id);
+        }
+        Ok(id)
     }
     async fn snapshot(&mut self) -> io::Result<Snapshot> {
         self.work.step()?;
-        let read = db::access(&self.state, |s| {
-            s.flush()?;
-            s.db.begin_read().map_err(io::Error::other)
-        })
-        .await?;
         Ok(Snapshot {
-            read: Arc::new(read),
+            storage: self.storage.clone(),
             graph: self.graph,
+            end: self.storage.position().await?,
             work: self.work.clone(),
         })
     }
-    async fn contains(&mut self, t: &[Id; 3]) -> io::Result<bool> {
+    async fn contains(&mut self, triple: &[Id; 3]) -> io::Result<bool> {
+        if self.stored.contains(triple) {
+            return Ok(true);
+        }
         self.work.step()?;
-        let (g, t) = (self.graph, *t);
-        db::access(&self.state, move |s| s.contains(g, t)).await
+        let stored = self.storage.contains(self.graph, *triple).await?;
+        if stored {
+            self.stored.add(*triple);
+        }
+        Ok(stored)
     }
-    async fn insert_inferred(&mut self, proof: Inference<Id>) -> io::Result<bool> {
+    // The scratch store is private and removed at the end, and the command has no
+    // way to ask for an explanation, so it does not keep the evidence.
+    async fn insert_inferred(&mut self, inference: Inference<Id>) -> io::Result<bool> {
+        if self.stored.contains(&inference.triple) {
+            return Ok(false);
+        }
         self.work.step()?;
-        let g = self.graph;
-        db::access(&self.state, move |s| {
-            s.insert(g, proof.triple, Some(&proof))
-        })
-        .await
+        let novel = self.storage.insert(self.graph, inference.triple).await?;
+        self.reported += u64::from(novel);
+        self.stored.add(inference.triple);
+        Ok(novel)
+    }
+    async fn stage(&mut self, inference: Inference<Id>) -> io::Result<u64> {
+        if !self.stored.contains(&inference.triple) {
+            self.work.step()?;
+            self.storage.offer(self.graph, inference.triple).await?;
+            self.stored.add(inference.triple);
+        }
+        Ok(self.report())
+    }
+    async fn settle(&mut self) -> io::Result<u64> {
+        self.storage.position().await?;
+        Ok(self.report())
     }
     fn is_cancelled(&self) -> bool {
         false
@@ -66,35 +166,7 @@ impl TripleSource for Snapshot {
     type Error = io::Error;
     type Cursor = Cursor;
     async fn scan(&self, pattern: [Option<Id>; 3]) -> io::Result<Cursor> {
-        self.work.step()?;
-        // Three cyclic indexes cover every fixed-field combination with one prefix range.
-        let permutations = [[0, 1, 2], [1, 2, 0], [2, 0, 1]];
-        let index = (0..3)
-            .max_by_key(|&i| {
-                permutations[i]
-                    .iter()
-                    .take_while(|&&j| pattern[j].is_some())
-                    .count()
-            })
-            .expect("three indexes");
-        let mut low = [0_u64; 3];
-        let mut high = [u64::MAX; 3];
-        for (i, &j) in permutations[index].iter().enumerate() {
-            if let Some(id) = pattern[j] {
-                low[i] = id.0;
-                high[i] = id.0;
-            } else {
-                break;
-            }
-        }
-        Ok(Cursor {
-            read: self.read.clone(),
-            index,
-            low: (self.graph, low[0], low[1], low[2]),
-            high: (self.graph, high[0], high[1], high[2]),
-            after: None,
-            work: self.work.clone(),
-        })
+        self.read(pattern, Position::START..self.end).await
     }
 }
 impl TripleCursor for Cursor {
@@ -102,168 +174,159 @@ impl TripleCursor for Cursor {
     type Error = io::Error;
     async fn next(&mut self) -> io::Result<Option<[Id; 3]>> {
         self.work.step()?;
-        let read = self.read.clone();
-        let (index, low, high, after) = (self.index, self.low, self.high, self.after);
-        let row = tokio::task::spawn_blocking(move || -> io::Result<Option<Key>> {
-            let table = read.open_table(INDEX[index]).map_err(io::Error::other)?;
-            let start = after.map_or(Bound::Included(low), Bound::Excluded);
-            let mut range = table
-                .range((start, Bound::Included(high)))
-                .map_err(io::Error::other)?;
-            range
-                .next()
-                .transpose()
-                .map_err(io::Error::other)
-                .map(|r| r.map(|(k, _)| k.value()))
-        })
-        .await
-        .map_err(io::Error::other)??;
-        if let Some(row) = row {
-            self.after = Some(row);
-            Ok(Some(db::tuple(row, index)))
-        } else {
-            Ok(None)
-        }
+        self.rows.next().await
     }
-}
-pub(super) async fn next_graph(state: &Shared, after: Option<u64>) -> io::Result<Option<u64>> {
-    db::access(state, move |s| {
-        s.flush()?;
-        let r = s.db.begin_read().map_err(io::Error::other)?;
-        let table = r.open_table(GRAPHS).map_err(io::Error::other)?;
-        let start = after.map_or(Bound::Unbounded, Bound::Excluded);
-        let mut range = table
-            .range((start, Bound::Unbounded))
-            .map_err(io::Error::other)?;
-        range
-            .next()
-            .transpose()
-            .map_err(io::Error::other)
-            .map(|r| r.map(|(k, _)| k.value()))
-    })
-    .await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cli::{args::Args, db::State};
+    use crate::cli::{
+        args::Args,
+        storage::{Assertion, Service},
+    };
     use crate::reasoning::{ExecutionProfile, Reasoner, RunLimits};
     use clap::Parser;
-    use std::{
-        num::{NonZeroU32, NonZeroU64},
-        sync::Mutex,
-    };
-    fn setup() -> (tempfile::TempDir, Store) {
-        let args = Args::parse_from([
-            "inference-engine",
-            "--profile",
-            "rdfs-subclass",
-            "unused.ttl",
-        ]);
-        let directory = tempfile::tempdir().unwrap();
-        let state = State::create(&directory.path().join("test.redb"), &args).unwrap();
-        (
-            directory,
-            Store {
-                state: Arc::new(Mutex::new(state)),
-                graph: 0,
-                work: Arc::new(Work::new(100000)),
-            },
-        )
+    use std::num::{NonZeroU32, NonZeroU64};
+
+    const TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+    const SUBCLASS: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
+
+    struct Fixture {
+        _output: tempfile::TempDir,
+        service: Service,
+        store: Store,
     }
+    impl Fixture {
+        fn new() -> Self {
+            let directory = tempfile::tempdir().unwrap();
+            let output = directory.path().join("out.nq");
+            let args = Args::parse_from(["inference-engine", "-o", output.to_str().unwrap()]);
+            let (service, storage) = Service::start(Arc::new(args)).unwrap();
+            Self {
+                _output: directory,
+                service,
+                store: Store::new(storage, GraphId::DEFAULT, Arc::new(Work::new(100_000))),
+            }
+        }
+        async fn assert(&self, triple: [&str; 3], graph: Option<&str>) {
+            let encode = |iri: &str| {
+                let node = oxrdf::NamedNode::new(iri).unwrap();
+                EncodedTerm::new(&node.into(), 1024).unwrap()
+            };
+            let assertion = Assertion {
+                triple: triple.map(encode),
+                graph: graph.map(encode),
+            };
+            self.store.storage.assert(assertion).await.unwrap();
+        }
+        fn finish(self) {
+            let Self { service, store, .. } = self;
+            drop(store);
+            service.join().unwrap();
+        }
+    }
+    async fn count(source: &Snapshot, pattern: [Option<Id>; 3]) -> usize {
+        let mut rows = source.scan(pattern).await.unwrap();
+        let mut count = 0;
+        while let Some(row) = rows.next().await.unwrap() {
+            assert!((0..3).all(|i| pattern[i].is_none_or(|term| row[i] == term)));
+            count += 1;
+        }
+        count
+    }
+
     #[tokio::test]
     async fn every_probe_shape_is_exact_and_graph_scoped() {
-        let (_directory, mut store) = setup();
-        let a = store.resolve_iri("urn:a").await.unwrap();
-        let b = store.resolve_iri("urn:b").await.unwrap();
-        let c = store.resolve_iri("urn:c").await.unwrap();
-        let p = store.resolve_iri("urn:p").await.unwrap();
-        let q = store.resolve_iri("urn:q").await.unwrap();
-        let rows = [[a, p, b], [a, q, c], [c, p, b]];
-        db::access(&store.state, move |s| {
-            for row in rows {
-                s.insert(0, row, None)?;
+        let mut fixture = Fixture::new();
+        let rows = [
+            ["urn:a", "urn:p", "urn:b"],
+            ["urn:a", "urn:q", "urn:c"],
+            ["urn:c", "urn:p", "urn:b"],
+        ];
+        for row in rows {
+            fixture.assert(row, None).await;
+        }
+        fixture.assert(rows[0], Some("urn:a")).await;
+        let mut ids = [[Id::MIN; 3]; 3];
+        for (ids, row) in ids.iter_mut().zip(rows) {
+            for (id, iri) in ids.iter_mut().zip(row) {
+                *id = fixture.store.resolve_iri(iri).await.unwrap();
             }
-            s.insert(a.0, [a, p, b], None)?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-        let snapshot = store.snapshot().await.unwrap();
+        }
+        let snapshot = fixture.store.snapshot().await.unwrap();
         for mask in 0..8 {
-            let pattern = std::array::from_fn(|i| (mask & (1 << i) != 0).then_some(rows[0][i]));
-            let expected = rows
+            let pattern = std::array::from_fn(|i| (mask & (1 << i) != 0).then_some(ids[0][i]));
+            let expected = ids
                 .iter()
                 .filter(|r| (0..3).all(|i| pattern[i].is_none_or(|v| r[i] == v)))
                 .count();
-            let mut cursor = snapshot.scan(pattern).await.unwrap();
-            let mut count = 0;
-            while let Some(row) = cursor.next().await.unwrap() {
-                assert!((0..3).all(|i| pattern[i].is_none_or(|v| row[i] == v)));
-                count += 1;
-            }
-            assert_eq!(count, expected, "probe mask {mask}");
+            assert_eq!(count(&snapshot, pattern).await, expected, "probe {mask}");
         }
+        drop(snapshot);
+        fixture.finish();
     }
+
+    // More rows than one demand, so every scan crosses several of them.
     #[tokio::test]
-    async fn snapshots_stay_frozen_across_multiple_inference_commits() {
-        let (_directory, mut store) = setup();
-        let dog = store.resolve_iri("urn:Dog").await.unwrap();
-        let animal = store.resolve_iri("urn:Animal").await.unwrap();
-        let sub = store
-            .resolve_iri("http://www.w3.org/2000/01/rdf-schema#subClassOf")
-            .await
-            .unwrap();
-        let ty = store
-            .resolve_iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#type")
-            .await
-            .unwrap();
-        db::access(&store.state, move |s| s.insert(0, [dog, sub, animal], None))
-            .await
-            .unwrap();
-        for i in 0..140 {
-            let id = store.resolve_iri(&format!("urn:dog:{i}")).await.unwrap();
-            db::access(&store.state, move |s| s.insert(0, [id, ty, dog], None))
-                .await
-                .unwrap();
+    async fn snapshots_stay_frozen_while_a_run_adds_rows() {
+        const DOGS: usize = 5000;
+        let mut fixture = Fixture::new();
+        fixture
+            .assert(["urn:Dog", SUBCLASS, "urn:Animal"], None)
+            .await;
+        for i in 0..DOGS {
+            fixture
+                .assert([&format!("urn:dog:{i}"), TYPE, "urn:Dog"], None)
+                .await;
         }
-        let old = store.snapshot().await.unwrap();
-        let pattern = [None, Some(ty), Some(animal)];
-        assert!(
-            old.scan(pattern)
-                .await
-                .unwrap()
-                .next()
-                .await
-                .unwrap()
-                .is_none()
-        );
+        let animal = fixture.store.resolve_iri("urn:Animal").await.unwrap();
+        let dog = fixture.store.resolve_iri("urn:Dog").await.unwrap();
+        let ty = fixture.store.resolve_iri(TYPE).await.unwrap();
+        let of = |class| [None, Some(ty), Some(class)];
+        let old = fixture.store.snapshot().await.unwrap();
+        // Open and partly read before the run, finished after it.
+        let mut open = old.scan([None, Some(ty), None]).await.unwrap();
+        for _ in 0..10 {
+            open.next().await.unwrap().unwrap();
+        }
         let limits = RunLimits::new(
             NonZeroU32::new(10).unwrap(),
-            NonZeroU64::new(1000).unwrap(),
-            NonZeroU64::new(100000).unwrap(),
+            NonZeroU64::new(10_000).unwrap(),
+            NonZeroU64::new(100_000).unwrap(),
         );
         let report = Reasoner::new(ExecutionProfile::RdfsSubclass, limits)
-            .run(&mut store)
+            .run(&mut fixture.store)
             .await
             .unwrap();
-        assert_eq!(report.inferred, 140);
-        assert!(
-            old.scan(pattern)
-                .await
-                .unwrap()
-                .next()
-                .await
-                .unwrap()
-                .is_none()
-        );
-        let fresh = store.snapshot().await.unwrap();
-        let mut cursor = fresh.scan(pattern).await.unwrap();
-        let mut count = 0;
-        while cursor.next().await.unwrap().is_some() {
-            count += 1;
+        assert_eq!(report.inferred, DOGS as u64);
+        let mut rest = 0;
+        while let Some([_, _, class]) = open.next().await.unwrap() {
+            assert_eq!(class, dog);
+            rest += 1;
         }
-        assert_eq!(count, 140);
+        assert_eq!(rest, DOGS - 10);
+        assert_eq!(count(&old, of(animal)).await, 0);
+        assert_eq!(count(&old, of(dog)).await, DOGS);
+        let new = fixture.store.snapshot().await.unwrap();
+        assert_eq!(count(&new, of(animal)).await, DOGS);
+        drop((old, new, open));
+        fixture.finish();
+    }
+
+    #[tokio::test]
+    async fn a_storage_failure_reaches_the_next_operation() {
+        let directory = tempfile::tempdir().unwrap();
+        let missing = directory.path().join("missing");
+        let args = Args::parse_from([
+            "inference-engine",
+            "--scratch-dir",
+            missing.to_str().unwrap(),
+        ]);
+        let (service, storage) = Service::start(Arc::new(args)).unwrap();
+        let error = storage.position().await.unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        drop(storage);
+        service.join().unwrap();
     }
 }

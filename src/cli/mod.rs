@@ -2,24 +2,24 @@
 mod args;
 mod closure;
 mod codec_io;
-mod db;
+mod id;
 mod input;
 mod lines;
 mod output;
 mod profile;
-mod quota;
 mod source;
+mod storage;
 mod terms;
+mod work;
 use crate::reasoning::{Reasoner, RunLimits};
 use args::Args;
 use clap::Parser;
 use closure::Closures;
+use id::GraphId;
 use profile::Profile;
-use std::{
-    ffi::OsString,
-    io,
-    sync::{Arc, Mutex},
-};
+use std::{ffi::OsString, io, sync::Arc};
+use storage::{Handle, Service};
+use work::Work;
 
 /// Run the command with arguments excluding its executable name and return an exit code.
 ///
@@ -39,9 +39,15 @@ pub fn run(args: Vec<OsString>) -> u8 {
         };
     let worker = std::thread::Builder::new()
         .name("inference-engine-cli".into())
-        .spawn(move || {
+        .spawn(move || -> anyhow::Result<()> {
+            cli.validate()?;
+            let args = Arc::new(cli);
             let runtime = tokio::runtime::Builder::new_current_thread().build()?;
-            runtime.block_on(execute(cli))
+            let (service, storage) = Service::start(args.clone())?;
+            // Every handle is dropped with this future, which ends the service.
+            let result = runtime.block_on(execute(args, storage));
+            service.join()?;
+            result
         });
     let result = match worker {
         Ok(worker) => worker
@@ -91,67 +97,56 @@ impl Plan {
         }
     }
 }
-async fn execute(args: Args) -> anyhow::Result<()> {
-    args.validate()?;
-    let work = Arc::new(db::Work::new(args.max_steps.get()));
-    let work_for_load = work.clone();
-    let loaded = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-        let directory = match &args.scratch_dir {
-            Some(parent) => tempfile::tempdir_in(parent)?,
-            None => tempfile::tempdir()?,
-        };
-        let mut state = db::State::create(&directory.path().join("reasoning.redb"), &args)?;
-        state.output = Some(output::Output::create(&args, directory.path())?);
-        input::load(&mut state, &args, &work_for_load)?;
-        Ok((directory, Arc::new(Mutex::new(state)), args))
-    })
-    .await??;
-    let (directory, state, args) = loaded;
+/// Load the input, reason over each graph and publish the result.
+///
+/// Storage and input parsing have their own threads. This future only exchanges
+/// messages with them, so it never blocks its executor.
+async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
+    let work = Arc::new(Work::new(args.max_steps.get()));
+    let loader = input::Loader {
+        storage: storage.clone(),
+        work: work.clone(),
+        args: args.clone(),
+    };
+    let loaded = loader.start()?;
+    tokio::select! {
+        // Prefer the parser's own report of a failure.
+        biased;
+        loaded = loaded => {
+            loaded.map_err(|_| io::Error::other("the input parser panicked"))??;
+        }
+        // Storage can fail while the parser waits for a pipe.
+        error = storage.stopped() => return Err(error.into()),
+    }
     let mut plan = Plan::new(&args)?;
     let mut after = None;
     loop {
-        let graph = match source::next_graph(&state, after).await? {
+        let graph = match storage.next_graph(after).await? {
             Some(graph) => graph,
             // An empty input is one empty default graph, with a nonempty closure.
-            None if after.is_none() && matches!(plan, Plan::Closure(_)) => 0,
+            None if after.is_none() && matches!(plan, Plan::Closure(_)) => GraphId::DEFAULT,
             None => break,
         };
-        let store = source::Store {
-            state: state.clone(),
-            graph,
-            work: work.clone(),
-        };
-        plan.run(store).await?;
+        plan.run(source::Store::new(storage.clone(), graph, work.clone()))
+            .await?;
         after = Some(graph);
     }
-    tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
-        let mut state = Arc::try_unwrap(state)
-            .map_err(|_| io::Error::other("scratch readers outlived reasoning"))?
-            .into_inner()
-            .map_err(|_| io::Error::other("scratch state poisoned"))?;
-        state.flush()?;
-        let (emitted, omitted) = state
-            .output
-            .take()
-            .expect("CLI output initialized")
-            .finish()?;
-        if !args.quiet {
-            eprintln!(
-                "profile={}; asserted={}; inferred={}; emitted={}",
-                args.profile.name(),
-                state.asserted,
-                state.inferred,
-                emitted
-            );
-            plan.print_notes();
-        }
-        if omitted > 0 {
-            eprintln!("RDF projection omitted {omitted} generalized tuples after reasoning");
-        }
-        drop(state);
-        directory.close()?;
-        Ok(())
-    })
-    .await??;
+    let statistics = storage.finish().await?;
+    if !args.quiet {
+        eprintln!(
+            "profile={}; asserted={}; inferred={}; emitted={}",
+            args.profile.name(),
+            statistics.asserted,
+            statistics.inferred,
+            statistics.emitted
+        );
+        plan.print_notes();
+    }
+    if statistics.omitted > 0 {
+        eprintln!(
+            "RDF projection omitted {} generalized tuples after reasoning",
+            statistics.omitted
+        );
+    }
     Ok(())
 }

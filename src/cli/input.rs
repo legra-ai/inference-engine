@@ -1,16 +1,18 @@
+//! Reads and parses the input files on a thread of their own.
 use super::{
     args::{Args, Format},
-    db::Work,
-    db::{Id, State},
+    storage::{Assertion, EncodedTerm, Handle},
+    work::Work,
 };
 use oxrdf::{BlankNode, GraphName, NamedOrBlankNode, Quad, Term};
 use oxrdfio::RdfParser;
 use std::{
-    fmt::{self, Write as _},
     fs::File,
     io::{self, Read},
     path::Path,
+    sync::Arc,
 };
+use tokio::sync::oneshot;
 struct LimitedReader<'a> {
     inner: Box<dyn Read>,
     document: u64,
@@ -36,33 +38,6 @@ impl Read for LimitedReader<'_> {
         Ok(n)
     }
 }
-struct Text {
-    text: String,
-    cap: usize,
-}
-impl fmt::Write for Text {
-    fn write_str(&mut self, s: &str) -> fmt::Result {
-        if s.len() > self.cap.saturating_sub(self.text.len()) {
-            return Err(fmt::Error);
-        }
-        self.text.push_str(s);
-        Ok(())
-    }
-}
-pub(super) fn encode(term: &Term, cap: usize) -> io::Result<(u8, String)> {
-    let kind = match term {
-        Term::NamedNode(_) => 1,
-        Term::BlankNode(_) => 2,
-        Term::Literal(_) => 3,
-        Term::Triple(_) => 4,
-    };
-    let mut text = Text {
-        text: String::new(),
-        cap,
-    };
-    write!(text, "{term}").map_err(|_| io::Error::other("term byte limit exceeded"))?;
-    Ok((kind, text.text))
-}
 fn blank(b: BlankNode, scope: usize) -> io::Result<BlankNode> {
     BlankNode::new(format!("input{scope}_{}", b.as_str())).map_err(io::Error::other)
 }
@@ -86,7 +61,7 @@ fn object(t: Term, scope: usize, depth: u32, max: u32) -> io::Result<Term> {
         t => t,
     })
 }
-pub(super) fn scoped(mut q: Quad, scope: usize, max: u32) -> io::Result<Quad> {
+fn scoped(mut q: Quad, scope: usize, max: u32) -> io::Result<Quad> {
     q.subject = subject(q.subject, scope)?;
     q.object = object(q.object, scope, 0, max)?;
     if let GraphName::BlankNode(b) = q.graph_name {
@@ -94,91 +69,102 @@ pub(super) fn scoped(mut q: Quad, scope: usize, max: u32) -> io::Result<Quad> {
     }
     Ok(q)
 }
-fn load_one(
-    state: &mut State,
-    path: &Path,
-    scope: usize,
-    args: &Args,
-    total: &mut u64,
-    work: &Work,
-) -> anyhow::Result<()> {
-    let stdin = path == Path::new("-");
-    let format = match args.input_format {
-        Some(f) => f,
-        None if stdin => Format::Nq,
-        None => Format::from_path(path)?,
-    };
-    let reader: Box<dyn Read> = if stdin {
-        Box::new(io::stdin())
-    } else {
-        Box::new(File::open(path)?)
-    };
-    let reader = LimitedReader {
-        inner: reader,
-        document: args.max_document_bytes.get(),
-        total,
-    };
-    if matches!(format, Format::Nt | Format::Nq) {
-        return super::lines::load(state, reader, format, scope, args, work);
-    }
-    let mut parser = RdfParser::from_format(format.rdf());
-    if !stdin {
-        let absolute = path.canonicalize()?;
-        let base = url::Url::from_file_path(absolute)
-            .map_err(|_| io::Error::other("input path cannot be represented as a file IRI"))?;
-        parser = parser.with_base_iri(base.to_string())?;
-    }
-    // No rename_blank_nodes HashMap: scope labels directly, including nested/graph blanks.
-    for quad in parser.for_reader(reader) {
-        let q = scoped(quad?, scope, args.max_depth.get())?;
-        store(state, q, args, work)?;
-    }
-    Ok(())
+
+/// Turns parsed statements into storage requests, one at a time.
+pub(super) struct Loader {
+    pub storage: Handle,
+    pub work: Arc<Work>,
+    pub args: Arc<Args>,
 }
-pub(super) fn store(state: &mut State, q: Quad, args: &Args, work: &Work) -> io::Result<()> {
-    work.step()?;
-    let graph = match q.graph_name {
-        GraphName::DefaultGraph => None,
-        GraphName::NamedNode(n) => Some(Term::from(n)),
-        GraphName::BlankNode(b) => Some(Term::from(b)),
-    };
-    let terms = [Term::from(q.subject), Term::from(q.predicate), q.object];
-    // bounded: three terms and at most one graph label, each capped before encoding growth.
-    let encoded = terms
-        .iter()
-        .map(|t| encode(t, args.max_term_bytes.get()))
-        .collect::<io::Result<Vec<_>>>()?;
-    let graph = graph
-        .as_ref()
-        .map(|g| encode(g, args.max_term_bytes.get()))
-        .transpose()?;
-    let bytes = encoded.iter().map(|(_, s)| s.len()).sum::<usize>()
-        + graph.as_ref().map_or(0, |(_, s)| s.len());
-    state.add_bytes(bytes)?;
-    let mut ids = [Id(0); 3];
-    for (i, (kind, text)) in encoded.iter().enumerate() {
-        ids[i] = state.resolve(text, *kind)?;
+impl Loader {
+    /// Read every input on a new thread. The result arrives after the last
+    /// statement was handed to storage.
+    ///
+    /// Reading an open pipe blocks for as long as its writer likes. The thread is
+    /// therefore not joined: when the run fails first, it ends at its next read.
+    pub fn start(self) -> io::Result<oneshot::Receiver<anyhow::Result<()>>> {
+        let (done, result) = oneshot::channel();
+        std::thread::Builder::new()
+            .name("inference-engine-input".into())
+            .spawn(move || {
+                let loaded = tokio::runtime::Builder::new_current_thread()
+                    .build()
+                    .map_err(anyhow::Error::from)
+                    .and_then(|runtime| runtime.block_on(self.load()));
+                // Nobody waits for the result of a run that already failed.
+                drop(done.send(loaded));
+            })?;
+        Ok(result)
     }
-    let g = match graph {
-        Some((kind, text)) => state.resolve(&text, kind)?.0,
-        None => 0,
-    };
-    state.insert(g, ids, None)?;
-    Ok(())
-}
-pub(super) fn load(state: &mut State, args: &Args, work: &Work) -> anyhow::Result<()> {
-    if args.inputs.len() > 1024 {
-        anyhow::bail!("input file count exceeds 1024");
+
+    async fn load(&self) -> anyhow::Result<()> {
+        if self.args.inputs.len() > 1024 {
+            anyhow::bail!("input file count exceeds 1024");
+        }
+        let mut total = self.args.max_input_bytes.get();
+        for (scope, path) in self.args.inputs.iter().enumerate() {
+            use anyhow::Context;
+            self.load_one(path, scope, &mut total)
+                .await
+                .with_context(|| format!("reading {}", path.display()))?;
+        }
+        self.storage.end_input().await?;
+        Ok(())
     }
-    if args.inputs.iter().filter(|p| p.as_os_str() == "-").count() > 1 {
-        anyhow::bail!("stdin can be read only once");
+
+    async fn load_one(&self, path: &Path, scope: usize, total: &mut u64) -> anyhow::Result<()> {
+        let stdin = path == Path::new("-");
+        let format = match self.args.input_format {
+            Some(f) => f,
+            None if stdin => Format::Nq,
+            None => Format::from_path(path)?,
+        };
+        let reader: Box<dyn Read> = if stdin {
+            Box::new(io::stdin())
+        } else {
+            Box::new(File::open(path)?)
+        };
+        let reader = LimitedReader {
+            inner: reader,
+            document: self.args.max_document_bytes.get(),
+            total,
+        };
+        if matches!(format, Format::Nt | Format::Nq) {
+            return super::lines::load(self, reader, format, scope).await;
+        }
+        let mut parser = RdfParser::from_format(format.rdf());
+        if !stdin {
+            let absolute = path.canonicalize()?;
+            let base = url::Url::from_file_path(absolute)
+                .map_err(|_| io::Error::other("input path cannot be represented as a file IRI"))?;
+            parser = parser.with_base_iri(base.to_string())?;
+        }
+        // No rename_blank_nodes HashMap: scope labels directly, including nested/graph blanks.
+        for quad in parser.for_reader(reader) {
+            self.store(quad?, scope).await?;
+        }
+        Ok(())
     }
-    let mut total = args.max_input_bytes.get();
-    for (scope, path) in args.inputs.iter().enumerate() {
-        use anyhow::Context;
-        load_one(state, path, scope, args, &mut total, work)
-            .with_context(|| format!("reading {}", path.display()))?;
+
+    /// Hand one statement to storage, suspending while its queue is full.
+    pub async fn store(&self, quad: Quad, scope: usize) -> io::Result<()> {
+        self.work.step()?;
+        let quad = scoped(quad, scope, self.args.max_depth.get())?;
+        let graph = match quad.graph_name {
+            GraphName::DefaultGraph => None,
+            GraphName::NamedNode(n) => Some(Term::from(n)),
+            GraphName::BlankNode(b) => Some(Term::from(b)),
+        };
+        let encode = |term: Term| EncodedTerm::new(&term, self.args.max_term_bytes.get());
+        self.storage
+            .assert(Assertion {
+                triple: [
+                    encode(quad.subject.into())?,
+                    encode(quad.predicate.into())?,
+                    encode(quad.object)?,
+                ],
+                graph: graph.map(encode).transpose()?,
+            })
+            .await
     }
-    state.flush()?;
-    Ok(())
 }

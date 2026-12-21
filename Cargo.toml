@@ -36,7 +36,7 @@ oxrdf = { version = "0.3.5", features = ["rdf-12"], optional = true }
 oxrdfio = { version = "0.2.7", features = ["rdf-12"], optional = true }
 postcard = { version = "1", features = ["alloc"], optional = true }
 tempfile = { version = "3", optional = true }
-tokio = { version = "1.54.1", features = ["rt"], optional = true }
+tokio = { version = "1.54.1", features = ["macros", "rt", "sync"], optional = true }
 url = { version = "2.5", optional = true }
 datalog-structural-model = "3.2.43"
 rdf-reasoning = "2.23.21"

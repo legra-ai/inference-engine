@@ -8,6 +8,7 @@ use serde::Serialize;
 pub mod cli;
 mod cooperative;
 pub mod entailment;
+mod lookahead;
 pub mod reasoning;
 pub mod shacl12;
 

@@ -1,9 +1,5 @@
 //! Shared line syntax to the CLI's existing scratch term representation.
-use super::{
-    args::{Args, Format},
-    codec_io::Blocking,
-    db::{State, Work},
-};
+use super::{args::Format, codec_io::Blocking, input::Loader};
 use iri_rfc3987::Iri;
 use rdf_line_codec::{LineSyntax, RdfVersion, RecordReader};
 use rdf_structural_model as model;
@@ -97,14 +93,15 @@ impl Terms<'_> {
     }
 }
 
-pub(super) fn load(
-    state: &mut State,
+/// Parse one line document. The next quad is read only after storage accepted the
+/// current one.
+pub(super) async fn load(
+    loader: &Loader,
     source: impl Read + Unpin,
     format: Format,
     scope: usize,
-    args: &Args,
-    work: &Work,
 ) -> anyhow::Result<()> {
+    let args = &loader.args;
     // The physical record cannot exceed the existing document byte budget. There
     // is no extra user-visible limit and no document-sized blank-node map.
     let limit = NonZeroUsize::new(usize::try_from(args.max_document_bytes.get())?)
@@ -118,25 +115,19 @@ pub(super) fn load(
     );
     let terms = Terms { scope: &scope_iri };
     let mut reader = RecordReader::new(Blocking(source), limit);
-    // load runs inside execute's spawn_blocking worker. Await exactly one quad,
-    // then finish its storage/output writes before asking the codec for another.
     loop {
-        let quad = tokio::runtime::Handle::current().block_on(async {
-            let quad = match format {
-                Format::Nt => syntax
-                    .next_ntriple(&mut reader)
-                    .await?
-                    .map(|triple| model::Quad::new(triple, model::GraphName::Default)),
-                Format::Nq => syntax.next_nquad(&mut reader).await?,
-                _ => unreachable!("line reader requires a line format"),
-            };
-            Ok::<_, rdf_line_codec::LineError>(quad)
-        })?;
+        let quad = match format {
+            Format::Nt => syntax
+                .next_ntriple(&mut reader)
+                .await?
+                .map(|triple| model::Quad::new(triple, model::GraphName::Default)),
+            Format::Nq => syntax.next_nquad(&mut reader).await?,
+            _ => unreachable!("line reader requires a line format"),
+        };
         let Some(quad) = quad else {
             break;
         };
-        let quad = super::input::scoped(terms.quad(&quad)?, scope, args.max_depth.get())?;
-        super::input::store(state, quad, args, work)?;
+        loader.store(terms.quad(&quad)?, scope).await?;
     }
     Ok(())
 }

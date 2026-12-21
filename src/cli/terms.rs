@@ -1,66 +1,43 @@
 //! Structural and literal access to the terms in scratch storage.
-use super::db::{self, Id, Shared, State, Work};
+use super::{
+    id::{Id, TermClass},
+    storage::Handle,
+    work::Work,
+};
 use crate::{
     entailment::EntailmentTerms,
     reasoning::{LiteralReader, LiteralTermAccess, Rdf12ContainerAccess},
 };
 use iri_rfc3987::Iri;
-use rdf_reasoning::Rdf12ContainerProperty;
+use rdf_reasoning::{Rdf12ContainerProperty, RdfMappedDatatypeSet};
 use rdf_structural_model::{BaseDirection, LanguageTag, Literal, LiteralMetadata};
 use std::{io, num::NonZeroU32, str::FromStr, sync::Arc};
 
-const CONTAINER_PREFIX: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#_";
-
 /// Reads one capped term at a time; nothing is cached.
+///
+/// Questions about what a term is are answered from its identifier.
 pub(super) struct Terms {
-    pub state: Shared,
+    pub storage: Handle,
     pub work: Arc<Work>,
 }
 impl Terms {
-    async fn read(&self, term: Id) -> io::Result<(u8, String)> {
+    async fn text(&self, term: Id) -> io::Result<String> {
         self.work.step()?;
-        db::access(&self.state, move |s| s.term(term.0)).await
-    }
-}
-
-fn parse(text: &str) -> io::Result<oxrdf::Term> {
-    oxrdf::Term::from_str(text).map_err(io::Error::other)
-}
-impl State {
-    // The components of a triple term, as identical dictionary entries.
-    fn components(&mut self, id: u64) -> io::Result<Option<[Id; 3]>> {
-        let (kind, text) = self.term(id)?;
-        if kind != 4 {
-            return Ok(None);
-        }
-        let oxrdf::Term::Triple(triple) = parse(&text)? else {
-            return Err(io::Error::other("scratch triple term is malformed"));
-        };
-        let components: [oxrdf::Term; 3] = [
-            triple.subject.into(),
-            triple.predicate.into(),
-            triple.object,
-        ];
-        let mut ids = [Id(0); 3];
-        for (id, term) in ids.iter_mut().zip(components) {
-            // bounded: one component, shorter than its capped triple term.
-            let (kind, text) = super::input::encode(&term, text.len())?;
-            self.add_bytes(text.len())?;
-            *id = self.resolve(&text, kind)?;
-        }
-        Ok(Some(ids))
+        self.storage.text(term).await
     }
 }
 impl EntailmentTerms for Terms {
     type Term = Id;
     type Error = io::Error;
     async fn is_blank(&self, term: &Id) -> io::Result<bool> {
-        Ok(self.read(*term).await?.0 == 2)
+        Ok(term.class() == TermClass::Blank)
     }
     async fn triple_term(&self, term: &Id) -> io::Result<Option<[Id; 3]>> {
+        if term.class() != TermClass::Triple {
+            return Ok(None);
+        }
         self.work.step()?;
-        let id = term.0;
-        db::access(&self.state, move |s| s.components(id)).await
+        self.storage.components(*term).await.map(Some)
     }
     fn is_cancelled(&self) -> bool {
         false
@@ -115,14 +92,25 @@ impl LiteralReader for Reader {
 impl LiteralTermAccess for Terms {
     type Reader<'a> = Reader;
     async fn open_literal(&self, term: &Id) -> io::Result<Option<Reader>> {
-        let (kind, text) = self.read(*term).await?;
-        if kind != 3 {
+        if !matches!(term.class(), TermClass::Literal(_)) {
             return Ok(None);
         }
-        let oxrdf::Term::Literal(literal) = parse(&text)? else {
+        let text = self.text(*term).await?;
+        let oxrdf::Term::Literal(literal) =
+            oxrdf::Term::from_str(&text).map_err(io::Error::other)?
+        else {
             return Err(io::Error::other("scratch literal is malformed"));
         };
         Reader::new(&literal).map(Some)
+    }
+    async fn has_datatype_in(
+        &self,
+        term: &Id,
+        datatypes: RdfMappedDatatypeSet,
+    ) -> io::Result<bool> {
+        Ok(
+            matches!(term.class(), TermClass::Literal(Some(datatype)) if datatypes.contains(datatype)),
+        )
     }
 }
 impl Rdf12ContainerAccess for Terms {
@@ -132,17 +120,14 @@ impl Rdf12ContainerAccess for Terms {
         term: &Id,
         maximum_iri_bytes: NonZeroU32,
     ) -> io::Result<Option<Rdf12ContainerProperty<String>>> {
-        let (kind, text) = self.read(*term).await?;
-        if kind != 1 {
+        if term.class() != TermClass::ContainerIri {
             return Ok(None);
         }
+        let text = self.text(*term).await?;
         let iri = text
             .strip_prefix('<')
             .and_then(|text| text.strip_suffix('>'))
             .ok_or_else(|| io::Error::other("scratch IRI is malformed"))?;
-        if !iri.starts_with(CONTAINER_PREFIX) {
-            return Ok(None);
-        }
         if iri.len() > maximum_iri_bytes.get() as usize {
             return Err(io::Error::other("container IRI byte limit exceeded"));
         }

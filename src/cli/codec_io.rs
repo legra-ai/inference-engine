@@ -1,12 +1,21 @@
-//! OS I/O adapter used only on the CLI's blocking workers, never the async executor.
+//! OS I/O adapter used only on the CLI's own I/O threads, never on the reasoning one.
 use std::{
+    future::Future,
     io::{self, Read, Write},
-    pin::Pin,
-    task::{Context, Poll},
+    pin::{Pin, pin},
+    task::{Context, Poll, Waker},
 };
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 pub(super) struct Blocking<T>(pub T);
+
+/// The output of a codec future over a [`Blocking`] sink, which never suspends.
+pub(super) fn complete<F: Future>(future: F) -> io::Result<F::Output> {
+    match pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
+        Poll::Ready(output) => Ok(output),
+        Poll::Pending => Err(io::Error::other("the line writer suspended")),
+    }
+}
 
 impl<T: Read + Unpin> AsyncRead for Blocking<T> {
     fn poll_read(

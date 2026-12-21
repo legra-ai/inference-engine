@@ -1,10 +1,6 @@
 //! The complete RDFS closure of each graph, over the command's scratch storage.
 use super::{
-    args::Args,
-    db::{self, Id},
-    profile::DatatypeName,
-    source::Store,
-    terms::Terms,
+    args::Args, id::Id, profile::DatatypeName, source::Store, storage::EncodedTerm, terms::Terms,
 };
 use crate::{
     entailment::{
@@ -13,8 +9,9 @@ use crate::{
         ValueModelLimits,
     },
     reasoning::{
-        LiteralTypingLimits, OccurrenceLimits, Rdf12SourceDiagnostic, Rdf12SourceDiagnosticSink,
-        Rdf12WitnessStore, ReasoningStore, RunLimits, SourceLiteralLimits,
+        Inference, LiteralTypingLimits, OccurrenceLimits, Rdf12SourceDiagnostic,
+        Rdf12SourceDiagnosticSink, Rdf12WitnessStore, ReasoningStore, RunLimits,
+        SourceLiteralLimits,
     },
 };
 use rdf_reasoning::Rdf12ExistentialAxiomId;
@@ -72,12 +69,12 @@ impl Closures {
     /// Close one graph, or print why no interpretation satisfies it and fail.
     pub async fn run(&mut self, store: Store) -> anyhow::Result<()> {
         let terms = Terms {
-            state: store.state.clone(),
+            storage: store.storage.clone(),
             work: store.work.clone(),
         };
         let mut witnesses = Witnesses {
             terms: Terms {
-                state: store.state.clone(),
+                storage: store.storage.clone(),
                 work: store.work.clone(),
             },
         };
@@ -102,10 +99,9 @@ impl Closures {
                 Ok(())
             }
             Rdfs12ClosureOutcome::Inconsistent(_) => {
-                let graph = if graph == 0 {
-                    "the default graph".to_owned()
-                } else {
-                    format!("graph {}", witnesses.text(Id(graph)).await?)
+                let graph = match graph.name() {
+                    None => "the default graph".to_owned(),
+                    Some(name) => format!("graph {}", witnesses.text(name).await?),
                 };
                 anyhow::bail!("{graph} is inconsistent under the selected datatypes")
             }
@@ -160,11 +156,14 @@ impl ReasoningStore for ClosureStore {
     async fn contains(&mut self, triple: &[Id; 3]) -> io::Result<bool> {
         self.store.contains(triple).await
     }
-    async fn insert_inferred(
-        &mut self,
-        inference: crate::reasoning::Inference<Id>,
-    ) -> io::Result<bool> {
+    async fn insert_inferred(&mut self, inference: Inference<Id>) -> io::Result<bool> {
         self.store.insert_inferred(inference).await
+    }
+    async fn stage(&mut self, inference: Inference<Id>) -> io::Result<u64> {
+        self.store.stage(inference).await
+    }
+    async fn settle(&mut self) -> io::Result<u64> {
+        self.store.settle().await
     }
     fn is_cancelled(&self) -> bool {
         self.store.is_cancelled()
@@ -177,8 +176,11 @@ impl Rdf12WitnessStore for ClosureStore {
         }
         self.store.work.step()?;
         // Every input label starts with `input`, so these labels are fresh.
-        let label = format!("_:rdfs{}_{}", self.store.graph, self.blanks.len());
-        let blank = db::access(&self.store.state, move |s| s.resolve(&label, 2)).await?;
+        let graph = self.store.graph.name().map_or(0, Id::ordinal);
+        let label = format!("rdfs{graph}_{}", self.blanks.len());
+        let blank = oxrdf::BlankNode::new(label).map_err(io::Error::other)?;
+        let term = EncodedTerm::new(&blank.into(), usize::MAX)?;
+        let blank = self.store.storage.resolve(term).await?;
         self.blanks.insert(id, blank);
         Ok(blank)
     }
@@ -190,9 +192,7 @@ struct Witnesses {
 }
 impl Witnesses {
     async fn text(&self, term: Id) -> io::Result<String> {
-        let text = db::access(&self.terms.state, move |s| s.term(term.0))
-            .await?
-            .1;
+        let text = self.terms.storage.text(term).await?;
         Ok(match text.char_indices().nth(PRINTED_CHARACTERS) {
             Some((end, _)) => format!("{}...", &text[..end]),
             None => text,

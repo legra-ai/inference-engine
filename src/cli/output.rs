@@ -1,5 +1,6 @@
 use super::args::{Args, Emit, Format};
-use super::codec_io::Blocking;
+use super::codec_io::{Blocking, complete};
+use super::id::TermClass;
 use rdf_line_codec::{LineSyntax, LineWriter, RdfVersion};
 use std::num::NonZeroUsize;
 use std::{
@@ -22,12 +23,30 @@ impl Write for LimitedSink<'_> {
         *self.remaining -= count as u64;
         Ok(count)
     }
+    /// The codec flushes after each record. Records are passed on by
+    /// [`Output::flush`] instead, which covers all that are ready.
     fn flush(&mut self) -> io::Result<()> {
-        self.writer.flush()
+        Ok(())
     }
 }
 
-pub(super) type Term = (u8, String);
+/// One term in the dictionary's N-Triples syntax.
+pub(super) struct Term {
+    pub class: TermClass,
+    pub text: String,
+}
+impl Term {
+    // Only an IRI or a blank can be the subject of an RDF triple, or name a graph.
+    const fn is_resource(&self) -> bool {
+        matches!(
+            self.class,
+            TermClass::Iri | TermClass::ContainerIri | TermClass::Blank
+        )
+    }
+    const fn is_iri(&self) -> bool {
+        matches!(self.class, TermClass::Iri | TermClass::ContainerIri)
+    }
+}
 /// One tuple only; strings are bounded by the CLI term-size limit.
 pub(super) struct Record {
     pub subject: Term,
@@ -112,12 +131,12 @@ impl Output {
     }
     pub fn record(&mut self, record: Record) -> io::Result<()> {
         let Record {
-            subject: (sk, s),
-            predicate: (pk, p),
-            object: (_, o),
+            subject,
+            predicate,
+            object,
             graph,
         } = record;
-        if !matches!(sk, 1 | 2) || pk != 1 {
+        if !subject.is_resource() || !predicate.is_iri() {
             self.omitted = self
                 .omitted
                 .checked_add(1)
@@ -130,12 +149,14 @@ impl Output {
             ));
         }
         // bounded: one record with at most four capped serialized terms.
+        let (s, p, o) = (subject.text, predicate.text, object.text);
         let line = match graph {
             None => format!("{s} {p} {o} .\n"),
-            Some((kind, g)) => {
-                if !matches!(kind, 1 | 2) {
+            Some(name) => {
+                if !name.is_resource() {
                     return Err(io::Error::other("invalid graph label in scratch"));
                 }
+                let g = name.text;
                 if self.format == Format::Trig {
                     format!("{g} {{ {s} {p} {o} . }}\n")
                 } else {
@@ -151,9 +172,6 @@ impl Output {
             }
             self.writer.write_all(line.as_bytes())?;
             self.remaining -= line.len() as u64;
-            if !self.buffered {
-                self.writer.flush()?;
-            }
         }
         self.emitted = self
             .emitted
@@ -194,11 +212,14 @@ impl Output {
             _ => unreachable!("line writer requires a line format"),
         }
         .map_err(io::Error::other)?;
-        // record is called exclusively from the CLI's blocking storage workers.
-        // Deliver and flush this row before consuming another input or inference.
-        tokio::runtime::Handle::current()
-            .block_on(writer.flush())
-            .map_err(io::Error::other)
+        complete(writer.flush())?.map_err(io::Error::other)
+    }
+    /// Pass the buffered records on, unless they are withheld until the end.
+    pub fn flush(&mut self) -> io::Result<()> {
+        if self.buffered {
+            return Ok(());
+        }
+        self.writer.flush()
     }
     pub fn finish(mut self) -> io::Result<(u64, u64)> {
         self.writer.flush()?;
