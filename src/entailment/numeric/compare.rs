@@ -2,7 +2,7 @@ use super::values::{self, LexicalBudget, ValueError, Work};
 use crate::{
     entailment::{
         EntailmentLimits,
-        matcher::{EqualityResult, MatchingEquality},
+        matcher::{EqualityResult, MatchingEquality, Probes},
     },
     reasoning::{LiteralRuleSelection, LiteralTermAccess},
 };
@@ -33,8 +33,8 @@ impl<'a, A> Comparison<'a, A> {
     }
 }
 impl<A: LiteralTermAccess> MatchingEquality<A::Term, ValueError<A::Error>> for Comparison<'_, A> {
-    fn identity_probes(&self) -> bool {
-        false
+    fn probes(&self) -> Probes {
+        Probes::Scan
     }
     async fn equivalent(
         &mut self,

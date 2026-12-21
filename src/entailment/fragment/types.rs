@@ -61,10 +61,10 @@ pub enum Rdfs12FragmentRestriction {
     /// A selected numeric literal's complete lexical form has no prescribed value.
     /// In the source this means no selected D-interpretation satisfies the graph.
     IllTypedLiteral,
-    /// A resource typed by datatypes through a used domain/range declaration
-    /// cannot take a distinct value of a single minimal region: a finite region
-    /// is too small for its resources, or no region holds exactly the entailed
-    /// datatypes. The model would need forced value equalities or case analysis.
+    /// A value case can equate a triple term or a name of the RDF, RDFS or XSD
+    /// vocabulary with another resource, because too few values exist to keep
+    /// them apart, or equates a component of a triple term that is typed by a
+    /// datatype. The ordinary-schema model does not cover such an equality.
     DatatypeRestrictedExtension,
 }
 

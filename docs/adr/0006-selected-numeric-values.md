@@ -166,21 +166,31 @@ caller-owned scratch; any failure invalidates the attempt.
 `Rdfs12SchemaEntailment::run_selected` decides literal-free RDFS requests under
 a selected map with the [schema model](../rdfs-schema.md). The source may use
 the selected-datatype declarations admitted for numeric consistency. It may
-also declare `rdfs:domain` or `rdfs:range` from an ordinary property into a
-fixed datatype class. A used declaration types resources of the closure by
-datatypes. Each such resource denotes a fresh literal value, using the value
-regions of [ADR 0007](0007-rdf-entailment-regime.md): it is typed by every
-datatype containing its typing's values, and the closure is completed again.
-The graphs are literal-free, so no value is named. Typings sharing no value,
-or a typed datatype IRI, make the source `Inconsistent`. When a resource cannot
-take a distinct value of the region holding exactly its entailed datatypes —
-a finite region with more resources than values (three objects of a
-`xsd:boolean` range), or no such region (`xsd:integer` with `negativeInteger`
-and `nonNegativeInteger` selected) — the result is unsupported with
-`DatatypeRestrictedExtension`: those cases need forced equalities or case
-analysis, which this single-model RDFS procedure does not perform. A resource
-typed only by `rdfs:Literal` denotes itself, since literal values need not
-belong to a mapped datatype.
+also type a term by a fixed datatype class, or declare such a class as the
+`rdfs:domain` or `rdfs:range` of an ordinary property. Each resource the closure
+types by datatypes denotes a literal value, using the value regions of
+[ADR 0007](0007-rdf-entailment-regime.md): it is typed by every datatype
+containing its typing's values, and the closure is completed again. The graphs
+are literal-free, so no value is named. Typings sharing no value, or a typed
+datatype IRI, make the source `Inconsistent`. A resource typed only by
+`rdfs:Literal` denotes itself, since literal values need not belong to a mapped
+datatype.
+
+A resource takes a value of its own when enough values with exactly its entailed
+datatypes exist. Otherwise its value is chosen by cases: three objects of an
+`xsd:boolean` range share two values, and an `xsd:integer` is negative or not
+when both halves are selected. The alternatives were to refuse these sources, or
+to reuse the RDF regime's matching of every assignment against one closure. The
+second is wrong under RDFS, because an equated property or class changes which
+rules apply. Each case is therefore closed separately, in scratch that the caller
+supplies through `ValueCaseStore`; the source closure is shared and never copied.
+`DatatypeRestrictedExtension` remains only for a case that would equate a triple
+term or an RDF, RDFS or XSD name, or that equates a component of a triple term
+typed by a datatype. The [schema model](../rdfs-schema.md#value-cases)
+gives the procedure and its soundness and completeness argument.
+
+Target typings into datatype classes and `rdfs:Literal` are decided in the same
+models, where such a class holds exactly the terms the closure types by it.
 
 Subproperty is intensional. A missing closure path between distinct ordinary
 named properties is false in the model, even when the extensions are included

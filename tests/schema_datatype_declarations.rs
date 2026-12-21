@@ -4,7 +4,7 @@ mod source_support;
 use inference_engine::{
     entailment::{
         EntailmentLimits, Rdfs12FragmentLimits, Rdfs12FragmentRestriction, Rdfs12SchemaEntailment,
-        Rdfs12SchemaOutcome, Rdfs12SchemaRefutation,
+        Rdfs12SchemaOutcome, Rdfs12SchemaRefutation, ValueModelLimits,
     },
     reasoning::{OccurrenceLimits, ReasoningStore, RunLimits},
 };
@@ -75,6 +75,12 @@ impl Vocabulary {
                 &target,
                 &self.f.access,
                 selected,
+                ValueModelLimits::new(
+                    NonZeroU32::new(16).unwrap(),
+                    NonZeroU32::MIN,
+                    NonZeroU64::new(256).unwrap(),
+                    NonZeroU64::new(256).unwrap(),
+                ),
             )
             .await
             .unwrap()

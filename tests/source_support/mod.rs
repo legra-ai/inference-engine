@@ -9,6 +9,7 @@ use inference_engine::{
         OccurrenceLimits, PropositionLimits, Rdf12ContainerAccess, Rdf12SourceDiagnostic,
         Rdf12SourceDiagnosticSink, Rdf12TripleTermStore, Rdf12WitnessStore, Rdfs12ContextConfig,
         Rdfs12SourceConfig, Rdfs12TargetConfig, ReasoningStore, RunLimits, SourceLiteralLimits,
+        ValueCaseStore,
     },
 };
 use rdf_reasoning::{Rdf12ContainerProperty, Rdf12ExistentialAxiomId};
@@ -150,6 +151,13 @@ impl ReasoningStore for Store {
     }
     fn is_cancelled(&self) -> bool {
         self.inner.is_cancelled()
+    }
+}
+impl ValueCaseStore for Store {
+    type Case = support::Store;
+    async fn open_case(&mut self) -> io::Result<support::Store> {
+        // The engine resolves IRIs and reads cancellation through this store.
+        Ok(support::Store::new([]))
     }
 }
 impl Rdf12WitnessStore for Store {

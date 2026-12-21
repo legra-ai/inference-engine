@@ -186,6 +186,18 @@ catalogue. No input of the decided RDF fragment is unsupported because of
 literal values: `SelectedDatatypeMember` and `SelectedDatatypeVariable` are
 removed.
 
+### Use under RDFS
+
+`Rdfs12SchemaEntailment::run_selected` uses the same regions, classification,
+assignments and limits. RDF entailment can match every assignment against one
+closure, because no RDF rule joins on a resource that an assignment equates. RDFS
+rules do: an equated property or class brings its domain, range, subproperty and
+subclass declarations. The RDFS procedure therefore closes each case separately
+and enumerates again when a case constrains new resources. The procedure and its
+argument are in [ordinary schema](../rdfs-schema.md#value-cases).
+`tests/schema_value_agreement.rs` compares both procedures on 600 generated
+graphs without declarations, where the two regimes coincide.
+
 Measured on the pinned RDF 1.2 semantics suite: all 8 RDF-regime cases that
 request extra datatypes (7 `rdf:JSON`, and `malformed-literal` with
 `xsd:integer`) pass, and the simple-regime `opaque-literal` case passes

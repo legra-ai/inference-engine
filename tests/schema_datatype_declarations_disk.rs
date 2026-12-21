@@ -11,7 +11,7 @@ mod store;
 use inference_engine::{
     entailment::{
         EntailmentLimits, Rdfs12FragmentLimits, Rdfs12SchemaEntailment, Rdfs12SchemaOutcome,
-        Rdfs12SchemaRefutation,
+        Rdfs12SchemaRefutation, ValueModelLimits,
     },
     reasoning::{OccurrenceLimits, RunLimits},
 };
@@ -105,6 +105,12 @@ async fn decide(
             &graph::Graph::new(db, target),
             access,
             &[N::Xsd(Xd::Integer)],
+            ValueModelLimits::new(
+                NonZeroU32::new(16).unwrap(),
+                NonZeroU32::MIN,
+                NonZeroU64::new(256).unwrap(),
+                NonZeroU64::new(256).unwrap(),
+            ),
         )
         .await
         .unwrap();
