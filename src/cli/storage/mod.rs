@@ -13,6 +13,7 @@ mod request;
 mod row;
 mod service;
 mod tables;
+mod volume;
 pub(super) use handle::{Handle, RowStream};
 pub(super) use request::{Assertion, EncodedTerm, Statistics};
 pub(super) use row::{Position, Selection};

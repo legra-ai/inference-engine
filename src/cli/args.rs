@@ -113,24 +113,32 @@ pub(super) struct Args {
     /// Parent directory for an isolated, automatically removed disk scratch database.
     #[arg(long)]
     pub scratch_dir: Option<PathBuf>,
-    #[arg(long, default_value = "128")]
+    /// Maximum rounds of each run of the rules; unlimited by default.
+    #[arg(long, default_value_t = NonZeroU32::MAX, hide_default_value = true)]
     pub max_rounds: NonZeroU32,
-    #[arg(long, default_value = "1000000")]
+    /// Maximum inferred facts of all graphs together; unlimited by default.
+    #[arg(long, default_value_t = NonZeroU64::MAX, hide_default_value = true)]
     pub max_inferred: NonZeroU64,
-    #[arg(long, default_value = "10000000")]
+    /// Maximum work steps of all graphs together; unlimited by default.
+    #[arg(long, default_value_t = NonZeroU64::MAX, hide_default_value = true)]
     pub max_steps: NonZeroU64,
-    #[arg(long, default_value = "1073741824")]
+    /// Maximum size of the scratch database. By default it can grow until little
+    /// space is left on its volume.
+    #[arg(long, default_value_t = NonZeroU64::MAX, hide_default_value = true)]
     pub max_scratch_bytes: NonZeroU64,
-    #[arg(long, default_value = "1073741824")]
+    /// Maximum bytes written to the output; unlimited by default.
+    #[arg(long, default_value_t = NonZeroU64::MAX, hide_default_value = true)]
     pub max_output_bytes: NonZeroU64,
-    /// Total bytes read across all inputs.
-    #[arg(long, default_value = "1073741824")]
+    /// Maximum bytes read from all inputs together; unlimited by default.
+    #[arg(long, default_value_t = NonZeroU64::MAX, hide_default_value = true)]
     pub max_input_bytes: NonZeroU64,
-    /// Maximum bytes read per document; this is not a process memory limit.
-    #[arg(long, default_value = "67108864")]
+    /// Maximum bytes read from each input; unlimited by default.
+    #[arg(long, default_value_t = NonZeroU64::MAX, hide_default_value = true)]
     pub max_document_bytes: NonZeroU64,
-    #[arg(long, default_value = "1048576")]
+    /// Maximum bytes of one term. It bounds memory, and so does the depth.
+    #[arg(long, default_value = "16777216")]
     pub max_term_bytes: NonZeroUsize,
+    /// Maximum nesting of triple terms.
     #[arg(long, default_value = "64")]
     pub max_depth: NonZeroU32,
     /// Suppress successful-run statistics; errors are always reported.
@@ -146,6 +154,14 @@ impl Args {
     /// Whether inferred triples that hold in every graph are left out.
     pub fn hides_axioms(&self) -> bool {
         self.profile == Profile::Rdfs && !self.include_axioms
+    }
+    /// The longest line that can hold one statement. It bounds the memory of the
+    /// line reader, however large the input is.
+    pub fn max_line_bytes(&self) -> NonZeroUsize {
+        // Four terms, and escapes that are longer than what they stand for.
+        const TERM_ROOM: NonZeroUsize = NonZeroUsize::new(16).unwrap();
+        let document = NonZeroUsize::try_from(self.max_document_bytes).unwrap_or(NonZeroUsize::MAX);
+        self.max_term_bytes.saturating_mul(TERM_ROOM).min(document)
     }
     pub fn metadata(&self) -> bool {
         !self.no_metadata && (self.quality() || !self.no_provenance || !self.no_distribution)

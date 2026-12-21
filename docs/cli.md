@@ -254,13 +254,18 @@ The command uses indexed, disk-backed scratch with immutable round snapshots.
 It does not collect the graph or closure in memory. Its database cache is capped
 at 64 MiB, and one storage thread serves the reasoner through bounded queues, as
 [ADR 0010](adr/0010-command-line-scratch-storage.md) describes. Scratch files are
-never synced to disk, because no later run reads them. Input bytes, serialized terms and
-nesting have separate caps. The parser owns per-document syntax buffers and
-prefix metadata; a read-byte cap is not a process memory limit. `--scratch-dir` selects the parent for temporary working storage.
+never synced to disk, because no later run reads them. `--scratch-dir` selects the
+parent directory of the scratch files.
+
+An input of any size runs without options, as long as the disk has room. Scratch
+takes up to about 200 bytes for each fact that is read or inferred. The run stops with an
+error when less than 5% of the scratch volume, or 10 GiB if that is less, is free.
+It first looks after writing 64 MiB, so small runs are never affected. The volume of
+the output is not watched.
 
 For N-Triples and N-Quads, the shared codec retains one physical record, with
-8 KiB of read-ahead. The existing document byte limit also bounds that record;
-there is no additional command-line limit. Parsed statements wait for storage in a
+8 KiB of read-ahead. A record can have 16 times the bytes of the largest term.
+Parsed statements wait for storage in a
 queue of at most 4 MiB of text, and a full queue suspends the parser. Output uses
 the shared line writer through bounded term/model conversions, without an
 output-sized queue or an in-memory blank-node mapping. Blocking OS I/O runs on
@@ -270,12 +275,25 @@ The line writer validates and preserves the scratch dictionary's already
 document-qualified blank labels, avoiding an additional encoded namespace on
 output. Labels from separate input documents remain distinct.
 
-The `rdfs` profile uses the same caps; `--max-rounds` applies to each run of its
-rules, which can run more than once for a graph.
+Two limits always apply, because they bound memory whatever the size of the input:
 
-Defaults are 128 rounds per graph, one million inferred tuples across all graphs,
-ten million aggregate work steps, 1 GiB each for scratch/output/total input,
-64 MiB per document, 1 MiB per serialized term and depth 64 for triple terms.
-Use `--help` for the corresponding `--max-*` options. Exceeding a cap is an error,
+| Option | Default | Limits |
+| --- | --- | --- |
+| `--max-term-bytes` | 16 MiB | One serialized term. |
+| `--max-depth` | 64 | Nesting of triple terms. |
+
+The others are off until you set them:
+
+| Option | Limits |
+| --- | --- |
+| `--max-input-bytes` | Bytes read from all inputs together. |
+| `--max-document-bytes` | Bytes read from each input. |
+| `--max-inferred` | Facts inferred in all graphs together. |
+| `--max-rounds` | Rounds of each run of the rules. The `rdfs` profile can run its rules more than once for a graph. |
+| `--max-steps` | Work steps of all graphs together. |
+| `--max-scratch-bytes` | Size of the scratch database. |
+| `--max-output-bytes` | Bytes written to the output. |
+
+Exceeding a cap is an error,
 not a truncated successful result. `--quiet` suppresses successful-run statistics;
 errors, data quality findings and an actual projection-omission count remain visible.
