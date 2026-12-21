@@ -6,7 +6,7 @@ use crate::{
         numeric::{access, compare::Comparison, values::LexicalBudget},
         rdf::{Rdf12Entailment, Rdf12EntailmentError},
         values::{
-            Assignments, Cases, Denotation, Isolation, ModelEquality, ModelGraph, ValueCatalogue,
+            Assignments, Denotation, Isolation, ModelEquality, ModelGraph, ValueCatalogue,
             ValueClassifier, ValueConflict, ValueResources, ValueTerms,
         },
     },
@@ -107,6 +107,9 @@ impl Rdf12Entailment {
                     datatype,
                 }
             }
+            ValueConflict::OutsideRegion { .. } => {
+                unreachable!("the RDF regime surveys no fixed values")
+            }
         };
         sink.record(diagnostic).await.map_err(Self::storage)?;
         Ok(None)
@@ -154,7 +157,7 @@ impl Rdf12Entailment {
             isolation: Isolation::ExemptBlanks,
             limits: map.models,
         }
-        .classify(&mut survey.resources, Cases::Enumerate)
+        .classify(&mut survey.resources)
         .await?;
         let resources = &survey.resources;
         reads.report.free = resources.free;

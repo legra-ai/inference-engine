@@ -48,8 +48,8 @@ outside the RDF, RDFS and XSD namespaces. Source roots may contain:
 - A domain or range declaration from an ordinary named property into a fixed
   datatype class: `xsd:string`, `rdf:langString`, `rdf:dirLangString`,
   `rdfs:Literal`, or a datatype selected through `run_selected`. Resources it
-  types denote literal values (see below); forced equalities and case splits
-  are `Unsupported` with `DatatypeRestrictedExtension`.
+  types denote literal values (see [below](#fixed-datatype-declarations)).
+- Type assertions into a fixed datatype class, for any normative subject.
 
 Other asserted standard schema remains unsupported. In particular, custom schema
 edges into reserved classes or properties are not admitted. Quoted declarations
@@ -69,6 +69,8 @@ It can also disprove any target root with a canonical numbered membership
 predicate such as `rdf:_1`, including roots with blank-node endpoints.
 A missing subclass or subproperty path between distinct ordinary named endpoints
 can also disprove the target, after checking the completed structural closure.
+Target typings into `rdfs:Literal` and datatype classes are decided, positively
+or negatively; see [below](#target-typings-into-datatype-classes).
 Other standard constraints with a matching projection return `Unsupported`.
 Later source/context procedures can still supply a positive
 proof; an unsupported result is never a negative answer.
@@ -347,15 +349,99 @@ staged, and the closure is completed again, so superclasses follow. The
 reinterpretation is injective, so every other relation of the model is
 unchanged, and ordinary classes, being universal, contain the value. Typings
 sharing no value, or a typed datatype IRI, make the source `Inconsistent`.
-When no distinct value of that region exists for every resource — three objects
-of an `xsd:boolean` range, or `xsd:integer` with `negativeInteger` and
-`nonNegativeInteger` selected — the result is `DatatypeRestrictedExtension`.
-A resource typed only by `rdfs:Literal` keeps its own denotation: RDF 1.2
+When no distinct value of that region exists for every resource, the values are
+chosen by cases, as described in the next section. A resource typed only by `rdfs:Literal` keeps its own denotation: RDF 1.2
 defines LV as `ICEXT(I(rdfs:Literal))`, which may contain it.
 Disjoint ranges, as in the example above, make every use of the property
 inconsistent; an unused property stays decided as before.
-Target typings into datatype classes remain standard constraints and stay
-`UnresolvedStandardConstraint`.
+
+### Value cases
+
+Three objects of an `xsd:boolean` range cannot all differ, and `xsd:integer`
+with `negativeInteger` and `nonNegativeInteger` selected has no value that lies
+in neither. As under the [RDF regime](adr/0007-rdf-entailment-regime.md), the
+target is then entailed exactly when it holds for every possible choice of
+values. Under RDFS a choice also has consequences: when two resources share a
+value, a declaration about one, used as a property or class, applies to the
+other. Each case is therefore closed separately.
+
+```turtle
+:p rdfs:range xsd:yearMonthDuration, xsd:dayTimeDuration .
+:s :p :q1, :q2 .
+:q2 rdfs:subPropertyOf :r .
+:u :q1 :v .
+```
+
+The zero duration is the only value of both datatypes, so `:q1` and `:q2` are
+the same property and `:u :r :v` is entailed.
+
+`run_selected` works as follows:
+
+1. It closes the source once, in the caller's scratch store.
+2. It enumerates the value choices of the *constrained* resources, using the
+   shared rules of ADR 0007: a new value of a region, a value already chosen, and
+   no choice dominated by a larger one.
+3. For each case it opens empty scratch with `ValueCaseStore::open_case`. The case
+   reads the closure of step 1 through its equalities and writes only its own
+   consequences: the typings of the chosen values and what the rules derive.
+4. The consequences can constrain more resources. Their values are chosen in the
+   same way, depth-first, until none is left or a typing has no value.
+5. In each remaining case the target is checked as before. The first case that
+   refutes it is a countermodel. A source without any consistent case is
+   `Inconsistent`.
+
+`ValueModelLimits` bounds the resources whose values are fixed along one path and
+the number of closed cases. Exhaustion is a `ValueModels` error, never a verdict.
+`Rdfs12SchemaReport::values` counts the cases.
+
+`DatatypeRestrictedExtension` remains for two shapes: a case that would equate a
+triple term, or an IRI of the RDF, RDFS or XSD namespaces, with another resource;
+and a case that equates a component of a triple term which is itself typed by a
+datatype.
+A triple term equals another one only when their components are equal, and a
+reserved name has conditions of its own; this model represents neither equality.
+Such a case never hides a countermodel found in another case.
+
+**Why this is correct.** Let σ be a completed path of choices and M_σ the
+ordinary-schema model of the source with σ's equalities applied and its typings
+added.
+
+- *Every M_σ is a model of the source.* Replacing equal names by one
+  representative gives another source of the same admitted grammar, because only
+  ordinary names and blanks are replaced. Every resource has a value whose
+  datatypes are exactly its closed typings, and distinct resources have distinct
+  values: a fixed value was chosen within its region's capacity, and every other
+  typed resource has an ample minimal region. The argument for one model above
+  then applies unchanged. A refutation in M_σ is therefore a countermodel.
+- *The cases cover every model.* Let I be a model of the source. Follow, at each
+  level, the choice that gives each constrained resource the region of its value
+  in I and equates two resources of a tight region exactly when I does; a skipped,
+  dominated choice is replaced by the ample one below it, whose typings I also
+  satisfies. All equalities and typings assumed on this path hold in I. The rules
+  are sound, so every consequence holds in I too; the path does not end in a
+  contradiction and leads to some M_σ. Mapping each element of M_σ to what its
+  names denote in I preserves every closure triple. A target projection that
+  matches the closure of every case therefore holds in every model.
+
+Each level fixes at least one more resource, so the search ends.
+
+### Target typings into datatype classes
+
+A target triple `x rdf:type D`, with `D` a datatype class or `rdfs:Literal`, is
+matched together with the ordinary projection. In M_σ a term belongs to a mapped
+datatype exactly when the closure types it so, because membership is
+membership in the value space. A failed match is the refutation
+`DatatypeProjection`. Two shapes are decided without a source term:
+
+- A target blank with datatype typings and no ordinary triple can denote any
+  value. Its typings hold in every model when the datatypes share a value, and in
+  none otherwise: `_:x a xsd:byte, xsd:unsignedByte` is always entailed.
+- A datatype IRI outside the selected map has no known value space, so a model
+  exists in which nothing named by the source belongs to it. The typing is not
+  entailed.
+
+A target that also types `x` by an ordinary class stays
+`UnresolvedStandardConstraint` when the rest matches.
 
 ## Failures, limits and testing
 

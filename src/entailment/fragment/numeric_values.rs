@@ -153,8 +153,9 @@ impl Rdfs12FragmentEntailment {
             Admission::Accepted {
                 count,
                 standard_constraint,
+                datatype_typing,
                 evidence,
-            } => (count, standard_constraint, evidence),
+            } => (count, standard_constraint.or(datatype_typing), evidence),
             Admission::Unsupported {
                 restriction,
                 occurrence,

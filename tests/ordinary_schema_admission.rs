@@ -105,7 +105,7 @@ async fn types_into_ordinary_classes_allow_scoped_blanks_and_standard_named_subj
 }
 
 #[tokio::test]
-async fn a_fixed_datatype_membership_is_not_admitted_as_an_ordinary_class() {
+async fn a_fixed_datatype_membership_denotes_a_value() {
     let mut f = Fixture::new();
     let a = f.iri("urn:guard:a");
     let p = f.iri("urn:guard:p");
@@ -114,17 +114,15 @@ async fn a_fixed_datatype_membership_is_not_admitted_as_an_ordinary_class() {
     f.store.inner.asserted.insert([a, 1, datatype]);
     let source = f.store.snapshot().await.unwrap();
     let goal = target([[a, p, b]]).await;
-    assert!(matches!(
-        checker()
-            .run(&source, &mut f.store, &goal, &f.access)
-            .await
-            .unwrap(),
-        Rdfs12SchemaOutcome::Unsupported {
-            restriction: Rdfs12FragmentRestriction::UnsupportedSourceSchema,
-            ..
-        }
-    ));
-    assert!(f.store.inner.inferred.is_empty());
+    let outcome = checker()
+        .run(&source, &mut f.store, &goal, &f.access)
+        .await
+        .unwrap();
+    assert!(
+        matches!(&outcome, Rdfs12SchemaOutcome::NotEntailed { report, .. }
+            if (report.values.free, report.values.cases) == (1, 0)),
+        "{outcome:?}"
+    );
 }
 
 #[tokio::test]

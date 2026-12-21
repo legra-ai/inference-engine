@@ -11,8 +11,18 @@ pub(crate) struct EqualityResult {
     pub(crate) same: bool,
     pub(crate) steps: u64,
 }
+/// Which bound terms an exact source index may be probed with.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(crate) enum Probes {
+    /// Equal terms have one identity.
+    Identity,
+    /// Equal non-triple terms have one identity; triple terms may not.
+    Atoms,
+    /// Distinct term identities can be equal: scan and compare.
+    Scan,
+}
 pub(crate) trait MatchingEquality<T, E>: Send {
-    fn identity_probes(&self) -> bool;
+    fn probes(&self) -> Probes;
     fn equivalent(
         &mut self,
         left: &T,
@@ -22,8 +32,8 @@ pub(crate) trait MatchingEquality<T, E>: Send {
 }
 struct IdentityEquality;
 impl<T: Eq, E: Send> MatchingEquality<T, E> for IdentityEquality {
-    fn identity_probes(&self) -> bool {
-        true
+    fn probes(&self) -> Probes {
+        Probes::Identity
     }
     fn equivalent(
         &mut self,
@@ -348,12 +358,29 @@ impl State {
         terms: &A,
         equality: &impl MatchingEquality<A::Term, A::Error>,
     ) -> Result<[Option<A::Term>; 3], EntailmentError<A::Error>> {
-        if equality.identity_probes() {
-            self.probe(pattern, bindings, terms).await
-        } else {
-            // No identity-only index may hide a distinct term with equal value.
-            self.step(terms).await?;
-            Ok([None, None, None])
+        match equality.probes() {
+            Probes::Identity => self.probe(pattern, bindings, terms).await,
+            Probes::Atoms => {
+                let mut probe = self.probe(pattern, bindings, terms).await?;
+                for slot in &mut probe {
+                    let Some(term) = slot else { continue };
+                    self.step(terms).await?;
+                    if terms
+                        .triple_term(term)
+                        .await
+                        .map_err(EntailmentError::Storage)?
+                        .is_some()
+                    {
+                        *slot = None;
+                    }
+                }
+                Ok(probe)
+            }
+            Probes::Scan => {
+                // No identity-only index may hide a distinct term with equal value.
+                self.step(terms).await?;
+                Ok([None, None, None])
+            }
         }
     }
     pub(super) async fn bind<A: EntailmentTerms>(

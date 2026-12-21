@@ -12,15 +12,6 @@ pub(in crate::entailment) enum Isolation {
     None,
 }
 
-/// What classification does with a resource needing case analysis.
-#[derive(Clone, Copy, Eq, PartialEq)]
-pub(in crate::entailment) enum Cases {
-    /// Retain it for value-assignment enumeration (RDF regime).
-    Enumerate,
-    /// Stop and return it: the caller decides only single-model closures.
-    Refuse,
-}
-
 /// A source closure with no D-model.
 pub(in crate::entailment) enum ValueConflict<T> {
     /// The resource's datatypes share no value.
@@ -34,6 +25,19 @@ pub(in crate::entailment) enum ValueConflict<T> {
         resource: T,
         datatype: RdfMappedDatatype,
     },
+    /// The case analysis fixed the resource to a value of a region, and the
+    /// closure types it by `datatype`, which holds no value of that region.
+    OutsideRegion {
+        resource: T,
+        datatype: RdfMappedDatatype,
+    },
+}
+
+/// A distinct unnamed value of one region, already chosen by an enclosing case.
+#[derive(Clone)]
+pub(in crate::entailment) struct FixedValue<T> {
+    pub term: T,
+    pub region: usize,
 }
 
 /// Use of one profile region by resources and named values.
@@ -59,11 +63,56 @@ pub(in crate::entailment) struct Constrained<T> {
 pub(in crate::entailment) struct ValueResources<T> {
     /// bounded: one entry per catalogue region.
     pub regions: Vec<RegionUse>,
-    /// bounded: `ValueModelLimits::resources`.
+    /// bounded: `ValueModelLimits::resources`, together with `fixed`.
     pub constrained: Vec<Constrained<T>>,
+    /// Values chosen by the enclosing case, in choice order.
+    pub fixed: Vec<FixedValue<T>>,
     pub free: u64,
     pub isolated: u64,
     pub inferred: u64,
+}
+
+impl<T: PartialEq> ValueResources<T> {
+    /// Resources of an enclosing case whose values are already chosen.
+    pub fn with_fixed(fixed: Vec<FixedValue<T>>) -> Self {
+        Self {
+            fixed,
+            ..Self::default()
+        }
+    }
+
+    /// Regions a value of `typing` must be tried in. A new value of an ample
+    /// region covers every region whose profile contains that region's profile.
+    pub fn undominated(
+        &self,
+        catalogue: &ValueCatalogue<T>,
+        typing: RdfMappedDatatypeSet,
+    ) -> Vec<usize>
+    where
+        T: Clone + Eq,
+    {
+        // bounded: indexes of the finite catalogue's regions.
+        let within: Vec<usize> = catalogue.within(typing).collect();
+        let profile = |region: usize| catalogue.regions[region].profile();
+        within
+            .iter()
+            .copied()
+            .filter(|region| {
+                !within.iter().any(|ample| {
+                    ample != region
+                        && self.regions[*ample].ample
+                        && profile(*ample).is_subset_of(profile(*region))
+                })
+            })
+            .collect()
+    }
+
+    fn fixed_region(&self, term: &T) -> Option<usize> {
+        self.fixed
+            .iter()
+            .find(|value| value.term == *term)
+            .map(|value| value.region)
+    }
 }
 
 impl<T> Default for ValueResources<T> {
@@ -71,6 +120,7 @@ impl<T> Default for ValueResources<T> {
         Self {
             regions: Vec::new(),
             constrained: Vec::new(),
+            fixed: Vec::new(),
             free: 0,
             isolated: 0,
             inferred: 0,
@@ -128,6 +178,17 @@ where
                     typing: resource.typing,
                 }));
             }
+            if let Some(region) = resources.fixed_region(&resource.term) {
+                let profile = self.catalogue.regions[region].profile();
+                if let Some(datatype) = resource.typing.iter().find(|d| !profile.contains(*d)) {
+                    return Ok(Some(ValueConflict::OutsideRegion {
+                        resource: resource.term,
+                        datatype,
+                    }));
+                }
+                resources.regions[region].users += 1;
+                continue;
+            }
             if self.isolation == Isolation::ExemptBlanks
                 && typed.is_isolated_blank(&resource.term).await?
             {
@@ -173,13 +234,10 @@ where
     /// A resource is free when the region of its entailed profile can give
     /// every possible user a distinct unnamed value. Call after named values
     /// are recorded in `resources.regions`.
-    ///
-    /// Under [`Cases::Refuse`] the first constrained resource is returned.
     pub async fn classify(
         &self,
         resources: &mut ValueResources<C::Term>,
-        cases: Cases,
-    ) -> Result<Option<Constrained<C::Term>>, ValueModelError<C::Error>> {
+    ) -> Result<(), ValueModelError<C::Error>> {
         for (region, used) in self.catalogue.regions.iter().zip(&mut resources.regions) {
             let named = if used.named.is_empty() {
                 used.occurrences
@@ -192,8 +250,9 @@ where
         }
         let mut typed = TypedResources::new(self.closure, self.catalogue, self.terms);
         while let Some(resource) = typed.next().await? {
-            if self.isolation == Isolation::ExemptBlanks
-                && typed.is_isolated_blank(&resource.term).await?
+            if resources.fixed_region(&resource.term).is_some()
+                || self.isolation == Isolation::ExemptBlanks
+                    && typed.is_isolated_blank(&resource.term).await?
             {
                 continue;
             }
@@ -205,18 +264,16 @@ where
                 resources.free += 1;
                 continue;
             }
-            let constrained = Constrained {
-                term: resource.term,
-                typing: resource.typing,
-            };
-            if cases == Cases::Refuse {
-                return Ok(Some(constrained));
-            }
-            if resources.constrained.len() == self.limits.resources() as usize {
+            if resources.fixed.len() + resources.constrained.len()
+                == self.limits.resources() as usize
+            {
                 return Err(ValueModelError::ResourceLimit);
             }
-            resources.constrained.push(constrained);
+            resources.constrained.push(Constrained {
+                term: resource.term,
+                typing: resource.typing,
+            });
         }
-        Ok(None)
+        Ok(())
     }
 }

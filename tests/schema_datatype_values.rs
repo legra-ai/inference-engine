@@ -4,8 +4,8 @@
 mod source_support;
 use inference_engine::{
     entailment::{
-        EntailmentLimits, Rdfs12FragmentLimits, Rdfs12FragmentRestriction, Rdfs12SchemaEntailment,
-        Rdfs12SchemaOutcome,
+        EntailmentLimits, Rdfs12FragmentLimits, Rdfs12SchemaEntailment, Rdfs12SchemaOutcome,
+        ValueModelLimits,
     },
     reasoning::{OccurrenceLimits, ReasoningStore, RunLimits},
 };
@@ -67,20 +67,16 @@ impl Case {
                 &target,
                 &self.f.access,
                 &selected[..],
+                ValueModelLimits::new(
+                    NonZeroU32::new(16).unwrap(),
+                    NonZeroU32::MIN,
+                    NonZeroU64::new(256).unwrap(),
+                    NonZeroU64::new(256).unwrap(),
+                ),
             )
             .await
             .unwrap()
     }
-}
-
-fn unsupported(outcome: &Rdfs12SchemaOutcome<u64>) -> bool {
-    matches!(
-        outcome,
-        Rdfs12SchemaOutcome::Unsupported {
-            restriction: Rdfs12FragmentRestriction::DatatypeRestrictedExtension,
-            ..
-        }
-    )
 }
 
 // Negative: the object of a used `xsd:byte` range denotes a fresh byte value;
@@ -155,35 +151,17 @@ async fn disjoint_or_datatype_typings_are_inconsistent() {
     );
 }
 
-// Three objects of a boolean range: two are equal, which the single-model
-// RDFS fragment does not decide. Two objects fit distinct truth values.
+// Two objects of a boolean range fit distinct truth values: one model decides.
 #[tokio::test]
-async fn forced_equalities_remain_unsupported() {
-    let mut c = Case::new();
-    let (p, q, s) = (c.iri("p"), c.iri("q"), c.iri("s"));
-    let (a, b, d) = (c.iri("a"), c.iri("b"), c.iri("d"));
-    let boolean = c.datatype(Xd::Boolean);
-    let source = [[p, c.range, boolean], [s, p, a], [s, p, b], [s, p, d]];
-    let outcome = c.decide(source, [[s, q, a]], &[Xd::Boolean]).await;
-    assert!(unsupported(&outcome), "{outcome:?}");
+async fn distinct_truth_values_need_no_cases() {
     let mut c = Case::new();
     let (p, q, s) = (c.iri("p"), c.iri("q"), c.iri("s"));
     let (a, b) = (c.iri("a"), c.iri("b"));
     let boolean = c.datatype(Xd::Boolean);
     let source = [[p, c.range, boolean], [s, p, a], [s, p, b]];
     let outcome = c.decide(source, [[s, q, a]], &[Xd::Boolean]).await;
-    assert!(
-        matches!(outcome, Rdfs12SchemaOutcome::NotEntailed { .. }),
-        "{outcome:?}"
-    );
-    // `integer` split by `negativeInteger` and `nonNegativeInteger`: no region
-    // holds exactly the integers' entailed datatypes.
-    let mut c = Case::new();
-    let (p, q, s, o) = (c.iri("p"), c.iri("q"), c.iri("s"), c.iri("o"));
-    let integer = c.datatype(Xd::Integer);
-    let selected = [Xd::Integer, Xd::NegativeInteger, Xd::NonNegativeInteger];
-    let outcome = c
-        .decide([[p, c.range, integer], [s, p, o]], [[s, q, o]], &selected)
-        .await;
-    assert!(unsupported(&outcome), "{outcome:?}");
+    let Rdfs12SchemaOutcome::NotEntailed { report, .. } = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!((report.values.free, report.values.cases), (2, 0));
 }

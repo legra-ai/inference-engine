@@ -33,8 +33,9 @@ pub(super) enum SourceGrammar {
     Restricted,
     OrdinarySchema,
     NumericSchema(LiteralRuleSelection),
-    /// Numeric-schema roots plus domain/range declarations into a fixed datatype
-    /// class of the selected map; entailment assigns the typed resources values.
+    /// Numeric-schema roots plus domain/range declarations and type assertions into
+    /// a fixed datatype class of the selected map; entailment assigns the typed
+    /// resources values.
     DatatypeSchema(LiteralRuleSelection),
 }
 impl SourceGrammar {
@@ -48,7 +49,7 @@ impl SourceGrammar {
             return fixed
                 && matches!(
                     root[..2],
-                    [Some(Ordinary), Some(IriKind::Domain | IriKind::Range)]
+                    [Some(Ordinary), Some(IriKind::Domain | IriKind::Range)] | [_, Some(Type)]
                 )
                 || Self::NumericSchema(selection).allows(root);
         }
@@ -100,7 +101,10 @@ impl SourceGrammar {
 pub(super) enum Admission<T> {
     Accepted {
         count: u64,
+        /// First target root with a standard predicate, except datatype typings.
         standard_constraint: Option<TermOccurrence<T>>,
+        /// First target root typing a term by `rdfs:Literal` or a datatype.
+        datatype_typing: Option<TermOccurrence<T>>,
         evidence: TargetEvidence<T>,
     },
     Unsupported {
@@ -159,6 +163,9 @@ impl Rdfs12FragmentEntailment {
         let mut count = 0_u64;
         // bounded: retain only the first unresolved standard predicate appearance.
         let mut standard_constraint = None;
+        let mut datatype_typing = None;
+        // bounded: the current target root's predicate, when it is `rdf:type`.
+        let mut type_predicate = None;
         let mut evidence = TargetEvidence::new();
         // bounded: three root IRI classifications and the first reserved appearance.
         let mut source_root = [None; 3];
@@ -181,6 +188,17 @@ impl Rdfs12FragmentEntailment {
                 let first = *path.next().expect("nonempty occurrence path");
                 path.next().is_none().then_some(first)
             };
+            if root_position == Some(TermPosition::Object)
+                && let Some(predicate) = type_predicate.take()
+            {
+                let first = match inspected.iri {
+                    Some(IriKind::Datatype(_) | IriKind::Selected(_) | IriKind::LiteralClass) => {
+                        &mut datatype_typing
+                    }
+                    _ => &mut standard_constraint,
+                };
+                first.get_or_insert(predicate);
+            }
             if role == LiteralRole::Source
                 && let Some(position) = root_position
             {
@@ -213,11 +231,15 @@ impl Rdfs12FragmentEntailment {
                     continue;
                 }
             }
+            let kind = inspected.iri;
             let inspected = inspection.inspect(access, &occurrence, inspected).await?;
             Self::cancelled(access)?;
             if let Some(restriction) = inspected.restriction {
                 if restriction == Rdfs12FragmentRestriction::UnresolvedStandardConstraint {
-                    if standard_constraint.is_none() {
+                    // A type assertion is classified once its class is read.
+                    if kind == Some(Type) {
+                        type_predicate = Some(occurrence);
+                    } else if standard_constraint.is_none() {
                         standard_constraint = Some(occurrence);
                     }
                     continue;
@@ -232,6 +254,7 @@ impl Rdfs12FragmentEntailment {
         Ok(Admission::Accepted {
             count,
             standard_constraint,
+            datatype_typing,
             evidence,
         })
     }

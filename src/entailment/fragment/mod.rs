@@ -12,11 +12,12 @@ mod types;
 use super::{EntailmentError, EntailmentReport, IriTermAccess, SimpleEntailment};
 use crate::reasoning::{LiteralRole, TripleSource};
 use admission::Admission;
-use evidence::{TargetEvidence, is_reserved_iri};
+use evidence::{IriKind, TargetEvidence, is_reserved_iri};
 pub use schema::Rdfs12SchemaEntailment;
 pub use schema_types::{
     Rdfs12NumericConsistencyOutcome, Rdfs12SchemaConsistencyOutcome, Rdfs12SchemaConsistencyReport,
     Rdfs12SchemaOutcome, Rdfs12SchemaRefutation, Rdfs12SchemaRelation, Rdfs12SchemaReport,
+    Rdfs12ValueReport,
 };
 pub use types::{
     Rdfs12FragmentError, Rdfs12FragmentLimits, Rdfs12FragmentOutcome, Rdfs12FragmentRefutation,
@@ -83,8 +84,9 @@ impl Rdfs12FragmentEntailment {
             Admission::Accepted {
                 count,
                 standard_constraint,
+                datatype_typing,
                 evidence,
-            } => (count, standard_constraint, evidence),
+            } => (count, standard_constraint.or(datatype_typing), evidence),
             Admission::Unsupported {
                 restriction,
                 occurrence,
@@ -175,24 +177,32 @@ impl Rdfs12FragmentEntailment {
         E: TripleSource<Term = S::Term, Error = S::Error>,
         A: IriTermAccess<Term = S::Term, Error = S::Error>,
     {
-        let iri_bytes = self.limits.iri_bytes;
         let select = |tuple: [S::Term; 3]| async move {
-            let Some(iri) = access
-                .iri(&tuple[1], iri_bytes)
-                .await
-                .map_err(EntailmentError::Storage)?
-            else {
-                return Err(EntailmentError::TargetSelectionMetadata);
-            };
-            if iri.as_ref().len() > iri_bytes.get() as usize {
-                return Err(EntailmentError::TargetSelectionMetadata);
-            }
-            Ok(!is_reserved_iri(iri.as_ref()))
+            Ok(self.selected_iri(access, &tuple[1]).await?.is_none())
         };
         SimpleEntailment::new(self.limits.search)
             .check_selected(source, target, access, Some(select), steps)
             .await
             .map_err(Rdfs12FragmentError::Search)
+    }
+    // The kind of a target predicate or class with a reserved name; `None` for an
+    // ordinary name. The admitted term contract makes every predicate an IRI.
+    async fn selected_iri<A: IriTermAccess>(
+        &self,
+        access: &A,
+        term: &A::Term,
+    ) -> Result<Option<IriKind>, EntailmentError<A::Error>> {
+        let iri_bytes = self.limits.iri_bytes;
+        let iri = access
+            .iri(term, iri_bytes)
+            .await
+            .map_err(EntailmentError::Storage)?
+            .ok_or(EntailmentError::TargetSelectionMetadata)?;
+        let iri = iri.as_ref();
+        if iri.len() > iri_bytes.get() as usize {
+            return Err(EntailmentError::TargetSelectionMetadata);
+        }
+        Ok(is_reserved_iri(iri).then(|| IriKind::inspect(iri)))
     }
     fn cancelled<A: IriTermAccess>(
         access: &A,

@@ -157,6 +157,20 @@ pub trait Rdf12WitnessStore: ReasoningStore {
     ) -> impl Future<Output = Result<Self::Term, Self::Error>> + Send;
 }
 
+/// Separate spilled scratch for the value cases of one entailment attempt.
+///
+/// Under RDFS, equating two resources changes which rules apply, so each case
+/// has its own consequences. They must not reach the attempt's shared store.
+pub trait ValueCaseStore: ReasoningStore {
+    /// Fresh indexed scratch in the same term-identity domain. It must spill to
+    /// disk like its parent; only consequences of one case are written to it.
+    type Case: ReasoningStore<Term = Self::Term, Error = Self::Error>;
+    /// Open empty scratch for one case: no asserted or inferred tuples. The
+    /// caller drops it before opening the next one. IRIs are always resolved and
+    /// cancellation is always checked through the parent store.
+    fn open_case(&mut self) -> impl Future<Output = Result<Self::Case, Self::Error>> + Send;
+}
+
 /// Explicit generalized triple-term construction in the caller's dictionary.
 pub trait Rdf12TripleTermStore: ReasoningStore {
     /// Resolve a canonical subject/predicate/object triple term without asserting

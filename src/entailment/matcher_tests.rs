@@ -51,8 +51,8 @@ struct Aliases {
     fail: bool,
 }
 impl MatchingEquality<u64, io::Error> for Aliases {
-    fn identity_probes(&self) -> bool {
-        false
+    fn probes(&self) -> Probes {
+        Probes::Scan
     }
     async fn equivalent(&mut self, a: &u64, b: &u64, _: u64) -> io::Result<EqualityResult> {
         if self.fail {

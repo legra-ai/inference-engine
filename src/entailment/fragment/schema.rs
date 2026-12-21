@@ -1,21 +1,29 @@
+mod attempt;
+mod case_store;
+mod cases;
+mod closure;
 mod consistency;
-mod datatype_extension;
+mod model;
 mod numeric_consistency;
-use datatype_extension::DatatypeValues;
+mod preparation;
+mod target_typing;
+use attempt::Attempt;
+use cases::ValueCases;
+use model::SchemaModel;
+use preparation::{ClosedSource, Prepared};
 
 use super::{
-    Rdfs12FragmentEntailment, Rdfs12FragmentError, Rdfs12FragmentLimits, Rdfs12FragmentRestriction,
-    Rdfs12SchemaOutcome, Rdfs12SchemaRefutation, Rdfs12SchemaReport,
-    admission::{Admission, SourceGrammar},
-    schema_store::CancelledStore,
+    Rdfs12FragmentEntailment, Rdfs12FragmentError, Rdfs12FragmentLimits, Rdfs12SchemaOutcome,
 };
 use crate::{
-    entailment::{EntailmentError, IriTermAccess, matcher::State},
+    entailment::{
+        EntailmentError, IriTermAccess, ValueModelLimits, matcher::State, values::Quotient,
+    },
     reasoning::{
-        ExecutionProfile, LiteralRole, LiteralRuleSelection, Reasoner, ReasoningStore, RunLimits,
-        TripleCursor, TripleSource,
+        LiteralRuleSelection, ReasoningStore, RunLimits, TripleCursor, TripleSource, ValueCaseStore,
     },
 };
+use std::num::{NonZeroU32, NonZeroU64};
 
 /// Checked ordinary-schema entailment and mandatory-map source consistency.
 ///
@@ -65,7 +73,11 @@ impl Rdfs12SchemaEntailment {
     /// empty numbered relations, including for existential endpoints.
     /// A missing subclass path between distinct ordinary named classes is checked
     /// against the completed closure, never against raw source absence.
+    /// Target typings into `rdfs:Literal` and datatype classes are decided.
     /// Other unresolved standard constraints remain unsupported.
+    ///
+    /// Every default value space is infinite, so no value case arises and plain
+    /// scratch suffices; see [`Self::run_selected`] for selected datatypes.
     ///
     /// # Errors
     /// Input/scratch mismatch, storage or cancellation failure, or any exhausted
@@ -85,31 +97,63 @@ impl Rdfs12SchemaEntailment {
         E: TripleSource<Term = S::Term, Error = S::Error>,
         A: IriTermAccess<Term = S::Term, Error = S::Error>,
     {
-        self.run_selected(source, scratch, target, access, &[])
-            .await
+        // The default map has only infinite regions: no resource is constrained.
+        let limits = ValueModelLimits::new(
+            NonZeroU32::MIN,
+            NonZeroU32::MIN,
+            NonZeroU64::MIN,
+            self.structural.inferred(),
+        );
+        let selection = LiteralRuleSelection::from(&[]);
+        let prepared = self
+            .prepare(source, scratch, target, access, selection, limits)
+            .await?;
+        match prepared {
+            Prepared::Decided(outcome) => Ok(outcome),
+            Prepared::Closed(closed) => {
+                let ClosedSource {
+                    attempt, closure, ..
+                } = *closed;
+                self.decide_single(attempt, source, &closure, target, access, scratch)
+                    .await
+            }
+        }
     }
 
     /// Decide like [`Self::run`] under an explicitly selected datatype map.
     ///
     /// The selection adds its numeric and XMLLiteral datatypes to the mandatory
     /// map. Besides the ordinary schema grammar, the source may declare the
-    /// selected datatypes as in `check_numeric_consistency`, and may declare
-    /// `rdfs:domain` or `rdfs:range` of an ordinary property into a fixed
-    /// datatype class: a default or selected datatype, or `rdfs:Literal`. A
-    /// resource the closure types by mapped datatypes denotes a fresh literal
-    /// value of their intersection, typed by every datatype containing that
-    /// intersection; those typings are entailed and closed again. Typings
-    /// whose datatypes share no value, or a typed datatype IRI, are
-    /// `Inconsistent`. When no such distinct value exists (a finite region too
-    /// small for its resources, or no single minimal region) the result is
-    /// `DatatypeRestrictedExtension`, never a verdict. A resource typed only by
-    /// `rdfs:Literal` denotes itself. Sources and targets remain literal-free.
+    /// selected datatypes as in `check_numeric_consistency`, type a term by a
+    /// fixed datatype class, and declare such a class as `rdfs:domain` or
+    /// `rdfs:range` of an ordinary property. The fixed datatype classes are
+    /// `rdfs:Literal` and the default and selected datatypes. A resource the
+    /// closure types by mapped datatypes denotes a literal value of their
+    /// intersection. It is typed by every datatype containing that intersection;
+    /// those typings are entailed and closed again.
+    ///
+    /// A resource gets a value of its own when enough values with exactly its
+    /// entailed datatypes exist. The other resources are given values by cases,
+    /// in every way that matters for entailment: a case picks a smaller set of
+    /// values, or equates resources when values run out. Each case is closed
+    /// separately in scratch from `ValueCaseStore::open_case`, because an equated
+    /// property or class changes the applicable rules, and those consequences can
+    /// constrain further resources. The target is entailed exactly when it holds in
+    /// every consistent case; the source is `Inconsistent` when no case is.
+    /// `models` bounds the retained resources and the closed cases.
+    ///
+    /// `DatatypeRestrictedExtension` remains for a case that could equate a triple
+    /// term or a name of the RDF, RDFS or XSD vocabulary with another resource, or
+    /// equates a component of a triple term typed by a datatype. A
+    /// resource typed only by `rdfs:Literal` denotes itself. Sources and targets
+    /// remain literal-free.
     ///
     /// A missing subproperty path between distinct ordinary named properties is
     /// checked against the completed closure, as for subclass paths.
     ///
     /// # Errors
-    /// As for [`Self::run`].
+    /// As for [`Self::run`]. An exhausted value-model bound is an error, never a
+    /// verdict.
     pub async fn run_selected<S, D, E, A>(
         &self,
         source: &S,
@@ -117,161 +161,74 @@ impl Rdfs12SchemaEntailment {
         target: &E,
         access: &A,
         selected: impl Into<LiteralRuleSelection>,
+        models: ValueModelLimits,
     ) -> Result<Rdfs12SchemaOutcome<S::Term>, Rdfs12FragmentError<S::Term, S::Error>>
     where
         S: TripleSource,
-        D: ReasoningStore<Term = S::Term, Error = S::Error>,
+        D: ValueCaseStore<Term = S::Term, Error = S::Error>,
         E: TripleSource<Term = S::Term, Error = S::Error>,
         A: IriTermAccess<Term = S::Term, Error = S::Error>,
     {
-        let selection = selected.into();
-        Self::cancelled(scratch, access)?;
-        let source_occurrences = match self
-            .fragment
-            .admit_grammar(
-                source,
-                access,
-                LiteralRole::Source,
-                SourceGrammar::DatatypeSchema(selection),
-            )
-            .await?
-        {
-            Admission::Accepted { count, .. } => count,
-            Admission::Unsupported {
-                restriction,
-                occurrence,
-            } => {
-                return Ok(Rdfs12SchemaOutcome::Unsupported {
-                    restriction,
-                    occurrence,
-                });
-            }
-        };
-        Self::cancelled(scratch, access)?;
-        let (target_occurrences, standard_constraint) = match self
-            .fragment
-            .admit(target, access, LiteralRole::TargetContext)
-            .await?
-        {
-            Admission::Accepted {
-                count,
-                standard_constraint,
-                ..
-            } => (count, standard_constraint),
-            Admission::Unsupported {
-                restriction,
-                occurrence,
-            } => {
-                return Ok(Rdfs12SchemaOutcome::Unsupported {
-                    restriction,
-                    occurrence,
-                });
-            }
-        };
-        Self::cancelled(scratch, access)?;
-        let initial = scratch
-            .snapshot()
-            .await
-            .map_err(|error| Rdfs12FragmentError::Graph {
-                role: LiteralRole::Source,
-                error,
-            })?;
-        Self::cancelled(scratch, access)?;
-        let mut work = State {
-            limits: self.fragment.limits.search,
-            steps: 0,
-        };
-        Self::inclusion(source, &initial, access, &mut work, scratch).await?;
-        Self::inclusion(&initial, source, access, &mut work, scratch).await?;
-        drop(initial);
-        Self::cancelled(scratch, access)?;
-        let initial_state_steps = work.steps;
-        let structural = Reasoner::new(ExecutionProfile::RdfsCore, self.structural)
-            .run(&mut CancelledStore {
-                store: scratch,
-                access,
-            })
-            .await
-            .map_err(Rdfs12FragmentError::Core)?;
-        Self::cancelled(scratch, access)?;
-        let closure = scratch
-            .snapshot()
-            .await
-            .map_err(|error| Rdfs12FragmentError::Graph {
-                role: LiteralRole::Source,
-                error,
-            })?;
-        Self::cancelled(scratch, access)?;
-        let mut closure = closure;
-        let mut structural = structural;
-        match self
-            .datatype_values(&closure, scratch, access, selection)
-            .await?
-        {
-            DatatypeValues::Assigned { inferred: 0 } => {}
-            DatatypeValues::Assigned { .. } => {
-                // Entailed datatype typings can reach superclasses; close again.
-                drop(closure);
-                Self::cancelled(scratch, access)?;
-                structural = Reasoner::new(ExecutionProfile::RdfsCore, self.structural)
-                    .run(&mut CancelledStore {
-                        store: scratch,
-                        access,
-                    })
-                    .await
-                    .map_err(Rdfs12FragmentError::Core)?;
-                closure = scratch
-                    .snapshot()
-                    .await
-                    .map_err(|error| Rdfs12FragmentError::Graph {
-                        role: LiteralRole::Source,
-                        error,
-                    })?;
-            }
-            DatatypeValues::Inconsistent(occurrence) => {
-                return Ok(Rdfs12SchemaOutcome::Inconsistent { occurrence });
-            }
-            DatatypeValues::Unsupported(occurrence) => {
-                return Ok(Rdfs12SchemaOutcome::Unsupported {
-                    restriction: Rdfs12FragmentRestriction::DatatypeRestrictedExtension,
-                    occurrence,
-                });
-            }
-        }
-        Self::cancelled(scratch, access)?;
-        let matching = self
-            .fragment
-            .match_ordinary(&closure, target, access, initial_state_steps)
+        let prepared = self
+            .prepare(source, scratch, target, access, selected.into(), models)
             .await?;
-        Self::cancelled(scratch, access)?;
-        work.steps = matching.steps;
-        let refutation = if !matching.entailed {
-            Some(Rdfs12SchemaRefutation::OrdinaryProjection)
-        } else if standard_constraint.is_some() {
-            self.fragment
-                .schema_refutation(source, &closure, target, access, &mut work, scratch)
-                .await?
-        } else {
-            None
+        let ClosedSource {
+            attempt,
+            catalogue,
+            closure,
+            resources,
+        } = match prepared {
+            Prepared::Decided(outcome) => return Ok(outcome),
+            Prepared::Closed(closed) => *closed,
         };
+        if resources.constrained.is_empty() {
+            return self
+                .decide_single(attempt, source, &closure, target, access, scratch)
+                .await;
+        }
+        ValueCases {
+            checker: self,
+            catalogue: &catalogue,
+            source,
+            closure: &closure,
+            target,
+            access,
+            limits: models,
+        }
+        .decide(attempt, resources, scratch)
+        .await
+    }
+
+    // One model decides: every typed resource has a value of its own.
+    async fn decide_single<S, C, E, A, D>(
+        &self,
+        mut attempt: Attempt<S::Term>,
+        source: &S,
+        closure: &C,
+        target: &E,
+        access: &A,
+        scratch: &mut D,
+    ) -> Result<Rdfs12SchemaOutcome<S::Term>, Rdfs12FragmentError<S::Term, S::Error>>
+    where
+        S: TripleSource,
+        C: TripleSource<Term = S::Term, Error = S::Error>,
+        E: TripleSource<Term = S::Term, Error = S::Error>,
+        A: IriTermAccess<Term = S::Term, Error = S::Error>,
+        D: ReasoningStore<Term = S::Term, Error = S::Error>,
+    {
+        let refutation = SchemaModel {
+            source,
+            closure,
+            target,
+            access,
+            quotient: &Quotient::default(),
+        }
+        .refute(self, &mut attempt, scratch)
+        .await?;
         Self::cancelled(scratch, access)?;
-        let report = Rdfs12SchemaReport {
-            source_occurrences,
-            target_occurrences,
-            initial_state_steps,
-            structural,
-            matching,
-            search_steps: work.steps,
-        };
-        Ok(if let Some(refutation) = refutation {
-            Rdfs12SchemaOutcome::NotEntailed { report, refutation }
-        } else if let Some(occurrence) = standard_constraint {
-            Rdfs12SchemaOutcome::Unsupported {
-                restriction: Rdfs12FragmentRestriction::UnresolvedStandardConstraint,
-                occurrence,
-            }
-        } else {
-            Rdfs12SchemaOutcome::Entailed(report)
+        Ok(match refutation {
+            Some(refutation) => attempt.refuted(refutation),
+            None => attempt.satisfied(),
         })
     }
 

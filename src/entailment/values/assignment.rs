@@ -1,12 +1,15 @@
 use super::{ValueCatalogue, ValueResources};
 use rdf_reasoning::{RdfMappedDatatypeSet, RdfSelectedValue};
+use std::borrow::Borrow;
 
 /// The value a constrained resource denotes in one model.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::entailment) enum Denotation {
     /// The value of a named literal in a tight finite region.
     Named(RdfSelectedValue),
-    /// An unnamed value, shared by every resource choosing this token.
+    /// An unnamed value, shared by every resource choosing this token. The
+    /// first `ValueResources::fixed` ids are the enclosing case's values; the
+    /// others number the constrained resources that chose a new value.
     Token { id: usize, region: usize },
 }
 
@@ -25,15 +28,15 @@ struct Frame {
 /// a homomorphism of the models, so only undominated choices are enumerated.
 /// Choices within tight finite regions are enumerated exhaustively, which
 /// covers every equality pattern their capacity forces.
-pub(in crate::entailment) struct Assignments<'a, T> {
+pub(in crate::entailment) struct Assignments<'a, T, R> {
     catalogue: &'a ValueCatalogue<T>,
-    resources: &'a ValueResources<T>,
+    resources: R,
     // bounded: one frame per constrained resource.
     frames: Vec<Frame>,
     started: bool,
 }
-impl<'a, T: Clone + Eq> Assignments<'a, T> {
-    pub fn new(catalogue: &'a ValueCatalogue<T>, resources: &'a ValueResources<T>) -> Self {
+impl<'a, T: Clone + Eq, R: Borrow<ValueResources<T>>> Assignments<'a, T, R> {
+    pub fn new(catalogue: &'a ValueCatalogue<T>, resources: R) -> Self {
         Self {
             catalogue,
             resources,
@@ -57,10 +60,17 @@ impl<'a, T: Clone + Eq> Assignments<'a, T> {
     /// The current denotation of each constrained resource, in resource order.
     pub fn current(&self) -> impl Iterator<Item = (&T, &Denotation)> {
         self.resources
+            .borrow()
             .constrained
             .iter()
             .zip(&self.frames)
             .map(|(resource, frame)| (&resource.term, &frame.choices[frame.next]))
+    }
+
+    /// Whether every resource can take a distinct value of the region, so that
+    /// choosing it only adds its datatype typings.
+    pub fn is_ample(&self, region: usize) -> bool {
+        self.resources.borrow().regions[region].ample
     }
 
     fn backtrack(&mut self) -> bool {
@@ -75,7 +85,7 @@ impl<'a, T: Clone + Eq> Assignments<'a, T> {
     }
 
     fn fill(&mut self) -> bool {
-        while self.frames.len() < self.resources.constrained.len() {
+        while self.frames.len() < self.resources.borrow().constrained.len() {
             let choices = self.choices(self.frames.len());
             if choices.is_empty() {
                 if !self.backtrack() {
@@ -89,26 +99,14 @@ impl<'a, T: Clone + Eq> Assignments<'a, T> {
     }
 
     fn choices(&self, depth: usize) -> Vec<Denotation> {
-        let typing = self.resources.constrained[depth].typing;
-        let ample: Vec<usize> = self
-            .catalogue
-            .within(typing)
-            .filter(|r| self.resources.regions[*r].ample)
-            .collect();
-        let dominated = |region: usize| {
-            let profile = self.catalogue.regions[region].profile();
-            ample
-                .iter()
-                .any(|a| *a != region && self.catalogue.regions[*a].profile().is_subset_of(profile))
-        };
+        let resources = self.resources.borrow();
+        let id = resources.fixed.len() + depth;
+        let typing = resources.constrained[depth].typing;
         let mut choices = Vec::new();
-        for region in self.catalogue.within(typing) {
-            if dominated(region) {
-                continue;
-            }
-            let used = &self.resources.regions[region];
+        for region in resources.undominated(self.catalogue, typing) {
+            let used = &resources.regions[region];
             if used.ample {
-                choices.push(Denotation::Token { id: depth, region });
+                choices.push(Denotation::Token { id, region });
                 continue;
             }
             choices.extend(used.named.iter().cloned().map(Denotation::Named));
@@ -116,26 +114,31 @@ impl<'a, T: Clone + Eq> Assignments<'a, T> {
             let taken = tokens.len() as u128 + used.named.len() as u128;
             choices.extend(tokens);
             if self.catalogue.regions[region].capacity().admits(taken + 1) {
-                choices.push(Denotation::Token { id: depth, region });
+                choices.push(Denotation::Token { id, region });
             }
         }
         choices
     }
 
-    // Distinct unnamed values chosen by resources before `depth` in `region`.
+    // Distinct unnamed values of `region` fixed by the enclosing case or chosen
+    // by resources before `depth`.
     fn tokens(&self, depth: usize, region: usize) -> Vec<Denotation> {
-        self.frames[..depth]
+        let fixed = &self.resources.borrow().fixed;
+        let mut tokens: Vec<Denotation> = fixed
             .iter()
-            .map(|frame| &frame.choices[frame.next])
-            .filter(|choice| {
-                matches!(choice, Denotation::Token { id, region: r } if *r == region && *id < depth)
-            })
-            .fold(Vec::new(), |mut tokens, choice| {
-                if !tokens.contains(choice) {
-                    tokens.push(choice.clone());
-                }
-                tokens
-            })
+            .enumerate()
+            .filter(|(_, value)| value.region == region)
+            .map(|(id, _)| Denotation::Token { id, region })
+            .collect();
+        for frame in &self.frames[..depth] {
+            let choice = &frame.choices[frame.next];
+            if matches!(choice, Denotation::Token { region: r, .. } if *r == region)
+                && !tokens.contains(choice)
+            {
+                tokens.push(choice.clone());
+            }
+        }
+        tokens
     }
 }
 

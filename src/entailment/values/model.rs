@@ -1,7 +1,7 @@
 use super::Denotation;
 use crate::{
     entailment::{
-        matcher::{EqualityResult, MatchingEquality},
+        matcher::{EqualityResult, MatchingEquality, Probes},
         numeric::{compare::Comparison, values::ValueError},
     },
     reasoning::{LiteralTermAccess, TripleCursor, TripleSource},
@@ -76,8 +76,8 @@ impl<A: LiteralTermAccess> ModelEquality<'_, '_, A> {
 impl<A: LiteralTermAccess> MatchingEquality<A::Term, ValueError<A::Error>>
     for ModelEquality<'_, '_, A>
 {
-    fn identity_probes(&self) -> bool {
-        false
+    fn probes(&self) -> Probes {
+        Probes::Scan
     }
     async fn equivalent(
         &mut self,

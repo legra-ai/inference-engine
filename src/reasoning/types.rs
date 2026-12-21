@@ -193,6 +193,12 @@ pub enum Evidence<T> {
         /// The mapped datatypes typing the resource in the closure.
         typing: rdf_reasoning::RdfMappedDatatypeSet,
     },
+    /// The assumption of one value case that the resource denotes a value of
+    /// this datatype. It holds in that case only; it is not entailed.
+    ValueAssignment {
+        /// Datatype containing the value chosen in this case.
+        datatype: RdfMappedDatatype,
+    },
 }
 
 /// One novel tuple and its exact derivation authority.

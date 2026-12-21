@@ -63,6 +63,22 @@ pub struct Rdfs12SchemaReport {
     pub matching: EntailmentReport,
     /// Cumulative initial-state, matching and checked schema-target work.
     pub search_steps: u64,
+    /// Resources denoting literal values, and the value cases checked for them.
+    pub values: Rdfs12ValueReport,
+}
+
+/// Completed counters for resources denoting literal values.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rdfs12ValueReport {
+    /// Novel entailed datatype typings of the source closure.
+    pub inferred: u64,
+    /// Resources given a distinct value of their minimal region.
+    pub free: u64,
+    /// Resources of the source closure whose value was chosen by cases.
+    pub constrained: u64,
+    /// Value cases closed separately, including contradictory ones.
+    pub cases: u64,
 }
 
 /// A relation whose extension contains exactly its axioms and admitted declarations.
@@ -76,11 +92,17 @@ pub enum Rdfs12SchemaRelation {
 
 /// Observed countermodel condition, scoped to fully admitted immutable inputs.
 /// Deserialization does not validate a proof or the input snapshot identities.
+/// A model found by value cases reports a term it equates with another one as
+/// the representative of both.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Rdfs12SchemaRefutation<T> {
     /// No consistent substitution matches the closed ordinary-predicate projection.
     OrdinaryProjection,
+    /// The ordinary projection matches, but not together with the target's
+    /// typings into `rdfs:Literal` and datatype classes: some model gives a
+    /// typed term no value of its datatypes.
+    DatatypeProjection,
     /// One ground ordinary-name domain/range declaration is false in the model.
     /// Its exact pair is absent from the entire original asserted source.
     AbsentDeclaration {
@@ -129,9 +151,10 @@ pub enum Rdfs12SchemaOutcome<T> {
         refutation: Rdfs12SchemaRefutation<T>,
     },
     /// No selected D-interpretation satisfies the source: a resource is typed
-    /// by datatypes sharing no value, or a datatype IRI is typed by a datatype.
+    /// by datatypes sharing no value, a datatype IRI is typed by a datatype, or
+    /// every value case ends in such a typing.
     Inconsistent {
-        /// The offending closure typing.
+        /// The offending closure typing, of the first case when there are cases.
         occurrence: TermOccurrence<T>,
     },
     /// Admission failed or a matched projection leaves standard constraints unresolved.

@@ -4,12 +4,16 @@ mod catalogue;
 mod classify;
 mod error;
 mod model;
+mod quotient;
 mod scan;
 pub(in crate::entailment) use assignment::{Assignments, Denotation};
 pub(in crate::entailment) use catalogue::ValueCatalogue;
 pub(in crate::entailment) use classify::{
-    Cases, Isolation, RegionUse, ValueClassifier, ValueConflict, ValueResources,
+    FixedValue, Isolation, RegionUse, ValueClassifier, ValueConflict, ValueResources,
 };
 pub use error::{ValueModelError, ValueModelLimits};
 pub(in crate::entailment) use model::{ModelEquality, ModelGraph};
+pub(in crate::entailment) use quotient::{
+    Quotient, QuotientEquality, QuotientSource, QuotientTerms,
+};
 pub(in crate::entailment) use scan::{LiteralFree, TypedResources, ValueTerms};

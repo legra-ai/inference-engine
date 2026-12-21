@@ -301,7 +301,7 @@ pub(super) async fn numeric_decide(
     use inference_engine::{
         entailment::{
             NumericProofOutcome, NumericProofSearch, NumericValueLimits, Rdfs12FragmentRestriction,
-            Rdfs12NumericConsistencyOutcome,
+            Rdfs12NumericConsistencyOutcome, ValueModelLimits,
         },
         reasoning::{
             LiteralRole, NumericLiteralTyper, Rdf12LiteralOccurrences, Rdfs12NumericSource,
@@ -395,6 +395,12 @@ pub(super) async fn numeric_decide(
                 &goal,
                 &parser.fixture.access,
                 rules,
+                ValueModelLimits::new(
+                    NonZeroU32::new(256).unwrap(),
+                    NonZeroU32::MIN,
+                    NonZeroU64::new(4096).unwrap(),
+                    NonZeroU64::new(100_000).unwrap(),
+                ),
             )
             .await
             .map_err(|e| e.to_string())?
