@@ -100,13 +100,14 @@ async fn an_abandoned_round_ends_its_tasks_and_returns_its_space() {
         let result = tokio::time::timeout(Duration::from_millis(wait), round.next()).await;
         drop((result, round, view, relation));
         let ended = async {
-            while Arc::strong_count(&env) > 1 {
+            // A write that has begun keeps its file until it is done.
+            while Arc::strong_count(&env) > 1 || env.disk.used() > 0 {
                 tokio::time::sleep(Duration::from_millis(1)).await;
             }
         };
         let ended = tokio::time::timeout(Duration::from_secs(10), ended).await;
-        ended.expect("a task or a run is left over");
-        assert_eq!((env.disk.used(), env.budget.held()), (0, 0));
+        ended.expect("a task, a run or a file is left over");
+        assert_eq!(env.budget.held(), 0);
     }
 }
 
