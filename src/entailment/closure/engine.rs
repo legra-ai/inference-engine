@@ -9,9 +9,10 @@ use crate::{
         values::{Isolation, ValueCatalogue, ValueClassifier, ValueResources},
     },
     reasoning::{
-        ExecutionProfile, FirstConflict, LiteralRole, LiteralTermAccess, Rdf12ContainerAccess,
-        Rdf12LiteralPreflight, Rdf12SourceDiagnostic, Rdf12SourceDiagnosticSink, Rdf12WitnessStore,
-        Reasoner, ReasoningError, RuleBlock, RuleSelection,
+        ExecutionProfile, FirstConflict, LiteralRole, LiteralTermAccess, OwlViolation,
+        OwlViolations, Rdf12ContainerAccess, Rdf12LiteralPreflight, Rdf12SourceDiagnostic,
+        Rdf12SourceDiagnosticSink, Rdf12WitnessStore, Reasoner, ReasoningError, ReasoningStore,
+        RuleBlock, RuleSelection,
     },
 };
 use rdf_reasoning::Rdf12ExistentialAxiomId;
@@ -90,6 +91,9 @@ impl Rdfs12Closure {
     /// leaves the store unchanged. Each tuple goes to the store as soon as it is
     /// derived, and the next one is derived only when that write completes.
     /// No graph-sized relation is held in memory.
+    ///
+    /// With [`RuleBlock::OwlConsistency`], every match of its rules is recorded, not only
+    /// the first one.
     ///
     /// # Errors
     /// Storage, metadata, cancellation or an exhausted budget abort the attempt;
@@ -170,10 +174,10 @@ impl Rdfs12Closure {
         let typed = store.snapshot().await.map_err(ReasoningError::Storage)?;
         let terms = MappedLiterals { access, map };
         let mut closed = axioms;
-        let closure = loop {
+        let (closure, mut finished) = loop {
             let mut conflicts = FirstConflict(None);
             let run = self.reasoner.extend(store, closed.as_ref(), &mut conflicts);
-            let run = match (run.await, conflicts.0) {
+            let finished = match (run.await, conflicts.0) {
                 (Err(ReasoningError::Inconsistent), Some(conflict)) => {
                     sink.record(Rdf12SourceDiagnostic::EqualityConflict(conflict))
                         .await
@@ -182,6 +186,7 @@ impl Rdfs12Closure {
                 }
                 (run, _) => run?,
             };
+            let run = finished.report;
             report.add(|r| &mut r.inferred, run.inferred)?;
             report.add(|r| &mut r.structural.inferred, run.inferred)?;
             report.add(|r| &mut r.structural.matches, run.matches)?;
@@ -204,7 +209,7 @@ impl Rdfs12Closure {
                 return Ok(false);
             }
             if resources.inferred == 0 {
-                break closure;
+                break (closure, finished);
             }
             report.add(|r| &mut r.inferred, resources.inferred)?;
             closed = Some(closure);
@@ -226,6 +231,17 @@ impl Rdfs12Closure {
                 .map_err(ReasoningError::Storage)?;
             return Ok(false);
         }
+        let examined = finished.report.matches;
+        let mut violations = Violations { sink, found: false };
+        self.reasoner
+            .check(store, &mut finished, &mut violations)
+            .await?;
+        let consistent = !violations.found;
+        let examined = finished.report.matches - examined;
+        report.add(|r| &mut r.structural.matches, examined)?;
+        if !consistent {
+            return Ok(false);
+        }
         // bounded: one term per witness of the finite catalogue.
         let mut witnesses = Vec::new();
         for id in self.witnesses() {
@@ -241,6 +257,28 @@ impl Rdfs12Closure {
         }
         report.confined = survey.confined(&witnesses).await?;
         Ok(true)
+    }
+}
+/// Hands violations to the caller's sink, and remembers that there are any.
+struct Violations<'a, D> {
+    sink: &'a mut D,
+    found: bool,
+}
+impl<S, D> OwlViolations<S> for Violations<'_, D>
+where
+    S: ReasoningStore,
+    D: Rdf12SourceDiagnosticSink<Term = S::Term, Error = S::Error>,
+{
+    async fn found(
+        &mut self,
+        _: &mut S,
+        violation: OwlViolation<S::Term>,
+    ) -> Result<(), ReasoningError<S::Error>> {
+        self.found = true;
+        let recorded = self
+            .sink
+            .record(Rdf12SourceDiagnostic::OwlViolation(violation));
+        recorded.await.map_err(ReasoningError::Storage)
     }
 }
 impl Rdfs12ClosureReport {

@@ -69,7 +69,7 @@ fn a_strict_run_ends_at_an_equality_that_cannot_be() {
         }
     }
     let output = run("", &["--rules", "owl-relational", "--strict"]);
-    assert!(errors(&output).contains("--strict requires --rules rdfs or owl-equality"));
+    assert!(errors(&output).contains("--strict requires --rules rdfs, owl-equality or"));
 }
 
 #[test]

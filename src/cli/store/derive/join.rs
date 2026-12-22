@@ -7,12 +7,13 @@ use super::{
     },
     presence::{Runs, Sources},
     rule::{Projection, Step},
+    triangle::{Driving, Triangle},
 };
 use crate::{
     cli::id::Id,
     reasoning::program::{Atom, Rule},
 };
-use std::io;
+use std::{io, sync::Arc};
 
 /// One rule driven by the rows of one premise.
 pub(super) struct Join {
@@ -25,16 +26,32 @@ pub(super) struct Join {
     pub restated: Vec<Projection>,
     /// The runs that each step reads. The first are the driving ones.
     pub sources: Vec<Sources>,
+    pub role: Role,
+}
+/// Whether a join has work of its own.
+pub(super) enum Role {
+    Alone,
+    /// The join after this one has the same first step. Each match of that goes on with
+    /// the one of the two that has fewer rows to read.
+    Choosing(Driving),
+    /// The join before this one chooses it for some matches.
+    Chosen,
 }
 /// Some rows that drive a join, for one worker.
 pub(super) struct Part {
     pub join: usize,
     pub keys: Keys,
+    pub order: Order,
     pub range: super::Bounds,
 }
 impl Join {
-    /// The joins that can have a match in this round.
-    pub async fn all(rules: &[Rule<Id>], mut runs: Runs) -> io::Result<Vec<Self>> {
+    /// The joins that can have a match in this round, in which `checks` derive nothing.
+    pub async fn all(
+        env: &Arc<Env>,
+        rules: &[Rule<Id>],
+        mut runs: Runs,
+        checks: bool,
+    ) -> io::Result<Vec<Self>> {
         let mut joins = Vec::new();
         for rule in rules {
             // Without an earlier view, one join reads everything.
@@ -44,7 +61,15 @@ impl Join {
                 1
             };
             for added in 0..driven {
-                joins.extend(Self::over(rule, &mut runs, added).await?);
+                let Some(join) = Self::over(rule, &mut runs, added).await? else {
+                    continue;
+                };
+                match Triangle::of(&join) {
+                    Some(triangle) if checks && triangle.is_wide(&join, &mut runs).await? => {
+                        joins.extend(triangle.joins(rule, &runs, env).await?);
+                    }
+                    _ => joins.push(join),
+                }
             }
         }
         Ok(joins)
@@ -64,23 +89,27 @@ impl Join {
             return Ok(None);
         };
         let steps = rule.steps(first, &rows);
+        Ok(Some(Self::new(rule, steps, runs, added)))
+    }
+    pub fn new(rule: &Rule<Id>, steps: Vec<Step>, runs: &Runs, added: usize) -> Self {
         let last = &steps[steps.len() - 1];
         let restated = rule
             .premises
             .iter()
-            .filter(|atom| atom.can_equal(&rule.head));
+            .filter(|atom| atom.is_restated_by(&rule.head));
         let source = |step: &Step| runs.of(step.premise, added).clone();
-        Ok(Some(Self {
+        Self {
             rule: rule.clone(),
             conclusion: Projection::new(&rule.head, last),
             restated: restated.map(|atom| Projection::new(atom, last)).collect(),
             sources: steps.iter().map(source).collect(),
             steps,
-        }))
+            role: Role::Alone,
+        }
     }
     /// The rows in `Pos` order that can have some constants. An object without a
     /// predicate is looked at row by row.
-    fn covered([_, predicate, object]: [Option<Id>; 3]) -> KeyRange {
+    pub fn covered([_, predicate, object]: [Option<Id>; 3]) -> KeyRange {
         Order::Pos.range(&[None, predicate, predicate.and(object)])
     }
     /// Reflexive schema facts make many rules restate one of their premises.
@@ -109,19 +138,30 @@ impl Join {
     pub fn parts(&self, join: usize, env: &Env) -> Vec<Part> {
         /// Rows that are worth a part of their own.
         const LEAST: u64 = 4096;
-        let range = Self::covered(self.driving().constants());
-        let runs = self.sources[0]
-            .iter()
-            .map(|run| (run, run.keys.estimate(range)));
+        let covered = Self::covered(self.driving().constants());
+        let own = self.sources[0].iter().map(|run| run.keys.clone());
+        let (keys, order, range) = match &self.role {
+            Role::Alone => (own.collect(), Order::Pos, covered),
+            Role::Choosing(driving) => (driving.keys.clone(), driving.order, KeyRange::ALL),
+            Role::Chosen => return Vec::new(),
+        };
         // bounded: the runs of a relation.
-        let runs: Vec<_> = runs.filter(|(_, rows)| *rows > 0).collect();
+        let runs: Vec<(Keys, u64)> = keys
+            .into_iter()
+            .map(|keys| {
+                let rows = keys.estimate(range);
+                (keys, rows)
+            })
+            .filter(|(_, rows)| *rows > 0)
+            .collect();
         let rows: u64 = runs.iter().map(|(_, rows)| rows).sum();
         let most = (rows / (8 * env.budget.workers() as u64)).max(LEAST);
-        let parts = runs.into_iter().flat_map(|(run, _)| {
-            let ranges = run.keys.split(range, most).into_iter();
-            ranges.map(|range| Part {
+        let parts = runs.into_iter().flat_map(|(keys, _)| {
+            let ranges = keys.split(range, most).into_iter();
+            ranges.map(move |range| Part {
                 join,
-                keys: run.keys.clone(),
+                keys: keys.clone(),
+                order,
                 range,
             })
         });

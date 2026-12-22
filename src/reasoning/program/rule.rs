@@ -1,7 +1,7 @@
 //! One rule, over constants of any kind.
 use super::{Atom, Bindings};
 use datalog_structural_model::RuleIndex;
-use rdf_reasoning::RuleId;
+use rdf_reasoning::{OwlContradictionRuleId, RuleId};
 use serde::{Deserialize, Serialize};
 
 /// Which rule derived a fact.
@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 pub enum RuleReference {
     /// A rule of the shared catalogue.
     Catalogue(RuleId),
+    /// An inconsistency rule of the shared catalogue. It derives no fact.
+    Contradiction(OwlContradictionRuleId),
     /// The position of a rule in the program that the caller gave.
     Program(RuleIndex),
 }

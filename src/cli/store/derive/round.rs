@@ -51,6 +51,8 @@ pub(in crate::cli::store) struct Reservations {
     pub hidden: Arc<[[Id; 3]]>,
     /// Which derived rows it decides about.
     pub review: Option<Review<Id>>,
+    /// Whether the caller gets each match with its premises, and no row is derived.
+    pub reports: bool,
 }
 
 pub(super) struct Round {
@@ -148,6 +150,6 @@ impl Round {
     /// Whether the caller decides about a derived row.
     pub fn needs_review(&self, row: &[Id; 3]) -> bool {
         let review = self.rules.review.as_ref();
-        review.is_some_and(|review| review.has(row))
+        self.rules.reports || review.is_some_and(|review| review.has(row))
     }
 }

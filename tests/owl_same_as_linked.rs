@@ -1,6 +1,5 @@
 //! The default form of the output: the input as it is, and all facts for one term.
 #![cfg(feature = "cli")]
-#[expect(dead_code, reason = "the command keeps no proofs to check")]
 mod naive;
 mod owl_support;
 mod same_as_support;

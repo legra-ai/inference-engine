@@ -10,7 +10,17 @@ pub(crate) struct ResolvedProgram<T> {
     // bounded: as those of the program.
     pub strata: Vec<Vec<Rule<T>>>,
 }
-impl<T> ResolvedProgram<T> {
+impl<T: Clone> ResolvedProgram<T> {
+    /// Every constant, once for each place where a rule has it.
+    pub fn constants(&self) -> impl Iterator<Item = T> + '_ {
+        let rules = self.strata.iter().flatten();
+        let atoms = rules.flat_map(|rule| rule.premises.iter().chain([&rule.head]));
+        let slots = atoms.flat_map(|atom| &atom.slots);
+        slots.filter_map(|slot| match slot {
+            Slot::Constant(term) => Some(term.clone()),
+            Slot::Variable(_) => None,
+        })
+    }
     /// All rules, whatever their stratum.
     pub fn into_rules(self) -> impl Iterator<Item = Rule<T>> {
         let strata = self.strata.into_iter().flatten();

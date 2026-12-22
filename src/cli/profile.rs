@@ -65,7 +65,7 @@ impl std::error::Error for RuleSetError {}
 pub(super) struct Rules {
     closure: bool,
     selection: RuleSelection,
-    // bounded: one per rule set, at most six.
+    // bounded: one per rule set, at most seven.
     requested: BTreeSet<RuleSet>,
 }
 impl Rules {
@@ -102,7 +102,7 @@ impl Rules {
     }
     /// Whether the run can find that a graph is inconsistent.
     pub fn checks(&self) -> bool {
-        self.closure || self.equality()
+        self.closure || self.equality() || self.selection.contains(RuleBlock::OwlConsistency)
     }
     /// Every rule block that the run applies, those needed by others included.
     pub const fn selection(&self) -> &RuleSelection {

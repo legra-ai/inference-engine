@@ -280,6 +280,7 @@ impl Graph {
         let reservations = Reservations {
             hidden: round.hidden.clone(),
             review: round.review.clone(),
+            reports: round.reports,
         };
         let earlier = round.earlier.map(AsView::as_view);
         Derivation::start(

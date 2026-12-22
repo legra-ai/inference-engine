@@ -1,7 +1,8 @@
 use super::{
-    EqualityConflicts, Evidence, ExecutionProfile, FirstConflict, Inference, Limit, Premises,
-    ReasoningError, ReasoningStore, RoundStep, RuleProgram, RuleRound, RuleSelection, RunLimits,
-    RunReport, Staging, TripleSource,
+    EqualityConflicts, Evidence, ExecutionProfile, FirstConflict, Inference, Limit,
+    OwlViolationSink, OwlViolations, Premises, ReasoningError, ReasoningStore, RoundStep,
+    RuleBlock, RuleProgram, RuleRound, RuleSelection, RunLimits, RunReport, Staging, TripleSource,
+    consistency::{Checks, FirstViolation},
     join::{Joins, Matches},
     program::{Bindings, Rule},
     representatives::Representatives,
@@ -20,6 +21,8 @@ pub struct Reasoner {
     ///
     /// [`RepresentativeStore`]: super::RepresentativeStore
     pub(super) linking: Option<Arc<RuleProgram>>,
+    /// The rules that find contradictions, if any are selected.
+    pub(super) checks: Option<Checks>,
     profile: Option<ExecutionProfile>,
     pub(super) limits: RunLimits,
 }
@@ -32,6 +35,7 @@ impl Reasoner {
             program: Arc::new(profile.into()),
             others: None,
             linking: None,
+            checks: None,
             profile: Some(profile),
             limits,
         }
@@ -43,6 +47,9 @@ impl Reasoner {
         Self {
             others: others.map(|others| Arc::new((&others).into())),
             linking: selection.linking().map(|r| Arc::new(RuleProgram::of(r))),
+            checks: selection
+                .contains(RuleBlock::OwlConsistency)
+                .then(|| Checks::new(selection.checks())),
             ..Self::for_program(Arc::new(selection.into()), limits)
         }
     }
@@ -53,6 +60,7 @@ impl Reasoner {
             program,
             others: None,
             linking: None,
+            checks: None,
             profile: None,
             limits,
         }
@@ -87,12 +95,60 @@ impl Reasoner {
     /// matches and open cursors. Stores must implement indexed probes and disk spill.
     ///
     /// # Errors
-    /// Cancellation, resource exhaustion or any storage failure abort the run. Staged output must then be discarded.
+    /// Cancellation, resource exhaustion or any storage failure abort the run, and so do
+    /// facts that contradict each other, if the selection has rules that find them.
+    /// Staged output must then be discarded.
     pub async fn run<S: ReasoningStore>(
         &self,
         store: &mut S,
     ) -> Result<RunReport, ReasoningError<S::Error>> {
-        self.extend(store, None, &mut FirstConflict(None)).await
+        let mut closed = self.extend(store, None, &mut FirstConflict(None)).await?;
+        self.check(store, &mut closed, &mut FirstViolation).await?;
+        Ok(closed.report)
+    }
+
+    /// Like [`Self::run`], but facts that match an inconsistency rule are handed to
+    /// `violations` and do not end the run. They stay, with all that follows from them.
+    ///
+    /// # Errors
+    /// As for [`Self::run`]. Terms that a store with representatives cannot make equal
+    /// still end the run.
+    pub async fn run_with_violations<S, V>(
+        &self,
+        store: &mut S,
+        violations: &mut V,
+    ) -> Result<RunReport, ReasoningError<S::Error>>
+    where
+        S: ReasoningStore,
+        V: OwlViolationSink<Term = S::Term, Error = S::Error>,
+    {
+        let mut closed = self.extend(store, None, &mut FirstConflict(None)).await?;
+        self.check(store, &mut closed, violations).await?;
+        Ok(closed.report)
+    }
+
+    /// Report the contradictions in the result of a finished run.
+    pub(crate) async fn check<S: ReasoningStore>(
+        &self,
+        store: &mut S,
+        closed: &mut Closed,
+        violations: &mut impl OwlViolations<S>,
+    ) -> Result<(), ReasoningError<S::Error>> {
+        let Some(checks) = &self.checks else {
+            return Ok(());
+        };
+        let view = store.snapshot().await.map_err(ReasoningError::Storage)?;
+        let examined = &mut closed.report.matches;
+        checks
+            .run(
+                store,
+                &view,
+                closed.merged,
+                self.limits,
+                examined,
+                violations,
+            )
+            .await
     }
 
     /// Like [`Self::run`], for a store in which `closed`, an earlier snapshot, was
@@ -104,12 +160,15 @@ impl Reasoner {
         store: &mut S,
         closed: Option<&S::Snapshot>,
         conflicts: &mut impl EqualityConflicts<S>,
-    ) -> Result<RunReport, ReasoningError<S::Error>> {
+    ) -> Result<Closed, ReasoningError<S::Error>> {
         Self::check_cancelled(store)?;
         if let Some(others) = &self.others {
             let run = Representatives::new(self.limits, others, conflicts);
             if let Some(report) = run.extend(store, closed).await? {
-                return Ok(report);
+                return Ok(Closed {
+                    report,
+                    merged: true,
+                });
             }
         }
         let program = self.program.resolve(store).await?;
@@ -125,7 +184,10 @@ impl Reasoner {
                 .await?;
         }
         Self::check_cancelled(store)?;
-        Ok(report)
+        Ok(Closed {
+            report,
+            merged: false,
+        })
     }
 
     /// Apply the rules of one stratum until they derive nothing new.
@@ -170,6 +232,13 @@ impl Reasoner {
             Ok(())
         }
     }
+}
+
+/// The rules derive nothing new any more.
+pub(crate) struct Closed {
+    pub report: RunReport,
+    /// Whether equal terms have one representative in the store.
+    pub merged: bool,
 }
 
 /// The views of one round.
@@ -223,6 +292,7 @@ impl<P: TripleSource> Round<'_, P> {
             earlier: self.earlier,
             hidden: Arc::new([]),
             review: None,
+            reports: false,
         };
         let begun = store.begin_round(bulk).await;
         if !begun.map_err(ReasoningError::Storage)? {

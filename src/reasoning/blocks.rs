@@ -1,6 +1,6 @@
 //! Rule blocks: named sets of shared clauses that combine by union.
 use super::ProfileError;
-use rdf_reasoning::{Preset, RuleId};
+use rdf_reasoning::{OwlContradictionRuleId, Preset, RuleId};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fmt, str::FromStr};
 
@@ -27,16 +27,23 @@ pub enum RuleBlock {
     /// `prp-fp`, `prp-ifp`.
     #[serde(rename = "owl-equality")]
     OwlEquality,
+    /// The OWL 2 RL rules that conclude `false` and need no list: `eq-diff1`,
+    /// `prp-irp`, `prp-asyp`, `prp-pdw`, `prp-npa1`, `prp-npa2`, `cls-nothing2`,
+    /// `cls-com`, `cls-maxc1`, `cls-maxqc1`, `cls-maxqc2` and `cax-dw`. They derive no
+    /// fact. They find contradictions among the facts and what other blocks derive.
+    #[serde(rename = "owl-consistency")]
+    OwlConsistency,
 }
 
 impl RuleBlock {
     /// Every block, in the order of their names in help text.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::RdfsSubclass,
         Self::RdfsOwlCommon,
         Self::RdfsCore,
         Self::OwlRelational,
         Self::OwlEquality,
+        Self::OwlConsistency,
     ];
     /// The name of the block on the command line and in metadata.
     #[must_use]
@@ -47,18 +54,20 @@ impl RuleBlock {
             Self::RdfsCore => "rdfs-core",
             Self::OwlRelational => "owl-relational",
             Self::OwlEquality => "owl-equality",
+            Self::OwlConsistency => "owl-consistency",
         }
     }
     /// The blocks whose rules this block needs.
     #[must_use]
     pub const fn requires(self) -> &'static [Self] {
         match self {
-            Self::RdfsSubclass | Self::OwlEquality => &[],
+            Self::RdfsSubclass | Self::OwlEquality | Self::OwlConsistency => &[],
             Self::RdfsOwlCommon => &[Self::RdfsSubclass],
             Self::RdfsCore | Self::OwlRelational => &[Self::RdfsOwlCommon],
         }
     }
-    /// The rules of this block itself, without those of the blocks it needs.
+    /// The rules of this block itself that derive facts, without those of the blocks it
+    /// needs.
     pub fn own_rules(self) -> impl Iterator<Item = RuleId> {
         let owned = move |rule: &RuleId| Self::of(*rule) == self;
         Preset::RdfsOwl2RlRelationalCore
@@ -100,7 +109,7 @@ impl FromStr for RuleBlock {
 /// nothing, and each rule is evaluated once.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
 pub struct RuleSelection(
-    // bounded: at most the five blocks.
+    // bounded: at most the six blocks.
     BTreeSet<RuleBlock>,
 );
 impl RuleSelection {
@@ -147,16 +156,26 @@ impl RuleSelection {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
-    /// Each rule of the selection once, in the order of the shared catalogue.
+    /// Each rule of the selection that derives facts, once, in the order of the shared
+    /// catalogue.
     pub fn rules(&self) -> impl Iterator<Item = RuleId> + '_ {
         let all = Preset::RdfsOwl2RlRelationalCore.rules().iter().copied();
         all.filter(|rule| self.0.contains(&RuleBlock::of(*rule)))
     }
+    /// Each rule of the selection that finds contradictions, once.
+    pub fn checks(&self) -> impl Iterator<Item = OwlContradictionRuleId> + '_ {
+        let all = OwlContradictionRuleId::ALL.iter().copied();
+        all.filter(|_| self.contains(RuleBlock::OwlConsistency))
+    }
     /// What the selection is, and what it is not, in one sentence.
     #[must_use]
     pub fn summary(&self) -> &'static str {
-        let owl = self.contains(RuleBlock::OwlRelational) || self.contains(RuleBlock::OwlEquality);
-        if owl {
+        let derives =
+            self.contains(RuleBlock::OwlRelational) || self.contains(RuleBlock::OwlEquality);
+        if self.contains(RuleBlock::OwlConsistency) {
+            "selected OWL 2 RL clauses, not OWL 2 RL: no list or datatype rules, and of \
+             cardinalities only the maximum 0"
+        } else if derives {
             "selected OWL 2 RL clauses, not OWL 2 RL: no list, cardinality, datatype or \
              inconsistency rules"
         } else {

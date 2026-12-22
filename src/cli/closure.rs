@@ -16,9 +16,9 @@ use crate::{
         Rdfs12ClosureConfig, Rdfs12ClosureError, Rdfs12ClosureOutcome, ValueModelLimits,
     },
     reasoning::{
-        EqualityRound, Inference, LiteralTyping, LiteralTypingLimits, OccurrenceLimits,
-        Rdf12WitnessStore, ReasoningStore, RoundStep, RuleRound, RuleSelection, RunLimits,
-        SourceLiteralLimits,
+        Cardinality, EqualityRound, Inference, LiteralTyping, LiteralTypingLimits,
+        OccurrenceLimits, Rdf12WitnessStore, ReasoningStore, RoundStep, RuleRound, RuleSelection,
+        RunLimits, SourceLiteralLimits,
     },
 };
 use rdf_reasoning::{Rdf12ExistentialAxiomId, RdfMappedDatatypeSet, RdfSelectedDatatype};
@@ -166,16 +166,18 @@ impl Closures {
         };
         let closure = self.under(mentions);
         let report = if self.strict {
-            let mut printer = Printer { storage };
+            let mut printer = Printer::new(storage, graph);
             let outcome = closure
                 .run(&mut store, &terms, &mut printer)
                 .await
                 .map_err(ClosureFailure)?;
             let Rdfs12ClosureOutcome::Closed(report) = outcome else {
-                anyhow::bail!(
-                    "{} is inconsistent under the recognized datatypes",
-                    printer.graph(graph).await?
-                );
+                let found = printer.finish().await?;
+                let graph = printer.graph(graph).await?;
+                if found {
+                    anyhow::bail!("{graph} is inconsistent");
+                }
+                anyhow::bail!("{graph} is inconsistent under the recognized datatypes");
             };
             report
         } else {
@@ -274,6 +276,9 @@ impl ReasoningStore for ClosureStore {
         typing: LiteralTyping<'_, Snapshot>,
     ) -> io::Result<Option<u64>> {
         self.store.type_literals(typing).await
+    }
+    async fn cardinality(&mut self, literal: &Id) -> io::Result<Cardinality> {
+        self.store.cardinality(literal).await
     }
     fn is_cancelled(&self) -> bool {
         self.store.is_cancelled()

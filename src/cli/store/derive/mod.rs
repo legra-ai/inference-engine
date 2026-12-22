@@ -8,6 +8,7 @@
 #[cfg(test)]
 mod cyclic;
 mod join;
+mod lookup;
 mod presence;
 mod restated;
 mod round;
@@ -15,6 +16,7 @@ mod rule;
 mod table;
 #[cfg(test)]
 mod tests;
+mod triangle;
 mod worker;
 use super::{
     Env,
@@ -80,7 +82,7 @@ impl Derivation {
             1
         };
         let (sender, reviewed) = mpsc::channel(Self::REVIEWS);
-        let joins = Join::all(rules, Runs::new(view, earlier)).await?;
+        let joins = Join::all(env, rules, Runs::new(view, earlier), reservations.reports).await?;
         let round = Round::new(env, joins, derived.fork(), sender, reservations);
         let round = Arc::new(round);
         let count = workers.min(round.waiting().max(1));

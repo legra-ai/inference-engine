@@ -155,8 +155,9 @@ wins over all of these. The forge URL is provenance only.
 
 ### The validation report
 
-Only `rdfs` checks datatypes, and only `owl-equality` checks equal terms, so only runs
-with one of these write a report. A report
+Only `rdfs` checks datatypes, only `owl-equality` checks equal terms and only
+`owl-consistency` applies the inconsistency rules of OWL 2 RL, so only runs with one of
+these write a report. A report
 without results says `sh:conforms true`, which covers those checks and nothing
 more.
 
@@ -171,8 +172,20 @@ more.
 | Equal literals with different values | subject of the statement that makes them equal | its predicate | its object, or the other subject for an inverse functional property | `urn:inference-engine:constraint:DifferentValues` |
 | Equal, but each with a fixed meaning in RDF | subject of the statement that makes the terms equal | its predicate | its object, or the other subject for an inverse functional property | `urn:inference-engine:constraint:FixedMeaning` |
 | A contradiction among more equal terms than fit in memory | subject of one of the statements that make them equal | its predicate | its object, or the other subject for an inverse functional property | `urn:inference-engine:constraint:ResolvableContradiction` |
+| Irreflexive property | the term | the property | the term | `urn:inference-engine:constraint:IrreflexiveProperty` |
+| Asymmetric property | subject of one of the two statements | the property | its object | `urn:inference-engine:constraint:AsymmetricProperty` |
+| Disjoint properties | subject of the statement | one of the properties | its object | `urn:inference-engine:constraint:DisjointProperties` |
+| Disjoint classes | the member | `rdf:type` | one of the classes | `urn:inference-engine:constraint:DisjointClasses` |
+| Class and complement | the member | `rdf:type` | one of the classes | `urn:inference-engine:constraint:ComplementClasses` |
+| Member of `owl:Nothing` | the member | `rdf:type` | `owl:Nothing` | `urn:inference-engine:constraint:NoMember` |
+| Denied statement | its subject | its predicate | its object | `urn:inference-engine:constraint:NegativeAssertion` |
+| Value where the maximum is 0 | subject of the statement | its predicate | its object | `urn:inference-engine:constraint:MaximumCardinality` |
 | Unchecked literal | subject of the triple | its predicate | the literal | `urn:inference-engine:constraint:CheckableLiteral` |
 | Personal data in the run's metadata | subject of the statement | its predicate | none | `urn:inference-engine:constraint:NoPersonalData` |
+
+For disjoint properties and classes, complements, denied statements and maximum
+cardinalities, `sh:sourceConstraint` is what the statement contradicts: the other property
+or class, the negative property assertion, or the restriction.
 
 The severity is `sh:Violation`, or `sh:Warning` for an unchecked literal and for
 personal data. The

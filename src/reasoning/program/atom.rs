@@ -25,7 +25,7 @@ impl<T> Slot<T> {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Atom<T> {
     pub relation: Relation,
-    // bounded: `Relation::arity` positions.
+    // bounded: the positions of the relation.
     pub slots: Vec<Slot<T>>,
 }
 impl<T> Atom<T> {

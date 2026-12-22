@@ -7,15 +7,15 @@ grapharch:
 ---
 # ADR 0017: OWL 2 RL beyond the relational core
 
-Status: Accepted for section 1, of which the command and the library implement
-all. The other sections are proposed.
+Status: Accepted for sections 1 and 3, which the command and the library implement.
+The other sections are proposed.
 
 ## Context
 
 The blocks `rdfs-core`, `owl-relational` and `owl-equality` run the sixty positive flat clauses of
 the shared catalogue through the one rule form of [ADR 0016](0016-one-rule-program-form.md).
-It is not OWL 2 RL. Four parts of the rule set of the OWL 2 profiles specification
-(tables 4 to 9) are missing:
+They are not OWL 2 RL. Four parts of the rule set of the OWL 2 profiles specification
+(tables 4 to 9) are not among them:
 
 1. **Equality as rules is quadratic**, which section 1 solves. `eq-ref`, `eq-sym`, `eq-trans` and `eq-rep-*`
    derive, for a class of `n` equal terms, `n²` `owl:sameAs` facts and repeat every
@@ -23,11 +23,13 @@ It is not OWL 2 RL. Four parts of the rule set of the OWL 2 profiles specificati
    (`tests/owl_core.rs`, `equality_explosion`, added with the blocks) measure this.
 2. **Rules driven by `rdf:List`**: `prp-spo2` (property chains), `prp-key`,
    `cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`, `scm-int`, `scm-uni`,
-   `prp-adp`, `cax-adc`, `eq-diff2`, `eq-diff3`, `cls-maxc*`, `cls-maxqc*`. Their
-   premise count depends on the list length.
-3. **Inconsistency rules** (`eq-diff1`, `prp-irp`, `prp-asyp`, `prp-pdw`,
+   `prp-adp`, `cax-adc`, `eq-diff2`, `eq-diff3`. Their premise count depends on the
+   list length.
+3. **Inconsistency rules**, which section 3 adds (`eq-diff1`, `prp-irp`, `prp-asyp`, `prp-pdw`,
    `prp-npa*`, `cls-nothing2`, `cls-com`, `cls-maxc1`, `cls-maxqc1/2`, `cax-dw`,
    `dt-not-type`): their head is `false`.
+   The rules for a maximum cardinality of 1, `cls-maxc2` and `cls-maxqc3/4`, need no
+   list either. They make terms equal and are still missing.
 4. **Datatypes** (`dt-type*`, `dt-eq`, `dt-diff`): these stay dedicated code
    beside the rules, as for RDFS (ADR 0006, 0008).
 
@@ -261,15 +263,69 @@ need a fixpoint over the compilation; they are refused.
 
 ### 3. Inconsistency rules and the tolerant mode
 
-Rules with head `false` compile to the existing `Relation::Diagnostic` of the
-program form: their matches are findings with proofs, not facts. In strict mode a
-finding ends the run with an inconsistency, as `Rdfs12Closure::run` does. The
-tolerant mode of [ADR 0012](0012-datatype-errors.md) keeps all assertions and
-reports each finding; for OWL it withholds nothing more, because none of these
-rules derives facts, except equality: terms that cannot be equal are reported and
-stay apart, as section 1 describes. That part, `eq-diff1` and `dt-diff` for terms
-that would become equal, is built with section 1. `eq-diff2` and `eq-diff3`, for
-`owl:AllDifferent`, need the lists of section 2.
+Seventeen rules of OWL 2 RL conclude `false`. The block `owl-consistency` has the twelve
+that need neither a list nor the value spaces of datatypes:
+
+| Rules | Where |
+| --- | --- |
+| `prp-irp`, `prp-asyp`, `prp-pdw`, `prp-npa1`, `prp-npa2`, `cls-nothing2`, `cls-com`, `cls-maxc1`, `cls-maxqc1`, `cls-maxqc2`, `cax-dw` | `owl-consistency` |
+| `eq-diff1` | `owl-equality`, while it makes terms equal. Without representatives, `owl-consistency` |
+| `dt-not-type` | `rdfs`, as the finding `LiteralOutsideDatatype` of [ADR 0012](0012-datatype-errors.md) |
+| `eq-diff2`, `eq-diff3`, `prp-adp`, `cax-adc` | missing: they read a list, which is section 2 |
+
+The shared catalogue defines the rules. Their heads are relations of their own, so a match
+cannot become a fact.
+
+**Once, at the end.** The rules derive nothing, so no other rule waits for them. They are
+applied to the finished closure and not in each round. Every fact of a match is therefore
+in the closure, and a contradiction among derived facts is found like any other.
+
+**Nothing is withheld.** A run without `--strict` reports each match and keeps all facts,
+also the consequences of those that contradict each other. No rule says which of them is
+wrong. Equality is different: terms that cannot be equal stay apart, as section 1
+describes. A strict run of the library ends at the first match. A strict run of the
+command looks at all of them, prints the first in the order of the report, says whether
+there are others, and exits with status 1. The message is then the same for any number of
+workers.
+
+**One finding for one contradiction.** `cax-dw`, `prp-pdw`, `cls-com` and `prp-asyp` are
+symmetric, so facts that state both directions match twice. The command reports one of the
+two. With representatives, a class of equal terms has one name, and one finding where the
+flat rules have one for each member.
+
+**The number 0 is a value.** The tables write `"0"^^xsd:nonNegativeInteger`. Data also has
+`"0"^^xsd:integer` and `"00"^^xsd:nonNegativeInteger`, which are the same number. The
+rules have a one-place relation for literals with that value, and the engine asks the
+store, `ReasoningStore::cardinality`, about each literal that is the object of a maximum
+cardinality. A store that cannot tell gives an error, not a run without the check.
+`"0"^^xsd:double` is in another value space and is no cardinality.
+
+**Joins.** `cax-dw`, `cls-com` and `prp-pdw` compare two facts about one thing by a
+statement of the schema: a triangle, and thus a cyclic rule. The usual plan starts with
+the schema and reads all members of a class for each class that is disjoint with it. For a
+hundred classes that are disjoint with each other it reads each fact 99 times. If the plan
+would read the facts more than eight times, the store starts with the facts in the order
+of their subject. It keeps the pairs of the schema in memory, within the budget, so a
+member with one of these types costs one look at each of its types. A member of more
+classes than a class has partners is looked up by the partners. This is the intersection
+of the section on cyclic rules above, for this one form of rule.
+
+Processor seconds of a whole run, median of seven runs on a busy machine with 16 cores.
+The other default rules are on in both columns:
+
+| Data | Workers | Without | With `owl-consistency` |
+| --- | --- | --- | --- |
+| 1M triples, regular, no OWL constraints | 16 | 4.2 | 4.3 |
+| 1M triples, irregular, no OWL constraints | 16 | 11.4 | 11.3 |
+| 1M triples, regular, no OWL constraints | 1 | 3.9 | 3.9 |
+| 1M triples, irregular, no OWL constraints | 1 | 10.6 | 10.7 |
+| 1M triples, constraints on most of them | 16 | 2.1 | 3.1 |
+| 1M triples, constraints on most of them | 1 | 1.7 | 2.7 |
+| 900,000 members of 100 pairwise disjoint classes, one run | 16 | 2.0 | 2.8 |
+
+Without the plan of the last paragraph the last run took 94 seconds. Peak memory differs by
+less than the runs do.
+
 
 ### 4. Negation, term creation and ordering for SHACL and SPARQL rules
 
@@ -303,10 +359,11 @@ needs a part not yet implemented is reported as unsupported, not as a failure.
 
 The command selects rules as blocks that combine by union (`--rules`), each
 declaring the blocks it needs. Without `--rules` it runs every block that is
-complete and cannot grow quadratically: `rdfs`, `owl-relational` and `owl-equality`
-today. With representatives and the linked output neither the reasoning nor the
-output of `owl-equality` grows with the square of a class. The list and
-inconsistency blocks join when each is finished. `owl2-rl` stays refused until
+complete and cannot grow quadratically: `rdfs`, `owl-relational`, `owl-equality` and
+`owl-consistency` today. With representatives and the linked output neither the reasoning nor the
+output of `owl-equality` grows with the square of a class. `owl-consistency` adds no fact
+and withholds none, so only the report and the time of a run change. The blocks for lists
+join when each is finished. `owl2-rl` stays refused until
 every block of tables 4 to 9 exists, and then names all of them.
 
 ## Slices, in order
@@ -315,8 +372,10 @@ every block of tables 4 to 9 exists, and then names all of them.
    built, with three outputs in the command and with proofs in the library. All agree
    exactly with the flat rules and with a naive evaluation of them on generated
    graphs.
-2. **Inconsistency rules** (section 3) and the tolerant mode for them.
-3. **List-driven rules** (section 2), with cardinality 0 and 1.
+2. **Inconsistency rules** (section 3) behind the block `owl-consistency`, with the
+   tolerant mode for them: built.
+3. **List-driven rules** (section 2), the four inconsistency rules that read a list, and
+   cardinality 1.
 4. **The W3C OWL 2 RL RDF-based tests** pinned in the harness, and the name
    `owl2-rl` only when every part of tables 4 to 9 is present, datatypes included.
 5. **Worst-case optimal joins for cyclic rules** (above), before user Datalog.
@@ -330,4 +389,5 @@ The flat blocks keep their names. For a graph without contradictions
 derives. Equality becomes code beside the rules, as datatypes are,
 which keeps the rule form free of special cases. The default output leaves to its
 reader what the links say, so a query has to follow them. Data that calls a property
-functional and gives it two different values has findings by default.
+functional and gives it two different values has findings by default, and so does data
+with a member of two disjoint classes.

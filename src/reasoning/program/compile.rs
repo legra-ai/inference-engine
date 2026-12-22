@@ -5,7 +5,7 @@ use datalog_structural_model::{
     self as datalog, ConstantSymbol, DatalogFeature, Literal, Program, RuleIndex, Term,
     VariableSymbol,
 };
-use rdf_reasoning::RuleId;
+use rdf_reasoning::{OwlContradictionRuleId, RuleId};
 use std::collections::HashMap;
 
 /// A checked rule program that this engine can execute.
@@ -52,6 +52,18 @@ impl RuleProgram {
         signature: &Signature<'_>,
     ) -> Result<Self, ProgramError> {
         Self::compile(&Program { rules }, RuleReference::Program, signature)
+    }
+    /// One inconsistency rule of the shared catalogue.
+    pub(in crate::reasoning) fn contradiction(rule: OwlContradictionRuleId) -> Self {
+        let program = Program {
+            rules: vec![rule.definition()],
+        };
+        let signature = Signature {
+            premises: &[Relation::Triple, Relation::ZeroCardinality],
+            head: Head::Violation(rule.witness_relation()),
+        };
+        Self::compile(&program, |_| RuleReference::Contradiction(rule), &signature)
+            .expect("every inconsistency rule has only supported premises")
     }
     /// How many rules there are, facts included.
     #[must_use]
@@ -143,6 +155,8 @@ enum Head<'a> {
     TripleOfNewTerms,
     /// Not a fact but a report, by name.
     Diagnostic(&'a str),
+    /// Facts that contradict each other, by name.
+    Violation(&'a str),
 }
 impl<'a> Signature<'a> {
     pub const GRAPH: Signature<'static> = Signature {
@@ -173,6 +187,7 @@ impl<'a> Signature<'a> {
     fn conclusion(&self, name: &str) -> Option<Relation> {
         match self.head {
             Head::Diagnostic(relation) => (relation == name).then_some(Relation::Diagnostic),
+            Head::Violation(relation) => (relation == name).then_some(Relation::Violation),
             _ => Relation::named(name).filter(|relation| *relation == Relation::Triple),
         }
     }
@@ -283,7 +298,7 @@ impl Compiler<'_> {
         atom: &datalog::Atom,
     ) -> Result<Relation, ProgramError> {
         relation
-            .filter(|relation| relation.arity() == atom.arity())
+            .filter(|relation| relation.has_arity(atom.arity()))
             .ok_or_else(|| ProgramError::UnknownRelation {
                 rule: self.rule,
                 relation: atom.predicate.clone(),

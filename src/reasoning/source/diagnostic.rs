@@ -1,6 +1,6 @@
 use crate::reasoning::{
     DatatypeConflict, DatatypeConflictSink, EqualityConflict, LexicalViolation, LiteralOccurrence,
-    NumericDatatypeConflict, NumericDatatypeConflictSink,
+    NumericDatatypeConflict, NumericDatatypeConflictSink, OwlViolation,
 };
 use rdf_reasoning::{RdfSelectedDatatype, RdfSelectedValueError};
 use serde::{Deserialize, Serialize};
@@ -68,6 +68,8 @@ pub enum Rdf12SourceDiagnostic<T> {
     },
     /// The facts make two terms equal that cannot be.
     EqualityConflict(EqualityConflict<T>),
+    /// Facts match an inconsistency rule of OWL 2 RL.
+    OwlViolation(OwlViolation<T>),
 }
 
 /// Caller-owned streamed/spilled source diagnostics, separate from RDF scratch.
