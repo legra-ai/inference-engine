@@ -12,7 +12,7 @@ pub enum MalformedList {
     Ambiguous,
     /// The list comes back to one of its cells.
     Cyclic,
-    /// It is a chain of more than 256 properties, which this engine does not follow.
+    /// It is a chain of more than 32 properties, which this engine does not follow.
     TooLong,
 }
 impl fmt::Display for MalformedList {
@@ -21,7 +21,7 @@ impl fmt::Display for MalformedList {
             Self::Incomplete => "an item or the rest of the list is missing",
             Self::Ambiguous => "an item has several values, or several items follow it",
             Self::Cyclic => "the list comes back to one of its own items",
-            Self::TooLong => "a chain of more than 256 properties is not supported",
+            Self::TooLong => "a chain of more than 32 properties is not supported",
         })
     }
 }

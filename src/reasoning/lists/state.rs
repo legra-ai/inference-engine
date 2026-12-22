@@ -117,7 +117,7 @@ impl<T: Clone + Eq + Send + Sync> Lists<T> {
     const SHORT: usize = 16;
     /// Properties of a chain. Every one can multiply the matches, and memory is needed
     /// for each.
-    const CHAIN: usize = 256;
+    const CHAIN: usize = 32;
 
     /// Derive what follows from lists, as [`Round::derive`] does for other rules.
     pub async fn derive<S>(
@@ -141,8 +141,13 @@ impl<T: Clone + Eq + Send + Sync> Lists<T> {
         let earlier = round.earlier.filter(|_| !read);
         for (rules, earlier) in [(&self.rules, earlier), (&self.long, None)] {
             if !rules.is_empty() {
-                let view = round.view;
-                let round = Round { view, earlier };
+                // The other rules of this round have added facts, which must not be
+                // added again.
+                let view = store.snapshot().await.map_err(ReasoningError::Storage)?;
+                let round = Round {
+                    view: &view,
+                    earlier,
+                };
                 round.derive(store, rules, limits, staging, report).await?;
             }
         }
@@ -327,9 +332,13 @@ impl<T: Clone + Eq + Send + Sync> Lists<T> {
         }
         Ok(())
     }
+    /// Whether something that should be a list was none when the lists were last read.
+    pub const fn is_malformed(&self) -> bool {
+        self.malformed
+    }
     /// Tell the store about everything that should be a list and is none.
     pub async fn report<S>(
-        &self,
+        mut self,
         store: &mut S,
         limits: RunLimits,
         report: &mut RunReport,
@@ -337,9 +346,7 @@ impl<T: Clone + Eq + Send + Sync> Lists<T> {
     where
         S: ReasoningStore<Term = T>,
     {
-        if !self.malformed {
-            return Ok(());
-        }
+        self.resolve(store).await?;
         let view = store.snapshot().await.map_err(ReasoningError::Storage)?;
         let mut reading = Reading {
             view: &view,

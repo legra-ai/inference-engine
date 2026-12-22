@@ -120,12 +120,10 @@ impl Reasoner {
             }
             Self::check_cancelled(store)?;
             if staging.inferred() == report.inferred {
-                if let Some(lists) = lists {
-                    lists.report(store, self.limits, &mut report).await?;
-                }
                 let mut closed = Closed {
                     report,
                     merged: true,
+                    malformed: lists.is_some_and(|lists| lists.is_malformed()),
                 };
                 self.check(store, &mut closed, &mut FirstViolation).await?;
                 return Ok(closed.report);

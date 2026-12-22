@@ -25,8 +25,11 @@ impl<T: Clone + Eq> Instances<T> {
             rules: HashMap::new(),
         }
     }
-    /// A clause for a list with these members. A clause that is about each member by
-    /// itself has the same rule for a list of that member only.
+    /// A clause for a list with these members.
+    ///
+    /// The premises of `cls-int1` about a member do not depend on the others, so a long
+    /// intersection has the premises of one list for each member. A clause that is about
+    /// each member by itself has the same rule for a list of that member only.
     pub async fn of<S>(
         &mut self,
         store: &mut S,
@@ -37,17 +40,36 @@ impl<T: Clone + Eq> Instances<T> {
     where
         S: ReasoningStore<Term = T>,
     {
-        let rule = match self.rules.entry((clause, members.len())) {
+        if clause != OwlListRuleId::ClsInt1 {
+            let rule = self.for_length(store, clause, members.len()).await?;
+            return Ok(rule.for_list(axiom, members));
+        }
+        let single = self.for_length(store, clause, 1).await?;
+        let mut singles = members.chunks(1).map(|one| single.for_list(axiom, one));
+        let first = singles.next();
+        let mut rule = first.unwrap_or_else(|| unreachable!("rdf:nil has no rules"));
+        rule.premises.extend(singles.flat_map(|one| one.premises));
+        Ok(rule)
+    }
+    async fn for_length<S>(
+        &mut self,
+        store: &mut S,
+        clause: OwlListRuleId,
+        length: usize,
+    ) -> Result<&Rule<T>, ReasoningError<S::Error>>
+    where
+        S: ReasoningStore<Term = T>,
+    {
+        Ok(match self.rules.entry((clause, length)) {
             Entry::Occupied(known) => known.into_mut(),
             Entry::Vacant(place) => {
-                let length = NonZeroUsize::new(members.len());
+                let length = NonZeroUsize::new(length);
                 let length = length.unwrap_or_else(|| unreachable!("rdf:nil has no rules"));
                 let program = RuleProgram::list(clause, length).resolve(store).await?;
                 let rule = program.into_rules().next();
                 place.insert(rule.unwrap_or_else(|| unreachable!("each clause has a rule")))
             }
-        };
-        Ok(rule.for_list(axiom, members))
+        })
     }
 }
 impl<T: Clone + Eq> Rule<T> {

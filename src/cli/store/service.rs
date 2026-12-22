@@ -8,6 +8,7 @@ use super::{
     equality::{CombinedSession, Ranks},
     findings::FindingRow,
     lexicon::Lexicon,
+    lists::UnusedLists,
     load::Loaded,
     term::{EncodedTerm, Statistics},
     writer::Writer,
@@ -79,6 +80,7 @@ impl Service {
             loaded: Mutex::default(),
             findings: Mutex::new(env.sort_few()),
             combined: Mutex::new(env.sort_few()),
+            unused_lists: Mutex::new(UnusedLists::new(args.strict)),
             env,
         };
         Ok((Self { threads }, Handle(Arc::new(shared))))
@@ -113,6 +115,7 @@ pub(super) struct Shared {
     findings: Mutex<ColumnSession<FindingRow, { FindingRow::COLUMNS }, Env>>,
     /// How many names each property made equal.
     pub combined: Mutex<CombinedSession>,
+    pub unused_lists: Mutex<UnusedLists>,
 }
 /// Rows of all graphs together.
 #[derive(Default)]

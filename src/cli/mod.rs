@@ -234,7 +234,11 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<Outcome> {
                 statistics.hidden
             );
         }
-        eprint!("{}", storage.combined().await?);
+        eprint!(
+            "{}{}",
+            storage.combined().await?,
+            storage.unused_lists().await
+        );
     }
     if statistics.findings.total() > 0 {
         let merged = args.rules().equality();

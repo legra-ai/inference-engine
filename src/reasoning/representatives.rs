@@ -2,7 +2,7 @@
 use super::{
     EqualityConflicts, EqualityRound, Limit, Reasoner, ReasoningError, ReasoningStore, RoundStep,
     RuleProgram, RunLimits, RunReport, Staging,
-    engine::Round,
+    engine::{Closed, Round},
     equality::EqualityVocabulary,
     lists::ListRules,
     program::{ResolvedProgram, Rule},
@@ -63,7 +63,7 @@ impl<'a, C> Representatives<'a, C> {
         mut self,
         store: &mut S,
         closed: Option<&S::Snapshot>,
-    ) -> Result<Option<RunReport>, ReasoningError<S::Error>>
+    ) -> Result<Option<Closed>, ReasoningError<S::Error>>
     where
         S: ReasoningStore,
         C: EqualityConflicts<S>,
@@ -112,10 +112,11 @@ impl<'a, C> Representatives<'a, C> {
             }
             Reasoner::check_cancelled(store)?;
             if staging.inferred() == report.inferred {
-                if let Some(lists) = lists {
-                    lists.report(store, self.limits, &mut report).await?;
-                }
-                return Ok(Some(report));
+                return Ok(Some(Closed {
+                    report,
+                    merged: true,
+                    malformed: lists.is_some_and(|lists| lists.is_malformed()),
+                }));
             }
             report.inferred = staging.inferred();
             previous = Some(view);

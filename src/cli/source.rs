@@ -5,8 +5,8 @@ use super::{
     work::Work,
 };
 use crate::reasoning::{
-    Cardinality, EqualityRound, Inference, LiteralTyping, ReasoningStore, Roots, RoundStep,
-    RuleRound, TripleCursor, TripleSource,
+    Cardinality, EqualityRound, Inference, LiteralTyping, MalformedList, ReasoningStore, Roots,
+    RoundStep, RuleRound, TripleCursor, TripleSource,
 };
 use oxrdf::Term;
 use rdf_reasoning::RdfMappedDatatype;
@@ -212,6 +212,13 @@ impl ReasoningStore for Store {
             Term::Literal(literal) => Ok(Cardinality::of(literal.value(), datatype)),
             _ => Err(io::Error::other("scratch literal is malformed")),
         }
+    }
+    async fn malformed_list(
+        &mut self,
+        statement: [Id; 3],
+        reason: MalformedList,
+    ) -> io::Result<()> {
+        self.storage.leave_out_list(statement, reason).await
     }
     async fn next_step(&mut self) -> io::Result<RoundStep<Id>> {
         if let Some(equated) = &mut self.equated {

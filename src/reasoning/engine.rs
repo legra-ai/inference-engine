@@ -135,13 +135,18 @@ impl Reasoner {
         Ok(closed.report)
     }
 
-    /// Report the contradictions in the result of a finished run.
+    /// Report the contradictions in the result of a finished run, and what should be a
+    /// list there and is none.
     pub(crate) async fn check<S: ReasoningStore>(
         &self,
         store: &mut S,
         closed: &mut Closed,
         violations: &mut impl OwlViolations<S>,
     ) -> Result<(), ReasoningError<S::Error>> {
+        if let (Some(lists), true) = (&self.lists, closed.malformed) {
+            let lists = lists.start();
+            lists.report(store, self.limits, &mut closed.report).await?;
+        }
         let Some(checks) = &self.checks else {
             return Ok(());
         };
@@ -172,11 +177,8 @@ impl Reasoner {
         Self::check_cancelled(store)?;
         if let Some(others) = &self.others {
             let run = Representatives::new(self.limits, others, self.lists.as_ref(), conflicts);
-            if let Some(report) = run.extend(store, closed).await? {
-                return Ok(Closed {
-                    report,
-                    merged: true,
-                });
+            if let Some(closed) = run.extend(store, closed).await? {
+                return Ok(closed);
             }
         }
         let program = self.program.resolve(store).await?;
@@ -200,13 +202,11 @@ impl Reasoner {
             )
             .await?;
         }
-        if let Some(lists) = lists {
-            lists.report(store, self.limits, &mut report).await?;
-        }
         Self::check_cancelled(store)?;
         Ok(Closed {
             report,
             merged: false,
+            malformed: lists.is_some_and(|lists| lists.is_malformed()),
         })
     }
 
@@ -272,6 +272,8 @@ pub(crate) struct Closed {
     pub report: RunReport,
     /// Whether equal terms have one representative in the store.
     pub merged: bool,
+    /// Whether something that a rule expects to be a list is none.
+    pub malformed: bool,
 }
 
 /// The views of one round.
