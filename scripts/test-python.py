@@ -62,7 +62,7 @@ class NativeTests(unittest.TestCase):
                 input='<urn:s> <urn:p> "literal" .\n', capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('<urn:s> <urn:p> "literal" .', result.stdout)
-            self.assertIn('profile=rdfs;', result.stderr)
+            self.assertIn('rules=rdfs,owl-relational;', result.stderr)
 
     def test_rdfs_closure_profile(self):
         self.assertIn('rdfs', engine.profiles())
