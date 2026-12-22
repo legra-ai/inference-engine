@@ -70,6 +70,12 @@ pub enum EqualityConflictReason<T> {
     DeclaredDifferent([T; 2]),
     /// They are literals with different values.
     DifferentValues([T; 2]),
+    /// RDF gives each of them a meaning of its own, or it does so for one and the other
+    /// is a literal.
+    FixedMeanings([T; 2]),
+    /// The terms equal to these contradict each other, and are too many to find out
+    /// which. The store makes none of them equal.
+    TooManyTerms([T; 2]),
 }
 
 /// Decides what happens after two terms could not be made equal.

@@ -30,7 +30,7 @@ pub(in crate::cli::store) struct Expansion {
     /// The terms to write for each representative.
     shown: Arc<Shown>,
     /// `owl:sameAs` as the output has it, if that shows one term of each class.
-    compact: Option<u64>,
+    linked: Option<u64>,
     /// How the rows of the input are written, if they were not yet.
     stated: Option<Emission>,
     /// Rows that were written before.
@@ -45,22 +45,22 @@ impl Expansion {
         let shared = &handle.0;
         let (emission, writer) = shared.inferred(graph.name());
         let writer = writer.clone();
-        let mut compact = None;
-        let shown = if shared.compact {
+        let mut linked = None;
+        let shown = if shared.expands() {
+            Shown::all(&handle, classes).await?
+        } else {
             let shown = Shown::names(&handle, classes).await?;
             let same_as = handle.resolve_iri(SAME_AS).await?;
             let same_as = classes.representative(same_as).await?.number();
-            compact = Some(shown.name(same_as).await?);
+            linked = Some(shown.name(same_as).await?);
             shown
-        } else {
-            Shown::all(&handle, classes).await?
         };
         Ok(Self {
             stated: shared.stated(graph.name()),
             emission,
             writer,
             shown: Arc::new(shown),
-            compact,
+            linked,
             asserted: classes.asserted.clone(),
             handle,
         })
@@ -86,7 +86,7 @@ impl Expansion {
         while let Some(emitted) = tasks.next().await? {
             self.emitted(emitted);
         }
-        if let Some(same_as) = self.compact {
+        if let Some(same_as) = self.linked {
             self.links(same_as).await?;
         }
         if self.stated.is_some() && classes.contradicted {
@@ -232,7 +232,7 @@ impl Sink<'_> {
     }
     /// Write what is left, which is not in the input.
     async fn inferred(&mut self) -> io::Result<()> {
-        if let Some(same_as) = self.expansion.compact {
+        if let Some(same_as) = self.expansion.linked {
             // Every term equals itself.
             self.rows.retain(|row| {
                 let [p, o, s] = row.fields();

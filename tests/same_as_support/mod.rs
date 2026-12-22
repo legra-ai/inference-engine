@@ -152,6 +152,13 @@ pub fn close(program: &Program, names: &mut Names, facts: &BTreeSet<Triple>) -> 
     Naive::new(program, |iri| names.iri(iri)).close(facts)
 }
 
+/// The rules of [`blocks`], and every fact for each term.
+pub const EXPANDED: [&str; 4] = [
+    "--rules",
+    "rdfs-core,owl-relational,owl-equality",
+    "--same-as",
+    "expanded",
+];
 pub const OPTIONS: [&[&str]; 4] = [
     &["--workers", "1"],
     &["--workers", "5"],
@@ -247,4 +254,29 @@ pub fn contradicts(names: &mut Names, closure: &BTreeSet<Triple>) -> bool {
         let unlike = values.iter().all(Option::is_some) && values[0] != values[1];
         *p == same_as && (unlike || closure.contains(&[*s, different, *o]))
     })
+}
+/// A statement for each line, in some order.
+pub fn shuffled(text: &str, seed: u64) -> String {
+    let mut numbers = Numbers(seed);
+    let mut lines: Vec<_> = text.lines().collect();
+    for last in (1..lines.len()).rev() {
+        lines.swap(last, numbers.below(last as u64 + 1) as usize);
+    }
+    lines.join("\n") + "\n"
+}
+/// The terms that each named one is equal to, by the only facts that say so.
+pub fn classes(names: &mut Names, facts: &BTreeSet<Triple>) -> BTreeMap<u64, BTreeSet<u64>> {
+    let same_as = names.of(&Statements::expand("owl:sameAs"));
+    let mut classes = BTreeMap::<u64, BTreeSet<u64>>::new();
+    for [s, p, o] in facts.iter().filter(|[s, _, o]| s != o) {
+        if *p == same_as {
+            let (name, member) = if names.text(*o).starts_with('"') {
+                (s, o)
+            } else {
+                (o, s)
+            };
+            classes.entry(*name).or_default().insert(*member);
+        }
+    }
+    classes
 }

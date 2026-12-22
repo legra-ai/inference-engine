@@ -23,10 +23,22 @@ use crate::reasoning::Roots;
 use sort_governor::{ColumnRow, ColumnRun, ColumnSession};
 use std::{
     io,
-    sync::{Arc, Mutex as StdMutex, MutexGuard, PoisonError},
+    sync::{
+        Arc, Mutex as StdMutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     thread::JoinHandle,
 };
 use tokio::sync::{Mutex, OnceCell};
+
+/// Without these names in the input no two terms are equal, and none is stated to be
+/// different from itself.
+const EQUALITY_NAMES: [&str; 4] = [
+    "http://www.w3.org/2002/07/owl#sameAs",
+    "http://www.w3.org/2002/07/owl#differentFrom",
+    "http://www.w3.org/2002/07/owl#FunctionalProperty",
+    "http://www.w3.org/2002/07/owl#InverseFunctionalProperty",
+];
 
 /// The threads that write the outputs.
 pub(in crate::cli) struct Service {
@@ -61,8 +73,8 @@ impl Service {
             axioms: StdMutex::new(Arc::new(Axioms::new(args))),
             totals: StdMutex::default(),
             max_inferred: args.max_inferred.get(),
-            equality: args.rules().equality(),
-            compact: args.same_as == SameAs::Compact,
+            same_as: args.rules().equality().then(|| args.same_as()),
+            equality: AtomicBool::new(args.rules().equality()),
             ranks: OnceCell::new(),
             loaded: Mutex::default(),
             findings: Mutex::new(env.sort_few()),
@@ -91,10 +103,10 @@ pub(super) struct Shared {
     axioms: StdMutex<Arc<Axioms>>,
     totals: StdMutex<Totals>,
     max_inferred: u64,
-    /// Whether equal terms get representatives.
-    pub equality: bool,
-    /// Whether the output has one of the terms that are equal.
-    pub compact: bool,
+    /// How the output has equal terms, if equality is reasoned over.
+    same_as: Option<SameAs>,
+    /// Whether equal terms get representatives. Decided before a graph is handed out.
+    equality: AtomicBool,
     ranks: OnceCell<Arc<Ranks>>,
     pub loaded: Mutex<Loaded>,
     findings: Mutex<ColumnSession<FindingRow, { FindingRow::COLUMNS }, Env>>,
@@ -108,6 +120,14 @@ struct Totals {
     written: Written,
 }
 impl Shared {
+    /// Whether equal terms get representatives.
+    pub fn equality(&self) -> bool {
+        self.equality.load(Ordering::Relaxed)
+    }
+    /// Whether the output has every fact for each of the terms that are equal.
+    pub fn expands(&self) -> bool {
+        self.same_as == Some(SameAs::Expanded)
+    }
     fn totals(&self) -> MutexGuard<'_, Totals> {
         self.totals.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -150,7 +170,9 @@ impl Shared {
         self.waits().then(|| self.emission(self.style, graph))
     }
     fn waits(&self) -> bool {
-        self.compact && self.style.accepts(false) && self.style.accepts(true)
+        self.same_as == Some(SameAs::Compact)
+            && self.style.accepts(false)
+            && self.style.accepts(true)
     }
     pub fn emitted(&self, emitted: &Emitted) {
         let mut totals = self.totals();
@@ -250,7 +272,25 @@ impl Handle {
     }
     /// Whether equal terms get representatives.
     pub fn has_equality(&self) -> bool {
-        self.0.equality
+        self.0.equality()
+    }
+    /// Reason without equality if the loaded input cannot make terms equal and the
+    /// output would not show the difference.
+    ///
+    /// Two terms are only made equal by a fact with the predicate `owl:sameAs`, or by
+    /// a property in one of two classes. No rule states such a fact unless it reads the
+    /// name of that predicate or class in another fact, and so in the input. What is
+    /// left is that each term equals itself, and only an expanded output says so.
+    pub async fn settle_equality(&self) -> io::Result<()> {
+        if self.0.same_as != Some(SameAs::Linked) {
+            return Ok(());
+        }
+        let mut needed = false;
+        for name in EQUALITY_NAMES {
+            needed |= self.0.lexicon.knows(name).await?;
+        }
+        self.0.equality.store(needed, Ordering::Relaxed);
+        Ok(())
     }
     /// Whether some graph can have rows that a phase needs.
     pub fn may_have(&self, roots: Roots) -> bool {

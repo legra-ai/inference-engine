@@ -23,6 +23,7 @@ pub(super) struct Violations {
 }
 pub(super) struct Check<'a> {
     pub env: &'a Arc<Env>,
+    pub ranks: &'a Ranks,
     pub lexicon: &'a Lexicon,
     pub different_from: u64,
     pub view: &'a View,
@@ -38,11 +39,27 @@ impl Check<'_> {
             let rows: Vec<_> = rows.iter().map(|[class, ..]| [*class]).collect();
             classes.extend(&rows).await?;
         }
+        self.fixed_meanings(&mut classes).await?;
         self.different_values(&mut classes).await?;
         Ok(Violations {
             classes: classes.finish().await?,
             enemies,
         })
+    }
+    /// The classes with two terms of which RDF fixes the meaning, or one and a literal.
+    async fn fixed_meanings(
+        &self,
+        classes: &mut ColumnSession<[u64; 1], 1, Env>,
+    ) -> io::Result<()> {
+        let mut rows = self.renames.cursor();
+        while let Some(rows) = rows.next().await? {
+            let lost = rows.iter();
+            let lost = lost.filter(|[term, name]| self.ranks.is_lost(*term, *name));
+            // bounded: one block of rows.
+            let rows: Vec<_> = lost.map(|[_, name]| [*name]).collect();
+            classes.extend(&rows).await?;
+        }
+        Ok(())
     }
     /// The classes with literals that are not known to have one value.
     async fn different_values(

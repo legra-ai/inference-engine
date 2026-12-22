@@ -96,13 +96,16 @@ enum Plan {
     Closure(Box<Closures>),
 }
 impl Plan {
-    fn new(args: &Args) -> anyhow::Result<Self> {
+    fn new(args: &Args, storage: &Handle) -> anyhow::Result<Self> {
         let rules = args.rules();
+        let selection = rules.selection();
+        let without = (!storage.has_equality()).then(|| selection.without_equality());
+        let selection = without.flatten().unwrap_or_else(|| selection.clone());
         Ok(if rules.closure() {
-            Self::Closure(Box::new(Closures::new(args, rules.selection())?))
+            Self::Closure(Box::new(Closures::new(args, &selection)?))
         } else {
             let limits = RunLimits::new(args.max_rounds, args.max_inferred, args.max_steps);
-            let reasoner = Reasoner::for_rules(rules.selection(), limits);
+            let reasoner = Reasoner::for_rules(&selection, limits);
             Self::Rules {
                 rules,
                 reasoner,
@@ -159,7 +162,8 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
         // The output can fail while the parser waits for a pipe.
         error = storage.stopped() => return Err(error.into()),
     };
-    let mut plan = Plan::new(&args)?;
+    storage.settle_equality().await?;
+    let mut plan = Plan::new(&args, &storage)?;
     if args.hides_axioms() && !storage.is_empty().await {
         // Learn what holds in every graph, to tell it from facts about the input.
         let empty = storage.axioms(storage.mentions().await);

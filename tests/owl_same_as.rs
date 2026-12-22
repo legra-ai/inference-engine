@@ -10,10 +10,13 @@ use naive::Triple;
 use owl_support::Numbers;
 use rdf_reasoning::RuleId;
 use same_as_support::{
-    Generator, Names, OPTIONS, Statements, blocks, close, command, contradicts, equalities, found,
-    program,
+    EXPANDED, Generator, Names, OPTIONS, Statements, blocks, close, command, contradicts,
+    equalities, found, program,
 };
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Two names of RDF would be equal.
+const FIXED: &str = "equalities of terms with a fixed meaning";
 
 #[test]
 fn random_graphs_have_the_closure_of_the_plain_rules() {
@@ -30,15 +33,13 @@ fn random_graphs_have_the_closure_of_the_plain_rules() {
         let contradiction = contradicts(&mut names, &expected);
         expected.retain(|fact| names.is_rdf(fact));
         for options in OPTIONS {
-            let rules = ["--rules", "rdfs-core,owl-relational,owl-equality"];
-            let output = command(&input, &[&rules, options].concat());
+            let output = command(&input, &[&EXPANDED, options].concat());
             let errors = String::from_utf8_lossy(&output.stderr);
-            if errors.contains("their meaning in RDF is fixed") {
+            assert!(output.status.success(), "seed {seed}: {errors}");
+            if errors.contains(FIXED) {
                 // Two names of RDF, of which the graphs have few.
-                assert!(!output.status.success());
                 break;
             }
-            assert!(output.status.success(), "seed {seed}: {errors}");
             assert_eq!(
                 errors.contains("equalities of"),
                 contradiction,
@@ -98,9 +99,9 @@ fn random_graphs_agree_with_nemo() {
             continue;
         }
         expected.retain(|fact| names.is_rdf(fact));
-        let rules = ["--rules", "rdfs-core,owl-relational,owl-equality"];
-        let output = command(&input, &rules);
-        if output.status.success() {
+        let output = command(&input, &EXPANDED);
+        assert!(output.status.success());
+        if !String::from_utf8_lossy(&output.stderr).contains(FIXED) {
             assert_eq!(found(&output.stdout, &mut names), expected, "seed {seed}");
             agreed += 1;
         }
@@ -231,8 +232,7 @@ fn contradicting_equalities_are_left_out_and_nothing_else() {
         let mut names = Names::default();
         let mut outputs = BTreeSet::new();
         for options in OPTIONS {
-            let rules = ["--rules", "rdfs-core,owl-relational,owl-equality"];
-            let output = command(&input, &[&rules, options].concat());
+            let output = command(&input, &[&EXPANDED, options].concat());
             let errors = String::from_utf8_lossy(&output.stderr).into_owned();
             assert!(output.status.success(), "{errors}");
             let findings = errors.lines().filter(|line| line.contains("equalities of"));

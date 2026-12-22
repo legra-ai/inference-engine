@@ -4,16 +4,11 @@
 mod naive;
 mod owl_support;
 mod same_as_support;
-use naive::Triple;
-use owl_support::Numbers;
 use same_as_support::{
-    Names, OPTIONS, Statements, blocks, close, command, equalities, found, program,
+    EXPANDED, Names, OPTIONS, Statements, blocks, classes, close, command, equalities, found,
+    program, shuffled,
 };
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    path::Path,
-    process::Output,
-};
+use std::{collections::BTreeSet, path::Path, process::Output};
 
 const RULES: [&str; 2] = ["--rules", "rdfs-core,owl-relational,owl-equality"];
 const COMPACT: [&str; 2] = ["--same-as", "compact"];
@@ -21,32 +16,6 @@ const COMPACT: [&str; 2] = ["--same-as", "compact"];
 fn compact(input: &Path, options: &[&str]) -> Output {
     command(input, &[&RULES, &COMPACT, options].concat())
 }
-/// A statement for each line, in some order.
-fn shuffled(text: &str, seed: u64) -> String {
-    let mut numbers = Numbers(seed);
-    let mut lines: Vec<_> = text.lines().collect();
-    for last in (1..lines.len()).rev() {
-        lines.swap(last, numbers.below(last as u64 + 1) as usize);
-    }
-    lines.join("\n") + "\n"
-}
-/// The terms that each named one is equal to, by the only facts that say so.
-fn classes(names: &mut Names, facts: &BTreeSet<Triple>) -> BTreeMap<u64, BTreeSet<u64>> {
-    let same_as = names.of(&Statements::expand("owl:sameAs"));
-    let mut classes = BTreeMap::<u64, BTreeSet<u64>>::new();
-    for [s, p, o] in facts.iter().filter(|[s, _, o]| s != o) {
-        if *p == same_as {
-            let (name, member) = if names.text(*o).starts_with('"') {
-                (s, o)
-            } else {
-                (o, s)
-            };
-            classes.entry(*name).or_default().insert(*member);
-        }
-    }
-    classes
-}
-
 #[test]
 fn the_compact_output_says_the_same_and_does_not_depend_on_the_order() {
     let directory = tempfile::tempdir().unwrap();
@@ -56,7 +25,7 @@ fn the_compact_output_says_the_same_and_does_not_depend_on_the_order() {
         let graph = equalities(seed);
         let input = directory.path().join("input.nt");
         std::fs::write(&input, graph.text()).unwrap();
-        let expanded = command(&input, &RULES);
+        let expanded = command(&input, &EXPANDED);
         let errors = String::from_utf8_lossy(&expanded.stderr);
         if !expanded.status.success() || errors.contains("equalities of") {
             continue;
@@ -136,12 +105,14 @@ fn what_cannot_be_equal_stays_in_the_compact_output_as_it_was() {
 }
 
 #[test]
-fn a_compact_output_needs_equality() {
+fn a_form_needs_equality() {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("input.nt");
     std::fs::write(&input, "").unwrap();
-    let output = command(&input, &["--rules", "rdfs", "--same-as", "compact"]);
-    assert!(!output.status.success());
-    let errors = String::from_utf8_lossy(&output.stderr);
-    assert!(errors.contains("requires --rules owl-equality"), "{errors}");
+    for form in ["linked", "compact", "expanded"] {
+        let output = command(&input, &["--rules", "rdfs", "--same-as", form]);
+        assert!(!output.status.success());
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(errors.contains("requires --rules owl-equality"), "{errors}");
+    }
 }

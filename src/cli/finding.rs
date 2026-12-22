@@ -13,10 +13,14 @@ pub(super) enum FindingKind {
     /// Two terms are equal, and stated to be different.
     EqualButStatedDifferent,
     EqualLiteralsWithDifferentValues,
+    /// Two terms are equal, and RDF gives each a meaning of its own.
+    EqualTermsWithFixedMeanings,
+    /// Terms contradict each other, and are too many to find out which.
+    TooManyContradictingTerms,
     UncheckedLiteral,
 }
 impl FindingKind {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::IllTypedLiteral,
         Self::LiteralOutsideDatatype,
         Self::DatatypeAsValue,
@@ -24,6 +28,8 @@ impl FindingKind {
         Self::EmptyValueIntersection,
         Self::EqualButStatedDifferent,
         Self::EqualLiteralsWithDifferentValues,
+        Self::EqualTermsWithFixedMeanings,
+        Self::TooManyContradictingTerms,
         Self::UncheckedLiteral,
     ];
     /// What the summary counts.
@@ -37,6 +43,12 @@ impl FindingKind {
             Self::EqualButStatedDifferent => "equalities of terms stated to be different",
             Self::EqualLiteralsWithDifferentValues => {
                 "equalities of literals with different values"
+            }
+            Self::EqualTermsWithFixedMeanings => {
+                "equalities of terms with a fixed meaning of their own"
+            }
+            Self::TooManyContradictingTerms => {
+                "sets of equal terms with a contradiction and too many terms to resolve it"
             }
             Self::UncheckedLiteral => "literals too large to check",
         }

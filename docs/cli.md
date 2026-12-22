@@ -60,8 +60,7 @@ RDFS datatype rules. The run metadata names every selected block.
 
 Without `--rules` the command runs every block that is complete and cannot grow
 quadratically: today `rdfs,owl-relational`. Any `--rules` replaces this default.
-`owl-equality` stays out of it, because its output lists every fact for every
-equal term; see [below](#equal-terms). Blocks for lists and inconsistency rules join
+`owl-equality` is not in it yet; see [below](#equal-terms). Blocks for lists and inconsistency rules join
 the default when they exist.
 
 None of these blocks is OWL 2 RL. Missing are the rules over `rdf:List`
@@ -78,32 +77,37 @@ value is refused. SHACL execution is not available through this command yet. See
 inference-engine --rules rdfs,owl-relational,owl-equality people.ttl
 ```
 
-With `owl-equality`, terms are equal if `owl:sameAs` says so, if they are values
-of a functional property for the same subject, or if they have the same value of an
-inverse functional property. Every fact about one of them then holds for the
-others, whether it is the subject, the predicate or the object.
+With `owl-equality`, terms are equal if `owl:sameAs` says so,
+if they are values of a functional property for the same subject, or if they have the
+same value of an inverse functional property. Every fact about one of them then holds
+for the others.
 
-While it reasons, the command keeps each fact once, for one representative of the
-equal terms, so memory and time do not depend on how many are equal. The output
-lists all that follows: `n` equal terms have `n²` `owl:sameAs` facts between them,
-and `n` copies of each other fact. With classes of a few terms that is little. A
-class of 3,000 terms gives 9 million facts, and one of a million a trillion.
-Nothing limits that by default; `--max-inferred` ends such a run with an error.
+`--same-as` selects how equal terms are written:
 
-`--same-as compact` writes each fact once instead, for one of the equal terms, and one
-`owl:sameAs` fact for each other term. The output then grows with the input and not
-with the square of a class. It says the same: any OWL 2 RL reasoner derives
-the full list from it. The term that is shown is an IRI if there is one, and does not
-depend on the order of the statements. Facts of the input are written with that term too, so
-nothing is written before reasoning ends.
+| Form | Output |
+| --- | --- |
+| `linked`, the default | The statements of the input as they are, all facts under one of the equal names, and one `owl:sameAs` link from each other name to it. |
+| `compact` | Each fact once, under the one name, and the links. Statements of the input are written with that name too, so nothing is written before reasoning ends. |
+| `expanded` | Each fact for each name: `n` equal terms have `n²` `owl:sameAs` facts, and `n` copies of each other fact. A class of 3,000 terms gives 9 million facts, and one of a million a trillion. `--max-inferred` ends such a run with an error. |
 
-Some terms cannot be equal: those that `owl:differentFrom` separates, and literals
+The first two grow with the input and not with the square of a class, and any OWL 2 RL
+reasoner derives the third from them. The name is an IRI if there is one, and does not
+depend on the order of the statements.
+
+If the input has none of the terms `owl:sameAs`, `owl:differentFrom`,
+`owl:FunctionalProperty` and `owl:InverseFunctionalProperty`, no two terms can become
+equal. The default form then takes no more time than a run without `owl-equality`, and
+has the same output.
+
+Some terms cannot be equal: those that `owl:differentFrom` separates, literals
 of recognized datatypes with different values, such as two numbers as values of a
-functional property. The command reports each statement that would make them equal, and
-goes on without it. With `--strict` it stops with status 1. Two names of RDF itself, such as
-`xsd:integer` and `xsd:string`, cannot be equal either, and always stop the run.
+functional property, and two names of RDF itself, such as `xsd:integer` and
+`xsd:string`. The command reports each statement that would make them equal, and
+goes on without it. With `--strict` it stops with status 1.
 When statements contradict each other, those that come first in the input
-mostly win; the result does not depend on the number of workers.
+mostly win; the result does not depend on the number of workers. To choose, the command
+holds one set of contradicting terms in memory. If it does not fit, it makes none
+of these terms equal, and reports that once; more `--max-memory` avoids it.
 [ADR 0017](adr/0017-owl2-rl-beyond-the-relational-core.md) has the details.
 
 ## The RDFS closure
@@ -316,7 +320,9 @@ switch. This output is RDF, rather than a serialization of every internal tuple.
 Direct output is the default. Assertions are written while the input is parsed: a
 group of statements is stored when it is large enough or when no more input arrives
 for 20 ms. After all input has arrived, the engine derives facts in rounds and writes
-the new facts of a round when the round is complete. A slow downstream reader
+the new facts of a round when the round is complete. If terms of the input can be
+[equal](#equal-terms), the inferred facts of a graph wait until its last round, as a
+later one can still change the name they are written with. A slow downstream reader
 provides backpressure; no output-sized memory queue is used. Facts can come out in
 another order each time.
 

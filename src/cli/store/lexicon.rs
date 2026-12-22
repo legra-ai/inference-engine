@@ -128,6 +128,11 @@ impl Lexicon {
         }
         Ok(id)
     }
+    /// Whether an IRI was a term before. Nobody else may add terms meanwhile.
+    pub async fn knows(&self, iri: &str) -> io::Result<bool> {
+        let next = self.added.lock().await.next;
+        Ok(self.resolve_iri(iri).await?.ordinal() < next)
+    }
     pub async fn resolve_one(&self, term: &EncodedTerm) -> io::Result<Id> {
         let mut batch = self.batch();
         batch.encoded(term)?;

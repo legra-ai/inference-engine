@@ -94,7 +94,7 @@ impl Handle {
         relation: Relation,
         purpose: Purpose,
     ) -> Graph {
-        let equality = self.0.equality;
+        let equality = self.0.equality();
         let classes = equality.then(|| {
             let asserted = relation.runs().map(|(_, keys)| keys);
             Classes::new(asserted.collect())
@@ -200,6 +200,17 @@ impl Graph {
             }
             Purpose::Base => {}
         }
+        Ok(rows)
+    }
+    /// Take in the facts that terms equal themselves. They only count if the output has
+    /// them.
+    pub(super) async fn infer_reflexive(&mut self, keys: Keys) -> io::Result<u64> {
+        if self.handle.0.expands() || self.purpose != Purpose::Output {
+            return self.infer(keys).await;
+        }
+        let rows = keys.rows();
+        let env = self.env().clone();
+        self.relation.push(&env, keys).await?;
         Ok(rows)
     }
     /// The term that stands for this one in the rows.

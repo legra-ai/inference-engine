@@ -12,7 +12,6 @@
 mod candidates;
 mod classes;
 mod components;
-mod error;
 mod expand;
 mod forest;
 mod groups;

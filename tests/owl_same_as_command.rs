@@ -30,9 +30,10 @@ fn lines(output: &Output) -> BTreeSet<&str> {
     let text = std::str::from_utf8(&output.stdout).unwrap();
     text.lines().collect()
 }
+const ALL: [&str; 2] = ["--rules", "rdfs,owl-relational,owl-equality"];
 const RULES: [&[&str]; 2] = [
-    &["--rules", "owl-equality"],
-    &["--rules", "rdfs,owl-equality"],
+    &["--rules", "owl-equality", "--same-as", "expanded"],
+    &["--rules", "rdfs,owl-equality", "--same-as", "expanded"],
 ];
 
 #[test]
@@ -108,13 +109,23 @@ fn names_with_a_fixed_meaning_cannot_be_equal() {
         (TYPE.to_owned(), "\"type\"".to_owned()),
     ];
     for (first, second) in pairs {
+        let input = format!(
+            "{first} {SAME_AS} {second} .\n<urn:a> {SAME_AS} {first} .\n\
+             <urn:b> <urn:p> {second} .\n"
+        );
         for rules in RULES {
-            let output = run(&format!("{first} {SAME_AS} {second} .\n"), rules);
-            assert!(!output.status.success());
-            assert!(
-                errors(&output).contains("their meaning in RDF is fixed"),
-                "{output:?}"
-            );
+            let strict = run(&input, &[rules, &["--strict"]].concat());
+            assert_eq!(strict.status.code(), Some(1));
+            let error = "each have a fixed meaning in RDF";
+            assert!(errors(&strict).contains(error), "{strict:?}");
+            let output = run(&input, rules);
+            assert!(output.status.success(), "{output:?}");
+            let finding = "1 equalities of terms with a fixed meaning";
+            assert!(errors(&output).contains(finding), "{output:?}");
+            // The rest is reasoned over.
+            assert!(lines(&output).is_superset(&input.lines().collect()));
+            assert!(lines(&output).contains(&*format!("{first} {SAME_AS} <urn:a> .")));
+            assert!(!lines(&output).contains(&*format!("<urn:b> <urn:p> {first} .")));
         }
     }
     // Any number of other names for one of them is no problem.
@@ -134,7 +145,7 @@ fn a_limit_ends_the_run_with_an_error_after_the_input() {
     for i in 1..200 {
         writeln!(input, "<urn:x0> {SAME_AS} <urn:x{i}> .").unwrap();
     }
-    let options = ["--rules", "owl-equality", "--max-memory", "1"];
+    let options = [RULES[0], &["--max-memory", "1"]].concat();
     let all = run(&input, &options);
     let limited = run(
         &input,
@@ -199,7 +210,7 @@ fn the_result_does_not_depend_on_how_many_terms_fit_in_memory() {
         writeln!(input, "<urn:{b}:{a}> <urn:p> <urn:{}:{a}> .", b + 2).unwrap();
     }
     let sorted = |options: &[&str]| {
-        let output = run(&input, &[&["--rules", "owl-equality"], options].concat());
+        let output = run(&input, &[RULES[0], options].concat());
         assert!(output.status.success(), "{output:?}");
         let text = String::from_utf8(output.stdout).unwrap();
         // bounded: the output of one test.
@@ -211,4 +222,44 @@ fn the_result_does_not_depend_on_how_many_terms_fit_in_memory() {
     // Four facts of each pair, two with the other term in each place, and three terms.
     assert!(whole.len() > 5 * 70_000);
     assert!(whole == sorted(&["--max-memory", "1"]));
+}
+
+/// A class with a contradiction and more terms than fit is left as it is. The run
+/// goes on with everything else.
+#[test]
+fn a_contradiction_among_too_many_terms_is_one_finding() {
+    let mut input = format!(
+        "<urn:x0> {DIFFERENT} <urn:x60000> .\n<urn:a> {SAME_AS} <urn:b> .\n\
+         <urn:b> <urn:p> <urn:x1> .\n"
+    );
+    for i in 0..60_000 {
+        writeln!(input, "<urn:x{i}> {SAME_AS} <urn:x{}> .", i + 1).unwrap();
+    }
+    for rules in [&ALL[..], RULES[0], RULES[1]] {
+        let outputs = ["1", "7"].map(|workers| {
+            let options = ["--max-memory", "1", "--workers", workers];
+            let output = run(&input, &[rules, &options].concat());
+            assert!(output.status.success(), "{}", errors(&output));
+            let finding = "1 sets of equal terms with a contradiction";
+            assert!(errors(&output).contains(finding), "{}", errors(&output));
+            assert!(errors(&output).contains("1 data quality findings"));
+            assert!(lines(&output).is_superset(&input.lines().collect()));
+            assert!(lines(&output).contains("<urn:a> <urn:p> <urn:x1> ."));
+            assert!(!lines(&output).contains("<urn:a> <urn:p> <urn:x2> ."));
+            output.stdout
+        });
+        let sorted = outputs.map(|text| {
+            let mut lines: Vec<_> = text.split(|byte| *byte == b'\n').map(Vec::from).collect();
+            lines.sort_unstable();
+            lines
+        });
+        assert!(sorted[0] == sorted[1]);
+        let options = ["--strict", "--max-memory", "1"];
+        let strict = run(&input, &[rules, &options].concat());
+        assert_eq!(strict.status.code(), Some(1));
+        assert!(errors(&strict).contains("raise --max-memory"));
+    }
+    // With room for the terms, only one of the equalities is left out.
+    let output = run(&input, &ALL);
+    assert!(errors(&output).contains("1 equalities of terms stated to be different"));
 }

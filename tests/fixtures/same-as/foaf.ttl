@@ -1,0 +1,28 @@
+# The parts of the FOAF vocabulary (http://xmlns.com/foaf/spec/) that say how its
+# properties identify things.
+@prefix foaf: <http://xmlns.com/foaf/0.1/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+foaf:Agent a rdfs:Class, owl:Class ; owl:equivalentClass <http://purl.org/dc/terms/Agent> .
+foaf:Person a rdfs:Class, owl:Class ; rdfs:subClassOf foaf:Agent ;
+    owl:disjointWith foaf:Organization .
+foaf:Organization a rdfs:Class, owl:Class ; rdfs:subClassOf foaf:Agent .
+foaf:Document a rdfs:Class, owl:Class .
+foaf:OnlineAccount a rdfs:Class, owl:Class .
+
+foaf:mbox a owl:InverseFunctionalProperty, owl:ObjectProperty ; rdfs:domain foaf:Agent .
+foaf:mbox_sha1sum a owl:InverseFunctionalProperty, owl:DatatypeProperty ;
+    rdfs:domain foaf:Agent .
+foaf:page a owl:ObjectProperty ; rdfs:range foaf:Document ; owl:inverseOf foaf:topic .
+foaf:topic a owl:ObjectProperty ; rdfs:domain foaf:Document .
+foaf:isPrimaryTopicOf a owl:InverseFunctionalProperty ; rdfs:subPropertyOf foaf:page ;
+    owl:inverseOf foaf:primaryTopic .
+foaf:primaryTopic a owl:FunctionalProperty, owl:ObjectProperty ; rdfs:domain foaf:Document .
+foaf:homepage a owl:InverseFunctionalProperty, owl:ObjectProperty ;
+    rdfs:subPropertyOf foaf:page, foaf:isPrimaryTopicOf ; rdfs:range foaf:Document .
+foaf:account a owl:ObjectProperty ; rdfs:domain foaf:Agent ; rdfs:range foaf:OnlineAccount .
+foaf:age a owl:FunctionalProperty, owl:DatatypeProperty ; rdfs:domain foaf:Agent .
+foaf:birthday a owl:FunctionalProperty, owl:DatatypeProperty ; rdfs:domain foaf:Agent .
+foaf:knows a owl:ObjectProperty ; rdfs:domain foaf:Person ; rdfs:range foaf:Person .
+foaf:name a owl:DatatypeProperty ; rdfs:subPropertyOf rdfs:label .

@@ -11,8 +11,7 @@ use super::{
     Edges, Pairs, Ranks,
     candidates::Candidates,
     components::Components,
-    error::EqualityError,
-    repair::{ConflictRow, Conflicts, Repair, conflict, reflexive},
+    repair::{ConflictRow, Conflicts, Repair, Repaired, conflict, reflexive},
     violations::Check,
 };
 use crate::{
@@ -62,12 +61,6 @@ impl Equated {
     }
 }
 
-/// The equalities of a step that can be, and those that cannot.
-struct Found {
-    renames: Pairs,
-    conflicts: Conflicts,
-}
-
 impl Graph {
     /// Make terms equal that the added facts say are equal, until no more are.
     pub async fn equate<S>(&mut self, round: &EqualityRound<'_, S>) -> io::Result<Equated>
@@ -89,7 +82,7 @@ impl Graph {
                 None => view.runs(),
             };
             let reflexive = self.reflexive(&env, vocabulary.same_as, &added).await?;
-            novel += self.infer(reflexive).await?;
+            novel += self.infer_reflexive(reflexive).await?;
             conflicts.push_run(Self::unequal(&env, &added, vocabulary.different_from).await?);
             let candidates = Arc::new(Candidates {
                 env: env.clone(),
@@ -178,14 +171,11 @@ impl Graph {
         view: &View,
         vocabulary: &EqualityVocabulary<Id>,
         edges: &Edges,
-    ) -> io::Result<Found> {
+    ) -> io::Result<Repaired> {
         let shared = &self.handle.0;
         let env = &shared.env;
         if edges.is_empty() {
-            return Ok(Found {
-                renames: env.sort_few().finish().await?,
-                conflicts: env.sort_few().finish().await?,
-            });
+            return Repaired::sound(env, env.sort_few().finish().await?).await;
         }
         let ranks = self.handle.ranks().await?;
         let limit = Ranks::table_limit(env);
@@ -195,9 +185,9 @@ impl Graph {
             limit,
         };
         let renames = components.of(edges).await?;
-        self.refuse_fixed(&ranks, &renames).await?;
         let check = Check {
             env,
+            ranks: &ranks,
             lexicon: &shared.lexicon,
             different_from: vocabulary.different_from.number(),
             view,
@@ -205,10 +195,7 @@ impl Graph {
         };
         let violations = check.run().await?;
         if violations.classes.is_empty() {
-            return Ok(Found {
-                renames,
-                conflicts: env.sort_few().finish().await?,
-            });
+            return Repaired::sound(env, renames).await;
         }
         let contradicting = violations.edges(env, &renames, edges).await?;
         let repair = Repair {
@@ -216,27 +203,14 @@ impl Graph {
             ranks: &ranks,
             lexicon: &shared.lexicon,
             limit,
+            same_as: vocabulary.same_as.number(),
         };
-        let (repaired, conflicts) = repair.run(&contradicting, &violations.enemies).await?;
+        let mut repaired = repair.run(&contradicting, &violations.enemies).await?;
         let mut all = env.sort();
         all.push_run(violations.sound(env, &renames).await?);
-        all.push_run(repaired);
-        Ok(Found {
-            renames: all.finish().await?,
-            conflicts,
-        })
-    }
-    async fn refuse_fixed(&self, ranks: &Ranks, renames: &Pairs) -> io::Result<()> {
-        let mut rows = renames.cursor();
-        while let Some(rows) = rows.next().await? {
-            if let Some(terms) = rows.iter().find(|[term, name]| ranks.is_lost(*term, *name)) {
-                let [first, second] = terms.map(Id::from_number);
-                let lexicon = &self.handle.0.lexicon;
-                let names = [lexicon.text(first).await?, lexicon.text(second).await?];
-                return Err(io::Error::other(EqualityError::FixedTerms(names)));
-            }
-        }
-        Ok(())
+        all.push_run(repaired.renames);
+        repaired.renames = all.finish().await?;
+        Ok(repaired)
     }
     /// The facts that each term of some runs equals itself, without the known ones.
     async fn reflexive(&self, env: &Arc<Env>, same_as: Id, added: &[Arc<Run>]) -> io::Result<Keys> {
@@ -303,10 +277,19 @@ impl Reflexive {
     }
 }
 
-impl Found {
+impl Repaired {
+    /// There was nothing to repair.
+    async fn sound(env: &Arc<Env>, renames: Pairs) -> io::Result<Self> {
+        Ok(Self {
+            renames,
+            conflicts: env.sort_few().finish().await?,
+            refused: env.sort_few().finish().await?,
+        })
+    }
     /// The facts `owl:sameAs` that are not true. Rules do not read them.
     async fn blocked(&self, env: &Arc<Env>, same_as: Id) -> io::Result<Keys> {
         let mut blocked: KeySession = env.sort_few();
+        blocked.push_run(self.refused.clone());
         let mut rows = self.conflicts.cursor();
         while let Some(rows) = rows.next().await? {
             for [a, b, p, o, s, ..] in rows {

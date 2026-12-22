@@ -36,6 +36,12 @@ impl Printer {
         let ([first, second], why) = match conflict.reason {
             R::DeclaredDifferent(terms) => (terms, "are stated to be different"),
             R::DifferentValues(terms) => (terms, "have different values"),
+            R::FixedMeanings(terms) => (terms, "each have a fixed meaning in RDF"),
+            R::TooManyTerms(terms) => (
+                terms,
+                "are among terms that contradict each other, too many to find out which; \
+                 raise --max-memory",
+            ),
         };
         Ok(format!(
             "{} {} {} makes {} and {} equal, which {why}",

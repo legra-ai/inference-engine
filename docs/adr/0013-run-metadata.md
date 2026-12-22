@@ -169,6 +169,8 @@ more.
 | No common value | the resource | `rdf:type` | none | `urn:inference-engine:constraint:CommonValue` |
 | Equal, but stated to be different ([ADR 0017](0017-owl2-rl-beyond-the-relational-core.md)) | subject of the statement that makes the terms equal | its predicate | its object, or the other subject for an inverse functional property | `urn:inference-engine:constraint:StatedDifferent` |
 | Equal literals with different values | subject of the statement that makes them equal | its predicate | its object, or the other subject for an inverse functional property | `urn:inference-engine:constraint:DifferentValues` |
+| Equal, but each with a fixed meaning in RDF | subject of the statement that makes the terms equal | its predicate | its object, or the other subject for an inverse functional property | `urn:inference-engine:constraint:FixedMeaning` |
+| A contradiction among more equal terms than fit in memory | subject of one of the statements that make them equal | its predicate | its object, or the other subject for an inverse functional property | `urn:inference-engine:constraint:ResolvableContradiction` |
 | Unchecked literal | subject of the triple | its predicate | the literal | `urn:inference-engine:constraint:CheckableLiteral` |
 | Personal data in the run's metadata | subject of the statement | its predicate | none | `urn:inference-engine:constraint:NoPersonalData` |
 
