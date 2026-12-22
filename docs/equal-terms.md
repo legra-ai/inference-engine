@@ -1,7 +1,8 @@
 ---
 title: Equal terms (owl:sameAs)
 permalink: /equal-terms/
-nav_order: 4
+parent: Guides
+nav_order: 5
 grapharch:
   subject: urn:inference-engine:docs:equal-terms
 ---

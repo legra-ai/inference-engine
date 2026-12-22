@@ -36,12 +36,20 @@ Submit changes through a pull request; do not push directly to `main`.
 
 ## Documentation website
 
-The public website uses the same GraphArch 0.2.41 repository layout as dotenvage.
-The README is the overview. Public guides declare their title, route, navigation
-order and stable document identity in Markdown front matter. Internal agent
-instructions and test fixtures are not selected as guide pages.
+[GraphArch](https://ekgf.org/grapharch/) builds the public website from the Markdown files:
 
-With GraphArch 0.2.41 installed, build and verify the actual publication:
+- `docs/home/` has the landing page, `index.md`, and the pages that get a tab in the header.
+- `docs/guides/` has the guides for users. They explain one task each, in plain words.
+- `docs/*.md` is the reference. Pages for the Rust library have `parent: Rust library`.
+- `README.md` is the start of the documentation, and the page on GitHub and the registries.
+
+Public pages declare their title, route, navigation order and stable document identity in
+Markdown front matter. Internal agent instructions and test fixtures are not selected as pages.
+
+`tests/guide_examples.rs` runs the commands in the guides and compares the results with the
+page. Its first lines say how to mark up an example. Add a test there for a new guide.
+
+With the latest GraphArch installed, build and verify the actual publication:
 
 ```sh
 grapharch build --offline --strict .

@@ -1,7 +1,7 @@
 ---
 title: Command line
 permalink: /cli/
-nav_order: 4
+nav_order: 3
 grapharch:
   subject: urn:inference-engine:docs:cli
 ---

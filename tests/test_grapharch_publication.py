@@ -1,6 +1,10 @@
 """Check the actual GraphArch site before it can be deployed to GitHub Pages."""
 
+import functools
 import json
+import os
+import posixpath
+import re
 from html.parser import HTMLParser
 from pathlib import Path
 import unittest
@@ -11,6 +15,17 @@ REPOSITORY = Path(__file__).resolve().parents[1]
 ROOT = REPOSITORY / "output" / "grapharch"
 SITE = ROOT / "site"
 GUIDES = {
+    "get-started/": "get-started",
+    "guides/": "guides",
+    "guides/what-is-inference/": "what-is-inference",
+    "guides/choose-rules/": "choose-rules",
+    "guides/files/": "files",
+    "guides/check-data/": "check-data",
+    "guides/python-and-node/": "python-and-node",
+    "guides/small-machines/": "small-machines",
+    "guides/share-output/": "share-output",
+    "guides/troubleshooting/": "troubleshooting",
+    "library/": "library",
     "install/": "install",
     "cli/": "cli",
     "equal-terms/": "equal-terms",
@@ -64,16 +79,19 @@ class GraphArchPublicationTests(unittest.TestCase):
             with self.subTest(route=route):
                 self.assertTrue((SITE / route / "index.html").is_file())
 
-    def test_home_links_to_the_guides(self) -> None:
-        home = (SITE / "index.html").read_text(encoding="utf-8")
-        article = home.split("<article>", 1)[1].split("</article>", 1)[0]
-        for route in GUIDES:
-            with self.subTest(route=route):
-                self.assertTrue(f'href="{route}"' in article, f"Missing home link: {route}")
+    def article(self, route: str) -> str:
+        page = (SITE / route / "index.html").read_text(encoding="utf-8")
+        return page.split("<main", 1)[1].split("</main>", 1)[0]
 
-    def test_home_is_a_summary_with_details_in_guides(self) -> None:
-        home = (SITE / "index.html").read_text(encoding="utf-8")
-        article = home.split("<article>", 1)[1].split("</article>", 1)[0]
+    def test_home_is_a_landing_page(self) -> None:
+        home = self.article("")
+        for route in (
+            "get-started/", "guides/", "guides/what-is-inference/", "guides/files/",
+            "guides/check-data/", "guides/python-and-node/", "equal-terms/", "alpha-scope/",
+        ):
+            with self.subTest(route=route):
+                self.assertIn(f'href="{route}"', home)
+        self.assertNotIn('class="repository-sidebar"', (SITE / "index.html").read_text(encoding="utf-8"))
         class Text(HTMLParser):
             def __init__(self):
                 super().__init__()
@@ -81,9 +99,30 @@ class GraphArchPublicationTests(unittest.TestCase):
             def handle_data(self, data):
                 self.words.extend(data.split())
         text = Text()
-        text.feed(article)
-        self.assertLessEqual(len(text.words), 350, "Keep detailed explanations in the guides")
-        self.assertNotIn("<pre", article, "Code examples belong in the relevant guide")
+        text.feed(home)
+        self.assertLessEqual(len(text.words), 500, "Keep detailed explanations in the guides")
+
+    def test_each_page_is_linked_from_the_page_above_it(self) -> None:
+        above = {
+            "guides/": ("equal-terms/", "cli/", *(
+                route for route in GUIDES if route.startswith("guides/") and route != "guides/"
+            )),
+            "library/": (
+                "rdfs-inherited/", "rdfs-source/", "rdfs-context/", "rdfs-targets/",
+                "rdfs-ground/", "rdfs-schema/", "shacl12/", "sparql-rl/",
+            ),
+            "readme/": (
+                "get-started/", "guides/", "library/", "install/", "cli/", "alpha-scope/",
+                "rdfs-subclass/", "conformance/", "publication/",
+            ),
+        }
+        for parent, routes in above.items():
+            linked = {
+                posixpath.normpath(posixpath.join(parent, link)) + "/"
+                for link in re.findall(r'href="([^"#:]+)"', self.article(parent))
+            }
+            with self.subTest(parent=parent):
+                self.assertLessEqual(set(routes), linked)
 
     def test_repository_chapter_and_canonical_topics_are_reachable(self) -> None:
         home = (SITE / "index.html").read_text(encoding="utf-8")
@@ -136,7 +175,7 @@ class GraphArchPublicationTests(unittest.TestCase):
             {"Footer documentation", "Repository resources"}, footer.navigation
         )
         self.assertLessEqual({
-            "", "alpha-scope/", "install/", "cli/",
+            "", "guides/", "install/", "cli/",
             "https://github.com/legra-ai/inference-engine",
             "https://github.com/legra-ai/inference-engine/issues",
             "https://crates.io/crates/inference-engine",
@@ -146,7 +185,7 @@ class GraphArchPublicationTests(unittest.TestCase):
 
     def test_retained_graph_has_public_guides_and_checkout_provenance(self) -> None:
         graph = (ROOT / "documentation.nq").read_text(encoding="utf-8")
-        for identity in (*GUIDES.values(), "contributing"):
+        for identity in (*GUIDES.values(), "home", "contributing"):
             with self.subTest(identity=identity):
                 self.assertTrue(f"<urn:inference-engine:docs:{identity}>" in graph, f"Missing guide: {identity}")
         self.assertIn("<https://ekgf.org/ontology/grapharch#SourceCheckout>", graph)
@@ -154,6 +193,8 @@ class GraphArchPublicationTests(unittest.TestCase):
             self.assertNotIn(private_input, graph)
 
     def test_generated_local_links_resolve(self) -> None:
+        # Most links repeat on every page.
+        exists = functools.cache(os.path.exists)
         class Links(HTMLParser):
             def __init__(self, page):
                 super().__init__()
@@ -167,8 +208,8 @@ class GraphArchPublicationTests(unittest.TestCase):
                     url = urlsplit(value)
                     if url.scheme or url.netloc or not url.path:
                         continue
-                    destination = (self.page.parent / unquote(url.path)).resolve()
-                    if not destination.exists():
+                    destination = os.path.normpath(self.page.parent / unquote(url.path))
+                    if not exists(destination):
                         self.broken.append(value)
 
         pages = list(SITE.rglob("*.html"))

@@ -1,7 +1,8 @@
 ---
 title: SHACL 1.2 controller
 permalink: /shacl12/
-nav_order: 12
+parent: Rust library
+nav_order: 10
 grapharch:
   subject: urn:inference-engine:docs:shacl12
 ---

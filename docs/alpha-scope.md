@@ -1,7 +1,7 @@
 ---
 title: Current capabilities
 permalink: /alpha-scope/
-nav_order: 2
+nav_order: 4
 grapharch:
   subject: urn:inference-engine:docs:alpha-scope
 ---

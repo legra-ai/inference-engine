@@ -1,7 +1,8 @@
 ---
 title: Proposition construction
 permalink: /rdfs-targets/
-nav_order: 9
+parent: Rust library
+nav_order: 3
 grapharch:
   subject: urn:inference-engine:docs:rdfs-targets
 ---

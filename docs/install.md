@@ -1,7 +1,7 @@
 ---
 title: Install
 permalink: /install/
-nav_order: 3
+nav_order: 2
 grapharch:
   subject: urn:inference-engine:docs:install
 ---

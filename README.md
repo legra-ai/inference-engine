@@ -7,49 +7,30 @@
 [![Documentation](https://img.shields.io/badge/docs-GraphArch-blue)](https://legra-ai.github.io/inference-engine/)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](LICENSE-MIT)
 
-A native Rust library that derives new facts from RDF graph data. For example,
-if every Dog is an Animal, the engine can infer that a known Dog is also an Animal.
-Applications connect their graph database through Rust storage adapters, or use
-the [command-line tool](docs/cli.md) to infer facts from RDF files.
+inference-engine reads RDF data and adds the facts that follow from it. If your data says
+that Fido is a dog and that every dog is an animal, it adds that Fido is an animal.
 
-The command accepts piped input and streams RDF output by default.
-Use `--buffer-output` to withhold output until the run succeeds.
-See the [command-line guide](docs/cli.md) for formats and failure behavior.
+It is one command, for files and pipes, on macOS, Linux and Windows. It is also a
+[Rust library](docs/library.md) for applications with their own storage.
+
+- **[Get started](docs/home/get-started.md)** in five minutes.
+- **[Guides](docs/guides/index.md)** explain inference and the common tasks.
+- **[Install](docs/install.md)** with uv, pip, npm, Homebrew, Cargo or a plain download.
 
 ## Current status
 
-Rust and the CLI compute the finite [RDFS closure](docs/adr/0009-rdfs-closure.md)
-and the OWL 2 RL rules that need no lists. Full OWL 2 RL, general Datalog and
-SHACL 1.2 follow.
+The command computes the finite [RDFS closure](docs/adr/0009-rdfs-closure.md), combines
+[equal terms](docs/equal-terms.md) (`owl:sameAs`) and runs the OWL 2 RL rules that need no
+lists. Full OWL 2 RL, your own rules and SHACL 1.2 follow.
 
-[Current capabilities](docs/alpha-scope.md) explains what works today.
-[Conformance and testing](docs/conformance.md) explains the test results,
-their limits and the work still needed for complete standards support.
+## Reference
 
-## Guides
-
-- [Graph-set and dataset-name admission](docs/set-admission.md) — isolated indexed candidates from explicit graph declarations.
-
-- [Graph and dataset isomorphism](docs/isomorphism.md) — complete bounded-work bijection search over caller-owned indexed scratch.
-
-- [Install](docs/install.md) — uv, pip, pipx, Homebrew, standalone downloads, Cargo and npm.
-- [Command line](docs/cli.md)
-- [Equal terms (`owl:sameAs`)](docs/equal-terms.md)
-- [Selected numeric value proofs](docs/numeric-datatypes.md)
-- [Current capabilities](docs/alpha-scope.md)
-- [Conformance and testing](docs/conformance.md)
-- [Inherited semantic test matrix](docs/rdfs-inherited.md)
-- [Rule sets](docs/rdfs-subclass.md)
-- [Source preparation](docs/rdfs-source.md)
-- [Target context](docs/rdfs-context.md)
-- [Proposition construction](docs/rdfs-targets.md)
-- [Checked entailment decisions](docs/rdfs-ground.md)
-- [RDFS decisions with schema](docs/rdfs-schema.md)
-- [SHACL 1.2 controller](docs/shacl12.md)
-- [SPARQL 1.2 RL rules](docs/sparql-rl.md)
-- [Publication](docs/publication.md)
-- [Kernel architecture and graph scope](docs/adr/0001-datalog-kernel-storage-and-graph-scope.md)
-- [Snapshot-bound graph inspection](docs/adr/0002-rdf-graph-inspection.md)
+- [Command line](docs/cli.md) — every option, format and limit.
+- [Current capabilities](docs/alpha-scope.md) — what works today and what does not.
+- [Rule sets](docs/rdfs-subclass.md) — exactly what each set of rules runs.
+- [Conformance and testing](docs/conformance.md) — the test results and their limits.
+- [Rust library](docs/library.md) — storage adapters and the lower-level interfaces.
+- [Publication](docs/publication.md) — how releases are made.
 
 ## Contributing
 
@@ -60,19 +41,3 @@ and the pull request workflow.
 
 Licensed under either the Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
 or the MIT license ([LICENSE-MIT](LICENSE-MIT)), at your option.
-
-## Snapshot-bound graph inspection
-
-`graph_analysis::GraphInspector` queries caller-owned immutable dataset snapshots
-through `DatasetSnapshot`, reusing `TripleSource` views and the bounded recursive
-occurrence cursor. The named catalog retains empty graphs and checked IRI or
-scoped blank names; the default graph is selected separately. Node membership
-uses only asserted subjects/objects. Occurrence and groundness queries traverse
-nested triple terms without asserting their contents.
-
-Boolean results require complete cursor EOF and final cancellation checks, even
-after a matching term or blank is found. Storage/cancellation/work/nesting limits
-are errors. Duplicate physical records do not change logical membership. Adapter
-admission, snapshot stability and catalog correctness are explicit prerequisites;
-these operations do not establish graph/name uniqueness or graph isomorphism.
-See [ADR 0002](docs/adr/0002-rdf-graph-inspection.md) for the contract.

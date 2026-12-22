@@ -1,7 +1,8 @@
 ---
 title: Checked entailment decisions
 permalink: /rdfs-ground/
-nav_order: 10
+parent: Rust library
+nav_order: 4
 grapharch:
   subject: urn:inference-engine:docs:rdfs-ground
 ---

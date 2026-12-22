@@ -1,7 +1,8 @@
 ---
 title: Source preparation
 permalink: /rdfs-source/
-nav_order: 7
+parent: Rust library
+nav_order: 1
 grapharch:
   subject: urn:inference-engine:docs:rdfs-source
 ---

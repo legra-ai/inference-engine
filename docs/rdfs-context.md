@@ -1,7 +1,8 @@
 ---
 title: Target context
 permalink: /rdfs-context/
-nav_order: 8
+parent: Rust library
+nav_order: 2
 grapharch:
   subject: urn:inference-engine:docs:rdfs-context
 ---

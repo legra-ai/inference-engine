@@ -1,7 +1,7 @@
 ---
 title: Publication
 permalink: /publication/
-nav_order: 13
+nav_order: 20
 grapharch:
   subject: urn:inference-engine:docs:publication
 ---

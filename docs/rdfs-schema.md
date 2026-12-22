@@ -1,7 +1,8 @@
 ---
 title: RDFS decisions with schema
 permalink: /rdfs-schema/
-nav_order: 11
+parent: Rust library
+nav_order: 5
 grapharch:
   subject: urn:inference-engine:docs:rdfs-schema
 ---

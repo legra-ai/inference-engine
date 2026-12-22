@@ -1,0 +1,120 @@
+---
+title: Home
+description: Reads RDF data and adds the facts that follow from it. One command for files, pipes and containers.
+permalink: /
+nav_exclude: true
+grapharch:
+  subject: urn:inference-engine:docs:home
+  hero: landing
+  frame: marketing
+  section_styles:
+    see-it-work: {columns: 2}
+    why-use-it: {columns: 3}
+    what-do-you-want-to-do: {surface: muted}
+  feature_sections: [why-use-it]
+  resource_sections: [what-do-you-want-to-do]
+  closing_sections: [what-works-today]
+  card_icons:
+    works-without-setup: {name: rocket, tone: primary}
+    keeps-going-when-data-is-wrong: {name: circle-check, tone: primary}
+    fits-large-data-in-little-memory: {name: database, tone: primary}
+    follows-the-standards: {name: layers, tone: primary}
+    shows-where-the-output-came-from: {name: file-text, tone: primary}
+    keeps-private-details-out: {name: shield, tone: primary}
+    learn-what-inference-is: {name: lightbulb, tone: accent}
+    add-the-missing-facts-to-a-file: {name: file-box, tone: accent}
+    combine-different-names-for-one-thing: {name: network, tone: accent}
+    find-errors-in-the-data: {name: search, tone: accent}
+    use-it-from-python-or-nodejs: {name: plug, tone: accent}
+---
+# Your data knows more than it says
+
+inference-engine reads RDF data and adds the facts that follow from it. It is one command, free and open source, for macOS, Linux and Windows.
+
+[Get started in five minutes](get-started.md) [Browse the guides](../guides/index.md)
+
+## See it work
+
+Fido is a dog, every dog is an animal, and Anna owns Fido. The rest follows.
+
+### You write
+
+```turtle
+ex:Dog rdfs:subClassOf ex:Animal .
+ex:owns rdfs:domain ex:Person .
+ex:owns owl:inverseOf ex:ownedBy .
+ex:Fido a ex:Dog .
+ex:Anna ex:owns ex:Fido .
+```
+
+### It adds
+
+```turtle
+ex:Fido a ex:Animal .
+ex:Fido ex:ownedBy ex:Anna .
+ex:Anna a ex:Person .
+```
+
+A search for all animals now finds Fido, and a search for all people finds Anna.
+
+## Why use it
+
+### Works without setup
+
+Install it with uv, pip, npm, Homebrew or Cargo, and give it a file. There is no server to run and nothing to configure.
+
+### Keeps going when data is wrong
+
+One bad date or number does not stop the run. You get the result, and a report that lists each error.
+
+### Fits large data in little memory
+
+It uses all processors when they are there. When memory runs short it continues on disk: a million varied triples fit in a container with 64 MB.
+
+### Follows the standards
+
+The rules come from the W3C standards RDFS and OWL 2 RL. It reads and writes Turtle, TriG, N-Triples and N-Quads.
+
+### Shows where the output came from
+
+The output says which files went in, with their checksums, and which version and rules made it.
+
+### Keeps private details out
+
+Your account name and home folder do not end up in the output, unless you ask for them.
+
+## What do you want to do?
+
+### Learn what inference is
+
+A short explanation with everyday examples. No knowledge of logic needed.
+
+[What is inference?](../guides/what-is-inference.md)
+
+### Add the missing facts to a file
+
+Files in, files out, with everything or only the new facts.
+
+[Add facts to your files](../guides/files.md)
+
+### Combine different names for one thing
+
+Two sources call the same person by different names. Bring together what each one knows.
+
+[Work with equal terms](../equal-terms.md)
+
+### Find errors in the data
+
+Get a list of values that cannot be right, such as an age of "seven".
+
+[Check your data](../guides/check-data.md)
+
+### Use it from Python or Node.js
+
+Call it from a script and load the result into your own program.
+
+[Use it from Python or Node.js](../guides/python-and-node.md)
+
+## What works today
+
+RDFS, equal names (`owl:sameAs`) and the OWL 2 RL rules for relations between classes and properties. The rest of OWL 2 RL, your own rules and SHACL are being built. [See what is ready and what is not](../alpha-scope.md).
