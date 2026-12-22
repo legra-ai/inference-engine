@@ -310,6 +310,22 @@ member with one of these types costs one look at each of its types. A member of 
 classes than a class has partners is looked up by the partners. This is the intersection
 of the section on cyclic rules above, for this one form of rule.
 
+Processor seconds of a whole run, median of seven runs on a busy machine with 16 cores.
+The other default rules are on in both columns:
+
+| Data | Workers | Without | With `owl-consistency` |
+| --- | --- | --- | --- |
+| 1M triples, regular, no OWL constraints | 16 | 4.2 | 4.3 |
+| 1M triples, irregular, no OWL constraints | 16 | 11.4 | 11.3 |
+| 1M triples, regular, no OWL constraints | 1 | 3.9 | 3.9 |
+| 1M triples, irregular, no OWL constraints | 1 | 10.6 | 10.7 |
+| 1M triples, constraints on most of them | 16 | 2.1 | 3.1 |
+| 1M triples, constraints on most of them | 1 | 1.7 | 2.7 |
+| 900,000 members of 100 pairwise disjoint classes, one run | 16 | 2.0 | 2.8 |
+
+Without the plan of the last paragraph the last run took 94 seconds. Peak memory differs by
+less than the runs do.
+
 
 ### 4. Negation, term creation and ordering for SHACL and SPARQL rules
 

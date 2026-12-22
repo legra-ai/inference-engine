@@ -9,7 +9,8 @@ grapharch:
 ---
 # Check your data
 
-While it infers facts, the command also finds values that cannot be right.
+While it infers facts, the command also finds values that cannot be right, and facts that
+contradict each other.
 
 `ages.ttl`:
 
@@ -62,9 +63,19 @@ To keep the report out of your data, write it to its own file:
 inference-engine ages.ttl --metadata-output report.ttl -o facts.nq
 ```
 
+## Facts that contradict each other
+
+Suppose your schema says that nothing is both a cat and a dog, with `owl:disjointWith`. Tom is a
+dog in one file and a kitten in another, and every kitten is a cat. The command then reports a
+member of two disjoint classes, in the same report.
+
+Your facts and what follows from them stay as they are, because the command cannot know which
+of them is wrong. [Facts that contradict each other](../cli.md#facts-that-contradict-each-other)
+lists every kind.
+
 ## Stop on an error
 
-With `--strict` the command fails, with exit status 1, if it finds such an error:
+With `--strict` the command fails, with exit status 1, if it finds an error of either sort:
 
 ```sh
 inference-engine --strict ages.ttl -o checked.nq
@@ -90,6 +101,8 @@ jobs:
 - Values that do not fit their type, such as the 31st of February as a date.
 - Values outside the range that your schema gives a property.
 - Names that are said to be [equal](../equal-terms.md) and different at the same time.
+- Members of two classes that have no members in common, relations in both directions where only
+  one is possible, and other [contradictions](../cli.md#facts-that-contradict-each-other).
 
 It does not check whether something is missing, or occurs too often. That is what SHACL shapes
 are for, and the command cannot run those yet.

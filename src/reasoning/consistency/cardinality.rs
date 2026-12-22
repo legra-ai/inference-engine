@@ -37,16 +37,22 @@ mod tests {
             ("00", D::NonNegativeInteger),
             ("-0", D::NonNegativeInteger),
             ("0", D::Integer),
-            (" 0 ", D::Int),
+            ("+0", D::Int),
             ("0.0", D::Decimal),
         ] {
             let datatype = RdfSelectedDatatype::Xsd(datatype);
-            assert_eq!(Cardinality::of(lexical, datatype), Cardinality::Zero);
+            assert_eq!(
+                Cardinality::of(lexical, datatype),
+                Cardinality::Zero,
+                "{lexical:?}"
+            );
         }
         for (lexical, datatype) in [
             ("1", D::NonNegativeInteger),
             ("", D::NonNegativeInteger),
             ("zero", D::Integer),
+            // In RDF a lexical form with spaces is not valid.
+            (" 0 ", D::Int),
             // Not in the datatype, so it has no value.
             ("0", D::PositiveInteger),
             // The numbers of xsd:float and xsd:double are values of their own.
