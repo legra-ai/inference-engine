@@ -4,6 +4,7 @@ mod args;
 mod base;
 mod closure;
 mod codec_io;
+mod combined;
 mod datatypes;
 mod finding;
 mod findings;
@@ -227,6 +228,7 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
                 statistics.hidden
             );
         }
+        eprint!("{}", storage.combined().await?);
     }
     if statistics.findings.total() > 0 {
         let merged = args.rules().equality();

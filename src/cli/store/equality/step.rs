@@ -10,6 +10,7 @@ use super::{
     },
     Edges, Pairs, Ranks,
     candidates::Candidates,
+    causes::Causes,
     components::Components,
     repair::{ConflictRow, Conflicts, Repair, Repaired, conflict, reflexive},
     violations::Check,
@@ -90,13 +91,17 @@ impl Graph {
                 all: view.runs(),
                 added,
             });
-            let edges = candidates.find().await?;
+            let (edges, caused) = candidates.find().await?;
             let found = self.classify(&view, &vocabulary, &edges).await?;
             matches += edges.rows() + found.renames.rows();
             let blocked = found.blocked(&env, vocabulary.same_as).await?;
             self.relation.remove(&env, &blocked).await?;
             if let Some(classes) = self.classes_mut() {
                 classes.contradicted |= !blocked.is_empty();
+            }
+            if caused {
+                self.remember_causes(&env, vocabulary.same_as, &edges, &found.renames)
+                    .await?;
             }
             conflicts.push_run(found.conflicts);
             if found.renames.is_empty() {
@@ -122,6 +127,27 @@ impl Graph {
             novel,
             matches,
         })
+    }
+    /// Remember which names a property made equal in this step.
+    async fn remember_causes(
+        &mut self,
+        env: &Arc<Env>,
+        same_as: Id,
+        edges: &Edges,
+        renames: &Pairs,
+    ) -> io::Result<()> {
+        let ranks = self.handle.ranks().await?;
+        let causes = Causes {
+            env,
+            ranks: &ranks,
+            limit: Ranks::table_limit(env),
+            same_as: same_as.number(),
+        };
+        let names = causes.of(edges, renames).await?;
+        if let Some(classes) = self.classes_mut() {
+            classes.add_caused(env, names);
+        }
+        Ok(())
     }
     async fn reviews(
         env: &Arc<Env>,

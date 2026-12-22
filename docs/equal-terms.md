@@ -2,7 +2,7 @@
 title: Equal terms (owl:sameAs)
 permalink: /equal-terms/
 parent: Guides
-nav_order: 5
+nav_order: 6
 grapharch:
   subject: urn:inference-engine:docs:equal-terms
 ---
@@ -229,6 +229,36 @@ Look at the vocabularies that you load. The FOAF vocabulary, for example, says t
 `foaf:mbox` and `foaf:homepage` are inverse functional. If you load it together
 with your data, people with the same mailbox become one person. The command only uses
 what is in its input. It does not fetch a vocabulary.
+
+### Names that were combined
+
+Because you did not ask for it in so many words, the command tells you when a property
+made names equal:
+
+```sh
+inference-engine --no-metadata --rules owl-equality register.ttl
+```
+
+```text
+2 names combined because of the property <https://example.org/birthPlace>
+2 names combined because of the property <https://example.org/email>
+```
+
+It lists the five properties with the most names, and how many others there are. It never
+shows the value that the names share, which can be personal. Names that your own
+`owl:sameAs` statements make equal are not counted.
+
+This is information and not an error: the exit status stays the same, also with
+`--strict`, and `--quiet` leaves it out. To check it, look for the `owl:sameAs` links in
+the output of `--emit inferred`, as above. If the names are not the same thing:
+
+- correct the data, if one of the values is wrong;
+- use another property for a value that several things can share, such as an office mailbox;
+- leave out the statement that the property is functional or inverse functional;
+- state `owl:differentFrom` between two names, which then stay apart, and are reported as a
+  [contradiction](#contradictions);
+- or keep all names apart with `--rules rdfs,owl-relational,owl-consistency`, which is the
+  default without `owl-equality`.
 
 ## Common mistakes
 

@@ -7,8 +7,10 @@
 [![Documentation](https://img.shields.io/badge/docs-GraphArch-blue)](https://legra-ai.github.io/inference-engine/)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](LICENSE-MIT)
 
-inference-engine reads RDF data and adds the facts that follow from it. If your data says
-that Fido is a dog and that every dog is an animal, it adds that Fido is an animal.
+inference-engine reads RDF data and adds the facts that follow from it. Give it your
+suppliers, a company register and a sanctions list, and it can tell you that a sanctioned
+person controls one of your suppliers, although
+[none of the three says so](docs/guides/hidden-connection.md).
 
 It is one command, for files and pipes, on macOS, Linux and Windows. It is also a
 [Rust library](docs/library.md) for applications with their own storage.

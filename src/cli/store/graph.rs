@@ -227,11 +227,14 @@ impl Graph {
     /// with every combination of the terms that its terms represent.
     pub async fn complete(&mut self) -> io::Result<()> {
         self.settle().await?;
-        let Some(classes) = self.classes.take() else {
+        let Some(mut classes) = self.classes.take() else {
             return Ok(());
         };
         if self.purpose != Purpose::Output {
             return Ok(());
+        }
+        if let Some(names) = classes.take_caused().await? {
+            self.count_combined(&classes, &names).await?;
         }
         let view = self.relation.view();
         let expansion = Expansion::new(self.handle.clone(), self.name, &classes).await?;

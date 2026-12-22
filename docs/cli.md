@@ -458,5 +458,6 @@ The others are off until you set them:
 | `--max-output-bytes` | Bytes written to the output. |
 
 Exceeding a cap is an error,
-not a truncated successful result. `--quiet` suppresses successful-run statistics;
+not a truncated successful result. `--quiet` suppresses successful-run statistics and the
+notice about [names that were combined](equal-terms.md#names-that-were-combined);
 errors, data quality findings and an actual projection-omission count remain visible.
