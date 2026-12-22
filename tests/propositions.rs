@@ -74,8 +74,8 @@ async fn range_derived_literal_property_can_bind_the_generalized_predicate_slot(
         .insert_inferred(Inference {
             triple: [50, TYPE, property],
             evidence: Evidence::Rule {
-                rule: RuleId::Rdfs3,
-                premises: Premises::Two([[21, range, property], [10, 21, 50]]),
+                rule: RuleId::Rdfs3.into(),
+                premises: Premises::new(vec![[21, range, property], [10, 21, 50]]),
             },
         })
         .await

@@ -3,11 +3,11 @@ use super::{
     args::Args,
     datatypes::Mentions,
     findings::Findings,
-    id::{GraphId, Id},
+    id::Id,
     printer::Printer,
     profile::IgnoredDatatype,
-    source::Store,
-    storage::EncodedTerm,
+    source::{Snapshot, Store},
+    store::{Base, EncodedTerm},
     terms::Terms,
 };
 use crate::{
@@ -16,8 +16,8 @@ use crate::{
         Rdfs12ClosureConfig, Rdfs12ClosureError, Rdfs12ClosureOutcome, ValueModelLimits,
     },
     reasoning::{
-        Inference, LiteralTypingLimits, OccurrenceLimits, Rdf12WitnessStore, ReasoningStore,
-        RunLimits, SourceLiteralLimits,
+        Inference, LiteralTyping, LiteralTypingLimits, OccurrenceLimits, Rdf12WitnessStore,
+        ReasoningStore, RoundStep, RuleRound, RuleSelection, RunLimits, SourceLiteralLimits,
     },
 };
 use rdf_reasoning::{Rdf12ExistentialAxiomId, RdfMappedDatatypeSet, RdfSelectedDatatype};
@@ -25,12 +25,13 @@ use std::{
     collections::BTreeMap,
     io,
     num::{NonZeroU32, NonZeroU64},
+    sync::Arc,
 };
 use xsd_datatypes::XSD_NUMERIC_INTERPRETATION_MAX_BYTES;
 
 /// Closes graphs one at a time and sums their notes for the final statistics.
 pub(super) struct Closures {
-    config: Rdfs12ClosureConfig,
+    closure: Rdfs12Closure,
     /// Which datatypes to leave out, and the limits of reading the others.
     // bounded: one per command-line argument.
     ignored: Vec<IgnoredDatatype>,
@@ -41,9 +42,13 @@ pub(super) struct Closures {
     strict: bool,
     confined: u64,
     partial_propositions: bool,
+    /// Closures of the empty graph that were computed. `None` if the output shows
+    /// some of its rows, which then belong to each graph.
+    // bounded: some maps.
+    empty: Vec<(Mentions, Option<Arc<ClosedEmpty>>)>,
 }
 impl Closures {
-    pub fn new(args: &Args) -> anyhow::Result<Self> {
+    pub fn new(args: &Args, rules: &RuleSelection) -> anyhow::Result<Self> {
         // `max_steps` also bounds every storage operation of the whole command.
         let (steps, inferred) = (args.max_steps, args.max_inferred);
         let bytes = args.max_scratch_bytes.get();
@@ -57,7 +62,7 @@ impl Closures {
             iri_bytes: NonZeroU32::try_from(args.max_term_bytes).unwrap_or(NonZeroU32::MAX),
         };
         Ok(Self {
-            config,
+            closure: Rdfs12Closure::new(config).with_rules(rules),
             ignored: args.ignored_datatypes.clone(),
             include_axioms: args.include_axioms,
             steps,
@@ -77,6 +82,7 @@ impl Closures {
             strict: args.strict,
             confined: 0,
             partial_propositions: false,
+            empty: Vec::new(),
         })
     }
 
@@ -88,40 +94,76 @@ impl Closures {
             self.steps,
             self.models,
         );
-        Rdfs12Closure::new(self.config).with_selected(map)
+        self.closure.clone().with_selected(map)
     }
-    /// The map for one graph. Datatypes without consequences for the terms of the
-    /// graph are needed for the complete closure only.
-    async fn of(&self, store: &Store) -> io::Result<Rdfs12Closure> {
-        let mentioned = if self.include_axioms {
+    /// The datatypes to interpret in one graph. Those without consequences for the
+    /// terms of the graph are needed for the complete closure only.
+    fn relevant(&self, store: &Store) -> Mentions {
+        if self.include_axioms {
             Mentions(RdfMappedDatatypeSet::with_defaults(
                 RdfSelectedDatatype::ALL,
             ))
-        } else if store.graph == GraphId::EMPTY {
-            store.storage.mentions(None).await?
         } else {
-            store.storage.mentions(Some(store.graph)).await?
-        };
-        Ok(self.under(mentioned.consequential()))
+            store.graph.mentions.consequential()
+        }
     }
 
     /// Close one graph and record its findings. A strict run instead prints why no
     /// interpretation satisfies the graph, and fails.
     pub async fn run(&mut self, store: Store) -> anyhow::Result<()> {
-        let terms = Terms {
-            storage: store.storage.clone(),
-            work: store.work.clone(),
+        let mentions = self.relevant(&store);
+        let empty = if self.include_axioms {
+            None
+        } else {
+            self.empty(&store, mentions).await?
         };
-        let mut printer = Printer {
-            storage: store.storage.clone(),
-        };
-        let graph = store.graph;
-        let closure = self.of(&store).await?;
-        let mut store = ClosureStore {
+        let store = ClosureStore {
             store,
             blanks: BTreeMap::new(),
+            empty,
         };
+        self.close(store, mentions).await.map(drop)
+    }
+    /// The closure of the empty graph under a map, which every other one has.
+    async fn empty(
+        &mut self,
+        store: &Store,
+        mentions: Mentions,
+    ) -> anyhow::Result<Option<Arc<ClosedEmpty>>> {
+        /// Graphs of one input mostly mention the same datatypes.
+        const KNOWN: usize = 16;
+        if let Some((_, known)) = self.empty.iter().find(|(map, _)| *map == mentions) {
+            return Ok(known.clone());
+        }
+        let empty = store.storage.base(mentions);
+        let empty = ClosureStore {
+            store: Store::new(store.storage.clone(), empty, store.work.clone()),
+            blanks: BTreeMap::new(),
+            empty: None,
+        };
+        let ClosureStore { store, blanks, .. } = Box::pin(self.close(empty, mentions)).await?;
+        let base = store.graph.into_base().await?;
+        let closed = base.map(|base| Arc::new(ClosedEmpty { base, blanks }));
+        if self.empty.len() == KNOWN {
+            self.empty.remove(0);
+        }
+        self.empty.push((mentions, closed.clone()));
+        Ok(closed)
+    }
+    async fn close(
+        &mut self,
+        mut store: ClosureStore,
+        mentions: Mentions,
+    ) -> anyhow::Result<ClosureStore> {
+        let storage = store.store.storage.clone();
+        let graph = store.store.graph.name;
+        let terms = Terms {
+            storage: storage.clone(),
+            work: store.store.work.clone(),
+        };
+        let closure = self.under(mentions);
         let report = if self.strict {
+            let mut printer = Printer { storage };
             let outcome = closure
                 .run(&mut store, &terms, &mut printer)
                 .await
@@ -134,10 +176,7 @@ impl Closures {
             };
             report
         } else {
-            let mut findings = Findings {
-                storage: store.store.storage.clone(),
-                graph,
-            };
+            let mut findings = Findings { storage, graph };
             let report = closure
                 .run_tolerant(&mut store, &terms, &mut findings)
                 .await
@@ -146,7 +185,7 @@ impl Closures {
         };
         self.confined = self.confined.saturating_add(report.confined);
         self.partial_propositions |= report.propositions == PropositionTypings::Partial;
-        Ok(())
+        Ok(store)
     }
 
     pub fn print_notes(&self) {
@@ -177,9 +216,18 @@ impl std::fmt::Display for ClosureFailure {
 }
 impl std::error::Error for ClosureFailure {}
 
+/// The closure of the empty graph under one datatype map.
+struct ClosedEmpty {
+    base: Base,
+    // bounded: as those of a `ClosureStore`.
+    blanks: BTreeMap<Rdf12ExistentialAxiomId, Id>,
+}
+
 /// The command's store with this graph's blank witnesses.
 struct ClosureStore {
     store: Store,
+    /// What to start from.
+    empty: Option<Arc<ClosedEmpty>>,
     // bounded: four standard requirements, one per selected datatype and one per
     // profile region of the finite catalogue.
     blanks: BTreeMap<Rdf12ExistentialAxiomId, Id>,
@@ -187,7 +235,7 @@ struct ClosureStore {
 impl ReasoningStore for ClosureStore {
     type Term = Id;
     type Error = io::Error;
-    type Snapshot = <Store as ReasoningStore>::Snapshot;
+    type Snapshot = Snapshot;
     async fn resolve_iri(&mut self, iri: &str) -> io::Result<Id> {
         self.store.resolve_iri(iri).await
     }
@@ -206,6 +254,18 @@ impl ReasoningStore for ClosureStore {
     async fn settle(&mut self) -> io::Result<u64> {
         self.store.settle().await
     }
+    async fn begin_round(&mut self, round: RuleRound<'_, Self::Snapshot>) -> io::Result<bool> {
+        self.store.begin_round(round).await
+    }
+    async fn next_step(&mut self) -> io::Result<RoundStep<Id>> {
+        self.store.next_step().await
+    }
+    async fn type_literals(
+        &mut self,
+        typing: LiteralTyping<'_, Snapshot>,
+    ) -> io::Result<Option<u64>> {
+        self.store.type_literals(typing).await
+    }
     fn is_cancelled(&self) -> bool {
         self.store.is_cancelled()
     }
@@ -217,7 +277,7 @@ impl Rdf12WitnessStore for ClosureStore {
         }
         self.store.work.step()?;
         // Every input label starts with `input`, so these labels are fresh.
-        let graph = self.store.graph.name().map_or(0, Id::ordinal);
+        let graph = self.store.graph.name.name().map_or(0, Id::ordinal);
         let label = format!("rdfs{graph}_{}", self.blanks.len());
         let blank = self
             .store
@@ -226,5 +286,12 @@ impl Rdf12WitnessStore for ClosureStore {
             .await?;
         self.blanks.insert(id, blank);
         Ok(blank)
+    }
+    async fn closed_axioms(&mut self) -> io::Result<Option<Snapshot>> {
+        let Some(empty) = &self.empty else {
+            return Ok(None);
+        };
+        self.blanks.clone_from(&empty.blanks);
+        self.store.start_from(&empty.base).await.map(Some)
     }
 }

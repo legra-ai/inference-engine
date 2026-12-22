@@ -17,6 +17,17 @@ fn profiles() -> Vec<&'static str> {
 }
 
 #[pyfunction]
+fn rule_sets() -> Vec<&'static str> {
+    // bounded: the rule blocks are finite and independent of graph size.
+    inference_engine::rule_sets().collect()
+}
+
+#[pyfunction]
+fn default_rule_sets() -> Vec<&'static str> {
+    inference_engine::DEFAULT_RULE_SETS.to_vec()
+}
+
+#[pyfunction]
 fn run_cli(py: Python<'_>, args: Vec<String>) -> u8 {
     py.detach(move || inference_engine::cli::run(args.into_iter().map(Into::into).collect()))
 }
@@ -26,6 +37,8 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("__version__", env!("CARGO_PKG_VERSION"))?;
     module.add_function(wrap_pyfunction!(compile_profile, module)?)?;
     module.add_function(wrap_pyfunction!(profiles, module)?)?;
+    module.add_function(wrap_pyfunction!(rule_sets, module)?)?;
+    module.add_function(wrap_pyfunction!(default_rule_sets, module)?)?;
     module.add_function(wrap_pyfunction!(run_cli, module)?)?;
     Ok(())
 }

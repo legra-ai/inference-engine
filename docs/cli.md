@@ -28,27 +28,49 @@ cargo-binstall, Cargo and npm. Every distribution uses the same Rust executor.
 From a source checkout:
 
 ```sh
-cargo run --locked -- --profile rdfs-subclass schema.ttl facts.ttl
+cargo run --locked -- --rules rdfs-subclass schema.ttl facts.ttl
 cargo install --path . --locked
 ```
 
 The `cli` Cargo feature is enabled by default. Library-only consumers can disable
 default features to omit the command's parsing and storage dependencies.
 
-## Select a profile
+## Select rules
 
-`rdfs` is the default. Use `--profile` to select a smaller rule set:
+`--rules` selects what to infer:
 
-| Profile | Execution |
+| Rules | Execution |
 | --- | --- |
-| `rdfs-subclass` | Subclass chains and inherited class membership. |
-| `rdfs-core` | The fourteen shared RDF/RDFS structural clauses. |
-| `rdfs` | The finite RDFS closure: axioms, those clauses, datatypes and container properties, with checks for datatype errors. |
+| `rdfs` | The finite RDFS closure: axioms, the `rdfs-core` clauses, datatypes and container properties, with checks for datatype errors. |
+| `rdfs-subclass` | Subclass chains and inherited class membership: `rdfs9`, `rdfs11`. |
+| `rdfs-owl-common` | The RDFS rules that OWL 2 RL repeats: domain, range, subproperty and subclass (`prp-dom`, `prp-rng`, `prp-spo1`, `scm-spo`, `cax-sco`, `scm-sco`). Needs `rdfs-subclass`. |
+| `rdfs-core` | The fourteen shared RDF/RDFS structural clauses. Needs `rdfs-owl-common`. |
+| `owl-relational` | The thirty-six OWL 2 RL clauses without lists or `owl:sameAs`: inverse, symmetric and transitive properties, equivalent classes and properties, `owl:hasValue`, `owl:someValuesFrom`, `owl:allValuesFrom` and the `scm-*` schema rules. Needs `rdfs-owl-common`. |
+| `owl-equality` | The ten `owl:sameAs` clauses: `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`, `prp-fp`, `prp-ifp`. |
 
-`rdfs-subclass` and `rdfs-core` are restricted profiles, without axioms, datatypes or consistency
-checking. OWL-RL, general Datalog and SHACL execution selectors are not available
-through this command yet; unsupported selectors fail instead of choosing a smaller
-profile. See [Current capabilities](alpha-scope.md) and
+Except for `rdfs`, the blocks run only their rules, without axioms, datatypes or
+consistency checking.
+
+Rule sets combine. `--rules rdfs,owl-relational` and `--rules rdfs --rules
+owl-relational` run the same union of rules, in any order; a set that another
+already holds changes nothing, and each rule runs once. A block brings the blocks
+it needs: `--rules owl-relational` alone also runs domain, range, subproperty and
+subclass, but no RDFS axioms, `rdfs:Resource` typing, container membership or
+RDFS datatype rules. The run metadata names every selected block.
+
+Without `--rules` the command runs every block that is complete and cannot grow
+quadratically: today `rdfs,owl-relational`. Any `--rules` replaces this default.
+`owl-equality` stays out of it, because `owl:sameAs` as plain rules copies every
+fact to every equal term; it joins once [ADR 0017](adr/0017-owl2-rl-beyond-the-relational-core.md)
+replaces this with representatives. Blocks for lists and inconsistency rules join
+the default when they exist.
+
+None of these blocks is OWL 2 RL. Missing are the rules over `rdf:List`
+(property chains, intersections, unions, keys, `owl:oneOf`, `owl:AllDisjoint…`),
+cardinalities, datatypes and the inconsistency rules. The names `owl2-rl` and
+`owl-horst` are refused; `owl2-rl` will name all OWL 2 RL blocks once they exist.
+A file of one's own Datalog rules (`--rules my-rules.dl`) is planned; today such a
+value is refused. SHACL execution is not available through this command yet. See [Current capabilities](alpha-scope.md) and
 [RDF/RDFS profiles](rdfs-subclass.md).
 
 ## The RDFS closure
@@ -151,9 +173,9 @@ N-Triples. The selected profile's exclusions, statistics and errors
 go to stderr, so stdout can feed another RDF tool.
 
 ```sh
-inference-engine --profile rdfs-subclass schema.ttl facts.ttl -o expanded.nq
-inference-engine --profile rdfs-subclass schema.ttl facts.ttl --emit inferred -o inferred.nt
-inference-engine --profile rdfs-subclass data.trig --output-format trig
+inference-engine --rules rdfs-subclass schema.ttl facts.ttl -o expanded.nq
+inference-engine --rules rdfs-subclass schema.ttl facts.ttl --emit inferred -o inferred.nt
+inference-engine --rules rdfs-subclass data.trig --output-format trig
 ```
 
 `--emit all` is the default; `inferred` and `asserted` select just one contribution.
@@ -172,8 +194,8 @@ After the facts, the command writes what it knows about the run itself:
 - **Provenance**: a PROV description of the run, with its times, version, profile
   and inputs.
 - **Distribution**: a DCAT description of each input, with its media type, size and
-  SHA-256 checksum. A file also has its name, address and time of change; stdin
-  has none.
+  SHA-256 checksum. A file also has its name and time of change, and in a Git work
+  tree its commit, path, blob id and whether it is modified; stdin has none.
 
 In N-Quads and TriG the metadata is in a named graph of its own. N-Triples and
 Turtle cannot name a graph, so there it is merged with the facts.
@@ -185,6 +207,39 @@ Turtle cannot name a graph, so there it is merged with the facts.
 | `--no-distribution` | Leave out the descriptions of the inputs. |
 | `--no-metadata` | Write facts only. |
 | `--metadata-output <FILE>` | Write the metadata to this file and only facts to the output. Its extension selects the format. |
+| `--record-paths[=full\|hash]` | Record the local path of each input file: `full`, the default of the bare option, as a `file:` IRI; `hash` as the SHA-256 of the path. No effect with `--no-distribution` or on stdin. |
+
+### Local paths and Git
+
+Output is often shared, so by default it contains no local path: a path such as
+`/Users/<name>/Work/clients/<client>/export.ttl` reveals a user, a client and
+folders. `--record-paths` records it for forensic or audit use. The `hash` mode is
+an unsalted SHA-256 of the canonical path; whoever can guess the path, for example
+from user and client names, can confirm it, so it hides paths from casual readers
+only.
+
+A file in a Git work tree states its commit, its path in the repository, its Git
+blob id and whether it differs from `HEAD`, when the default remote is one that
+others can reach. The remote is stated without user name or password. A remote
+that is a local folder is left out unless `--record-paths=full`. An unmodified
+file on GitHub, GitLab, Codeberg or Bitbucket also gets a `dcat:downloadURL` that
+is pinned to the commit.
+
+With the `rdfs` profile, the validation report warns when the metadata that the
+run writes holds a local account name in a path, the host name, an e-mail
+address or a credential in a URL. The warning names the kind, never the value.
+It is left out when the input marks a dataset with
+`dprod:informationSensitivityClassification` or `dpv:hasPersonalDataCategory`.
+
+Relative IRIs in Turtle and TriG resolve against that download URL, or against
+the file's path with `--record-paths=full`. Without either, a relative IRI fails
+the run, so that no path enters the facts unasked.
+
+```sh
+inference-engine data.ttl                      # no local path
+inference-engine --record-paths data.ttl       # prov:atLocation <file:///…/data.ttl>
+inference-engine --record-paths=hash data.ttl  # prov:atLocation <urn:uuid:…>
+```
 
 Commands can be piped into each other. A later run passes on the metadata of
 earlier ones without inferring anything from it, and adds its own:
@@ -209,11 +264,12 @@ switch. This output is RDF, rather than a serialization of every internal tuple.
 
 ## Direct or buffered output
 
-Direct output is the default. Each unique assertion is written as it is parsed
-and flushed as soon as storage has caught up with the parser. After all input has
-arrived, the existing engine runs to a fixpoint and writes each new inferred fact
-as it is derived, flushing the output at least every 50 ms while facts arrive. A slow downstream reader
-provides backpressure; no output-sized memory queue is used.
+Direct output is the default. Assertions are written while the input is parsed: a
+group of statements is stored when it is large enough or when no more input arrives
+for 20 ms. After all input has arrived, the engine derives facts in rounds and writes
+the new facts of a round when the round is complete. A slow downstream reader
+provides backpressure; no output-sized memory queue is used. Facts can come out in
+another order each time.
 
 ```sh
 cat facts.nt | inference-engine | another-rdf-tool
@@ -244,36 +300,52 @@ result on failure. Output must not replace an input file.
 Both modes produce the same facts, with duplicates emitted once.
 Assertions win identical inferences because inference starts after input EOF.
 `--emit inferred` consequently produces no data during parsing. This is streamed
-I/O around a disk-backed batch reasoner; inference before stdin EOF is a separate
+I/O around a reasoner that needs the complete input; inference before stdin EOF is a separate
 capability. Buffering changes publication behavior, not completeness or the chosen
 rule profile.
 
 ## Working storage and limits
 
-The command uses indexed, disk-backed scratch with immutable round snapshots.
-It does not collect the graph or closure in memory. Its database cache is capped
-at 64 MiB, and one storage thread serves the reasoner through bounded queues, as
-[ADR 0010](adr/0010-command-line-scratch-storage.md) describes. Scratch files are
-never synced to disk, because no later run reads them. `--scratch-dir` selects the
-parent directory of the scratch files.
+The command keeps terms and facts in memory as long as its budget has room, and
+moves them to scratch files when it has not. An input of any size runs without
+options, as long as the disk has room. [ADR 0015](adr/0015-sorted-column-runs.md)
+describes how.
 
-An input of any size runs without options, as long as the disk has room. Scratch
-takes up to about 200 bytes for each fact that is read or inferred. The run stops with an
-error when less than 5% of the scratch volume, or 10 GiB if that is less, is free.
-It first looks after writing 64 MiB, so small runs are never affected. The volume of
-the output is not watched.
+| Option | Default |
+| --- | --- |
+| `--max-memory <MIB>` | Half of the memory of the machine, or 75% of the limit of a Linux container. |
+| `--workers <COUNT>` | Every processor that the machine or container allows, but at most one for each 32 MiB of memory. |
+| `--scratch-dir <DIR>` | The temporary directory of the system. |
+
+Set `--max-memory` on a machine that other programs need too, and in a Windows job
+object, whose limit is not detected. It is a budget for the whole process, which can
+exceed it, so leave a margin below a limit that is enforced. macOS can also show
+up to twice as much, because it counts freed memory that it has not taken back yet.
+With very little memory the command is slower but still completes: a Linux container
+with 64 MiB is enough for a million varied triples.
+
+```sh
+inference-engine --max-memory 1024 --workers 4 large.nt -o closed.nq
+```
+
+Scratch files have no name, except on Windows, and disappear with the process however
+it ends. No later run reads them. When a run
+used them, stderr has their largest total size. The run stops with an error when
+less than 5% of the scratch volume, or 10 GiB if that is less, is free. It first looks
+after writing 64 MiB, so small runs are never affected. The volume of the output is
+not watched.
+
+A directory that you name must be usable. If the default one is not, or if the disk
+is full, everything stays in memory. The run then stops with an error when the
+budget is used up, before the system ends the process.
 
 For N-Triples and N-Quads, the shared codec retains one physical record, with
 8 KiB of read-ahead. A record can have 16 times the bytes of the largest term.
-Parsed statements wait for storage in a
-queue of at most 4 MiB of text, and a full queue suspends the parser. Output uses
-the shared line writer through bounded term/model conversions, without an
-output-sized queue or an in-memory blank-node mapping. Blocking OS I/O runs on
-the command's own input and storage threads, including when Python or Node embeds
-the command.
-The line writer validates and preserves the scratch dictionary's already
-document-qualified blank labels, avoiding an additional encoded namespace on
-output. Labels from separate input documents remain distinct.
+A full queue of parsed statements suspends the parser, and a full output queue
+suspends the workers. Blocking OS I/O runs on the command's own threads, including
+when Python or Node embeds the command.
+Blank labels are qualified by document, so labels from separate inputs remain
+distinct.
 
 Two limits always apply, because they bound memory whatever the size of the input:
 
@@ -291,7 +363,7 @@ The others are off until you set them:
 | `--max-inferred` | Facts inferred in all graphs together. |
 | `--max-rounds` | Rounds of each run of the rules. The `rdfs` profile can run its rules more than once for a graph. |
 | `--max-steps` | Work steps of all graphs together. |
-| `--max-scratch-bytes` | Size of the scratch database. |
+| `--max-scratch-bytes` | Size of all scratch files together. A run that fits in memory uses none. |
 | `--max-output-bytes` | Bytes written to the output. |
 
 Exceeding a cap is an error,

@@ -1,7 +1,9 @@
 //! Executable two-rule RDFS contract against a bounded test-only store.
 
 mod support;
-use inference_engine::reasoning::{Evidence, ExecutionProfile, Inference, Reasoner, RunLimits};
+use inference_engine::reasoning::{
+    Evidence, ExecutionProfile, Inference, Premises, Reasoner, RunLimits,
+};
 use std::collections::BTreeSet;
 use support::{SUBCLASS, Store, TYPE, limits};
 
@@ -83,8 +85,8 @@ fn portable_execution_values_round_trip_without_a_json_intermediate() {
     let evidence = Inference {
         triple: [10, SUBCLASS, 12],
         evidence: Evidence::Rule {
-            rule: rdf_reasoning::RuleId::Rdfs11,
-            premises: [[10, SUBCLASS, 11], [11, SUBCLASS, 12]].into(),
+            rule: rdf_reasoning::RuleId::Rdfs11.into(),
+            premises: Premises::new(vec![[10, SUBCLASS, 11], [11, SUBCLASS, 12]]),
         },
     };
     let json = serde_json::to_vec(&evidence).unwrap();
@@ -105,7 +107,13 @@ fn portable_execution_values_round_trip_without_a_json_intermediate() {
         )
         .is_err()
     );
-    assert!(serde_json::from_str::<Inference<u64>>(r#"{"triple":[10,2,12],"evidence":{"Rule":{"rule":"rdfs11","premises":{"Two":[[10,2,11],[11,2,12]]}}},"source":"ignored"}"#).is_err());
+    let json = r#"{"triple":[10,2,12],"evidence":{"Rule":{"rule":{"Catalogue":"rdfs11"},"premises":[[10,2,11],[11,2,12]]}}}"#;
+    assert_eq!(
+        serde_json::from_str::<Inference<u64>>(json).unwrap(),
+        evidence
+    );
+    let extended = json.replace("}}}", r#"}},"source":"ignored"}"#);
+    assert!(serde_json::from_str::<Inference<u64>>(&extended).is_err());
 }
 
 #[tokio::test]
@@ -159,7 +167,7 @@ fn unsupported_profiles_are_not_silently_weakened() {
         "rdfs-subclass".parse::<ExecutionProfile>().unwrap(),
         ExecutionProfile::RdfsSubclass
     );
-    for name in ["rdfs", "owl2-rl", "isSubclassOf"] {
+    for name in ["rdfs", "owl2-rl", "owl-horst", "isSubclassOf"] {
         assert!(name.parse::<ExecutionProfile>().is_err());
     }
     assert_eq!(

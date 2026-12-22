@@ -24,6 +24,11 @@ test('complete RDFS closure through the profile and the native CLI', () => {
     assert.equal(result.stdout.includes('shacl#ValidationResult'), text === '300' && status === 0);
   }
 });
+test('rule sets and the default', () => {
+  assert.deepEqual(engine.defaultRuleSets(), ['rdfs', 'owl-relational']);
+  for (const name of ['rdfs', 'rdfs-core', 'owl-relational', 'owl-equality']) assert.ok(engine.ruleSets().includes(name));
+  assert.ok(!engine.ruleSets().includes('owl2-rl'));
+});
 test('unsupported full profile fails', () => {
   assert.throws(() => engine.compileProfile('owl2-rl'));
 });
@@ -40,7 +45,7 @@ test('installed native CLI infers RDF through its bin entry', () => {
     const modulePath = require.resolve(process.env.INFERENCE_ENGINE_PACKAGE || '..');
     const metadata = require(join(dirname(modulePath), 'package.json'));
     assert.equal(metadata.bin['inference-engine'], 'cli.cjs');
-    const result = spawnSync(process.execPath, [join(dirname(modulePath), 'cli.cjs'), '--profile', 'rdfs-subclass', input], {encoding: 'utf8', cwd: directory});
+    const result = spawnSync(process.execPath, [join(dirname(modulePath), 'cli.cjs'), '--rules', 'rdfs-subclass', input], {encoding: 'utf8', cwd: directory});
     assert.equal(result.status, 0, result.stderr);
     assert.ok(result.stdout.includes('<urn:Fido> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:Animal> .'));
   } finally { rmSync(directory, {recursive: true, force: true}); }
@@ -56,6 +61,32 @@ test('installed native CLI accepts bare Unix pipes with optional buffering', () 
     });
     assert.equal(result.status, 0, result.stderr);
     assert.ok(result.stdout.includes('<urn:s> <urn:p> "literal" .'));
-    assert.ok(result.stderr.includes('profile=rdfs;'));
+    assert.ok(result.stderr.includes('rules=rdfs,owl-relational;'));
   }
+});
+
+test('installed native CLI records paths only when asked for', () => {
+  const {mkdtempSync, writeFileSync, rmSync, realpathSync} = require('node:fs');
+  const {tmpdir} = require('node:os');
+  const {join, dirname} = require('node:path');
+  const {spawnSync} = require('node:child_process');
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'inference-paths-')));
+  try {
+    const input = join(directory, 'input.ttl');
+    writeFileSync(input, '<urn:a> <urn:p> <urn:b> .\n');
+    const modulePath = require.resolve(process.env.INFERENCE_ENGINE_PACKAGE || '..');
+    const run = (options) => spawnSync(process.execPath, [join(dirname(modulePath), 'cli.cjs'), '--rules', 'rdfs-core', ...options, input], {encoding: 'utf8', cwd: directory});
+    const plain = run([]);
+    assert.equal(plain.status, 0, plain.stderr);
+    assert.ok(!plain.stdout.includes(directory));
+    assert.ok(!plain.stdout.includes('prov#atLocation'));
+    const hashed = run(['--record-paths=hash']);
+    assert.equal(hashed.status, 0, hashed.stderr);
+    assert.ok(!hashed.stdout.includes(directory));
+    assert.ok(hashed.stdout.includes('prov#atLocation> <urn:uuid:'));
+    const full = run(['--record-paths']);
+    assert.equal(full.status, 0, full.stderr);
+    assert.ok(full.stdout.includes('prov#atLocation> <file://'));
+    assert.notEqual(run(['--record-paths=partial']).status, 0);
+  } finally { rmSync(directory, {recursive: true, force: true}); }
 });

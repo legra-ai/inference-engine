@@ -17,7 +17,7 @@ fn scoped_blanks_can_be_piped_again_under_the_same_term_budget() {
         let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
             .arg("--no-metadata")
             .args([
-                "--profile",
+                "--rules",
                 "rdfs-subclass",
                 "--emit",
                 "asserted",
@@ -59,7 +59,7 @@ fn scoped_blanks_can_be_piped_again_under_the_same_term_budget() {
 fn version_announcements_and_mixed_record_endings_preserve_term_identity() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
         .arg("--no-metadata")
-        .args(["--profile", "rdfs-subclass", "--emit", "asserted"])
+        .args(["--rules", "rdfs-subclass", "--emit", "asserted"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -90,7 +90,7 @@ fn document_scopes_survive_named_graphs_and_nested_directional_terms() {
     std::fs::write(&second, input).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
         .arg("--no-metadata")
-        .args(["--profile", "rdfs-subclass", "--emit", "asserted"])
+        .args(["--rules", "rdfs-subclass", "--emit", "asserted"])
         .arg(first)
         .arg(second)
         .output()
@@ -132,7 +132,7 @@ fn stalled_stdout_stops_the_input_producer_without_a_graph_sized_queue() {
     let scratch = tempfile::tempdir().unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
         .arg("--no-metadata")
-        .args(["--profile", "rdfs-subclass", "--emit", "asserted"])
+        .args(["--rules", "rdfs-subclass", "--emit", "asserted"])
         .arg("--scratch-dir")
         .arg(scratch.path())
         .stdin(Stdio::piped())

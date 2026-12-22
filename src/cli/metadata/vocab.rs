@@ -10,10 +10,12 @@ macro_rules! terms {
 terms! {
     raw "https://ekgf.org/ontology/raw#" {
         NAMESPACE = "", FILE = "File", SOURCE = "Source", FILE_NAME = "fileName",
+        GIT_REPOSITORY = "gitRepository", GIT_COMMIT = "gitCommit", GIT_PATH = "gitPath",
+        GIT_BLOB = "gitBlob", GIT_MODIFIED = "gitModified",
     }
     prov "http://www.w3.org/ns/prov#" {
         ACTIVITY = "Activity", ASSOCIATION = "Association", ENTITY = "Entity",
-        PLAN = "Plan", SOFTWARE_AGENT = "SoftwareAgent", AGENT = "agent",
+        LOCATION = "Location", PLAN = "Plan", SOFTWARE_AGENT = "SoftwareAgent", AGENT = "agent",
         AT_LOCATION = "atLocation", ENDED_AT_TIME = "endedAtTime", HAD_PLAN = "hadPlan",
         QUALIFIED_ASSOCIATION = "qualifiedAssociation", STARTED_AT_TIME = "startedAtTime",
         USED = "used", WAS_ASSOCIATED_WITH = "wasAssociatedWith",
@@ -45,5 +47,6 @@ terms! {
         DATATYPE_INCLUSION = "DatatypeInclusion",
         COMMON_VALUE = "CommonValue",
         CHECKABLE_LITERAL = "CheckableLiteral",
+        NO_PERSONAL_DATA = "NoPersonalData",
     }
 }

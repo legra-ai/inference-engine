@@ -11,5 +11,7 @@ fn compiles_checked_shared_rules_without_claiming_execution() {
 
 #[test]
 fn unsupported_full_profile_fails_instead_of_downgrading() {
-    assert!(compile_profile("owl2-rl").is_err());
+    for name in ["owl2-rl", "owl-horst"] {
+        assert!(compile_profile(name).is_err());
+    }
 }

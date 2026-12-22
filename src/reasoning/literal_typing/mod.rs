@@ -1,6 +1,7 @@
 mod cursor;
 mod engine;
 pub(crate) mod numeric;
+mod rules;
 use super::{LiteralError, LiteralReader, OccurrencePath, ReasoningError};
 pub use cursor::{LiteralCursorError, LiteralTermAccess, Rdf12LiteralOccurrences};
 pub use engine::Rdf12LiteralTyper;

@@ -24,7 +24,7 @@ hands each conflict to a sink as an `Rdfs12Finding`. It is a repair, not an
 entailment decision. `Rdfs12Closure::run`, the entailment procedures and their
 `Inconsistent` outcome are unchanged.
 
-The command uses `run_tolerant` for `--profile rdfs`. With `--strict` it uses
+The command uses `run_tolerant` for `--rules rdfs`. With `--strict` it uses
 `run`, prints every contradiction that `run` reports, and exits with status 1.
 
 ### Assertions are kept
@@ -95,7 +95,7 @@ caller that must stop at an error uses `--strict`.
 
 ## Consequences
 
-- An incorrect literal no longer stops `--profile rdfs`. Scripts that relied on
+- An incorrect literal no longer stops `--rules rdfs`. Scripts that relied on
   status 1 must add `--strict`.
 - The storage guard tests each derived tuple against the map. The test costs a
   comparison for most tuples, and one read for a literal that a rule types by a

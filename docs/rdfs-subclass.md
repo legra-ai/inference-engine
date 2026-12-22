@@ -41,6 +41,32 @@ Neither structural selection includes axioms or full datatype/triple-term
 semantics. `ExecutionProfile` rejects `rdfs`, `owl2-rl` and unknown selectors
 instead of weakening them.
 
+## The flat OWL 2 RL clauses
+
+`RuleBlock::OwlRelational` (`owl-relational`) and `RuleBlock::OwlEquality`
+(`owl-equality`) hold the OWL 2 RL clauses of the shared catalogue that need no
+`rdf:List`. They cover inverse, symmetric, transitive, functional and
+inverse-functional properties, equivalent classes and properties, `owl:hasValue`,
+`owl:someValuesFrom` and `owl:allValuesFrom` restrictions, the schema rules
+`scm-*`, and `owl:sameAs` by its ten rules `eq-ref`, `eq-sym`, `eq-trans`,
+`eq-rep-*`, `prp-fp` and `prp-ifp`. A `RuleSelection` is a union of blocks with
+the blocks they need, and `Reasoner::for_rules` runs it; `Rdfs12Closure::with_rules`
+adds blocks to the RDFS closure. `rdfs-core`, `owl-relational` and `owl-equality`
+together are exactly the sixty clauses of the shared preset
+`rdfs-owl2-rl-relational-core`, and without `owl-equality` the fifty of its
+variant without equality. Rules have up to five premises; proofs list all of them.
+
+Neither OWL block is OWL 2 RL. Missing are the rules over `rdf:List`
+(property chains, intersections, unions, keys, `owl:oneOf`, `owl:AllDisjoint…`),
+cardinalities, datatypes and the inconsistency rules. The names `owl2-rl` and
+`owl-horst` are refused.
+
+`owl:sameAs` is evaluated as plain rules here. `eq-ref` makes every term equal to
+itself, and `n` equal terms give `n²` equalities, each fact about one of them being
+repeated for all. A functional property with many values of one subject therefore
+grows quadratically; the output limit then ends the run with an error, never with
+a partial result.
+
 ## The complete closure
 
 `entailment::Rdfs12Closure` materializes the finite RDFS closure of one graph:
@@ -48,7 +74,7 @@ the axioms, the fourteen clauses, literal typings under a datatype map, containe
 properties of the graph and the required nonempty classes. It reports an
 inconsistent graph with a witness. `Rdfs12PropositionView` answers over a stored
 closure that triple terms are propositions, without storing it. The command line
-offers this closure as `--profile rdfs`; see
+offers this closure as `--rules rdfs`; see
 [ADR 0009](adr/0009-rdfs-closure.md) for its contents and completeness.
 
 The store implements `Rdf12WitnessStore`. The access value implements
@@ -353,6 +379,14 @@ async fn infer<S: ReasoningStore>(store: &mut S)
 ```
 
 These limits are examples; select explicit budgets appropriate to the input.
+
+A program of your own runs the same way. `RuleProgram::try_new` takes a positive
+Datalog program of `datalog-structural-model` over the relation
+`rdf_reasoning::TRIPLE_RELATION`, with any number of premises and variables, and
+constants in any position. It refuses negation, aggregation, filters, bindings,
+created terms and other relations with a `ProgramError` that names the rule and the
+feature. `Reasoner::for_program` executes it; proofs then name the rule by its
+position in the program. See [ADR 0016](adr/0016-one-rule-program-form.md).
 `rounds` includes the final round that proves no additions remain. `matches`
 counts the rows examined to drive the joins and the pairs of premises compared,
 not just successful rule matches.
@@ -398,8 +432,10 @@ signatures live in `src/reasoning/mod.rs`; the public regression fixture
 - `stage` hands over an inference without waiting for its outcome, and `settle`
   waits for all of them and counts the new ones. The defaults call
   `insert_inferred`; override them when a round trip per triple is slow.
-- `Inference<T>` includes typed `Evidence`. A `Rule` witness contains the shared
-  `RuleId` and `Premises::One` or `Premises::Two` in definition order. An `Axiom`
+- `Inference<T>` includes typed `Evidence`. A `Rule` witness names the rule
+  and has one fact for each premise, in definition order, for any number of them.
+  A `RuleReference` is a `RuleId` of the shared catalogue, or the position of a
+  rule in the program that the caller gave. An `Axiom`
   witness records its exact standard family; its ground inference tuple completes
   the identity. Axioms have no invented premise or rule identifier.
   A rule premise can itself be inferred. This is a first witness, not every proof.

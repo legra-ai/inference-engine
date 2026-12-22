@@ -1,9 +1,10 @@
 //! What is known about one input after it was read to its end.
 use super::{
     describe::Statements,
+    file::SourceFile,
+    git::GitBlobHasher,
     name::{ContentDigest, Namespace},
-    timestamp::Timestamp,
-    vocab::{dcat, dcterms, prov, raw, spdx},
+    vocab::{dcat, prov, raw, spdx},
 };
 use crate::cli::args::Format;
 use oxrdf::{
@@ -11,42 +12,54 @@ use oxrdf::{
     vocab::{rdf, xsd},
 };
 use sha2::{Digest, Sha256};
-use std::{io, path::Path};
+use std::io;
 
 /// Counts and hashes the bytes of one input while they are read.
 #[derive(Default)]
 pub(in crate::cli) struct Fingerprint {
     hash: Sha256,
     bytes: u64,
+    blob: Option<GitBlobHasher>,
 }
 impl Fingerprint {
+    /// Also hash the bytes as Git does, for a file in a work tree.
+    pub fn new(file: Option<&SourceFile>) -> Self {
+        Self {
+            blob: file.and_then(SourceFile::hasher),
+            ..Self::default()
+        }
+    }
     pub fn update(&mut self, bytes: &[u8]) {
         self.hash.update(bytes);
         self.bytes += bytes.len() as u64;
+        if let Some(blob) = &mut self.blob {
+            blob.update(bytes);
+        }
     }
 }
 
-/// A regular file, as opposed to a pipe or a device.
-struct Location {
-    name: String,
-    url: Option<NamedNode>,
-    modified: Option<Timestamp>,
-}
 /// One input document.
 pub(in crate::cli) struct Input {
     digest: ContentDigest,
     bytes: u64,
     format: Format,
-    location: Option<Location>,
+    file: Option<SourceFile>,
 }
 impl Input {
-    /// Describe what was read from `path`, or from stdin.
-    pub fn new(path: Option<&Path>, format: Format, read: Fingerprint) -> io::Result<Self> {
+    /// Describe what was read from a file, or from stdin or a pipe.
+    pub fn new(
+        mut file: Option<SourceFile>,
+        format: Format,
+        read: Fingerprint,
+    ) -> io::Result<Self> {
+        if let Some(file) = &mut file {
+            file.finish(read.blob)?;
+        }
         Ok(Self {
             digest: ContentDigest(read.hash.finalize().into()),
             bytes: read.bytes,
             format,
-            location: path.map(Location::of).transpose()?.flatten(),
+            file,
         })
     }
     pub fn digest(&self) -> ContentDigest {
@@ -56,7 +69,7 @@ impl Input {
         Namespace::shared().iri(&format!("source/{}", self.digest))
     }
     /// State what this input is and where it came from.
-    pub fn describe(&self, out: &mut Statements<'_>) -> io::Result<()> {
+    pub fn describe(&self, out: &mut Statements<'_, '_>) -> io::Result<()> {
         let input = self.iri();
         for class in [raw::SOURCE, prov::ENTITY, dcat::DISTRIBUTION] {
             out.state(&input, rdf::TYPE, class)?;
@@ -72,8 +85,8 @@ impl Input {
         )?;
         let size = Literal::new_typed_literal(self.bytes.to_string(), xsd::NON_NEGATIVE_INTEGER);
         out.state(&input, dcat::BYTE_SIZE, size)?;
-        if let Some(location) = &self.location {
-            location.describe(&input, out)?;
+        if let Some(file) = &self.file {
+            file.describe(&input, out)?;
         }
         let checksum = Namespace::shared().iri(&format!("source/{}/checksum", self.digest));
         out.state(&input, spdx::CHECKSUM, checksum.clone())?;
@@ -81,39 +94,5 @@ impl Input {
         out.state(&checksum, spdx::ALGORITHM, spdx::SHA256)?;
         let value = Literal::new_typed_literal(self.digest.to_string(), xsd::HEX_BINARY);
         out.state(&checksum, spdx::CHECKSUM_VALUE, value)
-    }
-}
-impl Location {
-    fn of(path: &Path) -> io::Result<Option<Self>> {
-        let metadata = std::fs::metadata(path)?;
-        if !metadata.is_file() {
-            return Ok(None);
-        }
-        let path = path.canonicalize()?;
-        let Some(name) = path.file_name() else {
-            return Ok(None);
-        };
-        let url = url::Url::from_file_path(&path).ok();
-        Ok(Some(Self {
-            name: name.to_string_lossy().into_owned(),
-            url: url
-                .map(|url| NamedNode::new(url.as_str()).map_err(io::Error::other))
-                .transpose()?,
-            modified: metadata.modified().ok().map(Timestamp::from),
-        }))
-    }
-    fn describe(&self, input: &NamedNode, out: &mut Statements<'_>) -> io::Result<()> {
-        out.state(input, rdf::TYPE, raw::FILE)?;
-        let name = Literal::new_simple_literal(self.name.as_str());
-        out.state(input, raw::FILE_NAME, name.clone())?;
-        out.state(input, dcterms::TITLE, name)?;
-        if let Some(url) = &self.url {
-            out.state(input, dcat::DOWNLOAD_URL, url.clone())?;
-            out.state(input, prov::AT_LOCATION, url.clone())?;
-        }
-        if let Some(modified) = self.modified {
-            out.state(input, dcterms::MODIFIED, modified.literal())?;
-        }
-        Ok(())
     }
 }

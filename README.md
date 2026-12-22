@@ -18,9 +18,9 @@ See the [command-line guide](docs/cli.md) for formats and failure behavior.
 
 ## Current status
 
-Rust and the CLI run selected RDF/RDFS rules or compute the finite
-[RDFS closure](docs/adr/0009-rdfs-closure.md). Deciding all RDFS 1.2 entailments
-is in development, followed by OWL-RL, general Datalog and SHACL 1.2.
+Rust and the CLI compute the finite [RDFS closure](docs/adr/0009-rdfs-closure.md)
+and the OWL 2 RL rules that need no lists. Full OWL 2 RL, general Datalog and
+SHACL 1.2 follow.
 
 [Current capabilities](docs/alpha-scope.md) explains what works today and how to use
 it. [Conformance and testing](docs/conformance.md) explains the test results,

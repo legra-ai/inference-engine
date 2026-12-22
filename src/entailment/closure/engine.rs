@@ -5,20 +5,16 @@ use super::{
 use crate::{
     entailment::{
         Rdf12SelectedMap,
-        rdf::{MembershipTyper, SelectedReads, Unvalued},
+        rdf::{SelectedReads, Unvalued},
         values::{Isolation, ValueCatalogue, ValueClassifier, ValueResources},
     },
     reasoning::{
-        ContainerVocabulary, ExecutionProfile, LiteralRole, LiteralTermAccess, Rdf12AxiomSeeder,
-        Rdf12ContainerAccess, Rdf12LiteralOccurrences, Rdf12LiteralPreflight, Rdf12LiteralTyper,
-        Rdf12OccurrenceCursor, Rdf12OccurrenceTyper, Rdf12SourceDiagnosticSink, Rdf12WitnessStore,
-        Rdfs12SourceError, Reasoner, ReasoningError, ReasoningStore, TripleSource,
+        ExecutionProfile, LiteralRole, LiteralTermAccess, Rdf12ContainerAccess,
+        Rdf12LiteralPreflight, Rdf12SourceDiagnosticSink, Rdf12WitnessStore, Reasoner,
+        ReasoningError, RuleBlock, RuleSelection,
     },
 };
-use rdf_reasoning::{
-    Rdf12AxiomId, Rdf12ContainerProperty, Rdf12ExistentialAxiomId, RdfDatatypeIntersection,
-    RdfMappedDatatypeSet,
-};
+use rdf_reasoning::Rdf12ExistentialAxiomId;
 
 /// Materializes the finite RDFS closure of one RDF 1.2 graph.
 ///
@@ -46,18 +42,37 @@ use rdf_reasoning::{
 /// matched as equal; and no literal is used as a class or property. The standard
 /// states the completeness of its closure as a conjecture, so this is an argument
 /// and a tested property, not a theorem.
+///
+/// Clones share the compiled rules, so close many graphs with clones of one value.
+#[derive(Clone)]
 pub struct Rdfs12Closure {
     pub(super) config: Rdfs12ClosureConfig,
+    pub(super) reasoner: Reasoner,
     pub(super) selected: Option<Rdf12SelectedMap>,
 }
 impl Rdfs12Closure {
     /// Close under the mandatory map: `xsd:string`, `rdf:langString` and
     /// `rdf:dirLangString`.
-    pub const fn new(config: Rdfs12ClosureConfig) -> Self {
+    #[must_use]
+    pub fn new(config: Rdfs12ClosureConfig) -> Self {
         Self {
             config,
+            reasoner: Reasoner::new(ExecutionProfile::RdfsCore, config.structural),
             selected: None,
         }
+    }
+
+    /// Apply further rule blocks together with the RDFS rules, to a common
+    /// fixpoint with the rest of the closure. The blocks already in `rdfs-core`
+    /// change nothing.
+    #[must_use]
+    pub fn with_rules(mut self, rules: &RuleSelection) -> Self {
+        let all = rules.blocks().fold(
+            RuleSelection::default().with(RuleBlock::RdfsCore),
+            RuleSelection::with,
+        );
+        self.reasoner = Reasoner::for_rules(&all, self.config.structural);
+        self
     }
 
     /// Extend the datatype map. Of the map's value-model bounds only the
@@ -107,8 +122,9 @@ impl Rdfs12Closure {
                 .inspect_source(&source, access, sink, config.traversal, config.inspection)
                 .await?;
         }
+        let mut axioms = None;
         if !ill_typed {
-            self.seed(store, access, &mut report).await?;
+            axioms = self.seed(store, access, &mut report).await?;
             self.type_terms(
                 store,
                 &source,
@@ -124,143 +140,12 @@ impl Rdfs12Closure {
         }
         if ill_typed
             || !self
-                .close(store, &source, access, sink, &mut report)
+                .close(store, &source, axioms, access, sink, &mut report)
                 .await?
         {
             return Ok(Rdfs12ClosureOutcome::Inconsistent(report));
         }
         Ok(Rdfs12ClosureOutcome::Closed(report))
-    }
-
-    /// The nonempty classes that need a blank witness.
-    // bounded: four standard requirements, one per selected datatype and at most one
-    // per profile region of the finite catalogue.
-    pub(super) fn witnesses(&self) -> Vec<Rdf12ExistentialAxiomId> {
-        let mut witnesses = Rdf12ExistentialAxiomId::ALL.to_vec();
-        if let Some(map) = self.selected {
-            let selection = map.selection();
-            witnesses.extend(
-                selection
-                    .rules()
-                    .map(Rdf12ExistentialAxiomId::SelectedRdfD1a),
-            );
-            let map = selection.mapped();
-            let regions = map.regions();
-            let profiles = regions.iter().map(|region| region.profile());
-            // Value-space inclusion gives the witness of one datatype these typings.
-            let of_one_datatype = |profile: RdfMappedDatatypeSet| {
-                map.iter().any(|datatype| {
-                    profiles
-                        .clone()
-                        .filter(|other| other.contains(datatype))
-                        .reduce(RdfMappedDatatypeSet::intersection)
-                        == Some(profile)
-                })
-            };
-            for profile in profiles.clone().filter(|p| !of_one_datatype(*p)) {
-                witnesses.push(Rdf12ExistentialAxiomId::SelectedIntersection(
-                    RdfDatatypeIntersection::try_new(profile)
-                        .expect("a region's values are common to its profile"),
-                ));
-            }
-        }
-        witnesses
-    }
-
-    pub(super) async fn seed<S, A>(
-        &self,
-        store: &mut S,
-        access: &A,
-        report: &mut Rdfs12ClosureReport,
-    ) -> Result<(), Rdfs12ClosureError<S::Term, S::Error>>
-    where
-        S: Rdf12WitnessStore,
-        A: Rdf12ContainerAccess<Term = S::Term, Error = S::Error>,
-    {
-        let mut seeds = Rdf12AxiomSeeder::new(self.config.axioms);
-        // Rules only rearrange terms: every container property of the closure
-        // already appears in the source.
-        ContainerVocabulary {
-            traversal: self.config.traversal,
-            iri_bytes: self.config.iri_bytes,
-        }
-        .run(store, access, &mut seeds)
-        .await?;
-        for &family in Rdf12AxiomId::ALL {
-            seeds.seed_family(store, family).await?;
-        }
-        for datatype in self.selected.iter().flat_map(|map| map.selection().rules()) {
-            seeds.seed_selected(store, datatype).await?;
-        }
-        let first =
-            Rdf12ContainerProperty::try_new("http://www.w3.org/1999/02/22-rdf-syntax-ns#_1")
-                .expect("canonical standard container IRI");
-        seeds.seed_container(store, &first).await?;
-        for id in self.witnesses() {
-            seeds.seed_existential(store, id).await?;
-        }
-        report.seeded = seeds.inferred();
-        report.inferred = seeds.inferred();
-        Ok(())
-    }
-
-    // GrdfD1 with the datatype iff-condition, rdfD2 and rdfs4. No rule creates a
-    // literal or a triple term, so one pass before the rules is enough.
-    pub(super) async fn type_terms<S, G, A>(
-        &self,
-        store: &mut S,
-        source: &G,
-        access: &A,
-        reads: Option<&mut SelectedReads>,
-        unvalued: Unvalued,
-        report: &mut Rdfs12ClosureReport,
-    ) -> Result<(), Rdfs12ClosureError<S::Term, S::Error>>
-    where
-        S: ReasoningStore,
-        G: TripleSource<Term = S::Term, Error = S::Error>,
-        A: LiteralTermAccess<Term = S::Term, Error = S::Error>,
-    {
-        let config = self.config;
-        let roots = source
-            .scan([None, None, None])
-            .await
-            .map_err(ReasoningError::Storage)?;
-        let mut literals =
-            Rdf12LiteralOccurrences::new(roots, access, LiteralRole::Source, config.traversal);
-        let typed = Rdf12LiteralTyper::new(config.literals, LiteralRole::Source)
-            .skip_ill_typed(unvalued == Unvalued::Skip)
-            .run(store, &mut literals)
-            .await
-            .map_err(Rdfs12SourceError::Literals)?;
-        report.add(|r| &mut r.inferred, typed.inferred)?;
-        report.add(|r| &mut r.lexical_bytes, typed.bytes)?;
-        if let Some(reads) = reads {
-            let typed = MembershipTyper {
-                reads,
-                traversal: config.traversal,
-                occurrences: config.literals.occurrences(),
-                inferred: config.literals.inferred(),
-                unvalued,
-            }
-            .run(store, source, access)
-            .await?;
-            report.add(|r| &mut r.inferred, typed)?;
-        }
-        // The union includes the axioms, whose terms appear in the closure too.
-        let roots = store
-            .snapshot()
-            .await
-            .map_err(ReasoningError::Storage)?
-            .scan([None, None, None])
-            .await
-            .map_err(ReasoningError::Storage)?;
-        let mut terms =
-            Rdf12OccurrenceCursor::new(roots, access, LiteralRole::Source, config.traversal);
-        let typed = Rdf12OccurrenceTyper::new(config.structural.inferred(), LiteralRole::Source)
-            .run(store, &mut terms)
-            .await
-            .map_err(Rdfs12SourceError::Occurrences)?;
-        report.add(|r| &mut r.inferred, typed.inferred)
     }
 
     /// Run the rules and value-space inclusion to their common fixpoint, then
@@ -269,6 +154,7 @@ impl Rdfs12Closure {
         &self,
         store: &mut S,
         source: &S::Snapshot,
+        axioms: Option<S::Snapshot>,
         access: &A,
         sink: &mut D,
         report: &mut Rdfs12ClosureReport,
@@ -283,11 +169,9 @@ impl Rdfs12Closure {
         // Every datatype typing of a literal so far follows from its value.
         let typed = store.snapshot().await.map_err(ReasoningError::Storage)?;
         let terms = MappedLiterals { access, map };
-        let mut closed = None;
+        let mut closed = axioms;
         let closure = loop {
-            let run = Reasoner::new(ExecutionProfile::RdfsCore, self.config.structural)
-                .extend(store, closed.as_ref())
-                .await?;
+            let run = self.reasoner.extend(store, closed.as_ref()).await?;
             report.add(|r| &mut r.inferred, run.inferred)?;
             report.add(|r| &mut r.structural.inferred, run.inferred)?;
             report.add(|r| &mut r.structural.matches, run.matches)?;

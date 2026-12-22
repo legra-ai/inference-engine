@@ -140,7 +140,9 @@ Aggregate names are explicit: use `CountAll` or `CountDistinct`, for example;
 unqualified JSON names such as `Count` are rejected. Termination certificates
 and violations must identify law version 6 and the producing equality mode.
 Old unlabelled evidence must be recomputed, not relabelled as current evidence.
-These checked data models do not add arbitrary Datalog execution to this engine.
+The engine executes positive Datalog over the triples of a graph through
+`reasoning::RuleProgram`; programs with negation, aggregation, other relations or
+created terms are refused by name. See [ADR 0016](adr/0016-one-rule-program-form.md).
 
 The shared dependency also provides JSON and XML helpers and a model for ordered
 `Coalesce` expressions. These additions do not enable their execution in the

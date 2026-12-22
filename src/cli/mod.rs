@@ -1,5 +1,7 @@
 //! Shared native file-to-RDF command used by the Rust, Python and Node launchers.
+mod allocator;
 mod args;
+mod base;
 mod closure;
 mod codec_io;
 mod datatypes;
@@ -13,18 +15,17 @@ mod output;
 mod printer;
 mod profile;
 mod source;
-mod storage;
+mod store;
 mod terms;
 mod work;
 use crate::reasoning::{Reasoner, RunLimits};
 use args::{Args, Emit};
 use clap::Parser;
 use closure::Closures;
-use id::GraphId;
-use metadata::{EarlierRuns, Metadata, Run};
-use profile::Profile;
+use metadata::{DatasetMarking, EarlierRuns, Metadata, Run};
+use profile::Rules;
 use std::{ffi::OsString, io, sync::Arc};
-use storage::{Handle, Service};
+use store::{Handle, Service};
 use work::Work;
 
 /// Run the command with arguments excluding its executable name and return an exit code.
@@ -33,7 +34,11 @@ use work::Work;
 /// dedicated thread, so an embedding caller's async runtime is never nested.
 /// Direct output can contain a valid prefix on failure. Buffered mode withholds
 /// data until parsing, inference and serialization succeed.
+///
+/// With the GNU C library, this process returns freed blocks of 64 KiB and more to
+/// the system from now on, so that a memory limit is not used up by them.
 pub fn run(args: Vec<OsString>) -> u8 {
+    allocator::return_freed_memory();
     let cli =
         match Args::try_parse_from(std::iter::once(OsString::from("inference-engine")).chain(args))
         {
@@ -48,10 +53,19 @@ pub fn run(args: Vec<OsString>) -> u8 {
         .spawn(move || -> anyhow::Result<()> {
             cli.validate()?;
             let args = Arc::new(cli);
-            let runtime = tokio::runtime::Builder::new_current_thread().build()?;
-            let (service, storage) = Service::start(args.clone())?;
+            let (service, storage) = Service::start(&args)?;
+            let mut runtime = match storage.workers() {
+                1 => tokio::runtime::Builder::new_current_thread(),
+                workers => {
+                    let mut runtime = tokio::runtime::Builder::new_multi_thread();
+                    runtime.worker_threads(workers);
+                    runtime
+                }
+            };
+            let runtime = runtime.enable_time().build()?;
             // Every handle is dropped with this future, which ends the service.
             let result = runtime.block_on(execute(args, storage));
+            drop(runtime);
             service.join()?;
             result
         });
@@ -69,24 +83,25 @@ pub fn run(args: Vec<OsString>) -> u8 {
         }
     }
 }
-/// The configured execution of one profile, applied to each graph in turn.
+/// The configured execution of the rules, applied to each graph in turn.
 enum Plan {
-    Rules(Reasoner),
-    Closure(Closures),
+    Rules(Rules, Reasoner),
+    Closure(Box<Closures>),
 }
 impl Plan {
     fn new(args: &Args) -> anyhow::Result<Self> {
-        Ok(match args.profile {
-            Profile::Rules(profile) => Self::Rules(Reasoner::new(
-                profile,
-                RunLimits::new(args.max_rounds, args.max_inferred, args.max_steps),
-            )),
-            Profile::Rdfs => Self::Closure(Closures::new(args)?),
+        let rules = args.rules();
+        Ok(if rules.closure() {
+            Self::Closure(Box::new(Closures::new(args, rules.selection())?))
+        } else {
+            let limits = RunLimits::new(args.max_rounds, args.max_inferred, args.max_steps);
+            let reasoner = Reasoner::for_rules(rules.selection(), limits);
+            Self::Rules(rules, reasoner)
         })
     }
     async fn run(&mut self, mut store: source::Store) -> anyhow::Result<()> {
         match self {
-            Self::Rules(reasoner) => {
+            Self::Rules(_, reasoner) => {
                 reasoner.run(&mut store).await?;
                 Ok(())
             }
@@ -95,9 +110,10 @@ impl Plan {
     }
     fn print_notes(&self) {
         match self {
-            Self::Rules(reasoner) => eprintln!(
-                "restricted profile, not full RDFS; exclusions: {:?}",
-                reasoner.profile().exclusions()
+            Self::Rules(rules, _) => eprintln!(
+                "{}: {}; no axioms or datatypes",
+                rules.name(),
+                rules.selection().summary()
             ),
             Self::Closure(closures) => closures.print_notes(),
         }
@@ -115,27 +131,28 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
         work: work.clone(),
         args: args.clone(),
     };
-    let loaded = loader.start()?;
     let inputs = tokio::select! {
         // Prefer the parser's own report of a failure.
         biased;
-        loaded = loaded => {
-            loaded.map_err(|_| io::Error::other("the input parser panicked"))??
-        }
-        // Storage can fail while the parser waits for a pipe.
+        loaded = loader.load() => loaded?,
+        // The output can fail while the parser waits for a pipe.
         error = storage.stopped() => return Err(error.into()),
     };
     let mut plan = Plan::new(&args)?;
-    if args.hides_axioms() && storage.next_graph(None).await?.is_some() {
+    if args.hides_axioms() && !storage.is_empty().await {
         // Learn what holds in every graph, to tell it from facts about the input.
-        let store = source::Store::new(storage.clone(), GraphId::EMPTY, work.clone());
+        let empty = storage.axioms(storage.mentions().await);
+        let store = source::Store::new(storage.clone(), empty, work.clone());
         plan.run(store).await?;
     }
     let mut earlier = EarlierRuns::default();
+    let mut marking = DatasetMarking::default();
     let mut after = None;
     let mut graphs = 0_u64;
     while let Some(graph) = storage.next_graph(after).await? {
+        after = Some(graph.name);
         let mut store = source::Store::new(storage.clone(), graph, work.clone());
+        marking.observe(&mut store).await?;
         // What an earlier run stated about itself is passed on, not reasoned over.
         if earlier.recognize(&mut store).await? {
             if args.emit == Emit::Inferred {
@@ -145,26 +162,29 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
             plan.run(store).await?;
             graphs += 1;
         }
-        after = Some(graph);
     }
     if graphs == 0 && args.include_axioms {
         // An empty input is one empty default graph, with a nonempty closure.
-        let store = source::Store::new(storage.clone(), GraphId::DEFAULT, work.clone());
+        let store = source::Store::new(storage.clone(), storage.empty_graph(), work.clone());
         plan.run(store).await?;
     }
     let metadata = args
         .metadata()
-        .then(|| Metadata::new(&args, run, inputs, earlier.runs));
+        .then(|| Metadata::new(&args, run, inputs, earlier.runs, &marking));
     let statistics = storage.finish(metadata).await?;
     if !args.quiet {
         eprintln!(
-            "profile={}; asserted={}; inferred={}; emitted={}; metadata={}",
-            args.profile.name(),
+            "rules={}; asserted={}; inferred={}; emitted={}; metadata={}",
+            args.rules().name(),
             statistics.asserted,
             statistics.inferred,
             statistics.emitted,
             statistics.metadata
         );
+        if statistics.scratch > 0 {
+            let mebibytes = statistics.scratch.div_ceil(1 << 20);
+            eprintln!("scratch files took up to {mebibytes} MiB");
+        }
         plan.print_notes();
         if statistics.hidden > 0 {
             eprintln!(

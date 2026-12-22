@@ -1,10 +1,7 @@
 //! Finds the metadata of earlier runs in the input.
 use super::{name::RunId, vocab::prov};
 use crate::{
-    cli::{
-        id::{GraphId, Id, TermClass},
-        source::Store,
-    },
+    cli::{id::TermClass, source::Store},
     reasoning::{ReasoningStore, TripleCursor, TripleSource},
 };
 use oxrdf::vocab::rdf;
@@ -26,7 +23,12 @@ impl EarlierRuns {
 
     /// Whether the graph holds the metadata of an earlier run.
     pub async fn recognize(&mut self, store: &mut Store) -> io::Result<bool> {
-        let Some(name) = store.graph.name().filter(|n| n.class() == TermClass::Iri) else {
+        let Some(name) = store
+            .graph
+            .name
+            .name()
+            .filter(|n| n.class() == TermClass::Iri)
+        else {
             return Ok(false);
         };
         let name = store.storage.text(name).await?;
@@ -57,12 +59,6 @@ impl EarlierRuns {
     }
     /// Write a recognized graph to an output that omits the other assertions.
     pub async fn publish(store: &mut Store) -> io::Result<()> {
-        let graph: GraphId = store.graph;
-        let mut rows = store.snapshot().await?.scan([None; 3]).await?;
-        while let Some(row) = rows.next().await? {
-            let row: [Id; 3] = row;
-            store.storage.publish(graph, row).await?;
-        }
-        Ok(())
+        store.graph.publish().await
     }
 }

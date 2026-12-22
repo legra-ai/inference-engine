@@ -7,7 +7,7 @@ mod model;
 mod quotient;
 mod scan;
 pub(in crate::entailment) use assignment::{Assignments, Denotation};
-pub(in crate::entailment) use catalogue::ValueCatalogue;
+pub(in crate::entailment) use catalogue::{RDF_TYPE, ValueCatalogue};
 pub(in crate::entailment) use classify::{
     FixedValue, Isolation, RegionUse, ValueClassifier, ValueConflict, ValueResources,
 };

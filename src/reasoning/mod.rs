@@ -1,27 +1,31 @@
-//! Bounded forward execution of shared positive RDF/RDFS structural clauses.
+//! Bounded forward execution of positive rule programs, such as the shared RDFS rules.
 //!
 //! Callers own immutable selected input, indexed scratch storage and publication.
 //! This module never collects a graph, chooses graphs, or promotes partial output.
 
+mod blocks;
+pub(crate) mod bulk;
 mod conflict;
 mod context;
 mod engine;
-mod joins;
+mod join;
 mod literal;
 mod literal_selection;
 mod literal_typing;
 mod numeric_source;
 mod occurrence;
 mod occurrence_typing;
-mod plan;
+pub(crate) mod program;
 mod proposition;
-mod rule_join;
 mod seeding;
 mod source;
 mod staging;
 mod target;
 mod types;
 
+pub use blocks::{RuleBlock, RuleSelection};
+pub(crate) use bulk::Review;
+pub use bulk::{LiteralTyping, Roots, RoundStep, RuleRound};
 pub use conflict::{
     DatatypeConflict, DatatypeConflictError, DatatypeConflictLimits, DatatypeConflictReport,
     DatatypeConflictSink, NumericDatatypeConflict, NumericDatatypeConflictChecker,
@@ -49,6 +53,7 @@ pub use occurrence::{
     TermPosition,
 };
 pub use occurrence_typing::{OccurrenceTypingError, OccurrenceTypingReport, Rdf12OccurrenceTyper};
+pub use program::{ProgramError, RuleProgram, RuleReference};
 pub use proposition::{PropositionLimits, PropositionReport, Rdf12PropositionConstructor};
 pub use seeding::Rdf12AxiomSeeder;
 pub(crate) use source::{ConflictSink, ContainerVocabulary, Rdf12LiteralPreflight};
@@ -111,6 +116,16 @@ pub trait TripleSource: Send + Sync {
         pattern: [Option<Self::Term>; 3],
     ) -> impl Future<Output = Result<Option<Self::Cursor>, Self::Error>> + Send {
         let _ = (earlier, pattern);
+        async { Ok(None) }
+    }
+    /// Open a scan over the rows that a phase needs, if this source can tell them
+    /// from the others. More rows than asked for are allowed, fewer are not. The
+    /// default is `None`; the phase then reads every row.
+    fn scan_roots(
+        &self,
+        roots: Roots,
+    ) -> impl Future<Output = Result<Option<Self::Cursor>, Self::Error>> + Send {
+        let _ = roots;
         async { Ok(None) }
     }
 }
@@ -179,6 +194,40 @@ pub trait ReasoningStore: Send {
     fn settle(&mut self) -> impl Future<Output = Result<u64, Self::Error>> + Send {
         async { Ok(0) }
     }
+    /// Begin to derive a whole round of rules in bulk, if this store can.
+    ///
+    /// A store that knows its own indexes can join them faster than the executor
+    /// can one row at a time. It evaluates the clauses that the executor compiled
+    /// from the shared definitions, so there is still one definition of each rule.
+    /// After `true`, the executor calls [`Self::next_step`] until the round is done.
+    /// The default, `false`, leaves the joins to the executor.
+    fn begin_round(
+        &mut self,
+        round: RuleRound<'_, Self::Snapshot>,
+    ) -> impl Future<Output = Result<bool, Self::Error>> + Send {
+        let _ = round;
+        async { Ok(false) }
+    }
+    /// The next event of a round that [`Self::begin_round`] accepted.
+    fn next_step(
+        &mut self,
+    ) -> impl Future<Output = Result<RoundStep<Self::Term>, Self::Error>> + Send {
+        async { Ok(RoundStep::Done { matches: 0 }) }
+    }
+    /// Type every literal of a graph by each datatype of the map that contains its
+    /// value, if this store knows [`LiteralDatatypes`] of its literals. Returns how
+    /// many typings are new. A literal without a known value gets no typing.
+    ///
+    /// The default is `None`; the executor then reads and types each literal.
+    ///
+    /// [`LiteralDatatypes`]: crate::entailment::LiteralDatatypes
+    fn type_literals(
+        &mut self,
+        typing: LiteralTyping<'_, Self::Snapshot>,
+    ) -> impl Future<Output = Result<Option<u64>, Self::Error>> + Send {
+        let _ = typing;
+        async { Ok(None) }
+    }
     /// Whether this attempt is cancelled/superseded. Awaited operations must also
     /// support cancellation through the backend's own error/control boundary.
     fn is_cancelled(&self) -> bool;
@@ -198,6 +247,17 @@ pub trait Rdf12WitnessStore: ReasoningStore {
         &mut self,
         id: rdf_reasoning::Rdf12ExistentialAxiomId,
     ) -> impl Future<Output = Result<Self::Term, Self::Error>> + Send;
+    /// The closure of the empty graph under the datatype map of this attempt, if
+    /// the store started with its rows. [`Self::resolve_existential_blank`] must
+    /// then give the witnesses that these rows have.
+    ///
+    /// Every graph has these rows in its closure. A store that closes many graphs
+    /// can derive them once. The default is `None`: they are derived.
+    fn closed_axioms(
+        &mut self,
+    ) -> impl Future<Output = Result<Option<Self::Snapshot>, Self::Error>> + Send {
+        async { Ok(None) }
+    }
 }
 
 /// Separate spilled scratch for the value cases of one entailment attempt.

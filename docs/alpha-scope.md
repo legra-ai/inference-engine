@@ -21,17 +21,27 @@ Consider these facts: every Dog is an Animal, and Fido is a Dog. A subclass rule
 lets the engine add the conclusion that Fido is an Animal. The engine can also
 follow chains of subclass relationships.
 
-A **profile** is a named set of rules. Three profiles currently execute through the
-Rust storage-adapter API and the command line:
+A **rule block** is a named set of rules; blocks combine by union. These execute
+through the Rust storage-adapter API (`reasoning::RuleBlock`,
+`reasoning::RuleSelection`, `entailment::Rdfs12Closure`) and the command line
+(`--rules`):
 
-| Profile | What it provides |
+| Rules | What it provides |
 | --- | --- |
-| `rdfs-subclass` | Class membership inherited through subclasses, and subclass chains; shared rules `rdfs9` and `rdfs11`. |
-| `rdfs-core` | Fourteen shared RDF/RDFS clauses, covering the supported structural consequences. |
-| `rdfs` | The finite RDFS closure, with axioms, datatypes, container properties and reports of datatype errors. In Rust this is `entailment::Rdfs12Closure`. |
+| `rdfs` | The finite RDFS closure: axioms, the `rdfs-core` clauses, datatypes and container properties, with checks for datatype errors. |
+| `rdfs-subclass` | Subclass chains and inherited class membership: `rdfs9`, `rdfs11`. |
+| `rdfs-owl-common` | The RDFS rules that OWL 2 RL repeats: domain, range, subproperty and subclass (`prp-dom`, `prp-rng`, `prp-spo1`, `scm-spo`, `cax-sco`, `scm-sco`). Needs `rdfs-subclass`. |
+| `rdfs-core` | The fourteen shared RDF/RDFS structural clauses. Needs `rdfs-owl-common`. |
+| `owl-relational` | The thirty-six OWL 2 RL clauses without lists or `owl:sameAs`: inverse, symmetric and transitive properties, equivalent classes and properties, `owl:hasValue`, `owl:someValuesFrom`, `owl:allValuesFrom` and the `scm-*` schema rules. Needs `rdfs-owl-common`. |
+| `owl-equality` | The ten `owl:sameAs` clauses: `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`, `prp-fp`, `prp-ifp`. |
 
-See [RDF/RDFS profiles](rdfs-subclass.md) for examples and the exact execution
-contract of the first two, which are restricted selections.
+Without `--rules` the command runs `rdfs,owl-relational`. See the
+[command line](cli.md) for how blocks combine, and
+[RDF/RDFS profiles](rdfs-subclass.md) for examples and the exact execution
+contract of the rule blocks, which are restricted selections. None is OWL 2 RL:
+the rules over `rdf:List` (property chains, intersections, unions, keys,
+`owl:oneOf`, `owl:AllDisjoint…`), cardinalities, datatypes and the inconsistency
+rules are missing, and `owl2-rl` and `owl-horst` are refused.
 [ADR 0009](adr/0009-rdfs-closure.md) states what the `rdfs` closure contains and
 the conditions under which it is complete.
 

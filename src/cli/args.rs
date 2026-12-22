@@ -1,9 +1,13 @@
-use super::profile::{IgnoredDatatype, Profile};
+use super::{
+    metadata::PathRecording,
+    profile::{IgnoredDatatype, RuleSet, Rules},
+};
 use clap::{Parser, ValueEnum};
 use std::{
     num::{NonZeroU32, NonZeroU64, NonZeroUsize},
     path::{Path, PathBuf},
 };
+use xsd_datatypes::XSD_NUMERIC_INTERPRETATION_MAX_BYTES;
 #[derive(Clone, Copy, Debug, ValueEnum, PartialEq)]
 pub(super) enum Format {
     Nt,
@@ -54,17 +58,29 @@ a description of each input. In nq and trig it is in a named graph of its own.
 Turtle/N-Triples inputs share the default graph. Named graphs are isolated.
 Assertions stream during parsing; inference follows input EOF. Diagnostics use stderr.
 Use --buffer-output to withhold data until parsing and inference succeed.
-The rdfs profile computes the finite RDFS closure and reports datatype errors;
-rdfs-subclass and rdfs-core run only their rules, without axioms or datatypes."
+--rules rdfs computes the finite RDFS closure and reports datatype errors;
+rdfs-subclass, rdfs-core, owl-relational and owl-equality run only their rules,
+without axioms or datatypes. Rule sets combine: --rules rdfs,owl-relational and
+--rules rdfs --rules owl-relational run the union of their rules. owl-relational
+and owl-equality are not OWL 2 RL: list, cardinality, datatype and inconsistency
+rules are missing, so owl2-rl is refused."
 )]
 pub(super) struct Args {
     /// RDF files; no files means stdin. Use - once to mix stdin with files.
     #[arg(num_args=0.., default_value = "-")]
     pub inputs: Vec<PathBuf>,
-    /// What to infer: the RDFS closure, rdfs, or only the rules of rdfs-core or
-    /// rdfs-subclass.
-    #[arg(long, default_value = "rdfs")]
-    pub profile: Profile,
+    /// What to infer: the RDFS closure, rdfs, and the rules of rdfs-subclass,
+    /// rdfs-owl-common, rdfs-core, owl-relational or owl-equality. Separate with
+    /// commas or repeat; the result is the union. Defaults to every complete
+    /// block that cannot grow quadratically: rdfs,owl-relational. Any --rules
+    /// replaces the default.
+    #[arg(
+        long = "rules",
+        value_name = "RULES",
+        value_delimiter = ',',
+        default_values = crate::DEFAULT_RULE_SETS
+    )]
+    pub rule_sets: Vec<RuleSet>,
     /// Do not interpret a datatype, such as xsd:date, rdf:JSON or a full IRI, or all
     /// of them with "all". Repeat for more. Literals of the datatype stay as they
     /// are. xsd:string, rdf:langString and rdf:dirLangString cannot be ignored.
@@ -74,8 +90,8 @@ pub(super) struct Args {
     /// the blank nodes that the standard requires.
     #[arg(long)]
     pub include_axioms: bool,
-    /// Fail with status 1 if a graph is inconsistent under the rdfs profile's
-    /// datatypes. By default the command reports the errors and continues.
+    /// Fail with status 1 if a graph is inconsistent under the datatypes of --rules rdfs.
+    /// By default the command reports the errors and continues.
     #[arg(long)]
     pub strict: bool,
     /// Destination file; defaults to stdout. Direct output may contain a partial result.
@@ -96,6 +112,18 @@ pub(super) struct Args {
     /// Leave out the description of each input: name, size, checksum.
     #[arg(long)]
     pub no_distribution: bool,
+    /// Record the local path of each input file: "full" as a file: IRI, which is
+    /// also the base of its relative IRIs, or "hash" as its SHA-256, which only
+    /// hides it from casual readers. Without it no path is in the output.
+    #[arg(
+        long,
+        value_enum,
+        value_name = "MODE",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "full"
+    )]
+    pub record_paths: Option<PathRecording>,
     /// Write facts only; the same as the three options above together.
     #[arg(long)]
     pub no_metadata: bool,
@@ -110,9 +138,16 @@ pub(super) struct Args {
     /// File replacement is atomic; stdout writes cannot be rolled back.
     #[arg(long)]
     pub buffer_output: bool,
-    /// Parent directory for an isolated, automatically removed disk scratch database.
+    /// Directory for scratch files, used when memory is short and removed at the end.
     #[arg(long)]
     pub scratch_dir: Option<PathBuf>,
+    /// Memory to use, in MiB. By default it follows from the memory of the machine or
+    /// the limit of the container.
+    #[arg(long, value_name = "MIB")]
+    pub max_memory: Option<NonZeroU64>,
+    /// Threads that reason; by default as many as the machine or container allows.
+    #[arg(long, value_name = "COUNT")]
+    pub workers: Option<NonZeroUsize>,
     /// Maximum rounds of each run of the rules; unlimited by default.
     #[arg(long, default_value_t = NonZeroU32::MAX, hide_default_value = true)]
     pub max_rounds: NonZeroU32,
@@ -122,7 +157,7 @@ pub(super) struct Args {
     /// Maximum work steps of all graphs together; unlimited by default.
     #[arg(long, default_value_t = NonZeroU64::MAX, hide_default_value = true)]
     pub max_steps: NonZeroU64,
-    /// Maximum size of the scratch database. By default it can grow until little
+    /// Maximum size of the scratch files. By default it can grow until little
     /// space is left on its volume.
     #[arg(long, default_value_t = NonZeroU64::MAX, hide_default_value = true)]
     pub max_scratch_bytes: NonZeroU64,
@@ -147,13 +182,30 @@ pub(super) struct Args {
 }
 
 impl Args {
+    pub fn budget(&self) -> super::store::Budget {
+        let memory = self.max_memory.map(|mib| mib.get().saturating_mul(1 << 20));
+        super::store::Budget::new(memory, self.workers)
+    }
+    /// How large a term may be.
+    pub fn term_limits(&self) -> super::store::TermLimits {
+        const MOST_INTERPRETED: NonZeroUsize =
+            NonZeroUsize::new(XSD_NUMERIC_INTERPRETATION_MAX_BYTES).unwrap();
+        super::store::TermLimits {
+            text: self.max_term_bytes.get(),
+            value: self.max_term_bytes.min(MOST_INTERPRETED),
+        }
+    }
+    /// The union of the rule sets.
+    pub fn rules(&self) -> Rules {
+        Rules::new(&self.rule_sets)
+    }
     /// Whether the run reports the quality of the data; only `rdfs` checks it.
     pub fn quality(&self) -> bool {
-        !self.no_quality && self.profile == Profile::Rdfs
+        !self.no_quality && self.rules().closure()
     }
     /// Whether inferred triples that hold in every graph are left out.
     pub fn hides_axioms(&self) -> bool {
-        self.profile == Profile::Rdfs && !self.include_axioms
+        self.rules().closure() && !self.include_axioms
     }
     /// The longest line that can hold one statement. It bounds the memory of the
     /// line reader, however large the input is.
@@ -212,18 +264,18 @@ impl Args {
         {
             Format::from_path(p)?;
         }
-        if self.profile != Profile::Rdfs {
+        if !self.rules().closure() {
             for (used, name) in [
                 (!self.ignored_datatypes.is_empty(), "--ignore-datatype"),
                 (self.include_axioms, "--include-axioms"),
             ] {
                 if used {
-                    anyhow::bail!("{name} requires --profile rdfs");
+                    anyhow::bail!("{name} requires --rules rdfs");
                 }
             }
         }
-        if self.profile != Profile::Rdfs && self.strict {
-            anyhow::bail!("--strict requires --profile rdfs; other profiles check nothing");
+        if !self.rules().closure() && self.strict {
+            anyhow::bail!("--strict requires --rules rdfs; other rules check nothing");
         }
         if self.inputs.iter().filter(|p| p.as_os_str() == "-").count() > 1 {
             anyhow::bail!("stdin can be read only once");

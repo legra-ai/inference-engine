@@ -5,8 +5,8 @@ use crate::{
         numeric::values::Recognition, rdf::SelectedReads, values::ValueCatalogue,
     },
     reasoning::{
-        Evidence, Inference, LiteralError, LiteralRuleSelection, LiteralTermAccess, Premises,
-        Rdf12LiteralValidator, ReasoningStore,
+        Evidence, Inference, LiteralError, LiteralRuleSelection, LiteralTermAccess,
+        Rdf12LiteralValidator, ReasoningStore, Review, RoundStep, RuleRound,
     },
 };
 use rdf_reasoning::RdfMappedDatatypeSet;
@@ -232,7 +232,6 @@ where
         let Evidence::Rule { premises, .. } = &inference.evidence else {
             return None;
         };
-        let premises: &Premises<S::Term> = premises;
         premises
             .iter()
             .find(|premise| premise[2] == inference.triple[0])
@@ -273,6 +272,31 @@ where
     }
     async fn settle(&mut self) -> Result<u64, S::Error> {
         self.store.settle().await
+    }
+    async fn begin_round(
+        &mut self,
+        round: RuleRound<'_, Self::Snapshot>,
+    ) -> Result<bool, S::Error> {
+        let rules = &self.rules;
+        let classes = rules.catalogue.classes.iter().zip(&rules.certain);
+        let round = RuleRound {
+            rules: round.rules,
+            view: &round.view.graph,
+            earlier: round.earlier.map(|earlier| &earlier.graph),
+            hidden: self.refuted.clone(),
+            review: Some(Review {
+                rdf_type: rules.catalogue.rdf_type.clone(),
+                subclass: rules.subclass.clone(),
+                classes: classes
+                    .map(|((_, class), certain)| (class.clone(), *certain))
+                    .collect(),
+                map: rules.catalogue.map,
+            }),
+        };
+        self.store.begin_round(round).await
+    }
+    async fn next_step(&mut self) -> Result<RoundStep<S::Term>, S::Error> {
+        self.store.next_step().await
     }
     fn is_cancelled(&self) -> bool {
         self.store.is_cancelled()

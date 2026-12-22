@@ -1,0 +1,66 @@
+//! A program over the terms of one store.
+use super::{Atom, Creation, Rule, RuleProgram, Slot};
+use crate::reasoning::{ReasoningError, ReasoningStore};
+
+/// The rules of a [`RuleProgram`], with the terms that a store has for its constants.
+pub(crate) struct ResolvedProgram<T> {
+    // bounded: as those of the program.
+    pub facts: Vec<Rule<T>>,
+    // bounded: as those of the program.
+    pub strata: Vec<Vec<Rule<T>>>,
+}
+impl<T> ResolvedProgram<T> {
+    /// All rules, whatever their stratum.
+    pub fn into_rules(self) -> impl Iterator<Item = Rule<T>> {
+        let strata = self.strata.into_iter().flatten();
+        self.facts.into_iter().chain(strata)
+    }
+}
+impl RuleProgram {
+    /// Look up each constant once.
+    pub(crate) async fn resolve<S: ReasoningStore>(
+        &self,
+        store: &mut S,
+    ) -> Result<ResolvedProgram<S::Term>, ReasoningError<S::Error>> {
+        let mut terms = Vec::with_capacity(self.constants.len());
+        for constant in &self.constants {
+            let term = store.resolve_iri(constant.as_str()).await;
+            terms.push(term.map_err(ReasoningError::Storage)?);
+        }
+        let resolved = |rules: &Vec<Rule<usize>>| rules.iter().map(|r| r.with(&terms)).collect();
+        Ok(ResolvedProgram {
+            facts: resolved(&self.facts),
+            strata: self.strata.iter().map(resolved).collect(),
+        })
+    }
+}
+impl Rule<usize> {
+    fn with<T: Clone>(&self, terms: &[T]) -> Rule<T> {
+        Rule {
+            id: self.id,
+            head: self.head.with(terms),
+            premises: self.premises.iter().map(|atom| atom.with(terms)).collect(),
+            creations: self
+                .creations
+                .iter()
+                .map(|creation| Creation {
+                    variable: creation.variable,
+                    triple: creation.triple.with(terms),
+                })
+                .collect(),
+            variables: self.variables,
+        }
+    }
+}
+impl Atom<usize> {
+    fn with<T: Clone>(&self, terms: &[T]) -> Atom<T> {
+        let slots = self.slots.iter().map(|slot| match slot {
+            Slot::Constant(constant) => Slot::Constant(terms[*constant].clone()),
+            Slot::Variable(variable) => Slot::Variable(*variable),
+        });
+        Atom {
+            relation: self.relation,
+            slots: slots.collect(),
+        }
+    }
+}

@@ -170,7 +170,7 @@ the target's names itself.
 - `tests/rdfs_closure_disk.rs` closes a persisted graph, reopens the database and
   reads the closure and its proposition typings back.
 
-[ADR 0010](0010-command-line-scratch-storage.md) has measurements of the command.
+[ADR 0015](0015-sorted-column-runs.md) has measurements of the command.
 
 ## Consequences
 

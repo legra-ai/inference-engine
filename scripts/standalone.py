@@ -127,7 +127,7 @@ def smoke(binary, version):
     with tempfile.TemporaryDirectory() as directory:
         source = Path(directory) / "input.ttl"
         source.write_text("<urn:person> a <urn:Child> . <urn:Child> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:Parent> .")
-        result = subprocess.check_output([str(binary), "--quiet", "--profile", "rdfs-subclass",
+        result = subprocess.check_output([str(binary), "--quiet", "--rules", "rdfs-subclass",
                                           "--no-metadata", "--emit", "inferred", str(source)], text=True)
         expected = "<urn:person> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:Parent> ."
         if result.strip() != expected:
