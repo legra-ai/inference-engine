@@ -24,6 +24,13 @@ impl<S: TripleSource> TripleSource for SoundView<S> {
     async fn scan(&self, pattern: [Option<S::Term>; 3]) -> Result<Self::Cursor, S::Error> {
         Ok(self.cursor(self.graph.scan(pattern).await?))
     }
+    async fn scan_again(
+        &self,
+        previous: Self::Cursor,
+        pattern: [Option<S::Term>; 3],
+    ) -> Result<Self::Cursor, S::Error> {
+        Ok(self.cursor(self.graph.scan_again(previous.rows, pattern).await?))
+    }
     // The assertions to hide are known before the first view.
     async fn scan_added(
         &self,

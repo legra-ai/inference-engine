@@ -115,6 +115,19 @@ pub trait TripleSource: Send + Sync {
         &self,
         pattern: [Option<Self::Term>; 3],
     ) -> impl Future<Output = Result<Self::Cursor, Self::Error>> + Send;
+    /// Open a scan in place of one that is not needed any more. `previous` is a cursor of
+    /// this source.
+    ///
+    /// A source can use it to find rows near those that it read last. The default opens
+    /// a new cursor.
+    fn scan_again(
+        &self,
+        previous: Self::Cursor,
+        pattern: [Option<Self::Term>; 3],
+    ) -> impl Future<Output = Result<Self::Cursor, Self::Error>> + Send {
+        drop(previous);
+        self.scan(pattern)
+    }
     /// Open a scan over only the rows that `earlier`, a previous snapshot of the
     /// same store, does not have. `None` means that this source cannot tell them
     /// apart, which is the default.

@@ -67,8 +67,10 @@ impl RuleProgram {
     }
     /// The first rule of a list clause for lists of one length.
     pub(in crate::reasoning) fn list(clause: OwlListRuleId, length: NonZeroUsize) -> Self {
+        let rules = clause.rules(length);
+        let mut rules = rules.expect("a caller asks for short lists only");
         let program = Program {
-            rules: clause.rules(length).take(1).collect(),
+            rules: rules.next().into_iter().collect(),
         };
         Self::compile(&program, |_| RuleReference::List(clause), &Signature::GRAPH)
             .expect("every list clause has only supported premises")

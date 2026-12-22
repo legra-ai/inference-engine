@@ -170,7 +170,7 @@ impl<'a> Naive<'a> {
         };
         let lengths = (1..=8).filter_map(NonZeroUsize::new);
         let derives = lengths
-            .flat_map(|n| id.rules(n))
+            .flat_map(|n| id.rules(n).unwrap())
             .any(|rule| self.proves(&rule, premises.as_slice(), known, &proof.triple));
         assert!(derives, "{proof:?}");
     }

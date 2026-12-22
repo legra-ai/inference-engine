@@ -114,7 +114,8 @@ impl Snapshot {
     fn cursor(&self, source: PatternCursor, roots: Option<Roots>) -> io::Result<Cursor> {
         self.work.step()?;
         Ok(Cursor {
-            source: Some(source),
+            source,
+            ended: false,
             roots,
             rows: Vec::new(),
             next: 0,
@@ -128,7 +129,9 @@ impl AsView for Snapshot {
     }
 }
 pub(super) struct Cursor {
-    source: Option<PatternCursor>,
+    source: PatternCursor,
+    /// Whether every row was read.
+    ended: bool,
     /// Which rows to pass on, if not all.
     roots: Option<Roots>,
     // bounded: the rows of one block.
@@ -265,6 +268,10 @@ impl TripleSource for Snapshot {
     async fn scan(&self, pattern: [Option<Id>; 3]) -> io::Result<Cursor> {
         self.cursor(self.view.scan(&self.storage, pattern), None)
     }
+    async fn scan_again(&self, previous: Cursor, pattern: [Option<Id>; 3]) -> io::Result<Cursor> {
+        let source = self.view.scan_again(previous.source, pattern).await?;
+        self.cursor(source, None)
+    }
     async fn scan_added(
         &self,
         earlier: &Self,
@@ -277,7 +284,7 @@ impl TripleSource for Snapshot {
         let all = self.view.scan(&self.storage, [None; 3]);
         let mut rows = self.cursor(all, Some(roots))?;
         if !self.storage.may_have(roots) {
-            rows.source = None;
+            rows.ended = true;
         }
         Ok(Some(rows))
     }
@@ -301,11 +308,11 @@ impl TripleCursor for Cursor {
         self.work.step()?;
         while self.next == self.rows.len() {
             self.next = 0;
-            let Some(source) = &mut self.source else {
+            if self.ended {
                 return Ok(None);
-            };
-            if !source.next(&mut self.rows).await? {
-                self.source = None;
+            }
+            if !self.source.next(&mut self.rows).await? {
+                self.ended = true;
                 self.rows.clear();
             }
             if let Some(roots) = self.roots {

@@ -1,11 +1,11 @@
 //! The rules about lists during one run.
 use super::{
-    Axiom, Instances, MalformedList, Reader,
+    Axiom, Instances, Kept, MalformedList, Reader,
     reader::{Failure, Reading, Walk},
 };
 use crate::reasoning::{
-    Limit, ReasoningError, ReasoningStore, RunLimits, RunReport, Staging, TripleCursor,
-    TripleSource, engine::Round, join::Matches, program::Rule,
+    ReasoningError, ReasoningStore, RunLimits, RunReport, Staging, TripleCursor, TripleSource,
+    engine::Round, join::Matches,
 };
 use rdf_reasoning::OwlListRuleId;
 use std::sync::Arc;
@@ -25,14 +25,10 @@ pub(in crate::reasoning) struct Lists<T> {
     /// The names in the lists, once these were read.
     reader: Option<Reader<T>>,
     instances: Instances<T>,
-    /// Rules with premises about other facts than the lists.
-    // bounded: `Lists::MEMBERS` premises.
-    rules: Vec<Rule<T>>,
-    /// As `rules`, with more than `Lists::SHORT` premises each.
-    // bounded: `Lists::MEMBERS` premises.
-    long: Vec<Rule<T>>,
-    /// The members of the lists that `rules` are about.
-    members: usize,
+    /// Lists that give rules with premises about other facts than the lists.
+    short: Kept<T>,
+    /// The same, for more than `Lists::SHORT` members each.
+    long: Kept<T>,
     /// Whether something that should be a list was none.
     malformed: bool,
 }
@@ -84,9 +80,8 @@ impl ListRules {
             properties,
             reader: None,
             instances: Instances::new(),
-            rules: Vec::new(),
-            long: Vec::new(),
-            members: 0,
+            short: Kept::new(),
+            long: Kept::new(),
             malformed: false,
         }
     }
@@ -108,9 +103,6 @@ impl<T> Property<T> {
 }
 
 impl<T: Clone + Eq + Send + Sync> Lists<T> {
-    /// Members of lists that are in memory at the same time. A clause that is about
-    /// each member by itself reads a list of any length.
-    const MEMBERS: usize = 1 << 20;
     /// Premises of a rule that is applied once for each of them, to its new rows only.
     /// This takes time with the square of their number, so a longer rule is applied to
     /// all rows.
@@ -118,6 +110,9 @@ impl<T: Clone + Eq + Send + Sync> Lists<T> {
     /// Properties of a chain. Every one can multiply the matches, and memory is needed
     /// for each.
     const CHAIN: usize = 32;
+    /// Members that are kept while the end of a list is looked for. A longer list is read
+    /// again.
+    const FEW: usize = 1024;
 
     /// Derive what follows from lists, as [`Round::derive`] does for other rules.
     pub async fn derive<S>(
@@ -139,16 +134,20 @@ impl<T: Clone + Eq + Send + Sync> Lists<T> {
             staging.settle(store).await?;
         }
         let earlier = round.earlier.filter(|_| !read);
-        for (rules, earlier) in [(&self.rules, earlier), (&self.long, None)] {
-            if !rules.is_empty() {
-                // The other rules of this round have added facts, which must not be
-                // added again.
+        // The other rules of this round have added facts, which must not be added again.
+        for (lists, earlier) in [(&self.short, earlier), (&self.long, None)] {
+            let mut next = 0;
+            loop {
+                let rules = lists.rules(store, &mut self.instances, &mut next).await?;
+                if rules.is_empty() {
+                    break;
+                }
                 let view = store.snapshot().await.map_err(ReasoningError::Storage)?;
                 let round = Round {
                     view: &view,
                     earlier,
                 };
-                round.derive(store, rules, limits, staging, report).await?;
+                round.derive(store, &rules, limits, staging, report).await?;
             }
         }
         Ok(())
@@ -211,17 +210,17 @@ impl<T: Clone + Eq + Send + Sync> Lists<T> {
     {
         // A name in a rule can also be another term than before.
         self.instances = Instances::new();
-        self.rules.clear();
+        self.short.clear();
         self.long.clear();
-        self.members = 0;
         self.malformed = false;
         let mut reading = Reading {
             view,
             examined: &mut report.matches,
             limit: limits.matches.get(),
+            cells: [None, None],
         };
         for place in 0..self.properties.len() {
-            let mut axioms = self.axioms(&reading, place).await?;
+            let mut axioms = self.axioms(&mut reading, place).await?;
             while let Some(axiom) = reading.next(&mut axioms).await? {
                 let used = self
                     .apply(store, &mut reading, place, &axiom, staging)
@@ -237,7 +236,7 @@ impl<T: Clone + Eq + Send + Sync> Lists<T> {
     }
     async fn axioms<P>(
         &self,
-        reading: &Reading<'_, P>,
+        reading: &mut Reading<'_, P>,
         place: usize,
     ) -> Result<P::Cursor, ReasoningError<P::Error>>
     where
@@ -262,56 +261,64 @@ impl<T: Clone + Eq + Send + Sync> Lists<T> {
     where
         S: ReasoningStore<Term = T>,
     {
-        // Nothing may follow from the start of something that is no list.
-        let length = self.length(reading, place, axiom).await?;
-        if length == 0 {
-            return Ok(());
-        }
+        // Nothing may follow from the start of something that is no list, so it is read
+        // to its end first.
+        let (length, mut members) = self.length(reading, place, axiom).await?;
         if !self.properties[place].each.is_empty() {
-            let mut walk = Walk::new(&axiom[2]);
-            while let Some(member) = self.reader().next(reading, &mut walk).await? {
-                self.state(store, place, axiom, &member, staging).await?;
+            if members.len() == length {
+                for member in &members {
+                    self.state(store, place, axiom, member, staging).await?;
+                }
+            } else {
+                let mut walk = Walk::new(&axiom[2]);
+                while let Some(member) = self.reader().next(reading, &mut walk).await? {
+                    self.state(store, place, axiom, &member, staging).await?;
+                }
             }
         }
-        if self.properties[place].whole.is_empty() {
+        if self.properties[place].whole.is_empty() || length == 0 {
             return Ok(());
         }
-        self.members += length;
-        if self.members > Self::MEMBERS {
-            return Err(ReasoningError::LimitExceeded(Limit::ListMembers).into());
+        if members.len() < length {
+            // Do not hold more than can be kept at all.
+            Kept::<T>::check(length)?;
+            members.clear();
+            let mut walk = Walk::new(&axiom[2]);
+            while let Some(member) = self.reader().next(reading, &mut walk).await? {
+                members.push(member);
+            }
         }
-        let mut members = Vec::with_capacity(length);
-        let mut walk = Walk::new(&axiom[2]);
-        while let Some(member) = self.reader().next(reading, &mut walk).await? {
-            members.push(member);
-        }
-        for clause in &self.properties[place].whole {
-            let rule = self.instances.of(store, *clause, axiom, &members).await?;
-            let rules = if rule.premises.len() > Self::SHORT {
-                &mut self.long
-            } else {
-                &mut self.rules
-            };
-            rules.push(rule);
-        }
+        let lists = if length > Self::SHORT {
+            &mut self.long
+        } else {
+            &mut self.short
+        };
+        lists.add(&self.properties[place].whole, axiom, &members)?;
         Ok(())
     }
-    /// The number of members of a list, or why it is none.
+    /// The number of members of a list, and the members themselves if they are few. Or
+    /// why it is no list.
     async fn length<P>(
         &self,
         reading: &mut Reading<'_, P>,
         place: usize,
         axiom: &Axiom<T>,
-    ) -> Result<usize, Failure<P::Error>>
+    ) -> Result<(usize, Vec<T>), Failure<P::Error>>
     where
         P: TripleSource<Term = T>,
     {
         let mut walk = Walk::new(&axiom[2]);
-        while self.reader().next(reading, &mut walk).await?.is_some() {}
+        // bounded: FEW members.
+        let mut members = Vec::new();
+        while let Some(member) = self.reader().next(reading, &mut walk).await? {
+            if members.len() < Self::FEW {
+                members.push(member);
+            }
+        }
         if self.properties[place].is_chain() && walk.length() > Self::CHAIN {
             return Err(Failure::Malformed(MalformedList::TooLong));
         }
-        Ok(walk.length())
+        Ok((walk.length(), members))
     }
     /// State what a list alone says about one member.
     async fn state<S>(
@@ -352,9 +359,10 @@ impl<T: Clone + Eq + Send + Sync> Lists<T> {
             view: &view,
             examined: &mut report.matches,
             limit: limits.matches.get(),
+            cells: [None, None],
         };
         for place in 0..self.properties.len() {
-            let mut axioms = self.axioms(&reading, place).await?;
+            let mut axioms = self.axioms(&mut reading, place).await?;
             while let Some(axiom) = reading.next(&mut axioms).await? {
                 match self.length(&mut reading, place, &axiom).await {
                     Ok(_) => {}

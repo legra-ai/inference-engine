@@ -64,7 +64,7 @@ pub fn program(selection: &RuleSelection) -> Program {
     let flat = selection.rules().map(|rule| rule.definition());
     let lists = selection.list_rules().flat_map(|rule| {
         let lengths = (1..=LONGEST).filter_map(NonZeroUsize::new);
-        lengths.flat_map(move |length| rule.rules(length))
+        lengths.flat_map(move |length| rule.rules(length).unwrap())
     });
     Program {
         rules: flat.chain(lists).collect(),

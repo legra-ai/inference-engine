@@ -12,6 +12,59 @@ pub(in crate::cli) struct PatternCursor {
     runs: std::vec::IntoIter<Arc<Run>>,
     pattern: [Option<Id>; 3],
     current: Option<Current>,
+    /// Cursors that stay open for the next pattern.
+    kept: Option<Kept>,
+}
+/// The rows of one predicate by subject, for one subject after the other.
+struct Kept {
+    predicate: Id,
+    // bounded: the runs of a view.
+    cursors: Vec<KeyCursor>,
+    /// The cursor that is read next.
+    place: usize,
+    range: KeyRange,
+}
+impl Kept {
+    async fn open(env: &Arc<Env>, runs: Vec<Arc<Run>>, predicate: Id) -> io::Result<Self> {
+        let copied = Copied {
+            order: Order::Pso,
+            predicate: Some(predicate.number()),
+        };
+        let range = KeyRange::prefix(&[predicate.number()]);
+        let mut cursors = Vec::with_capacity(runs.len());
+        for run in runs {
+            // Most runs have no row of a rare predicate.
+            if run.keys.estimate(range) > 0 {
+                cursors.push(run.ordered(env, copied).await?.cursor());
+            }
+        }
+        Ok(Self {
+            predicate,
+            cursors,
+            place: 0,
+            range,
+        })
+    }
+    fn restart(&mut self, subject: Id) {
+        self.place = 0;
+        self.range = Order::Pso.range(&[Some(subject), Some(self.predicate), None]);
+        if let Some(cursor) = self.cursors.first_mut() {
+            cursor.restart(self.range);
+        }
+    }
+    async fn next(&mut self, rows: &mut Vec<[Id; 3]>) -> io::Result<bool> {
+        while let Some(cursor) = self.cursors.get_mut(self.place) {
+            if let Some(keys) = cursor.next().await? {
+                rows.extend(keys.iter().map(|key| key.triple(Order::Pso)));
+                return Ok(true);
+            }
+            self.place += 1;
+            if let Some(cursor) = self.cursors.get_mut(self.place) {
+                cursor.restart(self.range);
+            }
+        }
+        Ok(false)
+    }
 }
 enum Current {
     Range(KeyCursor, Order),
@@ -69,7 +122,28 @@ impl PatternCursor {
             runs: runs.into_iter(),
             pattern,
             current: None,
+            kept: None,
         }
+    }
+    /// Read another pattern of the same runs. When the values of one predicate are asked
+    /// for a second subject, the cursors stay open: the next one is mostly near.
+    pub(super) async fn again(
+        self,
+        runs: Vec<Arc<Run>>,
+        pattern: [Option<Id>; 3],
+    ) -> io::Result<Self> {
+        let [Some(subject), Some(predicate), None] = pattern else {
+            return Ok(Self::new(&self.env, runs, pattern));
+        };
+        let mut kept = match self.kept {
+            Some(kept) if kept.predicate == predicate => kept,
+            _ => Kept::open(&self.env, runs, predicate).await?,
+        };
+        kept.restart(subject);
+        Ok(Self {
+            kept: Some(kept),
+            ..Self::new(&self.env, Vec::new(), pattern)
+        })
     }
     async fn copy(&self, run: &Run, copied: Copied) -> io::Result<Current> {
         let keys = run.ordered(&self.env, copied).await?;
@@ -96,6 +170,9 @@ impl PatternCursor {
     /// Replace `rows` with some matching rows. `false` at the end.
     pub async fn next(&mut self, rows: &mut Vec<[Id; 3]>) -> io::Result<bool> {
         rows.clear();
+        if let Some(kept) = &mut self.kept {
+            return kept.next(rows).await;
+        }
         loop {
             match self.current.take() {
                 Some(Current::Range(mut cursor, order)) => {

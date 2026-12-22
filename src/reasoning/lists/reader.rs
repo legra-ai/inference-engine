@@ -79,10 +79,12 @@ impl<E> From<ReasoningError<E>> for Failure<E> {
 }
 
 /// One view, and what reading it has cost.
-pub(super) struct Reading<'a, P> {
+pub(super) struct Reading<'a, P: TripleSource> {
     pub view: &'a P,
     pub examined: &'a mut u64,
     pub limit: u64,
+    /// The cursors that read the member and the rest of the cell before.
+    pub cells: [Option<P::Cursor>; 2],
 }
 impl<P: TripleSource> Reading<'_, P> {
     pub fn examine(&mut self) -> Result<(), ReasoningError<P::Error>> {
@@ -93,7 +95,7 @@ impl<P: TripleSource> Reading<'_, P> {
         Ok(())
     }
     pub async fn rows(
-        &self,
+        &mut self,
         pattern: [Option<&P::Term>; 3],
     ) -> Result<P::Cursor, ReasoningError<P::Error>> {
         let rows = self.view.scan(pattern.map(|term| term.cloned())).await;
@@ -144,25 +146,31 @@ impl<T: Clone + Eq + Send + Sync> Reader<T> {
         if walk.next == self.nil {
             return Ok(None);
         }
-        let member = self.value(reading, &walk.next, &self.first).await?;
-        let rest = self.value(reading, &walk.next, &self.rest).await?;
+        let member = self.value(reading, &walk.next, 0).await?;
+        let rest = self.value(reading, &walk.next, 1).await?;
         if !walk.advance(rest) {
             return Err(Failure::Malformed(MalformedList::Cyclic));
         }
         Ok(Some(member))
     }
-    /// The value of a property of a cell. Of several values that are equal, it is the
+    /// The member of a cell, or with `part` 1 the cell after it. Of several values that are equal, it is the
     /// one that all others are stated to equal: a representative, if there is one.
     async fn value<P>(
         &self,
         reading: &mut Reading<'_, P>,
         cell: &T,
-        property: &T,
+        part: usize,
     ) -> Result<T, Failure<P::Error>>
     where
         P: TripleSource<Term = T>,
     {
-        let mut rows = reading.rows([Some(cell), Some(property), None]).await?;
+        let property = [&self.first, &self.rest][part];
+        let pattern = [Some(cell.clone()), Some(property.clone()), None];
+        let mut rows = match reading.cells[part].take() {
+            Some(previous) => reading.view.scan_again(previous, pattern).await,
+            None => reading.view.scan(pattern).await,
+        }
+        .map_err(ReasoningError::Storage)?;
         // bounded: VALUES terms.
         let mut values = Vec::new();
         while let Some([_, _, value]) = reading.next(&mut rows).await? {
@@ -171,6 +179,7 @@ impl<T: Clone + Eq + Send + Sync> Reader<T> {
             }
             values.push(value);
         }
+        reading.cells[part] = Some(rows);
         if values.len() < 2 {
             let missing = Failure::Malformed(MalformedList::Incomplete);
             return values.pop().ok_or(missing);

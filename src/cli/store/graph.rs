@@ -354,6 +354,14 @@ impl View {
     pub fn scan(&self, handle: &Handle, pattern: [Option<Id>; 3]) -> PatternCursor {
         PatternCursor::new(&handle.0.env, self.runs(), pattern)
     }
+    /// The same, with a cursor of this view that is not needed any more.
+    pub async fn scan_again(
+        &self,
+        previous: PatternCursor,
+        pattern: [Option<Id>; 3],
+    ) -> io::Result<PatternCursor> {
+        previous.again(self.runs(), pattern).await
+    }
     pub fn scan_added(
         &self,
         handle: &Handle,
