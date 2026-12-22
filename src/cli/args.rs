@@ -126,8 +126,8 @@ pub(super) struct Args {
     )]
     pub record_paths: Option<PathRecording>,
     /// The folder IRI, ending in /, that relative IRIs of Turtle and TriG inputs
-    /// resolve below: each file at its path below the folder that all file inputs
-    /// share, stdin at the IRI itself. By default file:/// takes its place. A base
+    /// resolve below: each file at its path below the folder it shares with the
+    /// inputs in its home or top folder, stdin at the IRI itself. By default file:/// takes its place. A base
     /// in the document wins.
     #[arg(long, value_name = "IRI")]
     pub base: Option<BaseIri>,

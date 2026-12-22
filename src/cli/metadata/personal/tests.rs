@@ -14,6 +14,8 @@ fn account_folders_are_found_in_paths_and_file_iris() {
         "file:///C:/Users/carol/a.ttl",
         "file:///home/b%6Fb/a%20b.ttl",
         "file:///%55sers/alice/a.ttl",
+        "/root/a.ttl",
+        "file:///root",
     ] {
         assert_eq!(find(text), Some(PersonalKind::AccountName), "{text}");
     }

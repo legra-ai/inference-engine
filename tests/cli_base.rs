@@ -177,3 +177,35 @@ fn full_records_keep_the_absolute_path_as_base() {
     let text = facts(dir.path(), &["--record-paths"], &[&path]);
     assert_eq!(people(&text), BTreeSet::from([format!("<{url}#me>")]));
 }
+
+#[test]
+fn inputs_inside_and_outside_a_home_show_no_account_name() {
+    let outside = tempfile::tempdir().unwrap();
+    // Below the target folder, which is in the home folder on a workstation.
+    let inside = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let a = write(&outside.path().join("x/a.ttl"), ME);
+    let r = write(&inside.path().join("r.ttl"), ME);
+    let text = facts(outside.path(), &[], &[&a, &r]);
+    assert_eq!(
+        people(&text),
+        ["<file:///1/a.ttl#me>", "<file:///2/r.ttl#me>"]
+            .map(str::to_owned)
+            .into()
+    );
+    let home = std::env::var("HOME").unwrap();
+    let user = Path::new(&home)
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    for secret in [
+        home.as_str(),
+        &format!("/{user}/"),
+        "/Users/",
+        "/home/",
+        "/private/",
+    ] {
+        assert!(!text.contains(secret), "{secret}: {text}");
+    }
+}

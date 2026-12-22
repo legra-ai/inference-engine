@@ -120,18 +120,34 @@ segment is percent-encoded.
 Relative IRIs in Turtle and TriG resolve against a base IRI, which then appears
 in the facts. It has to be stable, so that a file has the same IRIs in a clean
 and an edited clone, and private, so that the facts name no folder of the user.
-The base of a file is `file:///` followed by its canonical path below the root:
-the deepest folder that all file inputs share. A single input `r.ttl` has the
-base `file:///r.ttl`. Equally named files in different folders keep distinct
-IRIs, references between files such as `<other.ttl#x>` resolve to the IRIs that
-file has, and `..` above the root stops at it, as RFC 3986 requires. Files on
-different Windows drives share no folder; each drive is the first segment, as in
-`file:///C/a.ttl`. Two different files therefore never share a base. Path
-segments are percent-encoded.
+The base of a file is `file:///` followed by its canonical path below the
+folder of its group. Inputs are grouped by the private folder they are in: a
+home folder (`/Users/<x>`, `/home/<x>`, `/root`, `<drive>:\Users\<x>`), or else
+the top folder below the root of their drive. The folder of a group is the
+deepest folder that its files share, so no home folder, account name or folder
+above the group shows. A single input `r.ttl` has the base `file:///r.ttl`.
+Within a group, equally named files in different folders keep distinct IRIs,
+references between files such as `<other.ttl#x>` resolve to the IRIs that file
+has, and `..` above the group's folder stops there, as RFC 3986 requires.
+
+With more than one group, every group gets a number as the first segment of its
+paths, `1` and up in the order in which the input list first names a file of
+it: `/tmp/x/a.ttl` and `/Users/alice/r.ttl` give `file:///1/a.ttl` and
+`file:///2/r.ttl`. The paths of a single group are numbered too when one of them
+starts like a home folder. Numbers are the same for the same command line, and
+because all groups are numbered, a real folder called `1` cannot collide with
+one. Two different files therefore never share a base. References between
+groups do not resolve. The home-folder notion is the one of the personal-data
+check below, and every base is checked with it before it is used. Path segments
+are percent-encoded.
+
+Folder names below the folder of a group do appear when several inputs of a
+group are in different folders: `a/r.ttl` and `b/r.ttl` show `a` and `b`. Give
+each input its own run, or an `@base`, to avoid that.
 
 `--base <IRI>` replaces `file:///` with an absolute IRI without query or
-fragment that ends with `/`: it names the root, and each file's base is its
-path below the root, below that IRI. Stdin has `--base` itself as its base, and
+fragment that ends with `/`: each file's base is its path below its group, and
+group number if any, below that IRI. Stdin has `--base` itself as its base, and
 none without it: a relative IRI there fails with an error that names `--base`.
 With `--record-paths=full` and no `--base`, a file's base is its absolute `file:`
 IRI, which the metadata records too. A base in the document, `@base` or `BASE`,
@@ -217,6 +233,6 @@ asserted, inferred and emitted facts. A failed run writes none.
 - Output contains no local path by default. It names each file and states its
   time of change, and in a Git work tree its repository-relative path and remote.
   Use `--no-distribution` to leave all of that out.
-- Relative IRIs in files resolve to `file:///` IRIs below the shared folder of
-  the inputs. When the inputs share no folder but the root, those IRIs contain
-  their full paths; give such files `--base` or an `@base`.
+- Relative IRIs in files resolve to `file:///` IRIs below the folder of their
+  group, which show no home folder or folder above the group, but do show
+  folder names below it.

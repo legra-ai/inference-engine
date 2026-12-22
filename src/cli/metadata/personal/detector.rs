@@ -1,6 +1,6 @@
 //! Exact patterns, without guessing: account folders, this host's name, e-mail
 //! addresses and credentials in URLs.
-use super::kind::PersonalKind;
+use super::{home::HomeFolder, kind::PersonalKind};
 
 /// Query parameters whose value is a secret.
 const SECRET_PARAMETERS: [&str; 7] = [
@@ -44,6 +44,10 @@ impl PersonalData {
         }
         Self::has_email(&decoded).then_some(PersonalKind::EmailAddress)
     }
+    /// Whether `text`, percent-decoded, names a home folder from the root.
+    pub fn names_an_account(text: &str) -> bool {
+        Self::has_account(&Self::percent_decoded(text))
+    }
     fn percent_decoded(text: &str) -> String {
         let bytes = text.as_bytes();
         // bounded: one metadata value.
@@ -63,21 +67,18 @@ impl PersonalData {
         }
         String::from_utf8_lossy(&out).into_owned()
     }
-    /// `/Users/<x>`, `/home/<x>` or `C:\Users\<x>`, also inside `file:` IRIs.
+    /// `/Users/<x>`, `/home/<x>`, `/root` or `C:\\Users\\<x>`, also inside `file:` IRIs.
     fn has_account(text: &str) -> bool {
         let unified = text.replace('\\', "/");
         // bounded: the segments of one metadata value.
         let segments: Vec<&str> = unified.split('/').collect();
-        segments.windows(3).any(|window| {
-            let [root, folder, account] = window else {
-                return false;
-            };
-            let home = match *root {
-                "" => *folder == "Users" || *folder == "home",
-                drive if Self::is_drive(drive) => folder.eq_ignore_ascii_case("users"),
+        (0..segments.len()).any(|index| {
+            let below = &segments[index + 1..];
+            match segments[index] {
+                "" => HomeFolder::length(below, false).is_some(),
+                drive if Self::is_drive(drive) => HomeFolder::length(below, true).is_some(),
                 _ => false,
-            };
-            home && !account.is_empty()
+            }
         })
     }
     fn is_drive(segment: &str) -> bool {
