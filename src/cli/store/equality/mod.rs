@@ -6,8 +6,8 @@
 //! member becomes the same fact about the representative ([`rewrite`]). At the end the
 //! output lists the facts of every member ([`expand`]).
 //!
-//! All of these read and make sorted runs. Only tables of [`forest::Forest`] and
-//! [`renames::Table`] are in memory, and they have a limit: with more terms the same
+//! All of these read and make sorted runs. Only tables of `Forest` and
+//! `Table` are in memory, and they have a limit: with more terms the same
 //! work takes more passes.
 mod candidates;
 mod classes;
