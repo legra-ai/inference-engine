@@ -3,7 +3,7 @@ title: Choose the rules
 description: Which rules inference-engine applies by default, and how to select fewer.
 permalink: /guides/choose-rules/
 parent: Guides
-nav_order: 3
+nav_order: 4
 grapharch:
   subject: urn:inference-engine:docs:choose-rules
 ---

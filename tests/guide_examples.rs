@@ -230,6 +230,37 @@ fn what_is_inference() {
 }
 
 #[test]
+fn hidden_connection() {
+    let (reader, commands, checks) = follow("guides/hidden-connection.md");
+    assert_eq!((commands, checks), (1, 1));
+    // The landing page shows this statement, and no source alone leads to it.
+    let class = "<https://example.org/ControlledBySanctionedPerson>";
+    let found = format!(
+        "<https://example.org/AcmeParts> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> {class} ."
+    );
+    for left_out in ["", "suppliers.ttl", "register.ttl", "sanctions.ttl"] {
+        let files = [
+            "suppliers.ttl",
+            "register.ttl",
+            "sanctions.ttl",
+            "meaning.ttl",
+        ];
+        let output = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
+            .args(files.iter().filter(|file| **file != left_out))
+            .arg("--no-metadata")
+            .current_dir(&reader.directory)
+            .output()
+            .unwrap();
+        let output = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(
+            output.contains(&found),
+            left_out.is_empty(),
+            "without {left_out:?}"
+        );
+    }
+}
+
+#[test]
 fn choose_rules() {
     let (reader, commands, checks) = follow("guides/choose-rules.md");
     assert_eq!((commands, checks), (4, 3));

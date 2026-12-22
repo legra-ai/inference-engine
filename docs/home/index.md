@@ -8,7 +8,8 @@ grapharch:
   hero: landing
   frame: marketing
   section_styles:
-    see-it-work: {columns: 2}
+    three-files-and-none-mentions-a-problem: {columns: 3}
+    together-they-do: {surface: muted}
     why-use-it: {columns: 3}
     what-do-you-want-to-do: {surface: muted}
   feature_sections: [why-use-it]
@@ -33,29 +34,52 @@ inference-engine reads RDF data and adds the facts that follow from it. It is on
 
 [Get started in five minutes](get-started.md) [Browse the guides](../guides/index.md)
 
-## See it work
+## Three files, and none mentions a problem
 
-Fido is a dog, every dog is an animal, and Anna owns Fido. The rest follows.
+Can you do business with this supplier? The answer is spread over three sources.
 
-### You write
+### Your own list
 
-```turtle
-ex:Dog rdfs:subClassOf ex:Animal .
-ex:owns rdfs:domain ex:Person .
-ex:owns owl:inverseOf ex:ownedBy .
-ex:Fido a ex:Dog .
-ex:Anna ex:owns ex:Fido .
-```
-
-### It adds
+Acme Parts is a supplier, with registration number 4471.
 
 ```turtle
-ex:Fido a ex:Animal .
-ex:Fido ex:ownedBy ex:Anna .
-ex:Anna a ex:Person .
+ex:AcmeParts a ex:Supplier ;
+  ex:registrationNumber "4471" .
 ```
 
-A search for all animals now finds Fido, and a search for all people finds Anna.
+### The company register
+
+Company 4471 belongs to 9020, which belongs to J. Doe.
+
+```turtle
+ex:Company4471
+  ex:registrationNumber "4471" ;
+  ex:ownedBy ex:Company9020 .
+ex:Company9020 ex:ownedBy ex:J_Doe .
+ex:J_Doe ex:passportNumber "X208" .
+```
+
+### The sanctions list
+
+A John Doe is on it, with a passport number.
+
+```turtle
+ex:John_Doe a ex:SanctionedPerson ;
+  ex:passportNumber "X208" .
+```
+
+## Together, they do
+
+```turtle
+ex:AcmeParts
+  a ex:ControlledBySanctionedPerson .
+```
+
+inference-engine found out that Acme Parts is company 4471, that J. Doe and John Doe are one person, and that this person controls your supplier through another company. Nobody wrote that down.
+
+You only say once what the words mean: the same number is the same company, and owners control what their companies own. That works for one supplier or a hundred thousand.
+
+[See how it works, and run it yourself](../guides/hidden-connection.md)
 
 ## Why use it
 

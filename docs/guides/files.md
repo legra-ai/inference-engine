@@ -3,7 +3,7 @@ title: Add facts to your files
 description: Infer facts from one or more RDF files, choose the output format and use pipes.
 permalink: /guides/files/
 parent: Guides
-nav_order: 4
+nav_order: 5
 grapharch:
   subject: urn:inference-engine:docs:files
 ---

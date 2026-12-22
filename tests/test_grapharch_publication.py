@@ -18,6 +18,7 @@ GUIDES = {
     "get-started/": "get-started",
     "guides/": "guides",
     "guides/what-is-inference/": "what-is-inference",
+    "guides/hidden-connection/": "hidden-connection",
     "guides/choose-rules/": "choose-rules",
     "guides/files/": "files",
     "guides/check-data/": "check-data",
@@ -86,7 +87,7 @@ class GraphArchPublicationTests(unittest.TestCase):
     def test_home_is_a_landing_page(self) -> None:
         home = self.article("")
         for route in (
-            "get-started/", "guides/", "guides/what-is-inference/", "guides/files/",
+            "get-started/", "guides/", "guides/hidden-connection/", "guides/what-is-inference/", "guides/files/",
             "guides/check-data/", "guides/python-and-node/", "equal-terms/", "alpha-scope/",
         ):
             with self.subTest(route=route):
@@ -99,7 +100,8 @@ class GraphArchPublicationTests(unittest.TestCase):
             def handle_data(self, data):
                 self.words.extend(data.split())
         text = Text()
-        text.feed(home)
+        # Examples of code are not prose.
+        text.feed(re.sub(r"<pre.*?</pre>", "", home, flags=re.DOTALL))
         self.assertLessEqual(len(text.words), 500, "Keep detailed explanations in the guides")
 
     def test_each_page_is_linked_from_the_page_above_it(self) -> None:

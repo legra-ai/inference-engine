@@ -91,5 +91,6 @@ reject a company that owns something. It concludes that the company is a person.
 
 ## Next
 
-[Get started](../home/get-started.md) runs an example in five minutes.
+[Find a hidden connection](hidden-connection.md) shows what this can do with several sources.
+[Get started](../home/get-started.md) runs a first example in five minutes.
 [Choose the rules](choose-rules.md) shows what each set of rules can do.

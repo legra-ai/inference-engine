@@ -94,6 +94,11 @@ fewer.
 
 ## Where to go next
 
+You could have worked out these three facts yourself. It gets interesting with more data, where
+nobody sees all the steps:
+
+- **[Find a hidden connection](../guides/hidden-connection.md)** combines three sources, and finds
+  a problem that none of them mentions.
 - [What is inference?](../guides/what-is-inference.md) explains the idea behind it.
 - [Add facts to your files](../guides/files.md) covers several files, formats and pipes.
 - [Something looks wrong](../guides/troubleshooting.md) helps when you get too much,
