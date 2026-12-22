@@ -25,7 +25,7 @@ test('complete RDFS closure through the profile and the native CLI', () => {
   }
 });
 test('rule sets and the default', () => {
-  assert.deepEqual(engine.defaultRuleSets(), ['rdfs', 'owl-relational']);
+  assert.deepEqual(engine.defaultRuleSets(), ['rdfs', 'owl-relational', 'owl-equality']);
   for (const name of ['rdfs', 'rdfs-core', 'owl-relational', 'owl-equality']) assert.ok(engine.ruleSets().includes(name));
   assert.ok(!engine.ruleSets().includes('owl2-rl'));
 });

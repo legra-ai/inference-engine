@@ -18,7 +18,7 @@ class NativeTests(unittest.TestCase):
         self.assertTrue(result['exclusions'])
 
     def test_rule_sets_and_the_default(self):
-        self.assertEqual(engine.default_rule_sets(), ['rdfs', 'owl-relational'])
+        self.assertEqual(engine.default_rule_sets(), ['rdfs', 'owl-relational', 'owl-equality'])
         for name in ('rdfs', 'rdfs-core', 'owl-relational', 'owl-equality'):
             self.assertIn(name, engine.rule_sets())
         self.assertNotIn('owl2-rl', engine.rule_sets())
