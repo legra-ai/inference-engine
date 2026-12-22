@@ -8,10 +8,6 @@ const OWL: &str = "http://www.w3.org/2002/07/owl#";
 /// The terms that the equality rules of OWL 2 RL name, as the representatives that
 /// they have at the moment.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[cfg_attr(
-    not(feature = "cli"),
-    expect(dead_code, reason = "only the command keeps representatives")
-)]
 pub(crate) struct EqualityVocabulary<T> {
     pub rdf_type: T,
     pub same_as: T,
@@ -40,10 +36,6 @@ impl<T> EqualityVocabulary<T> {
 
 /// Facts whose equalities a store is to work out.
 pub struct EqualityRound<'a, P: TripleSource> {
-    #[cfg_attr(
-        not(feature = "cli"),
-        expect(dead_code, reason = "only the command keeps representatives")
-    )]
     pub(crate) vocabulary: EqualityVocabulary<P::Term>,
     /// A view of which every equality was worked out before.
     pub(crate) earlier: Option<&'a P>,
