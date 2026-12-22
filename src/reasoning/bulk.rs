@@ -24,10 +24,6 @@ pub struct RuleRound<'a, P: TripleSource> {
     pub(crate) review: Option<Review<P::Term>>,
     /// Whether the rules find contradictions. Each of their matches is then handed to
     /// the caller with its premises, and none adds a tuple.
-    #[cfg_attr(
-        not(feature = "cli"),
-        expect(dead_code, reason = "only the command evaluates rounds")
-    )]
     pub(crate) reports: bool,
 }
 
