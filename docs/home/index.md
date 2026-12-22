@@ -36,7 +36,7 @@ inference-engine reads RDF data and adds the facts that follow from it. It is on
 
 ## Three files, and none mentions a problem
 
-You want to know whether you can do business with a supplier. The answer is spread over three sources.
+Can you do business with this supplier? The answer is spread over three sources.
 
 ### Your own list
 
@@ -77,7 +77,7 @@ ex:AcmeParts
 
 inference-engine found out that Acme Parts is company 4471, that J. Doe and John Doe are one person, and that this person controls your supplier through another company. Nobody wrote that down.
 
-You only say once what the words mean: the same number is the same company, and owners control what their companies own. That works for one supplier and for a hundred thousand.
+You only say once what the words mean: the same number is the same company, and owners control what their companies own. That works for one supplier or a hundred thousand.
 
 [See how it works, and run it yourself](../guides/hidden-connection.md)
 
