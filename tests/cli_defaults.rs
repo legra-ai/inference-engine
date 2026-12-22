@@ -248,12 +248,12 @@ fn impossible_combinations_are_refused() {
         ),
         (&["--datatype", "xsd:date"], "--datatype"),
         (
-            &["--profile", "rdfs-core", "--include-axioms"],
-            "requires --profile rdfs",
+            &["--rules", "rdfs-core", "--include-axioms"],
+            "requires --rules rdfs",
         ),
         (
-            &["--profile", "rdfs-core", "--ignore-datatype", "all"],
-            "requires --profile rdfs",
+            &["--rules", "rdfs-core", "--ignore-datatype", "all"],
+            "requires --rules rdfs",
         ),
     ] {
         let output = run(args, "");

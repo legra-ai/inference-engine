@@ -43,7 +43,7 @@ fn an_empty_input_yields_the_axiomatic_closure() {
     assert!(rows.contains(&format!("<{RDF}_1> <{RDFS}subPropertyOf> <{RDFS}member> .")));
     assert!(rows.contains(&format!("_:rdfs0_3 <{RDF}type> <{RDFS}Proposition> .")));
     let stderr = text(&output.stderr);
-    assert!(stderr.contains("profile=rdfs; asserted=0"));
+    assert!(stderr.contains("rules=rdfs,owl-relational; asserted=0"));
     assert!(!stderr.contains("restricted"));
 }
 
@@ -165,12 +165,12 @@ fn neither_mode_limits_the_number_of_reported_errors() {
 #[test]
 fn strict_needs_the_profile_that_checks() {
     let output = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
-        .args(["--strict", "--profile", "rdfs-core"])
+        .args(["--strict", "--rules", "rdfs-core"])
         .stdin(Stdio::null())
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(1));
-    assert!(text(&output.stderr).contains("--strict requires --profile rdfs"));
+    assert!(text(&output.stderr).contains("--strict requires --rules rdfs"));
 }
 
 #[test]

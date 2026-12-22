@@ -11,7 +11,7 @@ use crate::{
     reasoning::{
         ExecutionProfile, LiteralRole, LiteralTermAccess, Rdf12ContainerAccess,
         Rdf12LiteralPreflight, Rdf12SourceDiagnosticSink, Rdf12WitnessStore, Reasoner,
-        ReasoningError,
+        ReasoningError, RuleBlock, RuleSelection,
     },
 };
 use rdf_reasoning::Rdf12ExistentialAxiomId;
@@ -60,6 +60,19 @@ impl Rdfs12Closure {
             reasoner: Reasoner::new(ExecutionProfile::RdfsCore, config.structural),
             selected: None,
         }
+    }
+
+    /// Apply further rule blocks together with the RDFS rules, to a common
+    /// fixpoint with the rest of the closure. The blocks already in `rdfs-core`
+    /// change nothing.
+    #[must_use]
+    pub fn with_rules(mut self, rules: &RuleSelection) -> Self {
+        let all = rules.blocks().fold(
+            RuleSelection::default().with(RuleBlock::RdfsCore),
+            RuleSelection::with,
+        );
+        self.reasoner = Reasoner::for_rules(&all, self.config.structural);
+        self
     }
 
     /// Extend the datatype map. Of the map's value-model bounds only the

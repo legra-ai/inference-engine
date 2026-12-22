@@ -11,7 +11,7 @@ Status: Proposed. Nothing here is implemented.
 
 ## Context
 
-The profile `rdfs-owl2-rl-relational-core` runs the sixty positive flat clauses of
+The blocks `rdfs-core`, `owl-relational` and `owl-equality` run the sixty positive flat clauses of
 the shared catalogue through the one rule form of [ADR 0016](0016-one-rule-program-form.md).
 It is not OWL 2 RL. Four parts of the rule set of the OWL 2 profiles specification
 (tables 4 to 9) are missing:
@@ -19,7 +19,7 @@ It is not OWL 2 RL. Four parts of the rule set of the OWL 2 profiles specificati
 1. **Equality as rules is quadratic.** `eq-ref`, `eq-sym`, `eq-trans` and `eq-rep-*`
    derive, for a class of `n` equal terms, `n²` `owl:sameAs` facts and repeat every
    fact about one member `n` times in each position. The tests
-   (`tests/owl_core.rs`, `equality_explosion`, added with the profiles) measure this.
+   (`tests/owl_core.rs`, `equality_explosion`, added with the blocks) measure this.
 2. **Rules driven by `rdf:List`**: `prp-spo2` (property chains), `prp-key`,
    `cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`, `scm-int`, `scm-uni`,
    `prp-adp`, `cax-adc`, `eq-diff2`, `eq-diff3`, `cls-maxc*`, `cls-maxqc*`. Their
@@ -54,7 +54,7 @@ union–find of terms over the immutable runs of ADR 0015:
   identifier, which removes `eq-rep-*` and `eq-trans` from the rule set.
 - **Output.** By default the output **expands**: each triple over representatives
   is written once for each combination of members, which is what OWL 2 RL entails
-  and what the flat profile now writes. Expansion is a streamed product at output
+  and what the block `owl-equality` now writes. Expansion is a streamed product at output
   time and never stored. Because the expansion can be quadratic, the command gets
   an option to write instead one triple per representative and one
   `owl:sameAs` triple per member to its representative (`n` facts for a class,
@@ -83,7 +83,7 @@ union–find of terms over the immutable runs of ADR 0015:
 
 | Approach | Space for a class of `n` | Cost | Proofs |
 | --- | --- | --- | --- |
-| Rules, as in the flat profile | `n²` `owl:sameAs` plus `n` copies of each fact per position | Measured below; grows quadratically | Ordinary |
+| Rules, as in `owl-equality` now | `n²` `owl:sameAs` plus `n` copies of each fact per position | Measured below; grows quadratically | Ordinary |
 | Representatives, expanded output (proposed) | `n` pairs; output still `n²` when asked | One rewrite per merge round | Merge chains |
 | Representatives, compact output (proposed option) | `n` pairs and `n` `owl:sameAs` | As above | As above |
 | Expansion in place: add facts for every member at each derivation | As for rules | Each derivation copied `n^k` times for `k` positions | Ordinary |
@@ -182,15 +182,24 @@ RDF-Based Semantics test suite cover each rule table: `rdfbased-sem-eqdis-*`
 pinned by revision as the RDF 1.2 tests are, and counted per table; a case that
 needs a part not yet implemented is reported as unsupported, not as a failure.
 
+## Rule blocks and the default
+
+The command selects rules as blocks that combine by union (`--rules`), each
+declaring the blocks it needs. Without `--rules` it runs every block that is
+complete and cannot grow quadratically: `rdfs` and `owl-relational` today.
+`owl-equality` joins the default when section 1 is implemented; the list and
+inconsistency blocks join when each is finished. `owl2-rl` stays refused until
+every block of tables 4 to 9 exists, and then names all of them.
+
 ## Slices, in order
 
-1. **Equality by representatives** (section 1) behind the existing profile names,
+1. **Equality by representatives** (section 1) behind the block `owl-equality`,
    with the merge component, rewriting, expanded output and proofs; then the
    compact output option. Checked against the flat rules on the generated graphs
    of `tests/owl_core.rs`, which must agree exactly in expanded output.
 2. **Inconsistency rules** (section 3) and the tolerant mode for them.
 3. **List-driven rules** (section 2), with cardinality 0 and 1.
-4. **The W3C OWL 2 RL RDF-based tests** pinned in the harness, and a profile named
+4. **The W3C OWL 2 RL RDF-based tests** pinned in the harness, and the name
    `owl2-rl` only when every part of tables 4 to 9 is present, datatypes included.
 5. **Worst-case optimal joins for cyclic rules** (above), before user Datalog.
 6. **Stratified negation and term creation**, then SHACL 1.2 rules and SPARQL rules
@@ -198,7 +207,7 @@ needs a part not yet implemented is reported as unsupported, not as a failure.
 
 ## Consequences
 
-The flat profiles keep their names and their exact output; slice 1 changes how,
+The flat blocks keep their names and their exact output; slice 1 changes how,
 not what, they derive. Equality becomes code beside the rules, as datatypes are,
 which keeps the rule form free of special cases. The output option of section 1 is
 a new choice for users; the default keeps what OWL 2 RL entails.

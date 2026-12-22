@@ -36,7 +36,7 @@ fn write_long_literals(out: &mut impl Write, items: u64, length: usize) -> std::
 fn long_literals_stay_within_the_budget() {
     const BUDGET: u64 = 128;
     let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
-        .args(["--no-metadata", "--profile", "rdfs-core", "--quiet"])
+        .args(["--no-metadata", "--rules", "rdfs-core", "--quiet"])
         .args(["--max-memory", &BUDGET.to_string(), "--workers", "8"])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())

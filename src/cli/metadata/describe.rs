@@ -9,7 +9,7 @@ use super::{
 use crate::cli::{
     args::{Args, Format},
     output::Output,
-    profile::Profile,
+    profile::Rules,
 };
 use oxrdf::{
     Literal, NamedNode, NamedNodeRef, Term,
@@ -45,7 +45,7 @@ impl Run {
 pub(in crate::cli) struct Metadata {
     pub run: Run,
     selection: Selection,
-    profile: Profile,
+    rules: Rules,
     // bounded: one record for each of at most 1024 inputs.
     inputs: Vec<Input>,
     // bounded: one per earlier run in the input, at most `EarlierRuns::MAXIMUM`.
@@ -68,7 +68,7 @@ impl Metadata {
                 provenance: !args.no_provenance,
                 distribution: !args.no_distribution,
             },
-            profile: args.profile,
+            rules: args.rules(),
             inputs,
             earlier,
             personal: (!marking.marked).then(PersonalData::of_this_host),
@@ -118,13 +118,15 @@ impl Metadata {
         out.state(&agent, rdf::TYPE, prov::SOFTWARE_AGENT)?;
         out.state(&agent, rdfs::LABEL, Literal::new_simple_literal(label))?;
         let association = self.run.id.child("association");
-        let plan = format!("urn:inference-engine:profile:{}", self.profile.name());
-        let plan = NamedNode::new(plan).map_err(io::Error::other)?;
         out.state(&run, prov::QUALIFIED_ASSOCIATION, association.clone())?;
         out.state(&association, rdf::TYPE, prov::ASSOCIATION)?;
         out.state(&association, prov::AGENT, agent)?;
-        out.state(&association, prov::HAD_PLAN, plan.clone())?;
-        out.state(&plan, rdf::TYPE, prov::PLAN)?;
+        for name in self.rules.every_name() {
+            let plan = format!("urn:inference-engine:rules:{name}");
+            let plan = NamedNode::new(plan).map_err(io::Error::other)?;
+            out.state(&association, prov::HAD_PLAN, plan.clone())?;
+            out.state(&plan, rdf::TYPE, prov::PLAN)?;
+        }
         for earlier in &self.earlier {
             out.state(&run, prov::WAS_INFORMED_BY, earlier.iri())?;
         }

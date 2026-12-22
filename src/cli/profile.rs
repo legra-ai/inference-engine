@@ -1,32 +1,116 @@
-//! What the command executes: a rule selection or the complete RDFS closure.
+//! What the command executes: rule blocks, with or without the complete RDFS closure.
 use super::datatypes::Mentions;
-use crate::reasoning::{ExecutionProfile, LiteralRuleSelection, ProfileError};
+use crate::reasoning::{LiteralRuleSelection, ProfileError, RuleBlock, RuleSelection};
 use rdf_reasoning::{Preset, RdfMappedDatatype, RdfSelectedDatatype};
-use std::{fmt, str::FromStr};
+use std::{collections::BTreeSet, fmt, str::FromStr};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Profile {
-    /// Only the rules of one shared selection.
-    Rules(ExecutionProfile),
-    /// The finite RDFS closure under a datatype map.
+/// One value of `--rules`: the RDFS closure, or a block of rules.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) enum RuleSet {
+    /// The finite RDFS closure under a datatype map, with the rules of `rdfs-core`.
     Rdfs,
+    /// The rules of one block and of the blocks it needs.
+    Block(RuleBlock),
 }
-impl Profile {
+impl RuleSet {
     pub const fn name(self) -> &'static str {
         match self {
-            Self::Rules(profile) => profile.name(),
             Self::Rdfs => Preset::Rdfs.name(),
+            Self::Block(block) => block.name(),
+        }
+    }
+    /// The rule blocks that this set runs.
+    fn selection(self) -> RuleSelection {
+        match self {
+            Self::Rdfs => RuleSelection::default().with(RuleBlock::RdfsCore),
+            Self::Block(block) => RuleSelection::default().with(block),
         }
     }
 }
-impl FromStr for Profile {
-    type Err = ProfileError;
+impl FromStr for RuleSet {
+    type Err = RuleSetError;
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         if value == Preset::Rdfs.name() {
-            Ok(Self::Rdfs)
-        } else {
-            value.parse().map(Self::Rules)
+            return Ok(Self::Rdfs);
         }
+        if value.ends_with(".dl") || value.contains('/') {
+            return Err(RuleSetError::File(value.to_owned()));
+        }
+        value
+            .parse()
+            .map(Self::Block)
+            .map_err(RuleSetError::Unknown)
+    }
+}
+
+/// A value of `--rules` that the command cannot run.
+#[derive(Debug)]
+pub(super) enum RuleSetError {
+    Unknown(ProfileError),
+    File(String),
+}
+impl fmt::Display for RuleSetError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unknown(error) => error.fmt(f),
+            Self::File(path) => write!(f, "rule files are not supported yet: {path}"),
+        }
+    }
+}
+impl std::error::Error for RuleSetError {}
+
+/// The union of every `--rules` value: each rule once, whatever the order, and a
+/// set already covered by another changes nothing.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct Rules {
+    closure: bool,
+    selection: RuleSelection,
+    // bounded: one per rule set, at most six.
+    requested: BTreeSet<RuleSet>,
+}
+impl Rules {
+    pub fn new(sets: &[RuleSet]) -> Self {
+        let selection = sets
+            .iter()
+            .map(|set| set.selection())
+            .fold(RuleSelection::default(), |all, one| {
+                one.blocks().fold(all, RuleSelection::with)
+            });
+        // A set is named only if no other one covers it.
+        let covered = |set: &RuleSet| {
+            sets.iter().any(|other| {
+                other != set && {
+                    let other = other.selection();
+                    set.selection().blocks().all(|block| other.contains(block))
+                }
+            })
+        };
+        let requested = sets.iter().copied().filter(|set| !covered(set)).collect();
+        Self {
+            closure: sets.contains(&RuleSet::Rdfs),
+            selection,
+            requested,
+        }
+    }
+    /// Whether the run computes the RDFS closure.
+    pub const fn closure(&self) -> bool {
+        self.closure
+    }
+    /// Every rule block that the run applies, those needed by others included.
+    pub const fn selection(&self) -> &RuleSelection {
+        &self.selection
+    }
+    /// The rule sets as given, without those covered by others: `rdfs`, or
+    /// `rdfs,owl-relational`.
+    pub fn name(&self) -> String {
+        let names: Vec<_> = self.requested.iter().map(|set| set.name()).collect();
+        names.join(",")
+    }
+    /// Every selected rule set: `rdfs` if requested, then every block.
+    pub fn every_name(&self) -> impl Iterator<Item = &'static str> + '_ {
+        let rdfs = self.closure.then_some(Preset::Rdfs.name());
+        rdfs.into_iter()
+            .chain(self.selection.blocks().map(RuleBlock::name))
     }
 }
 

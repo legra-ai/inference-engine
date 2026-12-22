@@ -18,12 +18,12 @@ mod source;
 mod store;
 mod terms;
 mod work;
-use crate::reasoning::{ExecutionProfile, Reasoner, RunLimits};
+use crate::reasoning::{Reasoner, RunLimits};
 use args::{Args, Emit};
 use clap::Parser;
 use closure::Closures;
 use metadata::{DatasetMarking, EarlierRuns, Metadata, Run};
-use profile::Profile;
+use profile::Rules;
 use std::{ffi::OsString, io, sync::Arc};
 use store::{Handle, Service};
 use work::Work;
@@ -83,19 +83,20 @@ pub fn run(args: Vec<OsString>) -> u8 {
         }
     }
 }
-/// The configured execution of one profile, applied to each graph in turn.
+/// The configured execution of the rules, applied to each graph in turn.
 enum Plan {
-    Rules(ExecutionProfile, Reasoner),
+    Rules(Rules, Reasoner),
     Closure(Box<Closures>),
 }
 impl Plan {
     fn new(args: &Args) -> anyhow::Result<Self> {
-        Ok(match args.profile {
-            Profile::Rules(profile) => {
-                let limits = RunLimits::new(args.max_rounds, args.max_inferred, args.max_steps);
-                Self::Rules(profile, Reasoner::new(profile, limits))
-            }
-            Profile::Rdfs => Self::Closure(Box::new(Closures::new(args)?)),
+        let rules = args.rules();
+        Ok(if rules.closure() {
+            Self::Closure(Box::new(Closures::new(args, rules.selection())?))
+        } else {
+            let limits = RunLimits::new(args.max_rounds, args.max_inferred, args.max_steps);
+            let reasoner = Reasoner::for_rules(rules.selection(), limits);
+            Self::Rules(rules, reasoner)
         })
     }
     async fn run(&mut self, mut store: source::Store) -> anyhow::Result<()> {
@@ -109,10 +110,10 @@ impl Plan {
     }
     fn print_notes(&self) {
         match self {
-            Self::Rules(profile, _) => eprintln!(
-                "{}; exclusions: {:?}",
-                profile.summary(),
-                profile.exclusions()
+            Self::Rules(rules, _) => eprintln!(
+                "{}: {}; no axioms or datatypes",
+                rules.name(),
+                rules.selection().summary()
             ),
             Self::Closure(closures) => closures.print_notes(),
         }
@@ -173,8 +174,8 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
     let statistics = storage.finish(metadata).await?;
     if !args.quiet {
         eprintln!(
-            "profile={}; asserted={}; inferred={}; emitted={}; metadata={}",
-            args.profile.name(),
+            "rules={}; asserted={}; inferred={}; emitted={}; metadata={}",
+            args.rules().name(),
             statistics.asserted,
             statistics.inferred,
             statistics.emitted,

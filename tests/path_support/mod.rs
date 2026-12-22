@@ -37,7 +37,7 @@ impl Run {
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env_remove("GIT_DIR")
             .env_remove("GIT_WORK_TREE")
-            .args(["--profile", "rdfs-core", "--quiet"]);
+            .args(["--rules", "rdfs-core", "--quiet"]);
         Self {
             command,
             stdin: Vec::new(),

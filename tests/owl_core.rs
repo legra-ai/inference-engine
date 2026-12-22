@@ -4,7 +4,7 @@ mod owl_support;
 mod support;
 use datalog_structural_model::{Program, Term};
 use inference_engine::reasoning::{
-    Evidence, ExecutionProfile, Limit, Reasoner, ReasoningError, RuleReference,
+    Evidence, Limit, Reasoner, ReasoningError, RuleBlock, RuleReference, RuleSelection,
 };
 use naive::Naive;
 use owl_support::{equal_values, ontology};
@@ -12,11 +12,41 @@ use rdf_reasoning::{Preset, RuleId};
 use std::collections::BTreeSet;
 use support::{Store, limits};
 
-const CORE: ExecutionProfile = ExecutionProfile::RdfsOwl2RlRelationalCore;
-const WITHOUT_EQUALITY: ExecutionProfile =
-    ExecutionProfile::RdfsOwl2RlRelationalCoreWithoutOwlEqualityRules;
+/// The fifty flat clauses without equality, and the sixty with it.
+fn without_equality() -> RuleSelection {
+    [RuleBlock::RdfsCore, RuleBlock::OwlRelational]
+        .into_iter()
+        .collect()
+}
+fn core() -> RuleSelection {
+    without_equality().with(RuleBlock::OwlEquality)
+}
+#[derive(Clone, Copy, Debug)]
+enum Profile {
+    Core,
+    WithoutEquality,
+}
+use Profile::{Core as CORE, WithoutEquality as WITHOUT_EQUALITY};
+impl Profile {
+    fn selection(self) -> RuleSelection {
+        match self {
+            Self::Core => core(),
+            Self::WithoutEquality => without_equality(),
+        }
+    }
+    fn rules(self) -> Vec<RuleId> {
+        self.selection().rules().collect()
+    }
+    /// The value of `--rules`.
+    fn name(self) -> String {
+        self.selection().to_string()
+    }
+    fn reasoner(self, limits: inference_engine::reasoning::RunLimits) -> Reasoner {
+        Reasoner::for_rules(&self.selection(), limits)
+    }
+}
 
-fn program(profile: ExecutionProfile) -> Program {
+fn program(profile: Profile) -> Program {
     let rules = profile
         .rules()
         .iter()
@@ -34,30 +64,79 @@ fn store(graph: &owl_support::Graph) -> Store {
 }
 
 #[test]
-fn the_profiles_are_the_presets_under_their_names() {
-    for (profile, preset, rules) in [
-        (CORE, Preset::RdfsOwl2RlRelationalCore, 60),
-        (
-            WITHOUT_EQUALITY,
-            Preset::RdfsOwl2RlRelationalCoreWithoutOwlEqualityRules,
-            50,
-        ),
+fn the_blocks_are_the_presets_and_combine_by_union() {
+    assert_eq!(CORE.rules(), Preset::RdfsOwl2RlRelationalCore.rules());
+    assert_eq!(
+        WITHOUT_EQUALITY.rules(),
+        Preset::RdfsOwl2RlRelationalCoreWithoutOwlEqualityRules.rules()
+    );
+    let one = |block| RuleSelection::default().with(block);
+    let rules = |selection: &RuleSelection| selection.rules().collect::<Vec<_>>();
+    assert_eq!(rules(&one(RuleBlock::RdfsCore)), Preset::RdfsCore.rules());
+    assert_eq!(
+        rules(&one(RuleBlock::RdfsSubclass)),
+        Preset::RdfsSubclass.rules()
+    );
+    assert_eq!(one(RuleBlock::OwlEquality).rules().count(), 10);
+    // owl-relational brings the RDFS rules that OWL 2 RL repeats, and no others.
+    let owl: BTreeSet<_> = one(RuleBlock::OwlRelational).rules().collect();
+    assert_eq!(owl.len(), 36 + 6);
+    for shared in [
+        RuleId::Rdfs2,
+        RuleId::Rdfs3,
+        RuleId::Rdfs5,
+        RuleId::Rdfs7,
+        RuleId::Rdfs9,
     ] {
-        assert_eq!(profile.name().parse::<ExecutionProfile>().unwrap(), profile);
-        assert_eq!(profile.rules(), preset.rules());
-        assert_eq!(profile.exclusions(), preset.exclusions());
-        assert_eq!(profile.rules().len(), rules);
-        assert!(profile.summary().contains("not OWL 2 RL"));
-        let json = serde_json::to_string(&profile).unwrap();
-        assert_eq!(json, format!("\"{}\"", profile.name()));
+        assert!(owl.contains(&shared));
     }
-    let equality = CORE
-        .rules()
-        .iter()
-        .filter(|rule| rule.has_owl_equality_semantics());
-    assert_eq!(equality.count(), 10);
-    for name in ["owl2-rl", "owl-horst", "owl2-rl-relational-core"] {
-        assert!(name.parse::<ExecutionProfile>().is_err(), "{name}");
+    for rdfs_only in [
+        RuleId::Rdf1,
+        RuleId::Rdfs4a,
+        RuleId::Rdfs8,
+        RuleId::Rdfs12,
+        RuleId::Rdfs13,
+    ] {
+        assert!(!owl.contains(&rdfs_only));
+    }
+    // Order, repetition and blocks already covered change nothing.
+    let a: RuleSelection = [RuleBlock::OwlRelational, RuleBlock::RdfsCore]
+        .into_iter()
+        .collect();
+    let b: RuleSelection = [
+        RuleBlock::RdfsCore,
+        RuleBlock::RdfsSubclass,
+        RuleBlock::OwlRelational,
+        RuleBlock::RdfsCore,
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(a, b);
+    assert_eq!(a, without_equality());
+    assert_eq!(a.clone().with(RuleBlock::RdfsOwlCommon), a);
+    for block in RuleBlock::ALL {
+        assert_eq!(block.name().parse::<RuleBlock>().unwrap(), block);
+        let json = serde_json::to_string(&block).unwrap();
+        assert_eq!(json, format!("\"{}\"", block.name()));
+        let own = block.own_rules().count();
+        assert_eq!(
+            own + block
+                .requires()
+                .iter()
+                .map(|b| one(*b).rules().count())
+                .sum::<usize>(),
+            one(block).rules().count(),
+            "{block}"
+        );
+    }
+    assert!(CORE.selection().summary().contains("not OWL 2 RL"));
+    for name in [
+        "owl2-rl",
+        "owl-horst",
+        "rdfs-owl2-rl-relational-core",
+        "rdfs",
+    ] {
+        assert!(name.parse::<RuleBlock>().is_err(), "{name}");
     }
 }
 
@@ -70,7 +149,7 @@ async fn each_rule_derives_its_conclusion_with_a_proof_of_its_premises() {
         .map(|rule| rule.definition().body.len())
         .max();
     assert_eq!(most, Some(5));
-    for &rule in CORE.rules() {
+    for rule in CORE.rules() {
         let definition = rule.definition();
         let mut store = Store::new([]);
         let ground = |store: &mut Store, atom: &datalog_structural_model::Atom| {
@@ -95,7 +174,8 @@ async fn each_rule_derives_its_conclusion_with_a_proof_of_its_premises() {
         } else {
             WITHOUT_EQUALITY
         };
-        Reasoner::new(profile, limits(4000, 64, 10_000_000))
+        profile
+            .reasoner(limits(4000, 64, 10_000_000))
             .run(&mut store)
             .await
             .unwrap();
@@ -123,7 +203,7 @@ async fn generated_ontologies_match_a_naive_evaluation_with_and_without_equality
             for hide_additions in [false, true] {
                 let mut store = store(&graph);
                 store.hide_additions = hide_additions;
-                let reasoner = Reasoner::new(profile, limits(4000, 200, 100_000_000));
+                let reasoner = profile.reasoner(limits(4000, 200, 100_000_000));
                 reasoner.run(&mut store).await.unwrap();
                 let program = program(profile);
                 let naive = Naive::new(&program, |iri| store.iri(iri));
@@ -170,7 +250,7 @@ async fn generated_ontologies_match_a_naive_evaluation_with_and_without_equality
 async fn equality_grows_with_the_square_of_equal_terms_and_stops_at_the_limit() {
     for values in [2, 4, 8] {
         let mut store = store(&equal_values(1, values));
-        Reasoner::new(CORE, limits(4000, 64, 100_000_000))
+        CORE.reasoner(limits(4000, 64, 100_000_000))
             .run(&mut store)
             .await
             .unwrap();
@@ -183,7 +263,8 @@ async fn equality_grows_with_the_square_of_equal_terms_and_stops_at_the_limit() 
         assert_eq!(count(label), values * values);
     }
     let mut store = store(&equal_values(1, 60));
-    let error = Reasoner::new(CORE, limits(3000, 64, 100_000_000))
+    let error = CORE
+        .reasoner(limits(3000, 64, 100_000_000))
         .run(&mut store)
         .await
         .unwrap_err();
@@ -217,8 +298,8 @@ fn the_command_gives_the_naive_closure() {
                         "--no-metadata",
                         "--output-format",
                         "nt",
-                        "--profile",
-                        profile.name(),
+                        "--rules",
+                        &profile.name(),
                     ])
                     .args(options)
                     .arg(&input)
@@ -282,8 +363,8 @@ fn the_command_agrees_with_nemo() {
                     "--no-metadata",
                     "--output-format",
                     "nt",
-                    "--profile",
-                    profile.name(),
+                    "--rules",
+                    &profile.name(),
                 ])
                 .arg(&input)
                 .output()
@@ -356,8 +437,8 @@ fn equality_explosion() {
                     "--no-metadata",
                     "--output-format",
                     "nt",
-                    "--profile",
-                    profile.name(),
+                    "--rules",
+                    &profile.name(),
                 ])
                 .arg(&input)
                 .output()

@@ -43,17 +43,20 @@ instead of weakening them.
 
 ## The flat OWL 2 RL clauses
 
-`ExecutionProfile::RdfsOwl2RlRelationalCore` (`rdfs-owl2-rl-relational-core`) runs
-all sixty positive flat clauses of the shared catalogue: the RDFS clauses and the
-OWL 2 RL clauses that need no `rdf:List`. They cover inverse, symmetric, transitive,
-functional and inverse-functional properties, equivalent classes and properties,
-`owl:hasValue`, `owl:someValuesFrom` and `owl:allValuesFrom` restrictions, the
-schema rules `scm-*`, and `owl:sameAs` by its ten rules `eq-ref`, `eq-sym`,
-`eq-trans`, `eq-rep-*`, `prp-fp` and `prp-ifp`.
-`ExecutionProfile::RdfsOwl2RlRelationalCoreWithoutOwlEqualityRules` runs the fifty
-without those ten. Rules have up to five premises; proofs list all of them.
+`RuleBlock::OwlRelational` (`owl-relational`) and `RuleBlock::OwlEquality`
+(`owl-equality`) hold the OWL 2 RL clauses of the shared catalogue that need no
+`rdf:List`. They cover inverse, symmetric, transitive, functional and
+inverse-functional properties, equivalent classes and properties, `owl:hasValue`,
+`owl:someValuesFrom` and `owl:allValuesFrom` restrictions, the schema rules
+`scm-*`, and `owl:sameAs` by its ten rules `eq-ref`, `eq-sym`, `eq-trans`,
+`eq-rep-*`, `prp-fp` and `prp-ifp`. A `RuleSelection` is a union of blocks with
+the blocks they need, and `Reasoner::for_rules` runs it; `Rdfs12Closure::with_rules`
+adds blocks to the RDFS closure. `rdfs-core`, `owl-relational` and `owl-equality`
+together are exactly the sixty clauses of the shared preset
+`rdfs-owl2-rl-relational-core`, and without `owl-equality` the fifty of its
+variant without equality. Rules have up to five premises; proofs list all of them.
 
-Neither OWL profile is OWL 2 RL. Missing are the rules over `rdf:List`
+Neither OWL block is OWL 2 RL. Missing are the rules over `rdf:List`
 (property chains, intersections, unions, keys, `owl:oneOf`, `owl:AllDisjoint…`),
 cardinalities, datatypes and the inconsistency rules. The names `owl2-rl` and
 `owl-horst` are refused.
@@ -71,7 +74,7 @@ the axioms, the fourteen clauses, literal typings under a datatype map, containe
 properties of the graph and the required nonempty classes. It reports an
 inconsistent graph with a witness. `Rdfs12PropositionView` answers over a stored
 closure that triple terms are propositions, without storing it. The command line
-offers this closure as `--profile rdfs`; see
+offers this closure as `--rules rdfs`; see
 [ADR 0009](adr/0009-rdfs-closure.md) for its contents and completeness.
 
 The store implements `Rdf12WitnessStore`. The access value implements

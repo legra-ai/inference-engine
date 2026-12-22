@@ -28,32 +28,49 @@ cargo-binstall, Cargo and npm. Every distribution uses the same Rust executor.
 From a source checkout:
 
 ```sh
-cargo run --locked -- --profile rdfs-subclass schema.ttl facts.ttl
+cargo run --locked -- --rules rdfs-subclass schema.ttl facts.ttl
 cargo install --path . --locked
 ```
 
 The `cli` Cargo feature is enabled by default. Library-only consumers can disable
 default features to omit the command's parsing and storage dependencies.
 
-## Select a profile
+## Select rules
 
-`rdfs` is the default. Use `--profile` to select a smaller rule set:
+`--rules` selects what to infer:
 
-| Profile | Execution |
+| Rules | Execution |
 | --- | --- |
-| `rdfs-subclass` | Subclass chains and inherited class membership. |
-| `rdfs-core` | The fourteen shared RDF/RDFS structural clauses. |
-| `rdfs-owl2-rl-relational-core` | The sixty positive flat clauses of the shared catalogue: the RDFS clauses and the OWL 2 RL clauses without lists, `owl:sameAs` among them. |
-| `rdfs-owl2-rl-relational-core-without-owl-equality-rules` | The same fifty clauses without the ten of `owl:sameAs`. |
-| `rdfs` | The finite RDFS closure: axioms, those clauses, datatypes and container properties, with checks for datatype errors. |
+| `rdfs` | The finite RDFS closure: axioms, the `rdfs-core` clauses, datatypes and container properties, with checks for datatype errors. |
+| `rdfs-subclass` | Subclass chains and inherited class membership: `rdfs9`, `rdfs11`. |
+| `rdfs-owl-common` | The RDFS rules that OWL 2 RL repeats: domain, range, subproperty and subclass (`prp-dom`, `prp-rng`, `prp-spo1`, `scm-spo`, `cax-sco`, `scm-sco`). Needs `rdfs-subclass`. |
+| `rdfs-core` | The fourteen shared RDF/RDFS structural clauses. Needs `rdfs-owl-common`. |
+| `owl-relational` | The thirty-six OWL 2 RL clauses without lists or `owl:sameAs`: inverse, symmetric and transitive properties, equivalent classes and properties, `owl:hasValue`, `owl:someValuesFrom`, `owl:allValuesFrom` and the `scm-*` schema rules. Needs `rdfs-owl-common`. |
+| `owl-equality` | The ten `owl:sameAs` clauses: `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`, `prp-fp`, `prp-ifp`. |
 
-`rdfs-subclass` and `rdfs-core` are restricted profiles, without axioms, datatypes or consistency
-checking. Neither OWL profile is OWL 2 RL. Missing are the rules over `rdf:List`
+Except for `rdfs`, the blocks run only their rules, without axioms, datatypes or
+consistency checking.
+
+Rule sets combine. `--rules rdfs,owl-relational` and `--rules rdfs --rules
+owl-relational` run the same union of rules, in any order; a set that another
+already holds changes nothing, and each rule runs once. A block brings the blocks
+it needs: `--rules owl-relational` alone also runs domain, range, subproperty and
+subclass, but no RDFS axioms, `rdfs:Resource` typing, container membership or
+RDFS datatype rules. The run metadata names every selected block.
+
+Without `--rules` the command runs every block that is complete and cannot grow
+quadratically: today `rdfs,owl-relational`. Any `--rules` replaces this default.
+`owl-equality` stays out of it, because `owl:sameAs` as plain rules copies every
+fact to every equal term; it joins once [ADR 0017](adr/0017-owl2-rl-beyond-the-relational-core.md)
+replaces this with representatives. Blocks for lists and inconsistency rules join
+the default when they exist.
+
+None of these blocks is OWL 2 RL. Missing are the rules over `rdf:List`
 (property chains, intersections, unions, keys, `owl:oneOf`, `owl:AllDisjoint…`),
 cardinalities, datatypes and the inconsistency rules. The names `owl2-rl` and
-`owl-horst` are refused. General Datalog and SHACL execution are not
-available through this command yet; unsupported selectors fail instead of choosing
-a smaller profile. See [Current capabilities](alpha-scope.md) and
+`owl-horst` are refused; `owl2-rl` will name all OWL 2 RL blocks once they exist.
+A file of one's own Datalog rules (`--rules my-rules.dl`) is planned; today such a
+value is refused. SHACL execution is not available through this command yet. See [Current capabilities](alpha-scope.md) and
 [RDF/RDFS profiles](rdfs-subclass.md).
 
 ## The RDFS closure
@@ -156,9 +173,9 @@ N-Triples. The selected profile's exclusions, statistics and errors
 go to stderr, so stdout can feed another RDF tool.
 
 ```sh
-inference-engine --profile rdfs-subclass schema.ttl facts.ttl -o expanded.nq
-inference-engine --profile rdfs-subclass schema.ttl facts.ttl --emit inferred -o inferred.nt
-inference-engine --profile rdfs-subclass data.trig --output-format trig
+inference-engine --rules rdfs-subclass schema.ttl facts.ttl -o expanded.nq
+inference-engine --rules rdfs-subclass schema.ttl facts.ttl --emit inferred -o inferred.nt
+inference-engine --rules rdfs-subclass data.trig --output-format trig
 ```
 
 `--emit all` is the default; `inferred` and `asserted` select just one contribution.

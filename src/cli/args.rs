@@ -1,6 +1,6 @@
 use super::{
     metadata::PathRecording,
-    profile::{IgnoredDatatype, Profile},
+    profile::{IgnoredDatatype, RuleSet, Rules},
 };
 use clap::{Parser, ValueEnum};
 use std::{
@@ -58,22 +58,29 @@ a description of each input. In nq and trig it is in a named graph of its own.
 Turtle/N-Triples inputs share the default graph. Named graphs are isolated.
 Assertions stream during parsing; inference follows input EOF. Diagnostics use stderr.
 Use --buffer-output to withhold data until parsing and inference succeed.
-The rdfs profile computes the finite RDFS closure and reports datatype errors;
-rdfs-subclass and rdfs-core run only their rules, without axioms or datatypes.
-rdfs-owl2-rl-relational-core runs the flat RDFS and OWL 2 RL clauses, owl:sameAs
-included, and rdfs-owl2-rl-relational-core-without-owl-equality-rules those without
-owl:sameAs. Neither is OWL 2 RL: list, cardinality, datatype and inconsistency rules
-are missing."
+--rules rdfs computes the finite RDFS closure and reports datatype errors;
+rdfs-subclass, rdfs-core, owl-relational and owl-equality run only their rules,
+without axioms or datatypes. Rule sets combine: --rules rdfs,owl-relational and
+--rules rdfs --rules owl-relational run the union of their rules. owl-relational
+and owl-equality are not OWL 2 RL: list, cardinality, datatype and inconsistency
+rules are missing, so owl2-rl is refused."
 )]
 pub(super) struct Args {
     /// RDF files; no files means stdin. Use - once to mix stdin with files.
     #[arg(num_args=0.., default_value = "-")]
     pub inputs: Vec<PathBuf>,
-    /// What to infer: the RDFS closure, rdfs, or only the rules of rdfs-core,
-    /// rdfs-subclass, rdfs-owl2-rl-relational-core or
-    /// rdfs-owl2-rl-relational-core-without-owl-equality-rules.
-    #[arg(long, default_value = "rdfs")]
-    pub profile: Profile,
+    /// What to infer: the RDFS closure, rdfs, and the rules of rdfs-subclass,
+    /// rdfs-owl-common, rdfs-core, owl-relational or owl-equality. Separate with
+    /// commas or repeat; the result is the union. Defaults to every complete
+    /// block that cannot grow quadratically: rdfs,owl-relational. Any --rules
+    /// replaces the default.
+    #[arg(
+        long = "rules",
+        value_name = "RULES",
+        value_delimiter = ',',
+        default_values = crate::DEFAULT_RULE_SETS
+    )]
+    pub rule_sets: Vec<RuleSet>,
     /// Do not interpret a datatype, such as xsd:date, rdf:JSON or a full IRI, or all
     /// of them with "all". Repeat for more. Literals of the datatype stay as they
     /// are. xsd:string, rdf:langString and rdf:dirLangString cannot be ignored.
@@ -83,8 +90,8 @@ pub(super) struct Args {
     /// the blank nodes that the standard requires.
     #[arg(long)]
     pub include_axioms: bool,
-    /// Fail with status 1 if a graph is inconsistent under the rdfs profile's
-    /// datatypes. By default the command reports the errors and continues.
+    /// Fail with status 1 if a graph is inconsistent under the datatypes of --rules rdfs.
+    /// By default the command reports the errors and continues.
     #[arg(long)]
     pub strict: bool,
     /// Destination file; defaults to stdout. Direct output may contain a partial result.
@@ -188,13 +195,17 @@ impl Args {
             value: self.max_term_bytes.min(MOST_INTERPRETED),
         }
     }
+    /// The union of the rule sets.
+    pub fn rules(&self) -> Rules {
+        Rules::new(&self.rule_sets)
+    }
     /// Whether the run reports the quality of the data; only `rdfs` checks it.
     pub fn quality(&self) -> bool {
-        !self.no_quality && self.profile == Profile::Rdfs
+        !self.no_quality && self.rules().closure()
     }
     /// Whether inferred triples that hold in every graph are left out.
     pub fn hides_axioms(&self) -> bool {
-        self.profile == Profile::Rdfs && !self.include_axioms
+        self.rules().closure() && !self.include_axioms
     }
     /// The longest line that can hold one statement. It bounds the memory of the
     /// line reader, however large the input is.
@@ -253,18 +264,18 @@ impl Args {
         {
             Format::from_path(p)?;
         }
-        if self.profile != Profile::Rdfs {
+        if !self.rules().closure() {
             for (used, name) in [
                 (!self.ignored_datatypes.is_empty(), "--ignore-datatype"),
                 (self.include_axioms, "--include-axioms"),
             ] {
                 if used {
-                    anyhow::bail!("{name} requires --profile rdfs");
+                    anyhow::bail!("{name} requires --rules rdfs");
                 }
             }
         }
-        if self.profile != Profile::Rdfs && self.strict {
-            anyhow::bail!("--strict requires --profile rdfs; other profiles check nothing");
+        if !self.rules().closure() && self.strict {
+            anyhow::bail!("--strict requires --rules rdfs; other rules check nothing");
         }
         if self.inputs.iter().filter(|p| p.as_os_str() == "-").count() > 1 {
             anyhow::bail!("stdin can be read only once");

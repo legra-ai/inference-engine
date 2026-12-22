@@ -370,7 +370,7 @@ fn each_option_leaves_out_its_own_kind() {
 
 #[test]
 fn a_profile_without_checks_claims_no_conformance() {
-    let doc = Document::nq(&run(data().as_bytes(), &["--profile", "rdfs-core"]));
+    let doc = Document::nq(&run(data().as_bytes(), &["--rules", "rdfs-core"]));
     assert!(!doc.uses(SH));
     assert!(doc.uses(DCAT));
 }
@@ -438,7 +438,7 @@ fn metadata_can_go_to_a_file_of_its_own() {
         ],
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
-            .args([&["--profile", "rdfs-core"], args, &[&input]].concat())
+            .args([&["--rules", "rdfs-core"], args, &[&input]].concat())
             .output()
             .unwrap();
         assert!(!output.status.success(), "{args:?}");
@@ -452,7 +452,7 @@ fn metadata_can_go_to_a_file_of_its_own() {
 fn a_pipeline_keeps_one_record_per_run_and_infers_nothing_from_it() {
     // Each run renames blank nodes, so quads are compared without any.
     let input = data().replace("_:b", "<urn:b>");
-    for profile in [&["--profile", "rdfs-core"][..], &QUALITY] {
+    for profile in [&["--rules", "rdfs-core"][..], &QUALITY] {
         let plain = Document::nq(&run(
             input.as_bytes(),
             &[profile, &["--no-metadata"]].concat(),
@@ -495,9 +495,9 @@ fn a_pipeline_keeps_one_record_per_run_and_infers_nothing_from_it() {
 fn a_record_without_provenance_is_recognized_too() {
     let first = run(
         data().replace("_:b", "<urn:b>").as_bytes(),
-        &["--no-provenance", "--profile", "rdfs-core"],
+        &["--no-provenance", "--rules", "rdfs-core"],
     );
-    let second = Document::nq(&run(&first.stdout, &["--profile", "rdfs-core"]));
+    let second = Document::nq(&run(&first.stdout, &["--rules", "rdfs-core"]));
     assert_eq!(second.run_graphs().len(), 2);
     let first = Document::nq(&first);
     assert_eq!(second.facts(), first.facts());
