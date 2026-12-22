@@ -1,4 +1,5 @@
 use super::{
+    base::BaseIri,
     metadata::PathRecording,
     profile::{IgnoredDatatype, RuleSet, Rules},
 };
@@ -124,6 +125,12 @@ pub(super) struct Args {
         default_missing_value = "full"
     )]
     pub record_paths: Option<PathRecording>,
+    /// The folder IRI, ending in /, that relative IRIs of Turtle and TriG inputs
+    /// resolve below: each file at its path below the folder that all file inputs
+    /// share, stdin at the IRI itself. By default file:/// takes its place. A base
+    /// in the document wins.
+    #[arg(long, value_name = "IRI")]
+    pub base: Option<BaseIri>,
     /// Write facts only; the same as the three options above together.
     #[arg(long)]
     pub no_metadata: bool,

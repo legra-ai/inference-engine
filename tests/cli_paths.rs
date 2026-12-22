@@ -93,21 +93,11 @@ fn hash_records_only_the_digest_of_the_path() {
 }
 
 #[test]
-fn a_relative_iri_without_a_base_fails_and_says_how_to_resolve_it() {
+fn stdin_without_a_base_fails_on_a_relative_iri_and_names_the_option() {
     let dir = folder();
-    let path = dir.path().join("relative.ttl");
-    fs::write(&path, "<rel> <urn:p> <urn:b> .\n").unwrap();
-    for mode in [&[][..], &["--record-paths=hash"]] {
-        let errors = Run::new(dir.path()).args(mode).arg_path(&path).fail();
-        assert!(
-            errors.contains("relative.ttl has a relative IRI"),
-            "{errors}"
-        );
-        assert!(errors.contains("--record-paths"), "{errors}");
-    }
-    // Absolute IRIs need no base.
-    fs::write(&path, TRIPLE).unwrap();
-    Run::new(dir.path()).arg_path(&path).succeed();
+    let run = Run::new(dir.path()).args(["--input-format", "ttl"]);
+    let errors = run.stdin(b"<rel> <urn:p> <urn:b> .\n").fail();
+    assert!(errors.contains("--base"), "{errors}");
 }
 
 #[test]

@@ -118,12 +118,24 @@ segment is percent-encoded.
 ### Base IRI
 
 Relative IRIs in Turtle and TriG resolve against a base IRI, which then appears
-in the facts. The base of a file is its `file:` IRI in `full` mode, else its forge
-download URL, else none: a relative IRI then fails the run with an error that
-names the file and `--record-paths`. To know whether a file is unmodified before
-it is parsed, the command reads a Turtle or TriG file on a known forge once more,
-and fails if the parsed bytes differ from those. Files without relative IRIs, and
-N-Triples and N-Quads, which have none, are unaffected. Stdin has no base.
+in the facts. It has to be stable, so that a file has the same IRIs in a clean
+and an edited clone, and private, so that the facts name no folder of the user.
+The base of a file is `file:///` followed by its canonical path below the root:
+the deepest folder that all file inputs share. A single input `r.ttl` has the
+base `file:///r.ttl`. Equally named files in different folders keep distinct
+IRIs, references between files such as `<other.ttl#x>` resolve to the IRIs that
+file has, and `..` above the root stops at it, as RFC 3986 requires. Files on
+different Windows drives share no folder; each drive is the first segment, as in
+`file:///C/a.ttl`. Two different files therefore never share a base. Path
+segments are percent-encoded.
+
+`--base <IRI>` replaces `file:///` with an absolute IRI without query or
+fragment that ends with `/`: it names the root, and each file's base is its
+path below the root, below that IRI. Stdin has `--base` itself as its base, and
+none without it: a relative IRI there fails with an error that names `--base`.
+With `--record-paths=full` and no `--base`, a file's base is its absolute `file:`
+IRI, which the metadata records too. A base in the document, `@base` or `BASE`,
+wins over all of these. The forge URL is provenance only.
 
 ### The validation report
 
@@ -205,5 +217,6 @@ asserted, inferred and emitted facts. A failed run writes none.
 - Output contains no local path by default. It names each file and states its
   time of change, and in a Git work tree its repository-relative path and remote.
   Use `--no-distribution` to leave all of that out.
-- A Turtle or TriG file with relative IRIs needs a clean clone of a known forge,
-  `--record-paths`, or an `@base` of its own.
+- Relative IRIs in files resolve to `file:///` IRIs below the shared folder of
+  the inputs. When the inputs share no folder but the root, those IRIs contain
+  their full paths; give such files `--base` or an `@base`.

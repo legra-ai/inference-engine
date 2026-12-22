@@ -88,10 +88,6 @@ impl GitOrigin {
             .download_url(&self.commit.to_string(), &self.path)
             .map(Some)
     }
-    /// The forge URL that the file would have if it is unmodified.
-    pub fn may_have_download_url(&self) -> bool {
-        self.head.is_some() && self.remote.as_ref().and_then(GitRemote::forge).is_some()
-    }
     pub fn describe(
         &self,
         input: &NamedNode,

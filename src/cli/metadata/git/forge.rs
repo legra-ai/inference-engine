@@ -73,6 +73,7 @@ impl ForgeRepository {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::cli::metadata) struct ForgeUrl(url::Url);
 impl ForgeUrl {
+    #[cfg(test)]
     pub fn as_str(&self) -> &str {
         self.0.as_str()
     }

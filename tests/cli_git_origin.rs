@@ -31,11 +31,6 @@ impl Case {
             path,
         }
     }
-    /// Replace the relative IRI with an absolute one, in a new commit.
-    fn absolute(self) -> Self {
-        self.repo.commit(FILE, "<urn:a> <urn:p> <urn:b> .\n");
-        self
-    }
     fn run(&self, args: &[&str]) -> Run {
         Run::new(self.home.path()).args(args).arg_path(&self.path)
     }
@@ -72,12 +67,10 @@ fn a_credentialed_github_remote_is_stated_without_its_credentials() {
         case.assert_origin(&doc, false);
         assert_eq!(doc.download_url(), Some(case.raw_url()));
     }
-    // Without a recorded path, relative IRIs resolve against the download URL.
+    // Relative IRIs resolve below the folder of the inputs, not the forge URL.
     let doc = case.doc(&[]);
-    let base = case.raw_url();
-    let resolved = format!("{}rel>", &base[..base.rfind('/').unwrap() + 1]);
     assert!(
-        doc.text.contains(&format!("{resolved} <urn:p> <urn:b> .")),
+        doc.text.contains("<file:///rel> <urn:p> <urn:b> ."),
         "{}",
         doc.text
     );
@@ -101,9 +94,6 @@ fn an_scp_remote_has_a_download_url() {
 #[test]
 fn another_host_is_stated_without_a_download_url() {
     let case = Case::new(Some("https://git.example.org/team/r.git"));
-    let errors = case.run(&[]).fail();
-    assert!(errors.contains("a b é.ttl has a relative IRI"), "{errors}");
-    let case = case.absolute();
     let doc = case.doc(&["--record-paths=hash"]);
     let remote = "https://git.example.org/team/r.git";
     assert_eq!(doc.git("gitRepository"), Some(format!("\"{remote}\"")));
@@ -115,8 +105,6 @@ fn another_host_is_stated_without_a_download_url() {
 fn a_clone_without_a_usable_remote_is_stated_only_in_full() {
     for remote in [None, Some("/some/path"), Some("file:///some/path")] {
         let case = Case::new(remote);
-        assert!(case.run(&[]).fail().contains("--record-paths"));
-        let case = case.absolute();
         let doc = case.doc(&["--record-paths=hash"]);
         assert!(!doc.has_git_terms(), "{remote:?}");
         assert!(!doc.text.contains("/some/path"));
@@ -146,9 +134,13 @@ fn a_modified_or_untracked_file_has_no_download_url() {
         Some(format!("\"{}\"", case.repo.blob("new.ttl")))
     );
     assert_eq!(doc.download_url(), None);
-    // A modified file has no base, so a relative IRI fails.
+    // A modified file has the same base as a clean one.
     case.repo.write(FILE, "<rel> <urn:p> <urn:changed> .\n");
-    assert!(case.run(&[]).fail().contains("relative IRI"));
+    let text = String::from_utf8(case.run(&[]).succeed().stdout).unwrap();
+    assert!(
+        text.contains("<file:///rel> <urn:p> <urn:changed> ."),
+        "{text}"
+    );
 }
 
 #[test]

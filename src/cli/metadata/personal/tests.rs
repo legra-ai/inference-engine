@@ -23,6 +23,9 @@ fn account_folders_are_found_in_paths_and_file_iris() {
         "/srv/data/a.ttl",
         "a/Users/x",
         "file:///tmp/home/x.ttl",
+        "file:///r.ttl#me",
+        "file:///a/r.ttl#me",
+        "file:///b%20c/r.ttl",
     ] {
         assert_eq!(find(text), None, "{text}");
     }
