@@ -230,7 +230,7 @@ impl Graph {
         let Some(mut classes) = self.classes.take() else {
             return Ok(());
         };
-        if self.purpose != Purpose::Output {
+        if self.purpose != Purpose::Output || !self.handle.0.writes_facts() {
             return Ok(());
         }
         if let Some(names) = classes.take_caused().await? {

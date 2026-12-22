@@ -181,7 +181,12 @@ impl Style {
         }
     }
     pub fn accepts(self, inferred: bool) -> bool {
-        self.emit == Emit::All || (self.emit == Emit::Inferred) == inferred
+        match self.emit {
+            Emit::All => true,
+            Emit::Asserted => !inferred,
+            Emit::Inferred => inferred,
+            Emit::Nothing => false,
+        }
     }
 }
 /// Formats records into memory.

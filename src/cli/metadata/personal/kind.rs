@@ -9,6 +9,14 @@ pub(in crate::cli) enum PersonalKind {
     UrlCredential,
 }
 impl PersonalKind {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::AccountName => "local account name",
+            Self::HostName => "host name",
+            Self::EmailAddress => "e-mail address",
+            Self::UrlCredential => "credential in a URL",
+        }
+    }
     pub const fn message(self) -> &'static str {
         match self {
             Self::AccountName => "The metadata holds a local account name in a path.",

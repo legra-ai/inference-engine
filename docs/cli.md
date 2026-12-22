@@ -113,6 +113,43 @@ that stands for them. OWL 2 RL has five more rules of this kind. `rdfs` applies
 `owl:AllDisjointClasses`, read lists, which no block does yet. A report without findings
 is therefore no proof that the data is consistent.
 
+## Check data without writing facts
+
+`inference-engine check` runs the same rules on the same inputs, finds the same problems,
+and writes only the validation report and the other [metadata](#metadata-about-the-run):
+
+```sh
+inference-engine check data.ttl --metadata-output report.ttl
+```
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | The data has no violation. |
+| 1 | The data has at least one violation. |
+| 2 | The check could not run or finish: wrong usage, or an input, limit or output error. |
+
+A warning, such as a literal that is too large to check, does not change the status.
+`sh:conforms` in the report is `false` with any result, warnings included.
+
+`check` has to be the first argument. A file with that name is `./check`. Options that
+select or shape facts, or that leave out the report, are refused: `--emit`, `--same-as`,
+`--include-axioms`, `--strict`, `--no-quality` and `--no-metadata`. So are `--rules` that
+check nothing, such as `rdfs-core`.
+
+With or without `check`, stderr lists the first 10 problems after the counts, violations
+before warnings:
+
+```text
+- Invalid literal: <https://example.org/Fido> <https://example.org/age> "seven"^^<http://www.w3.org/2001/XMLSchema#integer>
+```
+
+Logs are often read by more people than the data. A term with an account name in a path,
+the name of this computer, an e-mail address or a credential in a URL is therefore
+replaced, as in `(withheld: e-mail address)`. Other personal data, such as the name of a
+person, is not recognized. `--quiet` leaves out the list. The report always has the values.
+
+[ADR 0019](adr/0019-check-command.md) states the command exactly.
+
 ## Equal terms
 
 With `owl-equality`, which is on by default, terms are equal if `owl:sameAs` says so,
@@ -188,8 +225,8 @@ what is kept.
 
 Each error is one result in the [validation report](#metadata-about-the-run) at
 the end of the output, and stderr shows the number of errors of each kind. The
-exit status is 0, so pipes keep working. Use `--strict` to fail with status 1
-instead. Add `--buffer-output` to withhold the partial output that was
+exit status is 0, so pipes keep working. Use [`check`](#check-data-without-writing-facts)
+to fail with a report of every error, or `--strict` to stop with status 1 at the first. Add `--buffer-output` to withhold the partial output that was
 already written.
 
 The closure is finite, and the command reports what that leaves out:
