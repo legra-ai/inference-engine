@@ -5,7 +5,7 @@ use super::{
     batch::Batch,
     disk::Disk,
     emit::{Emission, Emitted, Statement},
-    equality::Ranks,
+    equality::{CombinedSession, Ranks},
     findings::FindingRow,
     lexicon::Lexicon,
     load::Loaded,
@@ -78,6 +78,7 @@ impl Service {
             ranks: OnceCell::new(),
             loaded: Mutex::default(),
             findings: Mutex::new(env.sort_few()),
+            combined: Mutex::new(env.sort_few()),
             env,
         };
         Ok((Self { threads }, Handle(Arc::new(shared))))
@@ -110,6 +111,8 @@ pub(super) struct Shared {
     ranks: OnceCell<Arc<Ranks>>,
     pub loaded: Mutex<Loaded>,
     findings: Mutex<ColumnSession<FindingRow, { FindingRow::COLUMNS }, Env>>,
+    /// How many names each property made equal.
+    pub combined: Mutex<CombinedSession>,
 }
 /// Rows of all graphs together.
 #[derive(Default)]

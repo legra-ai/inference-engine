@@ -162,6 +162,23 @@ If a difference only follows later, from terms that are equal already, then the 
 is reported and the terms stay equal: facts that were derived from it cannot be
 told from others.
 
+**A notice about names that a property made equal.** A vocabulary can say that a mailbox
+is unique, and then two people who share one become one person. That is what the standard
+says, and a surprise. So a run ends with a line on stderr for each of the five properties
+that made the most names equal, with how many names, and with the number of further
+properties. The line never has the shared value, which can be personal.
+
+- A pair counts if the facts `owl:sameAs` of the step do not make the two equal
+  themselves. Names that they do make equal count as one, so the number does not depend on
+  the choice of pairs. Pairs that were refused, and pairs of literals, do not count.
+- The names of each property are sorted runs, like the classes. A step in which no
+  property gives a pair does none of this.
+- It is not in the quality report. The names follow from the facts and nothing is wrong
+  with them. In SHACL a result of any severity, also `sh:Info`, makes `sh:conforms` false,
+  and the kinds of the Data Quality Ontology are issues. The provenance already has the
+  rules and the inputs, which give the same names again. So the notice is on stderr only,
+  `--quiet` leaves it out, and no exit status depends on it.
+
 **Literals.** The rules `dt-eq` and `dt-diff` are not part of this: two literals of the
 input with the same value are not made equal by themselves, and stay separate
 terms until something else makes them equal.
