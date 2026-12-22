@@ -71,10 +71,9 @@ a notice on stderr that has their number and the first three. `--quiet` leaves t
 out, and `--strict` makes it an error. A property chain can have 32 properties; a longer one
 is in the notice too.
 
-None of these blocks is OWL 2 RL. Missing are keys, `owl:AllDifferent` and
-`owl:AllDisjoint…`,
-cardinalities other than a maximum of 0, and datatypes. The names `owl2-rl` and
-`owl-horst` are refused; `owl2-rl` will name all OWL 2 RL blocks once they exist.
+None of these blocks is OWL 2 RL. Missing are keys, `owl:AllDifferent`,
+`owl:AllDisjoint…`, cardinalities other than a maximum of 0, and datatypes. The names
+`owl2-rl` and `owl-horst` are refused; `owl2-rl` will name all OWL 2 RL blocks once they exist.
 A file of one's own Datalog rules (`--rules my-rules.dl`) is planned; today such a
 value is refused. SHACL execution is not available through this command yet. See [Current capabilities](alpha-scope.md) and
 [Rule sets](rdfs-subclass.md).
