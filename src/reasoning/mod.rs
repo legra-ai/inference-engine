@@ -9,6 +9,7 @@ mod conflict;
 mod context;
 mod engine;
 mod equality;
+mod equivalence;
 mod join;
 mod literal;
 mod literal_selection;
@@ -41,6 +42,7 @@ pub use engine::Reasoner;
 pub(crate) use equality::EqualityConflicts;
 pub use equality::{EqualityConflict, EqualityConflictReason, EqualityRound};
 pub(crate) use equality::{EqualityVocabulary, FirstConflict};
+pub use equivalence::{RepresentativeError, RepresentativeStore};
 pub use literal::{
     LexicalViolation, LiteralError, LiteralInspection, LiteralReader, LiteralReport,
     Rdf12LiteralValidator,

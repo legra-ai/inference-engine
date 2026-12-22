@@ -55,6 +55,8 @@ adds blocks to the RDFS closure. `rdfs-core`, `owl-relational` and `owl-equality
 together are exactly the sixty clauses of the shared preset
 `rdfs-owl2-rl-relational-core`, and without `owl-equality` the fifty of its
 variant without equality. Rules have up to five premises; proofs list all of them.
+`Reasoner::run_with_representatives` gives the same conclusions for one member of each
+class of equal terms, for a store that implements `RepresentativeStore`.
 
 Neither OWL block is OWL 2 RL. Missing are the rules over `rdf:List`
 (property chains, intersections, unions, keys, `owl:oneOf`, `owl:AllDisjoint…`),

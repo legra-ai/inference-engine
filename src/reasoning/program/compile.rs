@@ -5,6 +5,7 @@ use datalog_structural_model::{
     self as datalog, ConstantSymbol, DatalogFeature, Literal, Program, RuleIndex, Term,
     VariableSymbol,
 };
+use rdf_reasoning::RuleId;
 use std::collections::HashMap;
 
 /// A checked rule program that this engine can execute.
@@ -99,8 +100,14 @@ impl RuleProgram {
 }
 impl From<&RuleSelection> for RuleProgram {
     fn from(selection: &RuleSelection) -> Self {
+        Self::of(selection.rules())
+    }
+}
+impl RuleProgram {
+    /// A program of rules of the flat catalogue.
+    pub(in crate::reasoning) fn of(rules: impl Iterator<Item = RuleId>) -> Self {
         // bounded: at most the rules of the flat catalogue.
-        let rules: Vec<_> = selection.rules().collect();
+        let rules: Vec<_> = rules.collect();
         let definitions = rules.iter().map(|rule| rule.definition()).collect();
         let program = Program { rules: definitions };
         Self::compile(
