@@ -88,17 +88,22 @@ which one is wrong. The findings are in the validation report of the
 `--strict` the run prints the first of them, says whether there are more, and exits with
 status 1.
 
-| Finding | Rules |
-| --- | --- |
-| A term is related to itself by an `owl:IrreflexiveProperty`. | `prp-irp` |
-| A statement holds in both directions with an `owl:AsymmetricProperty`. | `prp-asyp` |
-| A statement also holds with a property that is `owl:propertyDisjointWith` its own. | `prp-pdw` |
-| A term is in two classes that are `owl:disjointWith` each other. | `cax-dw` |
-| A term is in a class and in its `owl:complementOf`. | `cls-com` |
-| A term is in `owl:Nothing`. | `cls-nothing2` |
-| A statement is denied by an `owl:NegativePropertyAssertion`. | `prp-npa1`, `prp-npa2` |
-| A term has a value where `owl:maxCardinality` or `owl:maxQualifiedCardinality` is 0. | `cls-maxc1`, `cls-maxqc1`, `cls-maxqc2` |
-| Two terms are equal and stated to be different, if the run has no `owl-equality`, which finds this itself. | `eq-diff1` |
+| Finding | Name in the report | Rules |
+| --- | --- | --- |
+| A term is related to itself by an `owl:IrreflexiveProperty`. | `IrreflexivePropertyWithSelf` | `prp-irp` |
+| A statement holds in both directions with an `owl:AsymmetricProperty`. | `AsymmetricPropertyBothWays` | `prp-asyp` |
+| A statement also holds with a property that is `owl:propertyDisjointWith` its own. | `DisjointPropertiesSharePair` | `prp-pdw` |
+| A term is in two classes that are `owl:disjointWith` each other. | `MemberOfDisjointClasses` | `cax-dw` |
+| A term is in a class and in its `owl:complementOf`. | `MemberOfClassAndComplement` | `cls-com` |
+| A term is in `owl:Nothing`. | `MemberOfNothing` | `cls-nothing2` |
+| A statement is denied by an `owl:NegativePropertyAssertion`. | `DeniedStatementHolds` | `prp-npa1`, `prp-npa2` |
+| A term has a value where `owl:maxCardinality` or `owl:maxQualifiedCardinality` is 0. | `ValueWhereNoneAllowed` | `cls-maxc1`, `cls-maxqc1`, `cls-maxqc2` |
+| Two terms are equal and stated to be different, if the run has no `owl-equality`, which finds this itself. | `SameAndDifferent` | `eq-diff1` |
+
+The names are terms of the EKGF
+[Data Quality Ontology](https://github.com/EKGF/ekg-ontologies/blob/main/docs/data-quality.md),
+which explains each of them: `https://ekgf.org/ontology/data-quality#MemberOfDisjointClasses`,
+for example. The report has them as `sh:sourceConstraintComponent`.
 
 The number 0 can have any spelling and any datatype derived from `xsd:decimal`. Equal
 terms are checked as one, so a contradiction about them is one finding, under the name

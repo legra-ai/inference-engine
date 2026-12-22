@@ -5,7 +5,7 @@ mod naive;
 mod owl_support;
 mod same_as_support;
 use consistency_support::{
-    CONSTRAINT, RULES, SHACL, canonical, contradictions, expected, findings, least_names,
+    ISSUE, RULES, SHACL, canonical, contradictions, expected, findings, least_names,
 };
 use same_as_support::{Names, Statements, found};
 use std::{
@@ -57,7 +57,7 @@ fn random_graphs_have_the_findings_that_plain_joins_find() {
             let output = run(&input, &report, &options);
             assert!(output.status.success(), "{output:?}");
             let text = std::fs::read_to_string(&report).unwrap();
-            let shacl = text.lines().filter(|line| line.contains(CONSTRAINT));
+            let shacl = text.lines().filter(|line| line.contains(ISSUE));
             reports.insert(shacl.count());
             let all: BTreeSet<_> = findings(&text, &mut names)
                 .into_iter()
@@ -294,7 +294,11 @@ fn many_disjoint_classes_and_properties_have_the_same_findings_in_any_run() {
                 format!("urn:c{b}"),
             ]
             .map(&mut name);
-            expected.insert(("DisjointClasses".to_owned(), [x, rdf_type, a], Some(b)));
+            expected.insert((
+                "MemberOfDisjointClasses".to_owned(),
+                [x, rdf_type, a],
+                Some(b),
+            ));
         }
     }
     for (x, y, p) in &pairs {

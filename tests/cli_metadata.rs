@@ -249,7 +249,7 @@ fn stdin_is_described_and_findings_are_a_shacl_report() {
         (
             "_:b".to_owned(),
             format!("\"300\"^^<{XSD}integer>"),
-            "<urn:inference-engine:constraint:ValueInDatatype>".to_owned(),
+            "<https://ekgf.org/ontology/data-quality#ValueOutsideDatatype>".to_owned(),
             Some("<urn:g>".to_owned()),
         ),
     ];
