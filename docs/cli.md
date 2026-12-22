@@ -396,8 +396,8 @@ Some rules can derive tuples outside standard RDF syntax. For example,
 `rdfs-core` and `rdfs` can give a literal a type, producing a tuple with a literal subject.
 Such tuples are retained during inference because later rules may need them.
 
-The CLI always emits their standard-RDF projection and reports how many
-generalized tuples were omitted. This affects serialization only; it does not
+The output has no such tuples, since it is RDF, and stderr says how many conclusions were
+left out, unless `--quiet` is given. This affects serialization only; it does not
 discard premises while rules are running. There is no need for an `--rdf-only`
 switch. This output is RDF, rather than a serialization of every internal tuple.
 

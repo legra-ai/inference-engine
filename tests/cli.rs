@@ -121,7 +121,11 @@ fn generalized_facts_are_projected_only_at_output_and_still_participate_in_reaso
         .collect::<Result<Vec<_>, _>>()
         .unwrap();
     assert!(rows.len() > 1);
-    assert!(String::from_utf8_lossy(&o.stderr).contains("projection omitted"));
+    let omitted = "left out, because RDF does not allow, for example, a literal as a subject";
+    assert!(String::from_utf8_lossy(&o.stderr).contains(omitted));
+    let quiet = run(&["--quiet", "--rules", "rdfs-core", input.to_str().unwrap()]);
+    assert!(quiet.status.success());
+    assert_eq!(String::from_utf8_lossy(&quiet.stderr), "");
     fs::remove_dir_all(p).unwrap();
 }
 #[test]
