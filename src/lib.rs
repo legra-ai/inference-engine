@@ -11,6 +11,8 @@ pub mod entailment;
 mod lookahead;
 pub mod reasoning;
 pub mod shacl12;
+pub mod sparql_rl;
+mod sparql_syntax;
 
 /// An exact shared RDF profile, compiled into portable checked Datalog rules.
 ///

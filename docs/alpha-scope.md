@@ -139,6 +139,12 @@ This is partial support. A complete SHACL compiler, production backend integrati
 and Python/Node execution APIs remain to be built. Existing SHACL-AF compatibility
 in consumers is a separate mode.
 
+## Reading SPARQL 1.2 RL rules
+
+The experimental Rust module `sparql_rl` reads and checks
+[SPARQL 1.2 RL rules](sparql-rl.md) and translates them to Datalog. The engine cannot
+run them yet.
+
 ## What comes next
 
 The development order is **RDFS 1.2, then OWL-RL, general Datalog and SHACL 1.2

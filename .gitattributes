@@ -9,3 +9,6 @@ tests/fixtures/shacl12-inference/* -text
 
 # Pinned inherited fixtures retain their exact bytes, including original CRLF.
 tests/fixtures/rdf11-semantics/** -text
+
+# Preserve the SPARQL 1.2 RL fixture, license and provenance bytes on Windows too.
+tests/fixtures/sparql12-rl/** -text

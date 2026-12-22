@@ -24,13 +24,13 @@ documentation = "https://docs.rs/inference-engine"
 keywords = ["rdf", "rdfs", "owl", "datalog", "reasoning"]
 categories = ["science", "data-structures"]
 build = "build.rs"
-include = ["/Cargo.toml", "/Cargo.lock", "/build.rs", "/README.md", "/LICENSE-APACHE", "/LICENSE-MIT", "/src/**/*.rs", "/tests/**", "/docs/install.md", "/docs/cli.md", "/docs/equal-terms.md", "/docs/alpha-scope.md", "/docs/conformance.md", "/docs/rdfs-inherited.md", "/docs/rdfs-subclass.md", "/docs/rdfs-source.md", "/docs/rdfs-context.md", "/docs/shacl12.md", "/docs/rdfs-targets.md", "/docs/rdfs-ground.md", "/docs/rdfs-schema.md", "/docs/adr/0001-datalog-kernel-storage-and-graph-scope.md", "/docs/adr/0002-rdf-graph-inspection.md", "/docs/adr/0003-rdf-isomorphism-search.md", "/docs/isomorphism.md", "/docs/adr/0004-rdf-set-admission.md", "/docs/adr/0005-default-map-source-consistency.md", "/docs/adr/0006-selected-numeric-values.md", "/docs/adr/0007-rdf-entailment-regime.md", "/docs/adr/0016-one-rule-program-form.md", "/docs/adr/0017-owl2-rl-beyond-the-relational-core.md", "/docs/numeric-datatypes.md", "/docs/set-admission.md", "!**/__pycache__/**", "!**/*.pyc"]
+include = ["/Cargo.toml", "/Cargo.lock", "/build.rs", "/README.md", "/LICENSE-APACHE", "/LICENSE-MIT", "/src/**/*.rs", "/tests/**", "/docs/install.md", "/docs/cli.md", "/docs/equal-terms.md", "/docs/alpha-scope.md", "/docs/conformance.md", "/docs/rdfs-inherited.md", "/docs/rdfs-subclass.md", "/docs/rdfs-source.md", "/docs/rdfs-context.md", "/docs/shacl12.md", "/docs/sparql-rl.md", "/docs/rdfs-targets.md", "/docs/rdfs-ground.md", "/docs/rdfs-schema.md", "/docs/adr/0001-datalog-kernel-storage-and-graph-scope.md", "/docs/adr/0002-rdf-graph-inspection.md", "/docs/adr/0003-rdf-isomorphism-search.md", "/docs/isomorphism.md", "/docs/adr/0004-rdf-set-admission.md", "/docs/adr/0005-default-map-source-consistency.md", "/docs/adr/0006-selected-numeric-values.md", "/docs/adr/0007-rdf-entailment-regime.md", "/docs/adr/0016-one-rule-program-form.md", "/docs/adr/0017-owl2-rl-beyond-the-relational-core.md", "/docs/adr/0018-sparql-rl-front-end.md", "/docs/numeric-datatypes.md", "/docs/set-admission.md", "!**/__pycache__/**", "!**/*.pyc"]
 
 [dependencies]
 anyhow = { version = "1", optional = true }
 chrono = { version = "0.4", default-features = false, features = ["std"], optional = true }
 clap = { version = "4.6", features = ["derive"], optional = true }
-iri-rfc3987 = { version = "0.3.22", optional = true }
+iri-rfc3987 = "0.3.22"
 rdf-line-codec = { version = "0.0.16", optional = true }
 fs4 = { version = "1.1.1", default-features = false, optional = true }
 oxrdf = { version = "0.3.5", features = ["rdf-12"], optional = true }
@@ -55,7 +55,6 @@ rhusky = "2.0.21"
 
 [dev-dependencies]
 redb = "5.0.1"
-iri-rfc3987 = "0.3.22"
 serde_json = "1"
 postcard = { version = "1", features = ["alloc"] }
 tokio = { version = "1.54.1", features = ["macros", "rt", "fs"] }
@@ -71,7 +70,7 @@ required-features = ["cli"]
 
 [features]
 default = ["cli"]
-cli = ["dep:anyhow", "dep:chrono", "dep:clap", "dep:iri-rfc3987", "dep:libc", "dep:rdf-line-codec", "dep:fs4", "dep:oxrdf", "dep:oxrdfio", "dep:sha2", "dep:sort-governor", "dep:sysinfo", "dep:tempfile", "dep:tokio", "dep:url", "dep:uuid", "dep:gix", "dep:gethostname"]
+cli = ["dep:anyhow", "dep:chrono", "dep:clap", "dep:libc", "dep:rdf-line-codec", "dep:fs4", "dep:oxrdf", "dep:oxrdfio", "dep:sha2", "dep:sort-governor", "dep:sysinfo", "dep:tempfile", "dep:tokio", "dep:url", "dep:uuid", "dep:gix", "dep:gethostname"]
 oxigraph-disk-tests = ["oxigraph/rocksdb"]
 
 [package.metadata.binstall]

@@ -50,7 +50,7 @@ class ReleaseTests(unittest.TestCase):
         listing = subprocess.check_output(
             ['cargo', 'package', '--list', '--locked'], cwd=ROOT, text=True)
         included = set(listing.splitlines())
-        required = {'docs/install.md', 'docs/cli.md', 'src/main.rs', 'src/cli/mod.rs', 'docs/alpha-scope.md', 'docs/conformance.md', 'docs/rdfs-targets.md', 'docs/shacl12.md', 'docs/rdfs-ground.md',
+        required = {'docs/install.md', 'docs/cli.md', 'src/main.rs', 'src/cli/mod.rs', 'docs/alpha-scope.md', 'docs/conformance.md', 'docs/rdfs-targets.md', 'docs/shacl12.md', 'docs/sparql-rl.md', 'docs/rdfs-ground.md',
                     'src/entailment/fragment/mod.rs',
                     'src/reasoning/target/grounding.rs', 'src/shacl12/controller.rs'}
         self.assertFalse(required - included, required - included)
@@ -77,7 +77,8 @@ class ReleaseTests(unittest.TestCase):
 
     def test_windows_checkout_preserves_pinned_w3c_fixture_bytes(self):
         for fixture in ('tests/fixtures/rdf12-semantics/manifest.ttl',
-                        'tests/fixtures/shacl12-inference/same-order.ttl'):
+                        'tests/fixtures/shacl12-inference/same-order.ttl',
+                        'tests/fixtures/sparql12-rl/syntax/syntax-data-01.srl'):
             with self.subTest(fixture=fixture):
                 original = (ROOT / fixture).read_bytes()
                 with tempfile.TemporaryDirectory() as directory:

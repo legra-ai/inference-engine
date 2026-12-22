@@ -46,6 +46,7 @@ their limits and the work still needed for complete standards support.
 - [Checked entailment decisions](docs/rdfs-ground.md)
 - [RDFS decisions with schema](docs/rdfs-schema.md)
 - [SHACL 1.2 controller](docs/shacl12.md)
+- [SPARQL 1.2 RL rules](docs/sparql-rl.md)
 - [Publication](docs/publication.md)
 - [Kernel architecture and graph scope](docs/adr/0001-datalog-kernel-storage-and-graph-scope.md)
 - [Snapshot-bound graph inspection](docs/adr/0002-rdf-graph-inspection.md)
