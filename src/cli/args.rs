@@ -83,19 +83,21 @@ Use --buffer-output to withhold data until parsing and inference succeed.
 rdfs-subclass, rdfs-core, owl-relational and owl-equality run only their rules,
 without axioms or datatypes. owl-equality, for owl:sameAs and functional properties,
 also reports terms that cannot be equal; --same-as selects how equal terms are written.
+owl-consistency derives nothing and reports facts that contradict each other, such as a
+member of two disjoint classes; --strict ends the run with an error instead.
 Rule sets combine: --rules rdfs,owl-relational and --rules rdfs --rules owl-relational
-run the union of their rules. owl-relational
-and owl-equality are not OWL 2 RL: list, cardinality, datatype and inconsistency
-rules are missing, so owl2-rl is refused."
+run the union of their rules. The owl- blocks are not OWL 2 RL: rules for lists and
+datatypes are missing, and for cardinalities except a maximum of 0, so owl2-rl is refused."
 )]
 pub(super) struct Args {
     /// RDF files; no files means stdin. Use - once to mix stdin with files.
     #[arg(num_args=0.., default_value = "-")]
     pub inputs: Vec<PathBuf>,
     /// What to infer: the RDFS closure, rdfs, and the rules of rdfs-subclass,
-    /// rdfs-owl-common, rdfs-core, owl-relational or owl-equality. Separate with
-    /// commas or repeat; the result is the union. Defaults to every complete
-    /// block: rdfs,owl-relational,owl-equality. Any --rules replaces the default.
+    /// rdfs-owl-common, rdfs-core, owl-relational, owl-equality or owl-consistency.
+    /// Separate with commas or repeat; the result is the union. Defaults to every
+    /// complete block: rdfs,owl-relational,owl-equality,owl-consistency. Any --rules
+    /// replaces the default.
     #[arg(
         long = "rules",
         value_name = "RULES",
@@ -112,8 +114,9 @@ pub(super) struct Args {
     /// the blank nodes that the standard requires.
     #[arg(long)]
     pub include_axioms: bool,
-    /// Fail with status 1 if a graph is inconsistent under the datatypes of --rules rdfs.
-    /// By default the command reports the errors and continues.
+    /// Fail with status 1 if a graph is inconsistent: by its datatypes, by terms that
+    /// cannot be equal, or by the rules of owl-consistency. By default the command
+    /// reports what it finds and continues.
     #[arg(long)]
     pub strict: bool,
     /// Destination file; defaults to stdout. Direct output may contain a partial result.

@@ -1,10 +1,11 @@
 //! One task that applies rules.
 use super::{
     super::{
-        key::{Key, KeyRange, Order},
-        run::{Copied, KeyCursor, KeySession, Keys, Run},
+        key::{Key, Order},
+        run::{KeyCursor, KeySession, Keys},
     },
-    join::{Join, Part},
+    join::{Join, Part, Role},
+    lookup::{Cursors, Lookup, Wanted},
     round::{Round, Work},
     table::Table,
 };
@@ -12,7 +13,7 @@ use crate::{
     cli::id::Id,
     reasoning::{Evidence, Inference, Premises},
 };
-use std::{collections::VecDeque, io, sync::Arc};
+use std::{io, sync::Arc};
 
 /// Partial matches that are looked up together.
 const GROUP_ROWS: usize = 1024;
@@ -54,92 +55,6 @@ impl Seen {
         std::mem::replace(slot, key) != key
     }
 }
-/// Cursors that keep the rows they read last, and copies of runs in other orders.
-#[derive(Default)]
-struct Cursors {
-    // bounded: `Cursors::MOST` cursors.
-    open: VecDeque<(Keys, KeyCursor)>,
-    /// The list of copies of a run has a lock, which every probe would take.
-    // bounded: a few times `Cursors::MOST` copies.
-    copies: VecDeque<(Arc<Run>, Copied, Keys)>,
-}
-impl Cursors {
-    const MOST: usize = 16;
-    async fn ordered(&mut self, round: &Round, run: &Arc<Run>, copied: Copied) -> io::Result<Keys> {
-        if copied.order == Order::Pos {
-            return Ok(run.keys.clone());
-        }
-        let known = self
-            .copies
-            .iter()
-            .find(|(source, wanted, _)| Arc::ptr_eq(source, run) && *wanted == copied);
-        if let Some((_, _, keys)) = known {
-            return Ok(keys.clone());
-        }
-        let keys = run.ordered(&round.env, copied).await?;
-        if self.copies.len() == 4 * Self::MOST {
-            self.copies.pop_front();
-        }
-        self.copies.push_back((run.clone(), copied, keys.clone()));
-        Ok(keys)
-    }
-    fn take(&mut self, keys: &Keys) -> KeyCursor {
-        let known = self.open.iter().position(|(other, _)| other.is_same(keys));
-        let known = known.and_then(|index| self.open.remove(index));
-        known.map_or_else(|| keys.cursor(), |(_, cursor)| cursor)
-    }
-    fn give(&mut self, keys: Keys, cursor: KeyCursor) {
-        if self.open.len() == Self::MOST {
-            self.open.pop_front();
-        }
-        self.open.push_back((keys, cursor));
-    }
-}
-
-/// The rows that a partial match looks for, and its place in the group.
-type Wanted = (KeyRange, u32);
-
-/// How the next premise is looked up for some partial matches.
-struct Lookup {
-    order: Order,
-    /// Sorted.
-    // bounded: GROUP_ROWS partial matches.
-    wanted: Vec<Wanted>,
-}
-impl Lookup {
-    fn new(join: &Join, depth: usize, group: &Table) -> Option<Self> {
-        let step = &join.steps[depth];
-        let pattern = step.pattern(group.rows().next()?);
-        let order = match Order::covering(&pattern) {
-            // Every order covers three bound terms.
-            Order::Pso if pattern[2].is_some() => Order::Pos,
-            order => order,
-        };
-        let ranges = group.rows().zip(0..);
-        let mut wanted: Vec<_> = ranges
-            .map(|(bindings, place)| (order.range(&step.pattern(bindings)), place))
-            .collect();
-        wanted.sort_unstable_by_key(|(range, place)| (range.first, *place));
-        Some(Self { order, wanted })
-    }
-    /// Partial matches that one copy of a run serves. A copy by subject has the rows of one
-    /// predicate.
-    fn copies(&self) -> impl Iterator<Item = (Copied, &[Wanted])> {
-        let predicate =
-            |range: &KeyRange| (self.order == Order::Pso).then(|| range.first.fields()[0]);
-        let parts = self
-            .wanted
-            .chunk_by(move |(a, _), (b, _)| predicate(a) == predicate(b));
-        parts.map(move |part| {
-            let copied = Copied {
-                order: self.order,
-                predicate: predicate(&part[0].0),
-            };
-            (copied, part)
-        })
-    }
-}
-
 impl Worker {
     pub fn new(round: Arc<Round>) -> Self {
         Self {
@@ -194,7 +109,7 @@ impl Worker {
         while let Some(keys) = rows.next().await? {
             self.matches += keys.len() as u64;
             for key in keys {
-                let row = key.triple(Order::Pos);
+                let row = key.triple(part.order);
                 let differs = |(bound, term): (&Option<Id>, &Id)| bound.is_some_and(|b| b != *term);
                 if constants.iter().zip(&row).any(differs)
                     || !steps[0].admits(&row)
@@ -216,8 +131,41 @@ impl Worker {
         }
         self.descend(round, (part.join, 1), &mut group).await
     }
-    /// Find the rows of the premise at `depth` for some partial matches, and empty them.
+    /// Go on with some partial matches, and empty them.
     async fn descend(
+        &mut self,
+        round: &Round,
+        (number, depth): (usize, usize),
+        group: &mut Table,
+    ) -> io::Result<()> {
+        if depth == 1 && matches!(round.joins[number].role, Role::Choosing(_)) {
+            let mut others = Self::choose(&round.joins[number], group);
+            self.look_up(round, (number + 1, depth), &mut others)
+                .await?;
+        }
+        self.look_up(round, (number, depth), group).await
+    }
+    /// Take out the partial matches for which the next join has fewer rows to read: those
+    /// of a thing with more facts in the group than the schema has pairs for one of them.
+    fn choose(join: &Join, group: &mut Table) -> Table {
+        let all = std::mem::replace(group, Table::new(join.rule.variables));
+        let mut others = Table::new(join.rule.variables);
+        let lookup = Lookup::new(join, 1, &all);
+        for facts in lookup.wanted.chunk_by(|(a, _), (b, _)| a == b) {
+            for (_, place) in facts {
+                let row = all.row(*place as usize);
+                let is_fewer = join.steps[0]
+                    .within
+                    .as_ref()
+                    .is_some_and(|within| within.pairs_of(row) < facts.len());
+                let place = if is_fewer { &mut others } else { &mut *group };
+                place.push(row);
+            }
+        }
+        others
+    }
+    /// Find the rows of the premise at `depth` for some partial matches, and empty them.
+    async fn look_up(
         &mut self,
         round: &Round,
         (number, depth): (usize, usize),
@@ -227,17 +175,10 @@ impl Worker {
         if group.len() == 0 {
             return Ok(());
         }
-        let Some(lookup) = Lookup::new(join, depth, group) else {
-            return Ok(());
-        };
+        let lookup = Lookup::new(join, depth, group);
         let mut next = Table::new(join.rule.variables);
         for run in join.sources[depth].iter() {
-            for (copied, wanted) in lookup.copies() {
-                // Most runs have no row of a rare predicate, and then need no copy.
-                let of_predicate = copied.predicate.map(|p| KeyRange::prefix(&[p]));
-                if of_predicate.is_some_and(|range| run.keys.estimate(range) == 0) {
-                    continue;
-                }
+            for (copied, wanted) in lookup.copies_of(run) {
                 let keys = self.cursors.ordered(round, run, copied).await?;
                 let mut rows = self.cursors.take(&keys);
                 let place = (number, depth);

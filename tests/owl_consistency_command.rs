@@ -7,7 +7,7 @@ mod same_as_support;
 use consistency_support::{
     CONSTRAINT, RULES, SHACL, canonical, contradictions, expected, findings, least_names,
 };
-use same_as_support::{Names, found};
+use same_as_support::{Names, Statements, found};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
@@ -236,4 +236,99 @@ fn each_graph_is_checked_by_itself() {
     assert_eq!(report.matches("constraint:DisjointClasses").count(), 1);
     let (strict, _) = turtle(text, &["--rules", "owl-consistency", "--strict"]);
     assert!(errors(&strict).contains("urn:k"), "{strict:?}");
+}
+
+/// Many classes and properties that are disjoint with each other, for which the checks
+/// read the facts first. One thing is in every class, and most are in one. With the least
+/// memory there is no room for the pairs of classes.
+#[test]
+fn many_disjoint_classes_and_properties_have_the_same_findings_in_any_run() {
+    const CLASSES: u64 = 110;
+    const PROPERTIES: u64 = 30;
+    let mut numbers = owl_support::Numbers(5);
+    let mut graph = Statements::default();
+    let mut members = BTreeSet::new();
+    let mut pairs = BTreeSet::new();
+    for a in 0..CLASSES {
+        for b in (a + 1)..CLASSES {
+            graph.add(
+                &format!("urn:c{a}"),
+                "owl:disjointWith",
+                &format!("urn:c{b}"),
+            );
+            if b < PROPERTIES {
+                let [p, q] = [a, b].map(|number| format!("urn:p{number}"));
+                graph.add(&q, "owl:propertyDisjointWith", &p);
+            }
+        }
+        members.insert((0, a));
+    }
+    for x in 1..3000 {
+        members.insert((x, numbers.below(CLASSES)));
+        pairs.insert((x, numbers.below(9), numbers.below(PROPERTIES)));
+        if numbers.below(50) == 0 {
+            members.insert((x, numbers.below(CLASSES)));
+            let (_, y, _) = *pairs.last().unwrap();
+            pairs.insert((x, y, numbers.below(PROPERTIES)));
+        }
+    }
+    for (x, class) in &members {
+        graph.add(&format!("urn:x{x}"), "rdf:type", &format!("urn:c{class}"));
+    }
+    for (x, y, property) in &pairs {
+        graph.add(
+            &format!("urn:x{x}"),
+            &format!("urn:p{property}"),
+            &format!("urn:y{y}"),
+        );
+    }
+    let mut names = Names::default();
+    let mut name = |text: String| names.iri(&text);
+    let rdf_type = name(format!("{}type", owl_support::RDF));
+    let mut expected = BTreeSet::new();
+    for (x, a) in &members {
+        for (_, b) in members.range((*x, a + 1)..(x + 1, 0)) {
+            let [x, a, b] = [
+                format!("urn:x{x}"),
+                format!("urn:c{a}"),
+                format!("urn:c{b}"),
+            ]
+            .map(&mut name);
+            expected.insert(("DisjointClasses".to_owned(), [x, rdf_type, a], Some(b)));
+        }
+    }
+    for (x, y, p) in &pairs {
+        for (_, _, q) in pairs.range((*x, *y, p + 1)..(*x, y + 1, 0)) {
+            let terms = [
+                format!("urn:x{x}"),
+                format!("urn:p{p}"),
+                format!("urn:y{y}"),
+                format!("urn:p{q}"),
+            ];
+            let [x, p, y, q] = terms.map(&mut name);
+            expected.insert(("DisjointProperties".to_owned(), [x, p, y], Some(q)));
+        }
+    }
+    let least = BTreeMap::new();
+    let expected: BTreeSet<_> = expected.into_iter().map(|f| canonical(f, &least)).collect();
+    assert!(expected.len() > 6000, "{}", expected.len());
+    let directory = tempfile::tempdir().unwrap();
+    let (input, report) = (
+        directory.path().join("input.nt"),
+        directory.path().join("report.nt"),
+    );
+    std::fs::write(&input, graph.text()).unwrap();
+    for rules in [
+        "owl-consistency",
+        "rdfs,owl-relational,owl-equality,owl-consistency",
+    ] {
+        for options in same_as_support::OPTIONS {
+            let output = run(&input, &report, &[&["--rules", rules], options].concat());
+            assert!(output.status.success(), "{output:?}");
+            let text = std::fs::read_to_string(&report).unwrap();
+            let found = findings(&text, &mut names).into_iter();
+            let found: BTreeSet<_> = found.map(|f| canonical(f, &least)).collect();
+            assert!(found == expected, "{rules} {options:?}: {}", found.len());
+        }
+    }
 }

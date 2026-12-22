@@ -1,5 +1,10 @@
 //! How the premises of a rule are read, one after the other.
-use super::{restated::Restatement, table::Table};
+use super::{
+    super::{key::Order, run::Copied},
+    restated::Restatement,
+    table::Table,
+    triangle::Within,
+};
 use crate::{
     cli::id::Id,
     reasoning::program::{Atom, Relation, Rule, Slot},
@@ -42,6 +47,8 @@ pub(super) struct Step {
     /// Matches to leave out after this step.
     // bounded: the premises of one finite rule.
     pub restated: Vec<Restatement>,
+    /// What the schema has to have for a match after this step.
+    pub within: Option<Within>,
 }
 impl Step {
     fn new(premise: usize, atom: &Atom<Id>, known: &mut [bool]) -> Self {
@@ -61,11 +68,33 @@ impl Step {
             bound,
             equal,
             restated: Vec::new(),
+            within: None,
         }
     }
     pub fn pattern(&self, bindings: &[Id]) -> [Option<Id>; 3] {
         let field = |field: usize| self.bound[field].then(|| self.slots[field].value(bindings));
         std::array::from_fn(field)
+    }
+    /// The order that has the rows for a match next to each other.
+    pub fn order(&self) -> Order {
+        match self.bound {
+            // Every order covers three bound terms.
+            [true, true, true] => Order::Pos,
+            bound => Order::covering(&bound.map(|bound| bound.then_some(Id::MIN))),
+        }
+    }
+    /// The copy of a run in that order, for a predicate that the rule names.
+    pub fn copied(&self) -> Copied {
+        let order = self.order();
+        let predicate = match self.slots[1] {
+            Slot::Constant(predicate) if order == Order::Pso => Some(predicate.number()),
+            _ => None,
+        };
+        Copied { order, predicate }
+    }
+    /// Whether every term is known before the row is read.
+    pub fn is_lookup(&self) -> bool {
+        self.bound.iter().all(|bound| *bound)
     }
     /// Whether a row with the right bound terms matches.
     pub fn admits(&self, row: &[Id; 3]) -> bool {
@@ -80,7 +109,11 @@ impl Step {
                 bindings[*variable] = *value;
             }
         }
-        if self.restated.iter().any(|one| one.holds(bindings)) {
+        let is_open = self
+            .within
+            .as_ref()
+            .is_none_or(|within| within.admits(bindings));
+        if !is_open || self.restated.iter().any(|one| one.holds(bindings)) {
             matches.pop();
         }
     }
@@ -122,13 +155,16 @@ impl Rule<Id> {
     /// The premises in the order in which they are read, from the driving one.
     /// Next comes the premise with the most bound terms; of equals, the smallest.
     pub(super) fn steps(&self, driving: usize, rows: &[u64]) -> Vec<Step> {
-        let order = self.order(driving, |premise, known| {
+        self.steps_in(&self.order(driving, |premise, known| {
             (Reverse(self.premises[premise].bound(known)), rows[premise])
-        });
+        }))
+    }
+    /// The premises in some order.
+    pub(super) fn steps_in(&self, order: &[usize]) -> Vec<Step> {
         let mut known = vec![false; self.variables];
-        let steps = order.into_iter();
-        let mut steps: Vec<_> = steps
-            .map(|premise| Step::new(premise, &self.premises[premise], &mut known))
+        let mut steps: Vec<_> = order
+            .iter()
+            .map(|premise| Step::new(*premise, &self.premises[*premise], &mut known))
             .collect();
         Restatement::assign(self, &mut steps);
         steps

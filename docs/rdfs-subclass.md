@@ -58,9 +58,18 @@ variant without equality. Rules have up to five premises; proofs list all of the
 `Reasoner::run_with_representatives` gives the same conclusions for one member of each
 class of equal terms, for a store that implements `RepresentativeStore`.
 
-Neither OWL block is OWL 2 RL. Missing are the rules over `rdf:List`
+`RuleBlock::OwlConsistency` (`owl-consistency`) holds the twelve inconsistency rules
+without a list. They derive nothing. `Reasoner::run` applies them once to the finished
+result and ends with `ReasoningError::Inconsistent` at the first match;
+`Reasoner::run_with_violations` hands every match to an `OwlViolationSink` instead, as an
+`OwlViolation` with its rule and its facts. The rules for a maximum cardinality of 0 need
+to know which literals have that value, so a store for them implements
+`ReasoningStore::cardinality`. A store that cannot tell gives
+`ReasoningError::UnknownCardinality`, and never an answer without the check.
+
+None of these blocks is OWL 2 RL. Missing are the rules over `rdf:List`
 (property chains, intersections, unions, keys, `owl:oneOf`, `owl:AllDisjoint…`),
-cardinalities, datatypes and the inconsistency rules. The names `owl2-rl` and
+cardinalities other than a maximum of 0, and datatypes. The names `owl2-rl` and
 `owl-horst` are refused.
 
 The library evaluates `owl:sameAs` as plain rules for every store that does not
