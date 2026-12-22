@@ -90,8 +90,8 @@ fn a_finding_names_the_statement_and_the_check() {
     assert!(output.status.success(), "{output:?}");
     let report = std::fs::read_to_string(report).unwrap();
     for part in [
-        "constraint:StatedDifferent>",
-        "constraint:DifferentValues>",
+        "data-quality#SameAndDifferent>",
+        "data-quality#EqualLiteralsWithDifferentValues>",
         "<http://www.w3.org/ns/shacl#conforms> \"false\"",
         "<http://www.w3.org/ns/shacl#focusNode> <urn:a>",
         "<http://www.w3.org/ns/shacl#resultPath> <urn:p>",

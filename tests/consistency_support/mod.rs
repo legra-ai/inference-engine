@@ -8,7 +8,7 @@ use rdf_reasoning::OwlContradictionRuleId as Rule;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const SHACL: &str = "http://www.w3.org/ns/shacl#";
-pub const CONSTRAINT: &str = "<urn:inference-engine:constraint:";
+pub const ISSUE: &str = "<https://ekgf.org/ontology/data-quality#";
 pub const RULES: &str = "rdfs-core,owl-relational,owl-equality,owl-consistency";
 
 /// What a report says about one contradiction: the constraint, the statement and what it
@@ -31,7 +31,7 @@ pub fn findings(report: &str, names: &mut Names) -> BTreeSet<Finding> {
         let Some(constraint) = result.get("sourceConstraintComponent") else {
             continue;
         };
-        let constraint = constraint.strip_prefix(CONSTRAINT).unwrap();
+        let constraint = constraint.strip_prefix(ISSUE).unwrap();
         let statement = ["focusNode", "resultPath", "value"].map(|name| names.of(result[name]));
         let contradicted = result.get("sourceConstraint").map(|term| names.of(term));
         let finding = (
@@ -46,16 +46,16 @@ pub fn findings(report: &str, names: &mut Names) -> BTreeSet<Finding> {
 /// What the premises of a rule are reported as.
 pub fn finding(rule: Rule, premises: &[Triple]) -> Finding {
     let (constraint, statement, contradicted) = match rule {
-        Rule::EqDiff1 => ("StatedDifferent", 0, None),
-        Rule::PrpIrp => ("IrreflexiveProperty", 1, None),
-        Rule::PrpAsyp => ("AsymmetricProperty", 1, None),
-        Rule::PrpPdw => ("DisjointProperties", 1, Some(premises[0][2])),
-        Rule::CaxDw => ("DisjointClasses", 1, Some(premises[0][2])),
-        Rule::ClsCom => ("ComplementClasses", 1, Some(premises[0][2])),
-        Rule::ClsNothing2 => ("NoMember", 0, None),
-        Rule::PrpNpa1 | Rule::PrpNpa2 => ("NegativeAssertion", 3, Some(premises[0][0])),
+        Rule::EqDiff1 => ("SameAndDifferent", 0, None),
+        Rule::PrpIrp => ("IrreflexivePropertyWithSelf", 1, None),
+        Rule::PrpAsyp => ("AsymmetricPropertyBothWays", 1, None),
+        Rule::PrpPdw => ("DisjointPropertiesSharePair", 1, Some(premises[0][2])),
+        Rule::CaxDw => ("MemberOfDisjointClasses", 1, Some(premises[0][2])),
+        Rule::ClsCom => ("MemberOfClassAndComplement", 1, Some(premises[0][2])),
+        Rule::ClsNothing2 => ("MemberOfNothing", 0, None),
+        Rule::PrpNpa1 | Rule::PrpNpa2 => ("DeniedStatementHolds", 3, Some(premises[0][0])),
         Rule::ClsMaxc1 | Rule::ClsMaxqc1 | Rule::ClsMaxqc2 => {
-            ("MaximumCardinality", 3, Some(premises[0][0]))
+            ("ValueWhereNoneAllowed", 3, Some(premises[0][0]))
         }
     };
     (constraint.to_owned(), premises[statement], contradicted)
@@ -66,9 +66,9 @@ pub fn canonical((kind, statement, other): Finding, names: &BTreeMap<u64, u64>) 
     let name = |term: u64| names.get(&term).copied().unwrap_or(term);
     let ([s, p, o], other) = (statement.map(name), other.map(name));
     match (kind.as_str(), other) {
-        ("AsymmetricProperty", _) => (kind, [s, p, o].min([o, p, s]), None),
-        ("DisjointProperties", Some(q)) => (kind, [s, p.min(q), o], Some(p.max(q))),
-        ("DisjointClasses" | "ComplementClasses", Some(d)) => {
+        ("AsymmetricPropertyBothWays", _) => (kind, [s, p, o].min([o, p, s]), None),
+        ("DisjointPropertiesSharePair", Some(q)) => (kind, [s, p.min(q), o], Some(p.max(q))),
+        ("MemberOfDisjointClasses" | "MemberOfClassAndComplement", Some(d)) => {
             (kind, [s, p, o.min(d)], Some(o.max(d)))
         }
         _ => (kind, [s, p, o], other),
@@ -181,6 +181,6 @@ pub fn expected(graph: &Statements, names: &mut Names) -> Option<BTreeSet<Findin
         }
     }
     // Nothing in the closure is stated to be different from itself.
-    findings.retain(|(kind, ..)| kind != "StatedDifferent");
+    findings.retain(|(kind, ..)| kind != "SameAndDifferent");
     Some(findings)
 }

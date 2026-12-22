@@ -2,7 +2,7 @@
 use super::{
     describe::{Metadata, Statements},
     personal::Sighting,
-    vocab::{constraint, dcterms, sh},
+    vocab::{dcterms, issue, sh},
 };
 use crate::cli::{
     finding::{Finding, FindingKind},
@@ -14,27 +14,28 @@ use rdf_reasoning::RdfMappedDatatypeSet;
 use std::io;
 
 impl FindingKind {
-    /// Which check failed. SHACL defines the first; the others are this command's.
-    const fn constraint(self) -> NamedNodeRef<'static> {
+    /// The kind of issue. SHACL defines the first, and the EKGF Data Quality Ontology
+    /// the others.
+    const fn issue(self) -> NamedNodeRef<'static> {
         match self {
             Self::IllTypedLiteral => sh::DATATYPE_CONSTRAINT_COMPONENT,
-            Self::LiteralOutsideDatatype => constraint::VALUE_IN_DATATYPE,
-            Self::DatatypeAsValue => constraint::DATATYPE_IS_NO_VALUE,
-            Self::FalseDatatypeInclusion => constraint::DATATYPE_INCLUSION,
-            Self::EmptyValueIntersection => constraint::COMMON_VALUE,
-            Self::EqualButStatedDifferent => constraint::STATED_DIFFERENT,
-            Self::EqualLiteralsWithDifferentValues => constraint::DIFFERENT_VALUES,
-            Self::EqualTermsWithFixedMeanings => constraint::FIXED_MEANING,
-            Self::TooManyContradictingTerms => constraint::RESOLVABLE_CONTRADICTION,
-            Self::IrreflexiveProperty => constraint::IRREFLEXIVE_PROPERTY,
-            Self::AsymmetricProperty => constraint::ASYMMETRIC_PROPERTY,
-            Self::DisjointProperties => constraint::DISJOINT_PROPERTIES,
-            Self::DisjointClasses => constraint::DISJOINT_CLASSES,
-            Self::ComplementClasses => constraint::COMPLEMENT_CLASSES,
-            Self::MemberOfNothing => constraint::NO_MEMBER,
-            Self::NegativeAssertion => constraint::NEGATIVE_ASSERTION,
-            Self::MaximumCardinality => constraint::MAXIMUM_CARDINALITY,
-            Self::UncheckedLiteral => constraint::CHECKABLE_LITERAL,
+            Self::LiteralOutsideDatatype => issue::VALUE_OUTSIDE_DATATYPE,
+            Self::DatatypeAsValue => issue::DATATYPE_USED_AS_VALUE,
+            Self::FalseDatatypeInclusion => issue::FALSE_DATATYPE_INCLUSION,
+            Self::EmptyValueIntersection => issue::NO_COMMON_DATATYPE_VALUE,
+            Self::EqualButStatedDifferent => issue::SAME_AND_DIFFERENT,
+            Self::EqualLiteralsWithDifferentValues => issue::EQUAL_LITERALS_WITH_DIFFERENT_VALUES,
+            Self::EqualTermsWithFixedMeanings => issue::EQUAL_TERMS_WITH_FIXED_MEANINGS,
+            Self::TooManyContradictingTerms => issue::UNRESOLVED_CONTRADICTIONS,
+            Self::IrreflexiveProperty => issue::IRREFLEXIVE_PROPERTY_WITH_SELF,
+            Self::AsymmetricProperty => issue::ASYMMETRIC_PROPERTY_BOTH_WAYS,
+            Self::DisjointProperties => issue::DISJOINT_PROPERTIES_SHARE_PAIR,
+            Self::DisjointClasses => issue::MEMBER_OF_DISJOINT_CLASSES,
+            Self::ComplementClasses => issue::MEMBER_OF_CLASS_AND_COMPLEMENT,
+            Self::MemberOfNothing => issue::MEMBER_OF_NOTHING,
+            Self::NegativeAssertion => issue::DENIED_STATEMENT_HOLDS,
+            Self::MaximumCardinality => issue::VALUE_WHERE_NONE_ALLOWED,
+            Self::UncheckedLiteral => issue::UNCHECKED_LITERAL,
         }
     }
     const fn severity(self) -> NamedNodeRef<'static> {
@@ -126,7 +127,7 @@ impl<'m> Report<'m> {
         out.state(
             &result,
             sh::SOURCE_CONSTRAINT_COMPONENT,
-            constraint::NO_PERSONAL_DATA,
+            issue::UNDECLARED_PERSONAL_DATA,
         )?;
         let message = Literal::new_simple_literal(sighting.kind.message());
         out.state(&result, sh::RESULT_MESSAGE, message)
@@ -174,7 +175,7 @@ impl<'m> Report<'m> {
         out.state(
             &result,
             sh::SOURCE_CONSTRAINT_COMPONENT,
-            finding.kind.constraint(),
+            finding.kind.issue(),
         )?;
         if let Some(contradicted) = finding.contradicted() {
             out.state_text(&result, sh::SOURCE_CONSTRAINT, text(contradicted))?;
