@@ -22,8 +22,8 @@ Rust and the CLI compute the finite [RDFS closure](docs/adr/0009-rdfs-closure.md
 and the OWL 2 RL rules that need no lists. Full OWL 2 RL, general Datalog and
 SHACL 1.2 follow.
 
-[Current capabilities](docs/alpha-scope.md) explains what works today and how to use
-it. [Conformance and testing](docs/conformance.md) explains the test results,
+[Current capabilities](docs/alpha-scope.md) explains what works today.
+[Conformance and testing](docs/conformance.md) explains the test results,
 their limits and the work still needed for complete standards support.
 
 ## Guides
