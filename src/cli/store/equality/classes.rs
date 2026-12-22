@@ -1,0 +1,83 @@
+//! The representatives of a graph.
+use super::{
+    super::{Env, run::Keys},
+    Pairs,
+    renames::Table,
+};
+use crate::cli::id::Id;
+use std::{io, sync::Arc};
+
+/// What a graph remembers about equal terms.
+#[derive(Default)]
+pub(in crate::cli::store) struct Classes {
+    /// Each term that has another one as its representative, with that.
+    renames: Option<Pairs>,
+    /// The statements of the input, before any term was replaced.
+    // bounded: some for each power of four of the rows.
+    pub asserted: Arc<[Keys]>,
+}
+impl Classes {
+    pub fn new(asserted: Vec<Keys>) -> Self {
+        Self {
+            renames: None,
+            asserted: asserted.into(),
+        }
+    }
+    pub async fn representative(&self, term: Id) -> io::Result<Id> {
+        let Some(renames) = &self.renames else {
+            return Ok(term);
+        };
+        let term = term.number();
+        let mut rows = renames.range([term, 0]..=[term, u64::MAX]);
+        let known = rows.fill().await?.map(|rows| rows[0][1]);
+        Ok(Id::from_number(known.unwrap_or(term)))
+    }
+    /// Add the renames of one step. `limit` terms are in memory at a time.
+    pub(super) async fn add(
+        &mut self,
+        env: &Arc<Env>,
+        step: &Pairs,
+        limit: usize,
+    ) -> io::Result<()> {
+        if let Some(mut known) = self.renames.take() {
+            let mut rows = step.cursor();
+            while let Some(table) = Table::next(&mut rows, limit).await? {
+                known = Self::rename(env, &known, &table).await?;
+            }
+            let mut all = env.sort();
+            all.push_run(known);
+            all.push_run(step.clone());
+            self.renames = Some(all.finish().await?);
+        } else if !step.is_empty() {
+            self.renames = Some(step.clone());
+        }
+        Ok(())
+    }
+    /// Give known members the new names of their representatives.
+    async fn rename(env: &Arc<Env>, known: &Pairs, table: &Table) -> io::Result<Pairs> {
+        let mut renamed = env.sort();
+        let mut rows = known.cursor();
+        while let Some(rows) = rows.next().await? {
+            let rows = rows.iter().map(|[term, name]| [*term, table.of(*name)]);
+            // bounded: one block of rows.
+            renamed.extend(&rows.collect::<Vec<_>>()).await?;
+        }
+        Ok(renamed.finish().await?)
+    }
+    /// The members of each class with more than one, after their representative, which
+    /// is one of them.
+    pub(super) async fn members(&self, env: &Arc<Env>) -> io::Result<Pairs> {
+        let mut members = env.sort();
+        if let Some(renames) = &self.renames {
+            let mut rows = renames.cursor();
+            while let Some(rows) = rows.next().await? {
+                let rows = rows
+                    .iter()
+                    .flat_map(|[term, name]| [[*name, *term], [*name; 2]]);
+                // bounded: two for each row of one block.
+                members.extend(&rows.collect::<Vec<_>>()).await?;
+            }
+        }
+        Ok(members.finish().await?)
+    }
+}

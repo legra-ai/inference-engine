@@ -1,0 +1,119 @@
+//! Which term of a class represents it.
+use super::super::Env;
+use crate::cli::id::{Id, TermClass};
+use rdf_reasoning::{Rdf12Datatype, RdfSelectedDatatype};
+use std::collections::HashSet;
+
+/// Terms for which code outside the rules looks, by the identifier that it has for
+/// them. They always represent their class, so that it keeps finding them.
+#[derive(Debug, Default)]
+pub(in crate::cli::store) struct Ranks {
+    // bounded: the names of RDF, RDFS and the mapped datatypes.
+    fixed: HashSet<u64>,
+}
+/// Smaller ranks first.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Kind {
+    Fixed,
+    /// A literal of a datatype that any map can have. Its value is that of the class.
+    Literal,
+    /// Facts about the parts of a triple term are found through it.
+    Triple,
+    Other,
+}
+const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+const RDF_NAMES: [&str; 21] = [
+    "Alt",
+    "Bag",
+    "CompoundLiteral",
+    "HTML",
+    "JSON",
+    "List",
+    "Property",
+    "Seq",
+    "Statement",
+    "XMLLiteral",
+    "direction",
+    "first",
+    "language",
+    "nil",
+    "object",
+    "predicate",
+    "reifies",
+    "rest",
+    "subject",
+    "type",
+    "value",
+];
+const RDFS: &str = "http://www.w3.org/2000/01/rdf-schema#";
+const RDFS_NAMES: [&str; 16] = [
+    "Class",
+    "Container",
+    "ContainerMembershipProperty",
+    "Datatype",
+    "Literal",
+    "Proposition",
+    "Resource",
+    "comment",
+    "domain",
+    "isDefinedBy",
+    "label",
+    "member",
+    "range",
+    "seeAlso",
+    "subClassOf",
+    "subPropertyOf",
+];
+impl Ranks {
+    /// The IRIs of the terms with a fixed meaning.
+    pub fn names() -> impl Iterator<Item = String> {
+        let name = |space: &'static str| move |name| format!("{space}{name}");
+        let datatypes = Rdf12Datatype::ALL.iter().map(|datatype| datatype.iri());
+        let selected = RdfSelectedDatatype::ALL.iter().map(|d| d.iri());
+        let datatypes = datatypes.chain(selected).map(str::to_owned);
+        let names = RDF_NAMES.into_iter().map(name(RDF));
+        names
+            .chain(RDFS_NAMES.into_iter().map(name(RDFS)))
+            .chain(datatypes)
+    }
+    pub fn new(fixed: impl Iterator<Item = Id>) -> Self {
+        Self {
+            fixed: fixed.map(Id::number).collect(),
+        }
+    }
+    fn kind(&self, term: u64) -> Kind {
+        match Id::from_number(term).class() {
+            TermClass::ContainerIri => Kind::Fixed,
+            TermClass::Iri if self.fixed.contains(&term) => Kind::Fixed,
+            class if class.datatype().is_some() => Kind::Literal,
+            TermClass::Triple => Kind::Triple,
+            _ => Kind::Other,
+        }
+    }
+    /// Which of two terms represents both. Among terms of one kind it is the smaller
+    /// identifier: the one that the input has first.
+    pub fn first(&self, a: u64, b: u64) -> [u64; 2] {
+        if (self.kind(a), a) <= (self.kind(b), b) {
+            [a, b]
+        } else {
+            [b, a]
+        }
+    }
+    /// Whether a term has a value or a meaning that its representative does not have.
+    pub fn is_lost(&self, term: u64, representative: u64) -> bool {
+        self.kind(representative) == Kind::Fixed
+            && matches!(self.kind(term), Kind::Fixed | Kind::Literal)
+    }
+    /// Whether the class of this representative has a value.
+    pub fn is_literal(term: u64) -> bool {
+        Id::from_number(term).class().datatype().is_some()
+    }
+    /// Terms that a table in memory can have.
+    pub fn table_limit(env: &Env) -> usize {
+        /// A slot of a hash table, and what growing takes for a while.
+        const SLOT: u64 = 24;
+        let slots = (env.budget.working() / 4 / SLOT).max(4096);
+        // A table of a power of two slots is filled up to seven eighths.
+        ((1_u64 << slots.ilog2()) / 8 * 7) as usize
+    }
+}

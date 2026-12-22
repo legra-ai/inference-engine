@@ -1,12 +1,12 @@
 //! One graph of the scratch store, as the reasoner reads and extends it.
 use super::{
     id::{Id, TermClass},
-    store::{AsView, Base, Derivation, Graph, Handle, PatternCursor, Typing, View},
+    store::{AsView, Base, Derivation, Equated, Graph, Handle, PatternCursor, Typing, View},
     work::Work,
 };
 use crate::reasoning::{
-    Inference, LiteralTyping, ReasoningStore, Roots, RoundStep, RuleRound, TripleCursor,
-    TripleSource,
+    EqualityRound, Inference, LiteralTyping, ReasoningStore, Roots, RoundStep, RuleRound,
+    TripleCursor, TripleSource,
 };
 use std::{
     hash::{BuildHasher, BuildHasherDefault, DefaultHasher},
@@ -23,6 +23,8 @@ pub(super) struct Store {
     novel: u64,
     /// The round that the store evaluates itself.
     derivation: Option<Derivation>,
+    /// The step in which it makes terms equal.
+    equated: Option<Equated>,
 }
 impl Store {
     pub fn new(storage: Handle, graph: Graph, work: Arc<Work>) -> Self {
@@ -33,6 +35,7 @@ impl Store {
             stored: StoredTriples::new(),
             novel: 0,
             derivation: None,
+            equated: None,
         }
     }
     fn at(&self, view: View) -> Snapshot {
@@ -136,7 +139,8 @@ impl ReasoningStore for Store {
     type Snapshot = Snapshot;
     async fn resolve_iri(&mut self, iri: &str) -> io::Result<Id> {
         self.work.step()?;
-        self.storage.resolve_iri(iri).await
+        let term = self.storage.resolve_iri(iri).await?;
+        self.graph.representative(term).await
     }
     async fn snapshot(&mut self) -> io::Result<Snapshot> {
         self.work.step()?;
@@ -183,7 +187,26 @@ impl ReasoningStore for Store {
         self.derivation = Some(self.graph.derive(&round).await?);
         Ok(true)
     }
+    async fn begin_equality(&mut self, round: EqualityRound<'_, Snapshot>) -> io::Result<bool> {
+        if !self.storage.has_equality() {
+            return Ok(false);
+        }
+        let mut equated = self.graph.equate(&round).await?;
+        self.novel += std::mem::take(&mut equated.novel);
+        // Triples with other terms are gone.
+        self.stored = StoredTriples::new();
+        self.equated = Some(equated);
+        Ok(true)
+    }
     async fn next_step(&mut self) -> io::Result<RoundStep<Id>> {
+        if let Some(equated) = &mut self.equated {
+            let step = equated.next().await?;
+            if let RoundStep::Done { matches } = step {
+                self.equated = None;
+                self.work.steps(matches)?;
+            }
+            return Ok(step);
+        }
         let derivation = self.derivation.as_mut();
         let derivation = derivation.ok_or_else(|| io::Error::other("no round is active"))?;
         match self.graph.advance(derivation).await? {

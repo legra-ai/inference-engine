@@ -1,4 +1,4 @@
-//! What the datatype checks of the `rdfs` profile found, in terms of scratch storage.
+//! What the checks of datatypes and of equality found, in terms of scratch storage.
 use super::id::{GraphId, Id};
 use rdf_reasoning::RdfMappedDatatypeSet;
 
@@ -10,15 +10,20 @@ pub(super) enum FindingKind {
     DatatypeAsValue,
     FalseDatatypeInclusion,
     EmptyValueIntersection,
+    /// Two terms are equal, and stated to be different.
+    EqualButStatedDifferent,
+    EqualLiteralsWithDifferentValues,
     UncheckedLiteral,
 }
 impl FindingKind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::IllTypedLiteral,
         Self::LiteralOutsideDatatype,
         Self::DatatypeAsValue,
         Self::FalseDatatypeInclusion,
         Self::EmptyValueIntersection,
+        Self::EqualButStatedDifferent,
+        Self::EqualLiteralsWithDifferentValues,
         Self::UncheckedLiteral,
     ];
     /// What the summary counts.
@@ -29,6 +34,10 @@ impl FindingKind {
             Self::DatatypeAsValue => "datatypes used as a literal value",
             Self::FalseDatatypeInclusion => "false subclass statements between datatypes",
             Self::EmptyValueIntersection => "resources in datatypes without a common value",
+            Self::EqualButStatedDifferent => "equalities of terms stated to be different",
+            Self::EqualLiteralsWithDifferentValues => {
+                "equalities of literals with different values"
+            }
             Self::UncheckedLiteral => "literals too large to check",
         }
     }

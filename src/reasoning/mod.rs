@@ -8,6 +8,7 @@ pub(crate) mod bulk;
 mod conflict;
 mod context;
 mod engine;
+mod equality;
 mod join;
 mod literal;
 mod literal_selection;
@@ -17,6 +18,7 @@ mod occurrence;
 mod occurrence_typing;
 pub(crate) mod program;
 mod proposition;
+mod representatives;
 mod seeding;
 mod source;
 mod staging;
@@ -36,6 +38,9 @@ pub use context::{
     Rdfs12TargetConfig, Rdfs12TargetReport,
 };
 pub use engine::Reasoner;
+pub(crate) use equality::EqualityConflicts;
+pub use equality::{EqualityConflict, EqualityConflictReason, EqualityRound};
+pub(crate) use equality::{EqualityVocabulary, FirstConflict};
 pub use literal::{
     LexicalViolation, LiteralError, LiteralInspection, LiteralReader, LiteralReport,
     Rdf12LiteralValidator,
@@ -208,7 +213,28 @@ pub trait ReasoningStore: Send {
         let _ = round;
         async { Ok(false) }
     }
-    /// The next event of a round that [`Self::begin_round`] accepted.
+    /// Begin to make terms equal, if this store can keep one representative for each
+    /// class of equal terms.
+    ///
+    /// The store finds the terms that the added facts make equal: by `owl:sameAs`, and
+    /// by functional and inverse functional properties. It chooses a representative
+    /// for each class, and replaces every fact about another member by the same fact
+    /// about the representative. Later snapshots and [`Self::resolve_iri`] have
+    /// representatives only, and [`TripleSource::scan_added`] has the facts that
+    /// changed. Each term of a fact also gets the fact that it equals itself.
+    ///
+    /// After `true`, the executor calls [`Self::next_step`] until the store is done, and
+    /// does not apply the rules of the block `owl-equality` any more. The default is
+    /// `false`: equality is then derived by these rules.
+    fn begin_equality(
+        &mut self,
+        round: EqualityRound<'_, Self::Snapshot>,
+    ) -> impl Future<Output = Result<bool, Self::Error>> + Send {
+        let _ = round;
+        async { Ok(false) }
+    }
+    /// The next event of what [`Self::begin_round`] or [`Self::begin_equality`]
+    /// accepted.
     fn next_step(
         &mut self,
     ) -> impl Future<Output = Result<RoundStep<Self::Term>, Self::Error>> + Send {

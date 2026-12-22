@@ -155,7 +155,8 @@ wins over all of these. The forge URL is provenance only.
 
 ### The validation report
 
-Only the `rdfs` profile checks datatypes, so only it writes a report. A report
+Only `rdfs` checks datatypes, and only `owl-equality` checks equal terms, so only runs
+with one of these write a report. A report
 without results says `sh:conforms true`, which covers those checks and nothing
 more.
 
@@ -166,6 +167,8 @@ more.
 | Datatype as a value | the datatype | `rdf:type` | the other datatype | `urn:inference-engine:constraint:DatatypeIsNoValue` |
 | False datatype inclusion | the datatype | `rdfs:subClassOf` | the other datatype | `urn:inference-engine:constraint:DatatypeInclusion` |
 | No common value | the resource | `rdf:type` | none | `urn:inference-engine:constraint:CommonValue` |
+| Equal, but stated to be different ([ADR 0017](0017-owl2-rl-beyond-the-relational-core.md)) | subject of the statement that makes the terms equal | its predicate | its object, or the other subject for an inverse functional property | `urn:inference-engine:constraint:StatedDifferent` |
+| Equal literals with different values | subject of the statement that makes them equal | its predicate | its object, or the other subject for an inverse functional property | `urn:inference-engine:constraint:DifferentValues` |
 | Unchecked literal | subject of the triple | its predicate | the literal | `urn:inference-engine:constraint:CheckableLiteral` |
 | Personal data in the run's metadata | subject of the statement | its predicate | none | `urn:inference-engine:constraint:NoPersonalData` |
 

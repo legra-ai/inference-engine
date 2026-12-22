@@ -115,6 +115,11 @@ impl RuleSelection {
         }
         self
     }
+    /// The same rules but for those of `owl-equality`, if the selection has them.
+    pub(crate) fn without_equality(&self) -> Option<Self> {
+        let mut others = self.clone();
+        others.0.remove(&RuleBlock::OwlEquality).then_some(others)
+    }
     /// The blocks, those needed by others included, in a fixed order.
     pub fn blocks(&self) -> impl Iterator<Item = RuleBlock> + '_ {
         self.0.iter().copied()

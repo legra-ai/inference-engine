@@ -46,6 +46,8 @@ terms! {
         DATATYPE_IS_NO_VALUE = "DatatypeIsNoValue",
         DATATYPE_INCLUSION = "DatatypeInclusion",
         COMMON_VALUE = "CommonValue",
+        STATED_DIFFERENT = "StatedDifferent",
+        DIFFERENT_VALUES = "DifferentValues",
         CHECKABLE_LITERAL = "CheckableLiteral",
         NO_PERSONAL_DATA = "NoPersonalData",
     }

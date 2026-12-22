@@ -4,7 +4,8 @@ use super::{
     axioms::Axioms,
     batch::Batch,
     disk::Disk,
-    emit::{Emission, Statement},
+    emit::{Emission, Emitted, Statement},
+    equality::Ranks,
     findings::FindingRow,
     lexicon::Lexicon,
     load::Loaded,
@@ -25,7 +26,7 @@ use std::{
     sync::{Arc, Mutex as StdMutex, MutexGuard, PoisonError},
     thread::JoinHandle,
 };
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OnceCell};
 
 /// The threads that write the outputs.
 pub(in crate::cli) struct Service {
@@ -60,6 +61,8 @@ impl Service {
             axioms: StdMutex::new(Arc::new(Axioms::new(args))),
             totals: StdMutex::default(),
             max_inferred: args.max_inferred.get(),
+            equality: args.rules().equality(),
+            ranks: OnceCell::new(),
             loaded: Mutex::default(),
             findings: Mutex::new(env.sort_few()),
             env,
@@ -87,6 +90,9 @@ pub(super) struct Shared {
     axioms: StdMutex<Arc<Axioms>>,
     totals: StdMutex<Totals>,
     max_inferred: u64,
+    /// Whether equal terms get representatives.
+    pub equality: bool,
+    ranks: OnceCell<Arc<Ranks>>,
     pub loaded: Mutex<Loaded>,
     findings: Mutex<ColumnSession<FindingRow, { FindingRow::COLUMNS }, Env>>,
 }
@@ -115,10 +121,30 @@ impl Shared {
         let mut totals = self.totals();
         totals.inferred += rows;
         totals.hidden += hidden;
-        if totals.inferred > self.max_inferred {
+        self.check(totals.inferred)
+    }
+    /// Whether a graph can have this many inferred rows that are not counted yet.
+    pub fn check_inferred(&self, waiting: u64) -> io::Result<()> {
+        self.check(self.totals().inferred.saturating_add(waiting))
+    }
+    fn check(&self, inferred: u64) -> io::Result<()> {
+        if inferred > self.max_inferred {
             return Err(io::Error::other("aggregate inferred tuple limit exceeded"));
         }
         Ok(())
+    }
+    /// How inferred rows of a graph are written, and where.
+    pub fn inferred(&self, graph: Option<Id>) -> (Emission, &Writer) {
+        let emission = Emission {
+            axioms: Some(self.axioms()),
+            ..self.emission(self.style, graph)
+        };
+        (emission, &self.facts)
+    }
+    pub fn emitted(&self, emitted: &Emitted) {
+        let mut totals = self.totals();
+        totals.hidden += emitted.hidden;
+        totals.written.add(emitted.written);
     }
     fn emission(&self, style: Style, graph: Option<Id>) -> Emission {
         Emission {
@@ -155,14 +181,8 @@ impl Shared {
     where
         R: ColumnRow<N> + Statement,
     {
-        let emission = Emission {
-            axioms: Some(self.axioms()),
-            ..self.emission(self.style, graph)
-        };
-        let emitted = emission.write(run, &self.facts).await?;
-        let mut totals = self.totals();
-        totals.hidden += emitted.hidden;
-        totals.written.add(emitted.written);
+        let (emission, writer) = self.inferred(graph);
+        self.emitted(&emission.write(run, writer).await?);
         Ok(())
     }
     /// Write rows whatever their origin.
@@ -198,8 +218,24 @@ impl Handle {
     pub async fn resolve(&self, term: EncodedTerm) -> io::Result<Id> {
         self.0.lexicon.resolve_one(&term).await
     }
+    /// Which terms represent others. The names are looked up once.
+    pub(super) async fn ranks(&self) -> io::Result<Arc<Ranks>> {
+        let ranks = self.0.ranks.get_or_try_init(async || {
+            // bounded: the names of RDF, RDFS and the mapped datatypes.
+            let mut fixed = Vec::new();
+            for name in Ranks::names() {
+                fixed.push(self.resolve_iri(&name).await?);
+            }
+            Ok::<_, io::Error>(Arc::new(Ranks::new(fixed.into_iter())))
+        });
+        ranks.await.cloned()
+    }
     pub async fn resolve_iri(&self, iri: &str) -> io::Result<Id> {
         self.0.lexicon.resolve_iri(iri).await
+    }
+    /// Whether equal terms get representatives.
+    pub fn has_equality(&self) -> bool {
+        self.0.equality
     }
     /// Whether some graph can have rows that a phase needs.
     pub fn may_have(&self, roots: Roots) -> bool {

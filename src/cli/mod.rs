@@ -22,7 +22,9 @@ use crate::reasoning::{Reasoner, RunLimits};
 use args::{Args, Emit};
 use clap::Parser;
 use closure::Closures;
+use findings::Findings;
 use metadata::{DatasetMarking, EarlierRuns, Metadata, Run};
+use printer::Printer;
 use profile::Rules;
 use std::{ffi::OsString, io, sync::Arc};
 use store::{Handle, Service};
@@ -85,7 +87,12 @@ pub fn run(args: Vec<OsString>) -> u8 {
 }
 /// The configured execution of the rules, applied to each graph in turn.
 enum Plan {
-    Rules(Rules, Reasoner),
+    Rules {
+        rules: Rules,
+        reasoner: Reasoner,
+        /// Whether a contradiction ends the run.
+        strict: bool,
+    },
     Closure(Box<Closures>),
 }
 impl Plan {
@@ -96,13 +103,27 @@ impl Plan {
         } else {
             let limits = RunLimits::new(args.max_rounds, args.max_inferred, args.max_steps);
             let reasoner = Reasoner::for_rules(rules.selection(), limits);
-            Self::Rules(rules, reasoner)
+            Self::Rules {
+                rules,
+                reasoner,
+                strict: args.strict,
+            }
         })
     }
     async fn run(&mut self, mut store: source::Store) -> anyhow::Result<()> {
         match self {
-            Self::Rules(_, reasoner) => {
-                reasoner.run(&mut store).await?;
+            Self::Rules {
+                reasoner, strict, ..
+            } => {
+                let (storage, graph) = (store.storage.clone(), store.graph.name);
+                if *strict {
+                    let mut conflicts = Printer { storage };
+                    reasoner.extend(&mut store, None, &mut conflicts).await?;
+                } else {
+                    let mut conflicts = Findings { storage, graph };
+                    reasoner.extend(&mut store, None, &mut conflicts).await?;
+                }
+                store.graph.complete().await?;
                 Ok(())
             }
             Self::Closure(closures) => closures.run(store).await,
@@ -110,7 +131,7 @@ impl Plan {
     }
     fn print_notes(&self) {
         match self {
-            Self::Rules(rules, _) => eprintln!(
+            Self::Rules { rules, .. } => eprintln!(
                 "{}: {}; no axioms or datatypes",
                 rules.name(),
                 rules.selection().summary()

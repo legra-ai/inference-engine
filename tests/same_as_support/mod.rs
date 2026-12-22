@@ -1,0 +1,181 @@
+//! Random graphs with equal terms, and what the plain rules say about them.
+#![allow(dead_code, reason = "each test uses some of this")]
+use super::{
+    naive::{Naive, Triple},
+    owl_support::{Numbers, OWL, RDF, RDFS},
+};
+use datalog_structural_model::Program;
+use inference_engine::reasoning::RuleSelection;
+use rdf_reasoning::RuleId;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write,
+    path::Path,
+    process::{Command, Output},
+};
+
+const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
+
+/// Terms in the syntax of N-Triples, by number.
+#[derive(Default)]
+pub struct Names {
+    numbers: BTreeMap<String, u64>,
+    texts: Vec<String>,
+}
+impl Names {
+    pub fn of(&mut self, text: &str) -> u64 {
+        // The command names the blank nodes of its first input so.
+        let text = text.replace("_:input0_", "_:");
+        *self.numbers.entry(text.clone()).or_insert_with(|| {
+            self.texts.push(text);
+            self.texts.len() as u64 - 1
+        })
+    }
+    pub fn iri(&mut self, iri: &str) -> u64 {
+        self.of(&format!("<{iri}>"))
+    }
+    pub fn text(&self, term: u64) -> &str {
+        &self.texts[term as usize]
+    }
+    /// Whether RDF has a place for a triple.
+    pub fn is_rdf(&self, [s, p, _]: &Triple) -> bool {
+        !self.text(*s).starts_with('"') && self.text(*p).starts_with('<')
+    }
+    /// The value of a literal. Literals of `urn:dt` have none that is known.
+    pub fn value(&self, term: u64) -> Option<&'static str> {
+        let known = LITERALS.iter().find(|(text, _)| *text == self.text(term));
+        known.and_then(|(_, value)| *value)
+    }
+}
+/// Literals, and names for their values.
+pub const LITERALS: [(&str, Option<&str>); 10] = [
+    (
+        "\"1\"^^<http://www.w3.org/2001/XMLSchema#integer>",
+        Some("1"),
+    ),
+    (
+        "\"01\"^^<http://www.w3.org/2001/XMLSchema#integer>",
+        Some("1"),
+    ),
+    (
+        "\"1.0\"^^<http://www.w3.org/2001/XMLSchema#decimal>",
+        Some("1"),
+    ),
+    (
+        "\"2\"^^<http://www.w3.org/2001/XMLSchema#integer>",
+        Some("2"),
+    ),
+    (
+        "\"1\"^^<http://www.w3.org/2001/XMLSchema#double>",
+        Some("1e0"),
+    ),
+    ("\"1\"", Some("text 1")),
+    ("\"x\"@en", Some("x in en")),
+    ("\"x\"@en--ltr", Some("x in en, ltr")),
+    ("\"a\"^^<urn:dt>", None),
+    ("\"b\"^^<urn:dt>", None),
+];
+
+/// Statements in the syntax of N-Triples.
+#[derive(Clone, Default)]
+pub struct Statements(pub BTreeSet<[String; 3]>);
+impl Statements {
+    pub fn add(&mut self, s: &str, p: &str, o: &str) {
+        self.0.insert([s, p, o].map(Self::expand));
+    }
+    /// Names of known vocabularies, `urn:` IRIs, and other terms as they are.
+    pub fn expand(name: &str) -> String {
+        for (prefix, space) in [("rdf:", RDF), ("rdfs:", RDFS), ("owl:", OWL), ("xsd:", XSD)] {
+            if let Some(local) = name.strip_prefix(prefix) {
+                return format!("<{space}{local}>");
+            }
+        }
+        if name.starts_with("urn:") {
+            return format!("<{name}>");
+        }
+        name.to_owned()
+    }
+    pub fn text(&self) -> String {
+        let mut text = String::new();
+        for [s, p, o] in &self.0 {
+            writeln!(text, "{s} {p} {o} .").unwrap();
+        }
+        text
+    }
+    pub fn facts(&self, names: &mut Names) -> BTreeSet<Triple> {
+        let rows = self.0.iter();
+        rows.map(|row| row.each_ref().map(|t| names.of(t)))
+            .collect()
+    }
+}
+
+/// The names that a random graph uses.
+pub struct Generator {
+    pub numbers: Numbers,
+    /// How many names of each kind there are.
+    pub names: u64,
+}
+impl Generator {
+    pub fn resource(&mut self) -> String {
+        let number = self.numbers.below(self.names);
+        match self.numbers.below(4) {
+            0 => format!("_:b{number}"),
+            _ => format!("urn:x{number}"),
+        }
+    }
+    pub fn object(&mut self) -> String {
+        if self.numbers.below(5) == 0 {
+            return LITERALS[self.numbers.below(LITERALS.len() as u64) as usize]
+                .0
+                .to_owned();
+        }
+        self.resource()
+    }
+    pub fn property(&mut self) -> String {
+        format!("urn:p{}", self.numbers.below((self.names / 3).max(2)))
+    }
+    pub fn class(&mut self) -> String {
+        format!("urn:c{}", self.numbers.below((self.names / 3).max(2)))
+    }
+    pub fn pick<'a>(&mut self, from: &[&'a str]) -> &'a str {
+        from[self.numbers.below(from.len() as u64) as usize]
+    }
+}
+
+pub fn program(rules: &RuleSelection, keep: impl Fn(RuleId) -> bool) -> Program {
+    let rules = rules.rules().filter(|rule| keep(*rule));
+    Program {
+        rules: rules.map(|rule| rule.definition()).collect(),
+    }
+}
+pub fn close(program: &Program, names: &mut Names, facts: &BTreeSet<Triple>) -> BTreeSet<Triple> {
+    Naive::new(program, |iri| names.iri(iri)).close(facts)
+}
+
+pub const OPTIONS: [&[&str]; 4] = [
+    &["--workers", "1"],
+    &["--workers", "5"],
+    &["--workers", "16"],
+    &["--max-memory", "1"],
+];
+pub fn command(input: &Path, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_inference-engine"))
+        .args(["--no-metadata", "--output-format", "nt"])
+        .args(options)
+        .arg(input)
+        .output()
+        .unwrap()
+}
+/// The facts of the output, which has each once.
+pub fn found(output: &[u8], names: &mut Names) -> BTreeSet<Triple> {
+    let text = std::str::from_utf8(output).unwrap();
+    let mut facts = BTreeSet::new();
+    for line in text.lines() {
+        let line = line.trim_end_matches(" .");
+        let (s, rest) = line.split_once(' ').unwrap();
+        let (p, o) = rest.split_once(' ').unwrap();
+        let fact = [s, p, o].map(|term| names.of(term));
+        assert!(facts.insert(fact), "{line} is written twice");
+    }
+    facts
+}

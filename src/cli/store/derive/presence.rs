@@ -31,7 +31,7 @@ impl Runs {
     pub fn new(view: &View, earlier: Option<&View>) -> Self {
         Self {
             current: view.runs().into(),
-            old: earlier.map(|earlier| earlier.runs().into()),
+            old: earlier.map(|earlier| view.before(earlier).into()),
             added: earlier
                 .map_or_else(|| view.runs(), |earlier| view.added(earlier))
                 .into(),

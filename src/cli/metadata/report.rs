@@ -22,6 +22,8 @@ impl FindingKind {
             Self::DatatypeAsValue => constraint::DATATYPE_IS_NO_VALUE,
             Self::FalseDatatypeInclusion => constraint::DATATYPE_INCLUSION,
             Self::EmptyValueIntersection => constraint::COMMON_VALUE,
+            Self::EqualButStatedDifferent => constraint::STATED_DIFFERENT,
+            Self::EqualLiteralsWithDifferentValues => constraint::DIFFERENT_VALUES,
             Self::UncheckedLiteral => constraint::CHECKABLE_LITERAL,
         }
     }
@@ -53,6 +55,12 @@ impl FindingKind {
             }
             Self::EmptyValueIntersection => {
                 format!("The resource is in datatypes without a common value: {names}.")
+            }
+            Self::EqualButStatedDifferent => {
+                "The statement makes two terms equal that are stated to be different.".to_owned()
+            }
+            Self::EqualLiteralsWithDifferentValues => {
+                "The statement makes two literals with different values equal.".to_owned()
             }
             Self::UncheckedLiteral => {
                 format!("The literal is too large to check against {names}.")

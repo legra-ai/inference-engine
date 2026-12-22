@@ -33,7 +33,7 @@ through the Rust storage-adapter API (`reasoning::RuleBlock`,
 | `rdfs-owl-common` | The RDFS rules that OWL 2 RL repeats: domain, range, subproperty and subclass (`prp-dom`, `prp-rng`, `prp-spo1`, `scm-spo`, `cax-sco`, `scm-sco`). Needs `rdfs-subclass`. |
 | `rdfs-core` | The fourteen shared RDF/RDFS structural clauses. Needs `rdfs-owl-common`. |
 | `owl-relational` | The thirty-six OWL 2 RL clauses without lists or `owl:sameAs`: inverse, symmetric and transitive properties, equivalent classes and properties, `owl:hasValue`, `owl:someValuesFrom`, `owl:allValuesFrom` and the `scm-*` schema rules. Needs `rdfs-owl-common`. |
-| `owl-equality` | The ten `owl:sameAs` clauses: `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`, `prp-fp`, `prp-ifp`. |
+| `owl-equality` | `owl:sameAs`, by itself and from functional and inverse functional properties: what `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`, `prp-fp` and `prp-ifp` derive, with a check for terms that cannot be equal (`eq-diff1`). |
 
 Without `--rules` the command runs `rdfs,owl-relational`. See the
 [command line](cli.md) for how blocks combine, and

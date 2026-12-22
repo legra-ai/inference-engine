@@ -16,8 +16,9 @@ use crate::{
         Rdfs12ClosureConfig, Rdfs12ClosureError, Rdfs12ClosureOutcome, ValueModelLimits,
     },
     reasoning::{
-        Inference, LiteralTyping, LiteralTypingLimits, OccurrenceLimits, Rdf12WitnessStore,
-        ReasoningStore, RoundStep, RuleRound, RuleSelection, RunLimits, SourceLiteralLimits,
+        EqualityRound, Inference, LiteralTyping, LiteralTypingLimits, OccurrenceLimits,
+        Rdf12WitnessStore, ReasoningStore, RoundStep, RuleRound, RuleSelection, RunLimits,
+        SourceLiteralLimits,
     },
 };
 use rdf_reasoning::{Rdf12ExistentialAxiomId, RdfMappedDatatypeSet, RdfSelectedDatatype};
@@ -122,7 +123,9 @@ impl Closures {
             blanks: BTreeMap::new(),
             empty,
         };
-        self.close(store, mentions).await.map(drop)
+        let mut store = self.close(store, mentions).await?;
+        store.store.graph.complete().await?;
+        Ok(())
     }
     /// The closure of the empty graph under a map, which every other one has.
     async fn empty(
@@ -257,6 +260,12 @@ impl ReasoningStore for ClosureStore {
     async fn begin_round(&mut self, round: RuleRound<'_, Self::Snapshot>) -> io::Result<bool> {
         self.store.begin_round(round).await
     }
+    async fn begin_equality(
+        &mut self,
+        round: EqualityRound<'_, Self::Snapshot>,
+    ) -> io::Result<bool> {
+        self.store.begin_equality(round).await
+    }
     async fn next_step(&mut self) -> io::Result<RoundStep<Id>> {
         self.store.next_step().await
     }
@@ -273,7 +282,7 @@ impl ReasoningStore for ClosureStore {
 impl Rdf12WitnessStore for ClosureStore {
     async fn resolve_existential_blank(&mut self, id: Rdf12ExistentialAxiomId) -> io::Result<Id> {
         if let Some(blank) = self.blanks.get(&id) {
-            return Ok(*blank);
+            return self.store.graph.representative(*blank).await;
         }
         self.store.work.step()?;
         // Every input label starts with `input`, so these labels are fresh.

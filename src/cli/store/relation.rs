@@ -37,6 +37,11 @@ impl View {
     pub(super) fn runs(&self) -> Vec<Arc<Run>> {
         self.levels.iter().map(|level| level.run.clone()).collect()
     }
+    /// The rows that this view still has of an earlier one.
+    pub(super) fn before(&self, earlier: &Self) -> Vec<Arc<Run>> {
+        let before = self.levels.iter().filter(|l| l.first < earlier.end);
+        before.map(|level| level.run.clone()).collect()
+    }
     /// The runs that an earlier view does not have.
     pub(super) fn added(&self, earlier: &Self) -> Vec<Arc<Run>> {
         let added = self.levels.iter().filter(|l| l.first >= earlier.end);
@@ -122,6 +127,19 @@ impl Relation {
         });
         self.next.0 += 1;
         self.compact(env).await
+    }
+    /// The runs, each at its place for [`Self::replace`]. Rows that wait are in none.
+    pub fn runs(&self) -> impl Iterator<Item = (usize, Keys)> + '_ {
+        let runs = self.levels.iter().map(|level| level.run.keys.clone());
+        runs.enumerate()
+    }
+    /// Put runs with fewer rows in the places of others. The rows that are left are as
+    /// old as before. Views keep what they have.
+    pub fn replace(&mut self, smaller: Vec<(usize, Keys)>) {
+        for (place, keys) in smaller {
+            self.levels[place].run = Run::new(keys);
+        }
+        self.levels.retain(|level| !level.run.keys.is_empty());
     }
     /// These rows on top of `base`, a run of other rows, and a view of only that.
     pub async fn on(self, env: &Arc<Env>, base: Keys) -> io::Result<(Self, View)> {

@@ -96,6 +96,14 @@ impl Rules {
     pub const fn closure(&self) -> bool {
         self.closure
     }
+    /// Whether terms that are equal get one representative.
+    pub fn equality(&self) -> bool {
+        self.selection.contains(RuleBlock::OwlEquality)
+    }
+    /// Whether the run can find that a graph is inconsistent.
+    pub fn checks(&self) -> bool {
+        self.closure || self.equality()
+    }
     /// Every rule block that the run applies, those needed by others included.
     pub const fn selection(&self) -> &RuleSelection {
         &self.selection

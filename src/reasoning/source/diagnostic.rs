@@ -1,5 +1,5 @@
 use crate::reasoning::{
-    DatatypeConflict, DatatypeConflictSink, LexicalViolation, LiteralOccurrence,
+    DatatypeConflict, DatatypeConflictSink, EqualityConflict, LexicalViolation, LiteralOccurrence,
     NumericDatatypeConflict, NumericDatatypeConflictSink,
 };
 use rdf_reasoning::{RdfSelectedDatatype, RdfSelectedValueError};
@@ -66,6 +66,8 @@ pub enum Rdf12SourceDiagnostic<T> {
         /// The datatype missing some of its values.
         superset: rdf_reasoning::RdfMappedDatatype,
     },
+    /// The facts make two terms equal that cannot be.
+    EqualityConflict(EqualityConflict<T>),
 }
 
 /// Caller-owned streamed/spilled source diagnostics, separate from RDF scratch.
