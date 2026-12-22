@@ -99,7 +99,7 @@ at most 50 ms after they were written.
 
 `scripts/bench-rdfs.py` generates a class tree, properties with domains and ranges,
 and items with a type, a link and a string each, and runs the command over it with
-`--profile rdfs`. These are results on an Apple M3 Max with 16 CPUs that was also
+`--rules rdfs`. These are results on an Apple M3 Max with 16 CPUs that was also
 building other software; the last column is its load average. The two smaller
 sizes ran five times and the others three times. Memory and scratch are the
 highest of the runs.
