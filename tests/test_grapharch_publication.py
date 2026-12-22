@@ -100,7 +100,8 @@ class GraphArchPublicationTests(unittest.TestCase):
             def handle_data(self, data):
                 self.words.extend(data.split())
         text = Text()
-        text.feed(home)
+        # Examples of code are not prose.
+        text.feed(re.sub(r"<pre.*?</pre>", "", home, flags=re.DOTALL))
         self.assertLessEqual(len(text.words), 500, "Keep detailed explanations in the guides")
 
     def test_each_page_is_linked_from_the_page_above_it(self) -> None:
