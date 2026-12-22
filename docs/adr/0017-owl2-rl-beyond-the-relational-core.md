@@ -7,8 +7,8 @@ grapharch:
 ---
 # ADR 0017: OWL 2 RL beyond the relational core
 
-Status: Accepted for section 1, of which the command implements the expanded output. The
-other sections are proposed.
+Status: Accepted for section 1, of which the command implements all,
+without proofs. The other sections are proposed.
 
 ## Context
 
@@ -83,9 +83,9 @@ run ends with an error that names both, in tolerant mode too.
 first, then a literal of a recognized datatype, a triple term, and otherwise the
 term with the smallest identifier. Identifiers follow the first occurrence in the
 input, so they do not depend on workers, memory or spilling, but they do depend on
-the order of the input.
+the order of the input. The compact output, which does show a choice, makes its own.
 
-**Output.** Each row over representatives stands for the rows with every
+**Expanded output**, the default. Each row over representatives stands for the rows with every
 combination of members, which is what OWL 2 RL entails. They are not stored. After the
 last round each worker reads some rows, makes the combinations a batch at a time,
 sorts the batch, leaves out the rows of the input, and writes the others. Assertions are
@@ -95,6 +95,20 @@ output; only writing them takes that long. `--max-inferred` counts rows as they 
 written: beyond it the run ends with an error and status 1, and stdout then has every
 assertion and an arbitrary part of the inferred rows. There is no limit by
 default. `--buffer-output` keeps such a part back.
+
+**Compact output** (`--same-as compact`). Each fact is written once, for one name of
+each class, and each other member gets one fact that it is `owl:sameAs` that name. A
+literal or triple term cannot be a subject, so for these the name is the subject.
+The name is a term of RDF, RDFS, OWL or XSD if there is one, then an IRI, then a blank
+node, and among these the first by its text. It does not depend on the order of the
+input, though labels of blank nodes depend on the order of the files. A class of only
+literals and triple terms has no name; its facts are written for each member. That a
+term equals itself is left out unless the input says so. With OWL 2 RL, the
+expanded output follows from the compact one: nothing is lost. A fact of the input
+about another member is written for the name, so
+assertions are not written before the last round, and `--emit inferred` leaves out
+the facts that the input has in the same words. An equality of the input that cannot
+be is written as it was.
 
 **Equalities that cannot be.** Two terms are not made equal if a fact states that
 members of their classes are different (`eq-diff1`), or if both classes have a
@@ -133,8 +147,8 @@ ordinary proof for each fact, to stores that do not offer representatives
 | Approach | Stored for a class of `n` | Output |
 | --- | --- | --- |
 | Rules | `n²` `owl:sameAs` plus `n` copies of each fact per position | the same facts |
-| Representatives, expanded output (built) | `n` pairs, and each fact once | the same facts |
-| Representatives, compact output (next) | as above | each fact once, and `n` `owl:sameAs` |
+| Representatives, expanded output | `n` pairs, and each fact once | the same facts |
+| Representatives, compact output | as above | each fact once, and `n` `owl:sameAs` |
 
 With the rules, `n` values of a functional property took (release build):
 
@@ -145,7 +159,19 @@ With the rules, `n` values of a functional property took (release build):
 | 400 | 321,639 | 0.77 s | 1,625 |
 | 800 | 1,283,239 | 4.83 s | 3,225 |
 
-@@MEASURE@@
+On all cores of a workstation, and with `n` terms of the input equal in classes of
+different sizes, representatives take (`owl-equality` alone, but for the first, which
+adds `rdfs,owl-relational`):
+
+| Input | Statements | Expanded output | Time | Compact output | Time |
+| --- | --- | --- | --- | --- | --- |
+| 100,000 classes of 2 to 5, with types, names and links | 1,648,235 | 14,462,036 | 2.7 s | 1,964,947 | 1.9 s |
+| 3 million classes of 2 | 3,000,000 | 12,000,000 | 4.3 s | 3,000,000 | 3.7 s |
+| 200,000 mailboxes with 2 to 5 owners, an inverse functional property | 1.4 million | 6,290,000 | 1.1 s | 1,399,185 | 0.8 s |
+| One class of 3,000, the values of a functional property | 3,001 | 9.0 million | 1.4 s | 3,001 | 0.01 s |
+| One class of 3 million, in a chain | 3,000,000 | 9 × 10¹² | not feasible | 3,000,000 | 2.9 s |
+
+The first took the flat rules 6.3 s and 2.2 GB of memory; representatives took 0.3 GB.
 
 ### Join method for cyclic rules
 
@@ -237,9 +263,9 @@ every block of tables 4 to 9 exists, and then names all of them.
 ## Slices, in order
 
 1. **Equality by representatives** (section 1) behind the block `owl-equality`:
-   the command with expanded output is built. It agrees exactly with the flat rules
-   and with a naive evaluation of them on generated graphs. The compact output
-   option, and representatives with proofs in the library, follow.
+   built, with both outputs in the command. Representatives with proofs in the
+   library follow. They agree exactly with the flat rules and with a naive evaluation of them on generated
+   graphs.
 2. **Inconsistency rules** (section 3) and the tolerant mode for them.
 3. **List-driven rules** (section 2), with cardinality 0 and 1.
 4. **The W3C OWL 2 RL RDF-based tests** pinned in the harness, and the name

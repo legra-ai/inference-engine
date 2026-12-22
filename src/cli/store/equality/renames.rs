@@ -29,6 +29,9 @@ pub(super) struct Table {
     names: IdMap<u64>,
 }
 impl Table {
+    pub const fn new(names: IdMap<u64>) -> Self {
+        Self { names }
+    }
     /// The next renames that fit. `None` at the end.
     pub async fn next(
         rows: &mut ColumnCursor<[u64; 2], 2, Env>,

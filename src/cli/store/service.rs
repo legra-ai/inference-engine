@@ -13,7 +13,7 @@ use super::{
     writer::Writer,
 };
 use crate::cli::{
-    args::Args,
+    args::{Args, SameAs},
     finding::Finding,
     id::Id,
     metadata::Metadata,
@@ -62,6 +62,7 @@ impl Service {
             totals: StdMutex::default(),
             max_inferred: args.max_inferred.get(),
             equality: args.rules().equality(),
+            compact: args.same_as == SameAs::Compact,
             ranks: OnceCell::new(),
             loaded: Mutex::default(),
             findings: Mutex::new(env.sort_few()),
@@ -92,6 +93,8 @@ pub(super) struct Shared {
     max_inferred: u64,
     /// Whether equal terms get representatives.
     pub equality: bool,
+    /// Whether the output has one of the terms that are equal.
+    pub compact: bool,
     ranks: OnceCell<Arc<Ranks>>,
     pub loaded: Mutex<Loaded>,
     findings: Mutex<ColumnSession<FindingRow, { FindingRow::COLUMNS }, Env>>,
@@ -141,6 +144,14 @@ impl Shared {
         };
         (emission, &self.facts)
     }
+    /// How rows of the input are written when a graph is complete, if the output has
+    /// them and they have to wait to learn which terms are equal.
+    pub fn stated(&self, graph: Option<Id>) -> Option<Emission> {
+        self.waits().then(|| self.emission(self.style, graph))
+    }
+    fn waits(&self) -> bool {
+        self.compact && self.style.accepts(false) && self.style.accepts(true)
+    }
     pub fn emitted(&self, emitted: &Emitted) {
         let mut totals = self.totals();
         totals.hidden += emitted.hidden;
@@ -164,7 +175,7 @@ impl Shared {
         R: ColumnRow<N> + Statement,
     {
         self.totals().asserted += run.rows();
-        if !self.style.accepts(false) {
+        if !self.style.accepts(false) || self.waits() {
             return Ok(());
         }
         let emitted = self.emission(self.style, None).write(run, &self.facts);
@@ -232,6 +243,10 @@ impl Handle {
     }
     pub async fn resolve_iri(&self, iri: &str) -> io::Result<Id> {
         self.0.lexicon.resolve_iri(iri).await
+    }
+    /// Whether the statements of the input are written after those that follow from them.
+    pub fn waits(&self) -> bool {
+        self.0.waits()
     }
     /// Whether equal terms get representatives.
     pub fn has_equality(&self) -> bool {

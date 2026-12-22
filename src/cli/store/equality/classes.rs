@@ -2,7 +2,8 @@
 use super::{
     super::{Env, run::Keys},
     Pairs,
-    renames::Table,
+    forest::IdMap,
+    renames::{Lookup, Table},
 };
 use crate::cli::id::Id;
 use std::{io, sync::Arc};
@@ -15,12 +16,15 @@ pub(in crate::cli::store) struct Classes {
     /// The statements of the input, before any term was replaced.
     // bounded: some for each power of four of the rows.
     pub asserted: Arc<[Keys]>,
+    /// Whether some equalities of the input are not among the rows, because they cannot be.
+    pub contradicted: bool,
 }
 impl Classes {
     pub fn new(asserted: Vec<Keys>) -> Self {
         Self {
             renames: None,
             asserted: asserted.into(),
+            contradicted: false,
         }
     }
     pub async fn representative(&self, term: Id) -> io::Result<Id> {
@@ -31,6 +35,19 @@ impl Classes {
         let mut rows = renames.range([term, 0]..=[term, u64::MAX]);
         let known = rows.fill().await?.map(|rows| rows[0][1]);
         Ok(Id::from_number(known.unwrap_or(term)))
+    }
+    /// The representatives of some terms, in one pass over all of them.
+    pub(super) async fn representatives(&self, mut terms: Vec<u64>) -> io::Result<Table> {
+        let mut names = IdMap::default();
+        if let Some(renames) = &self.renames {
+            terms.sort_unstable();
+            terms.dedup();
+            let mut known = Lookup::new(renames);
+            for term in terms {
+                names.insert(term, known.of(term).await?);
+            }
+        }
+        Ok(Table::new(names))
     }
     /// Add the renames of one step. `limit` terms are in memory at a time.
     pub(super) async fn add(

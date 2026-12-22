@@ -1,5 +1,7 @@
 //! The flat OWL 2 RL clauses of the shared catalogue, against a naive evaluation.
 mod naive;
+#[cfg(feature = "cli")]
+mod nemo_support;
 mod owl_support;
 mod support;
 use datalog_structural_model::{Program, Term};
@@ -331,7 +333,7 @@ fn the_command_gives_the_naive_closure() {
 #[cfg(feature = "cli")]
 #[test]
 fn the_command_agrees_with_nemo() {
-    let Some(nemo) = std::env::var_os("IE_NEMO") else {
+    let Some(nemo) = nemo_support::Nemo::installed() else {
         return;
     };
     let directory = tempfile::tempdir().unwrap();
@@ -343,20 +345,10 @@ fn the_command_agrees_with_nemo() {
         let input = directory.path().join(format!("{number}.nt"));
         std::fs::write(&input, graph.n_triples()).unwrap();
         for profile in [CORE, WITHOUT_EQUALITY] {
-            let rules = directory.path().join("rules.rls");
-            std::fs::write(&rules, nemo_program(&program(profile), &input)).unwrap();
-            let results = directory.path().join("results");
             let started = std::time::Instant::now();
-            let status = std::process::Command::new(&nemo)
-                .arg("--overwrite-results")
-                .arg("--export-dir")
-                .arg(&results)
-                .arg(&rules)
-                .status()
-                .unwrap();
-            assert!(status.success());
+            let nemo_closure = nemo.close(&program(profile), &input);
             let nemo_time = started.elapsed().as_secs_f64();
-            let expected = triples(&std::fs::read_to_string(results.join("triple.nt")).unwrap());
+            let expected = triples(&nemo_closure);
             let started = std::time::Instant::now();
             let output = std::process::Command::new(env!("CARGO_BIN_EXE_inference-engine"))
                 .args([
@@ -391,34 +383,6 @@ fn triples(text: &str) -> BTreeSet<String> {
         .map(str::to_owned)
         .collect()
 }
-/// The program in the syntax of Nemo: the triples of the input are facts.
-#[cfg(feature = "cli")]
-fn nemo_program(program: &Program, input: &std::path::Path) -> String {
-    let atom = |atom: &datalog_structural_model::Atom| {
-        let terms = atom.terms.iter().map(|term| match term {
-            Term::Variable(name) => format!("?{}", name.as_str()),
-            Term::Constant(iri) => format!("<{}>", iri.as_str()),
-            _ => unreachable!("flat clauses"),
-        });
-        format!("triple({})", terms.collect::<Vec<_>>().join(", "))
-    };
-    let mut text = format!(
-        "@import input :- ntriples{{resource=\"{}\"}} .\n\
-         @export triple :- ntriples{{resource=\"triple.nt\"}} .\n\
-         triple(?s, ?p, ?o) :- input(?s, ?p, ?o) .\n",
-        input.display()
-    );
-    for rule in &program.rules {
-        let body = rule.body.iter().map(|literal| match literal {
-            datalog_structural_model::Literal::Positive(premise) => atom(premise),
-            _ => unreachable!("positive clauses"),
-        });
-        let head = atom(rule.head.as_atom().unwrap());
-        text += &format!("{head} :- {} .\n", body.collect::<Vec<_>>().join(", "));
-    }
-    text
-}
-
 /// How the command copes with equality that explodes: `n` equal values of one
 /// subject. Run with `cargo test --release --test owl_core explosion -- --ignored
 /// --nocapture`.

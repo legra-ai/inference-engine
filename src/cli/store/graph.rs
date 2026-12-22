@@ -224,7 +224,7 @@ impl Graph {
         }
         let view = self.relation.view();
         let expansion = Expansion::new(self.handle.clone(), self.name, &classes).await?;
-        expansion.write(&view).await
+        expansion.write(&view, &classes).await
     }
     /// Store the rows that wait, and return how many are new since the last time.
     pub async fn settle(&mut self) -> io::Result<u64> {

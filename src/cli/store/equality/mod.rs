@@ -15,6 +15,8 @@ mod components;
 mod error;
 mod expand;
 mod forest;
+mod groups;
+mod names;
 mod ranks;
 mod renames;
 mod repair;

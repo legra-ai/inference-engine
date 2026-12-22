@@ -176,7 +176,7 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
         marking.observe(&mut store).await?;
         // What an earlier run stated about itself is passed on, not reasoned over.
         if earlier.recognize(&mut store).await? {
-            if args.emit == Emit::Inferred {
+            if args.emit == Emit::Inferred || storage.waits() {
                 EarlierRuns::publish(&mut store).await?;
             }
         } else {

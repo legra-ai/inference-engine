@@ -49,6 +49,14 @@ pub(super) enum Emit {
     Asserted,
     Inferred,
 }
+/// How the output has terms that are equal.
+#[derive(Clone, Copy, Debug, ValueEnum, PartialEq)]
+pub(super) enum SameAs {
+    /// Every fact for each of them.
+    Expanded,
+    /// Each fact once, for one of them, and which others are equal to it.
+    Compact,
+}
 #[derive(Parser, Debug)]
 #[command(
     name = "inference-engine",
@@ -142,6 +150,17 @@ pub(super) struct Args {
     /// Which completed facts to emit. Assertions win duplicates.
     #[arg(long, value_enum, default_value = "all")]
     pub emit: Emit,
+    /// How to write terms that --rules owl-equality finds equal. By default, "expanded",
+    /// each of them has every fact, and n equal terms have n x n owl:sameAs facts.
+    /// "compact" writes each fact once, for one of the terms, and one owl:sameAs fact
+    /// for each other term. It then writes nothing before inference ends.
+    #[arg(
+        long,
+        value_enum,
+        default_value = "expanded",
+        hide_possible_values = true
+    )]
+    pub same_as: SameAs,
     /// Stage output on disk; publish only after successful parsing and inference.
     /// File replacement is atomic; stdout writes cannot be rolled back.
     #[arg(long)]
@@ -287,6 +306,9 @@ impl Args {
             anyhow::bail!(
                 "--strict requires --rules rdfs or owl-equality; other rules check nothing"
             );
+        }
+        if self.same_as == SameAs::Compact && !self.rules().equality() {
+            anyhow::bail!("--same-as compact requires --rules owl-equality");
         }
         if self.inputs.iter().filter(|p| p.as_os_str() == "-").count() > 1 {
             anyhow::bail!("stdin can be read only once");
