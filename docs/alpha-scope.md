@@ -35,7 +35,8 @@ through the Rust storage-adapter API (`reasoning::RuleBlock`,
 | `owl-relational` | The thirty-six OWL 2 RL clauses without lists or `owl:sameAs`: inverse, symmetric and transitive properties, equivalent classes and properties, `owl:hasValue`, `owl:someValuesFrom`, `owl:allValuesFrom` and the `scm-*` schema rules. Needs `rdfs-owl-common`. |
 | `owl-equality` | `owl:sameAs`, by itself and from functional and inverse functional properties: what `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`, `prp-fp` and `prp-ifp` derive, with a check for terms that cannot be equal (`eq-diff1`). |
 
-Without `--rules` the command runs `rdfs,owl-relational`. See the
+Without `--rules` the command runs `rdfs,owl-relational,owl-equality`; see
+[Equal terms](equal-terms.md) for what the last one does to the output. See the
 [command line](cli.md) for how blocks combine, and
 [RDF/RDFS profiles](rdfs-subclass.md) for examples and the exact execution
 contract of the rule blocks, which are restricted selections. None is OWL 2 RL:

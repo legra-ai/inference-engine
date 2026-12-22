@@ -30,7 +30,6 @@ fn lines(output: &Output) -> BTreeSet<&str> {
     let text = std::str::from_utf8(&output.stdout).unwrap();
     text.lines().collect()
 }
-const ALL: [&str; 2] = ["--rules", "rdfs,owl-relational,owl-equality"];
 const RULES: [&[&str]; 2] = [
     &["--rules", "owl-equality", "--same-as", "expanded"],
     &["--rules", "rdfs,owl-equality", "--same-as", "expanded"],
@@ -224,8 +223,8 @@ fn the_result_does_not_depend_on_how_many_terms_fit_in_memory() {
     assert!(whole == sorted(&["--max-memory", "1"]));
 }
 
-/// A class with a contradiction and more terms than fit is left as it is. The run
-/// goes on with everything else.
+/// A class with a contradiction and more terms than fit is left as it is. The default
+/// has reasoned over everything else.
 #[test]
 fn a_contradiction_among_too_many_terms_is_one_finding() {
     let mut input = format!(
@@ -235,7 +234,7 @@ fn a_contradiction_among_too_many_terms_is_one_finding() {
     for i in 0..60_000 {
         writeln!(input, "<urn:x{i}> {SAME_AS} <urn:x{}> .", i + 1).unwrap();
     }
-    for rules in [&ALL[..], RULES[0], RULES[1]] {
+    for rules in [&[][..], RULES[0], RULES[1]] {
         let outputs = ["1", "7"].map(|workers| {
             let options = ["--max-memory", "1", "--workers", workers];
             let output = run(&input, &[rules, &options].concat());
@@ -260,6 +259,6 @@ fn a_contradiction_among_too_many_terms_is_one_finding() {
         assert!(errors(&strict).contains("raise --max-memory"));
     }
     // With room for the terms, only one of the equalities is left out.
-    let output = run(&input, &ALL);
+    let output = run(&input, &[]);
     assert!(errors(&output).contains("1 equalities of terms stated to be different"));
 }

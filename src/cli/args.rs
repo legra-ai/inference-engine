@@ -95,7 +95,7 @@ pub(super) struct Args {
     /// What to infer: the RDFS closure, rdfs, and the rules of rdfs-subclass,
     /// rdfs-owl-common, rdfs-core, owl-relational or owl-equality. Separate with
     /// commas or repeat; the result is the union. Defaults to every complete
-    /// block but owl-equality: rdfs,owl-relational. Any --rules replaces the default.
+    /// block: rdfs,owl-relational,owl-equality. Any --rules replaces the default.
     #[arg(
         long = "rules",
         value_name = "RULES",
@@ -162,7 +162,7 @@ pub(super) struct Args {
     /// Which completed facts to emit. Assertions win duplicates.
     #[arg(long, value_enum, default_value = "all")]
     pub emit: Emit,
-    /// How to write terms that --rules owl-equality finds equal. By default, "linked", the statements of the
+    /// How to write terms that are equal. By default, "linked", the statements of the
     /// input stay as they are, one of the equal terms has every fact, and an owl:sameAs
     /// fact links each other term to it. "compact" writes the statements of the input
     /// for that one term too, and so nothing before inference ends. "expanded" writes

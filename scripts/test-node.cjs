@@ -61,7 +61,7 @@ test('installed native CLI accepts bare Unix pipes with optional buffering', () 
     });
     assert.equal(result.status, 0, result.stderr);
     assert.ok(result.stdout.includes('<urn:s> <urn:p> "literal" .'));
-    assert.ok(result.stderr.includes('rules=rdfs,owl-relational;'));
+    assert.ok(result.stderr.includes('rules=rdfs,owl-relational,owl-equality;'));
   }
 });
 

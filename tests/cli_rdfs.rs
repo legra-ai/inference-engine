@@ -43,7 +43,7 @@ fn an_empty_input_yields_the_axiomatic_closure() {
     assert!(rows.contains(&format!("<{RDF}_1> <{RDFS}subPropertyOf> <{RDFS}member> .")));
     assert!(rows.contains(&format!("_:rdfs0_3 <{RDF}type> <{RDFS}Proposition> .")));
     let stderr = text(&output.stderr);
-    assert!(stderr.contains("rules=rdfs,owl-relational; asserted=0"));
+    assert!(stderr.contains("rules=rdfs,owl-relational,owl-equality; asserted=0"));
     assert!(!stderr.contains("restricted"));
 }
 
