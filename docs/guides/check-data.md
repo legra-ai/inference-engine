@@ -32,7 +32,11 @@ The command finishes as usual, and tells you:
 ```text
 1 data quality findings; conflicting facts were not derived
 1 literals without a valid lexical form
+- Invalid literal: <https://example.org/Fido> <https://example.org/age> "seven"^^<http://www.w3.org/2001/XMLSchema#integer>
 ```
+
+It lists the first 10 problems like this. Because many people may read such messages, it leaves
+out values that look like personal data, such as an e-mail address.
 
 ## See which values are wrong
 
@@ -78,13 +82,16 @@ Your facts and what follows from them stay as they are, because the command cann
 of them is wrong. [Facts that contradict each other](../cli.md#facts-that-contradict-each-other)
 lists every kind.
 
-## Stop on an error
+## Only check
 
-With `--strict` the command fails, with exit status 1, if it finds an error of either sort:
+If you do not need the facts, put `check` first:
 
 ```sh
-inference-engine --strict ages.ttl -o checked.nq
+inference-engine check ages.ttl -o report.nq
 ```
+
+It finds the same problems, but writes only the report. It also fails if there is a problem:
+the exit status is 1 for wrong data, 2 if the check itself could not run, and 0 if all is well.
 
 That suits an automatic check. This GitHub Actions workflow refuses a change that adds a wrong
 value:
@@ -98,7 +105,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
-      - run: uvx inference-engine --strict data/*.ttl -o checked.nq
+      - run: uvx inference-engine check data/*.ttl -o report.nq
 ```
 
 ## What it checks

@@ -6,7 +6,7 @@ use super::{
 };
 use crate::cli::{
     datatypes::Mentions,
-    finding::{Finding, FindingCounts, FindingKind},
+    finding::{Finding, FindingCounts, FindingKind, FirstFindings},
     id::{GraphId, Id},
     metadata::{Metadata, Report},
     output::{Output, Style, Written},
@@ -61,15 +61,19 @@ impl FindingRow {
             datatypes: Mentions::from_bits(datatypes).0,
         })
     }
-    pub async fn count(findings: &FindingRun) -> io::Result<FindingCounts> {
+    /// Count the findings, and pick the first ones.
+    pub async fn overview(findings: &FindingRun) -> io::Result<(FindingCounts, Vec<Finding>)> {
         let mut counts = FindingCounts::default();
+        let mut first = FirstFindings::default();
         let mut rows = findings.cursor();
         while let Some(rows) = rows.next().await? {
             for row in rows {
-                counts.add(row.finding()?.kind);
+                let finding = row.finding()?;
+                counts.add(finding.kind);
+                first.add(finding);
             }
         }
-        Ok(counts)
+        Ok((counts, first.into_findings()))
     }
 }
 

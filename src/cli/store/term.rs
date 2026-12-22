@@ -1,6 +1,10 @@
 //! Terms as the dictionary has them.
 use crate::{
-    cli::{datatypes::Mentions, finding::FindingCounts, id::TermClass},
+    cli::{
+        datatypes::Mentions,
+        finding::{Finding, FindingCounts},
+        id::TermClass,
+    },
     entailment::LiteralDatatypes,
 };
 use oxrdf::Term;
@@ -127,7 +131,7 @@ impl EncodedTerm {
 }
 
 /// Final counts of one successful run.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(in crate::cli) struct Statistics {
     pub asserted: u64,
     pub inferred: u64,
@@ -137,6 +141,9 @@ pub(in crate::cli) struct Statistics {
     pub hidden: u64,
     pub metadata: u64,
     pub findings: FindingCounts,
+    /// The findings to show.
+    // bounded: `FirstFindings::COUNT`.
+    pub first_findings: Vec<Finding>,
     /// The most bytes that the scratch files had together.
     pub scratch: u64,
 }

@@ -172,6 +172,10 @@ impl Shared {
     pub fn stated(&self, graph: Option<Id>) -> Option<Emission> {
         self.waits().then(|| self.emission(self.style, graph))
     }
+    /// Whether the output has any facts.
+    pub fn writes_facts(&self) -> bool {
+        self.style.accepts(false) || self.style.accepts(true)
+    }
     fn waits(&self) -> bool {
         self.same_as == Some(SameAs::Compact)
             && self.style.accepts(false)
@@ -340,7 +344,7 @@ impl Handle {
             writer.finish().await?;
         }
         shared.facts.finish().await?;
-        let counts = FindingRow::count(&findings).await?;
+        let (counts, first_findings) = FindingRow::overview(&findings).await?;
         let totals = shared.totals();
         Ok(Statistics {
             asserted: totals.asserted,
@@ -350,6 +354,7 @@ impl Handle {
             omitted: totals.written.omitted,
             metadata: totals.written.metadata,
             findings: counts,
+            first_findings,
             scratch: shared.env.disk.peak(),
         })
     }

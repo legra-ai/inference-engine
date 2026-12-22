@@ -2,6 +2,7 @@
 mod allocator;
 mod args;
 mod base;
+mod check;
 mod closure;
 mod codec_io;
 mod combined;
@@ -17,11 +18,12 @@ mod printer;
 mod profile;
 mod source;
 mod store;
+mod summary;
 mod terms;
 mod work;
 use crate::reasoning::{Reasoner, RunLimits};
 use args::{Args, Emit};
-use clap::Parser;
+use check::{Outcome, Purpose};
 use closure::Closures;
 use findings::Findings;
 use metadata::{DatasetMarking, EarlierRuns, Metadata, Run};
@@ -29,6 +31,7 @@ use printer::Printer;
 use profile::Rules;
 use std::{ffi::OsString, io, sync::Arc};
 use store::{Handle, Service};
+use summary::Summary;
 use work::Work;
 
 /// Run the command with arguments excluding its executable name and return an exit code.
@@ -42,18 +45,20 @@ use work::Work;
 /// the system from now on, so that a memory limit is not used up by them.
 pub fn run(args: Vec<OsString>) -> u8 {
     allocator::return_freed_memory();
-    let cli =
-        match Args::try_parse_from(std::iter::once(OsString::from("inference-engine")).chain(args))
-        {
-            Ok(cli) => cli,
-            Err(error) => {
-                let status = if error.use_stderr() { 2 } else { 0 };
-                return if error.print().is_ok() { status } else { 1 };
-            }
-        };
+    let (purpose, args) = Purpose::of(args);
+    let cli = match purpose.parse(args) {
+        Ok(cli) => cli,
+        Err(error) => {
+            let status = if error.use_stderr() { 2 } else { 0 };
+            return match error.print() {
+                Ok(()) => status,
+                Err(_) => purpose.status(Outcome::Failed),
+            };
+        }
+    };
     let worker = std::thread::Builder::new()
         .name("inference-engine-cli".into())
-        .spawn(move || -> anyhow::Result<()> {
+        .spawn(move || -> anyhow::Result<Outcome> {
             cli.validate()?;
             let args = Arc::new(cli);
             let (service, storage) = Service::start(&args)?;
@@ -78,13 +83,10 @@ pub fn run(args: Vec<OsString>) -> u8 {
             .unwrap_or_else(|_| Err(io::Error::other("native CLI worker panicked").into())),
         Err(error) => Err(error.into()),
     };
-    match result {
-        Ok(()) => 0,
-        Err(error) => {
-            eprintln!("inference-engine: {error:#}");
-            1
-        }
-    }
+    purpose.status(result.unwrap_or_else(|error| {
+        eprintln!("inference-engine: {error:#}");
+        Outcome::Failed
+    }))
 }
 /// The configured execution of the rules, applied to each graph in turn.
 enum Plan {
@@ -157,7 +159,7 @@ impl Plan {
 ///
 /// Storage and input parsing have their own threads. This future only exchanges
 /// messages with them, so it never blocks its executor.
-async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
+async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<Outcome> {
     let run = Run::start();
     let work = Arc::new(Work::new(args.max_steps.get()));
     let loader = input::Loader {
@@ -208,20 +210,24 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
         .then(|| Metadata::new(&args, run, inputs, earlier.runs, &marking));
     let statistics = storage.finish(metadata).await?;
     if !args.quiet {
-        eprintln!(
-            "rules={}; asserted={}; inferred={}; emitted={}; metadata={}",
-            args.rules().name(),
-            statistics.asserted,
-            statistics.inferred,
-            statistics.emitted,
-            statistics.metadata
-        );
+        let (rules, asserted) = (args.rules().name(), statistics.asserted);
+        match args.purpose {
+            Purpose::Infer => eprintln!(
+                "rules={rules}; asserted={asserted}; inferred={}; emitted={}; metadata={}",
+                statistics.inferred, statistics.emitted, statistics.metadata
+            ),
+            // Not every fact that follows is counted if none is written.
+            Purpose::Check => eprintln!(
+                "rules={rules}; asserted={asserted}; metadata={}",
+                statistics.metadata
+            ),
+        }
         if statistics.scratch > 0 {
             let mebibytes = statistics.scratch.div_ceil(1 << 20);
             eprintln!("scratch files took up to {mebibytes} MiB");
         }
         plan.print_notes();
-        if statistics.hidden > 0 {
+        if statistics.hidden > 0 && args.purpose == Purpose::Infer {
             eprintln!(
                 "{} inferred triples hold in every graph and are not listed; \
                  --include-axioms adds them",
@@ -235,11 +241,21 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
         eprintln!(
             "{} data quality findings{}",
             statistics.findings.total(),
-            statistics.findings.effect(merged)
+            match args.purpose {
+                Purpose::Infer => statistics.findings.effect(merged),
+                Purpose::Check => "",
+            }
         );
         for (kind, count) in statistics.findings.iter() {
             eprintln!("  {count} {}", kind.counted());
         }
+        if !args.quiet {
+            let summary = Summary::new(storage);
+            let first = &statistics.first_findings;
+            summary.print(first, statistics.findings.total()).await?;
+        }
+    } else if args.purpose == Purpose::Check && !args.quiet {
+        eprintln!("no data quality findings");
     }
     if statistics.omitted > 0 {
         eprintln!(
@@ -247,5 +263,7 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
             statistics.omitted
         );
     }
-    Ok(())
+    Ok(Outcome::Complete {
+        violations: statistics.findings.violations(),
+    })
 }
