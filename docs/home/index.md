@@ -71,7 +71,8 @@ ex:John_Doe a ex:SanctionedPerson ;
 ## Together, they do
 
 ```turtle
-ex:AcmeParts a ex:ControlledBySanctionedPerson .
+ex:AcmeParts
+  a ex:ControlledBySanctionedPerson .
 ```
 
 inference-engine found out that Acme Parts is company 4471, that J. Doe and John Doe are one person, and that this person controls your supplier through another company. Nobody wrote that down.
