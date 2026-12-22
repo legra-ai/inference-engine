@@ -233,7 +233,12 @@ fn each_graph_is_checked_by_itself() {
         errors(&output).contains("1 members of two disjoint classes"),
         "{output:?}"
     );
-    assert_eq!(report.matches("constraint:DisjointClasses").count(), 1);
+    assert_eq!(
+        report
+            .matches("data-quality#MemberOfDisjointClasses")
+            .count(),
+        1
+    );
     let (strict, _) = turtle(text, &["--rules", "owl-consistency", "--strict"]);
     assert!(errors(&strict).contains("urn:k"), "{strict:?}");
 }
@@ -310,7 +315,7 @@ fn many_disjoint_classes_and_properties_have_the_same_findings_in_any_run() {
                 format!("urn:p{q}"),
             ];
             let [x, p, y, q] = terms.map(&mut name);
-            expected.insert(("DisjointProperties".to_owned(), [x, p, y], Some(q)));
+            expected.insert(("DisjointPropertiesSharePair".to_owned(), [x, p, y], Some(q)));
         }
     }
     let least = BTreeMap::new();
