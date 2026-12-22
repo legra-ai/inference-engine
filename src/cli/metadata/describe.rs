@@ -8,6 +8,7 @@ use super::{
 };
 use crate::cli::{
     args::{Args, Format, SameAs},
+    check::Purpose,
     output::Output,
     profile::Rules,
 };
@@ -48,6 +49,8 @@ pub(in crate::cli) struct Metadata {
     rules: Rules,
     /// How the output has equal terms, if the run reasoned over equality.
     same_as: Option<SameAs>,
+    /// Whether the run wrote facts, a dataset of its own.
+    facts: bool,
     // bounded: one record for each of at most 1024 inputs.
     inputs: Vec<Input>,
     // bounded: one per earlier run in the input, at most `EarlierRuns::MAXIMUM`.
@@ -63,6 +66,7 @@ impl Metadata {
         earlier: Vec<RunId>,
         marking: &DatasetMarking,
     ) -> Self {
+        let facts = args.purpose == Purpose::Infer;
         Self {
             run,
             selection: Selection {
@@ -71,7 +75,8 @@ impl Metadata {
                 distribution: !args.no_distribution,
             },
             rules: args.rules(),
-            same_as: args.rules().equality().then(|| args.same_as()),
+            same_as: (facts && args.rules().equality()).then(|| args.same_as()),
+            facts,
             inputs,
             earlier,
             personal: (!marking.marked).then(PersonalData::of_this_host),
@@ -135,16 +140,23 @@ impl Metadata {
         for earlier in &self.earlier {
             out.state(&run, prov::WAS_INFORMED_BY, earlier.iri())?;
         }
+        if self.facts {
+            self.derivation(out)?;
+        }
+        out.state(&run, prov::ENDED_AT_TIME, Timestamp::now().literal())
+    }
+    /// The facts as a dataset, and the inputs that it comes from.
+    fn derivation(&self, out: &mut Statements<'_, '_>) -> io::Result<()> {
         let output = self.run.id.child("output");
         out.state(&output, rdf::TYPE, dcat::DATASET)?;
-        out.state(&output, prov::WAS_GENERATED_BY, run.clone())?;
+        out.state(&output, prov::WAS_GENERATED_BY, self.run.id.iri())?;
         let mut derived = HashSet::new();
         for input in &self.inputs {
             if derived.insert(input.digest().0) {
                 out.state(&output, prov::WAS_DERIVED_FROM, input.iri())?;
             }
         }
-        out.state(&run, prov::ENDED_AT_TIME, Timestamp::now().literal())
+        Ok(())
     }
     /// Something that this run made, and a statement that it did.
     pub fn product(&self, name: &str, out: &mut Statements<'_, '_>) -> io::Result<NamedNode> {

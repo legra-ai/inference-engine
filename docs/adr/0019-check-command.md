@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0019: The check command
 
-Status: Proposed. Not implemented.
+Status: Accepted. Leaving out rules that no finding depends on is not implemented.
 
 ## Context
 

@@ -5,8 +5,8 @@ use super::{
     vocab::{dcterms, issue, sh},
 };
 use crate::cli::{
-    finding::{Finding, FindingKind},
-    id::{Id, TermClass},
+    finding::{Finding, FindingKind, FindingPath},
+    id::Id,
     output::Output,
 };
 use oxrdf::{Literal, NamedNode, NamedNodeRef, vocab::rdf};
@@ -39,9 +39,10 @@ impl FindingKind {
         }
     }
     const fn severity(self) -> NamedNodeRef<'static> {
-        match self {
-            Self::UncheckedLiteral => sh::WARNING,
-            _ => sh::VIOLATION,
+        if self.is_violation() {
+            sh::VIOLATION
+        } else {
+            sh::WARNING
         }
     }
     fn message(self, datatypes: RdfMappedDatatypeSet) -> String {
@@ -145,30 +146,15 @@ impl<'m> Report<'m> {
         let out = &mut Statements::new(&self.metadata.run, output);
         out.state(report, sh::RESULT, result.clone())?;
         out.state(&result, rdf::TYPE, sh::VALIDATION_RESULT)?;
-        // Without a statement about it, the member itself is the focus.
-        let focus = finding.statement.map_or(finding.member, |[s, _, _]| s);
-        out.state_text(&result, sh::FOCUS_NODE, text(focus))?;
-        let is_iri = |id: &Id| matches!(id.class(), TermClass::Iri | TermClass::ContainerIri);
-        let path = match finding.statement {
-            Some([_, predicate, _]) => Some(predicate).filter(is_iri).map(|id| text(id).to_owned()),
-            None if finding.kind == FindingKind::EmptyValueIntersection => {
-                Some(rdf::TYPE.to_string())
+        out.state_text(&result, sh::FOCUS_NODE, text(finding.focus()))?;
+        match finding.path() {
+            Some(FindingPath::Term(path)) => {
+                out.state_text(&result, sh::RESULT_PATH, text(path))?;
             }
-            None => None,
-        };
-        if let Some(path) = path {
-            out.state_text(&result, sh::RESULT_PATH, &path)?;
+            Some(FindingPath::Type) => out.state(&result, sh::RESULT_PATH, rdf::TYPE)?,
+            None => {}
         }
-        let value = match (finding.kind, finding.statement) {
-            (FindingKind::EmptyValueIntersection, _) => None,
-            (
-                FindingKind::DatatypeAsValue | FindingKind::FalseDatatypeInclusion,
-                Some([_, _, object]),
-            ) => Some(object),
-            (kind, Some([_, _, object])) if kind.is_kept() => Some(object),
-            _ => Some(finding.member),
-        };
-        if let Some(value) = value {
+        if let Some(value) = finding.value() {
             out.state_text(&result, sh::VALUE, text(value))?;
         }
         out.state(&result, sh::RESULT_SEVERITY, finding.kind.severity())?;

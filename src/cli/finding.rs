@@ -1,6 +1,6 @@
 //! What the checks of datatypes, of equality and of consistency found, in terms of
 //! scratch storage.
-use super::id::{GraphId, Id};
+use super::id::{GraphId, Id, TermClass};
 use crate::reasoning::OwlViolation;
 use rdf_reasoning::{OwlContradictionRuleId, RdfMappedDatatypeSet};
 
@@ -89,6 +89,33 @@ impl FindingKind {
             Self::UncheckedLiteral => "literals too large to check",
         }
     }
+    /// What one finding is called, as in the Data Quality Ontology.
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::IllTypedLiteral => "Invalid literal",
+            Self::LiteralOutsideDatatype => "Value outside its datatype",
+            Self::DatatypeAsValue => "Datatype used as a value",
+            Self::FalseDatatypeInclusion => "False inclusion of datatypes",
+            Self::EmptyValueIntersection => "Datatypes without a common value",
+            Self::EqualButStatedDifferent => "Both the same and different",
+            Self::EqualLiteralsWithDifferentValues => "Equal literals with different values",
+            Self::EqualTermsWithFixedMeanings => "Equal terms with fixed meanings",
+            Self::TooManyContradictingTerms => "Contradictions not resolved",
+            Self::IrreflexiveProperty => "Related to itself by an irreflexive property",
+            Self::AsymmetricProperty => "Asymmetric property in both directions",
+            Self::DisjointProperties => "Properties that exclude each other share a pair",
+            Self::DisjointClasses => "Member of classes that exclude each other",
+            Self::ComplementClasses => "Member of a class and its opposite",
+            Self::MemberOfNothing => "Member of the empty class",
+            Self::NegativeAssertion => "Denied statement holds",
+            Self::MaximumCardinality => "Value where none is allowed",
+            Self::UncheckedLiteral => "Literal not checked",
+        }
+    }
+    /// Whether the data is wrong, and not only unchecked.
+    pub const fn is_violation(self) -> bool {
+        !matches!(self, Self::UncheckedLiteral)
+    }
     /// Whether the facts of the finding contradict each other by an inconsistency rule.
     /// All of them stay, and nothing that follows from them is left out.
     pub const fn is_kept(self) -> bool {
@@ -164,6 +191,30 @@ impl Finding {
             datatypes: RdfMappedDatatypeSet::EMPTY,
         }
     }
+    /// What the finding is about. Without a statement it is the member itself.
+    pub fn focus(&self) -> Id {
+        self.statement.map_or(self.member, |[s, _, _]| s)
+    }
+    /// The property that leads from the focus to the value, if it is an IRI.
+    pub fn path(&self) -> Option<FindingPath> {
+        match self.statement {
+            Some([_, p, _]) => matches!(p.class(), TermClass::Iri | TermClass::ContainerIri)
+                .then_some(FindingPath::Term(p)),
+            None if self.kind == FindingKind::EmptyValueIntersection => Some(FindingPath::Type),
+            None => None,
+        }
+    }
+    pub fn value(&self) -> Option<Id> {
+        match (self.kind, self.statement) {
+            (FindingKind::EmptyValueIntersection, _) => None,
+            (
+                FindingKind::DatatypeAsValue | FindingKind::FalseDatatypeInclusion,
+                Some([_, _, object]),
+            ) => Some(object),
+            (kind, Some([_, _, object])) if kind.is_kept() => Some(object),
+            _ => Some(self.member),
+        }
+    }
     /// What the statement contradicts, if it is not a part of the statement.
     pub fn contradicted(&self) -> Option<Id> {
         use FindingKind as K;
@@ -180,6 +231,41 @@ impl Finding {
     /// The place of the finding among those of one graph and without datatypes.
     pub fn place(&self) -> (usize, Option<[Id; 3]>, Id) {
         (self.kind as usize, self.statement, self.member)
+    }
+}
+
+/// The property that a finding is about.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum FindingPath {
+    Term(Id),
+    /// `rdf:type`, for a finding without a statement.
+    Type,
+}
+
+/// The first findings of a report, violations before others.
+#[derive(Clone, Debug, Default)]
+pub(super) struct FirstFindings {
+    // bounded: `COUNT` each.
+    violations: Vec<Finding>,
+    others: Vec<Finding>,
+}
+impl FirstFindings {
+    pub const COUNT: usize = 10;
+
+    /// Add the next finding, in the order of the report.
+    pub fn add(&mut self, finding: Finding) {
+        let list = if finding.kind.is_violation() {
+            &mut self.violations
+        } else {
+            &mut self.others
+        };
+        if list.len() < Self::COUNT {
+            list.push(finding);
+        }
+    }
+    pub fn into_findings(self) -> Vec<Finding> {
+        let all = self.violations.into_iter().chain(self.others);
+        all.take(Self::COUNT).collect()
     }
 }
 
@@ -202,6 +288,10 @@ impl FindingCounts {
             (0, _) => "; conflicting facts were not derived",
             _ => "; some of the conflicting facts were not derived",
         }
+    }
+    /// Whether some of the data is wrong.
+    pub fn violations(&self) -> bool {
+        self.iter().any(|(kind, _)| kind.is_violation())
     }
     pub fn total(&self) -> u64 {
         self.0.iter().sum()

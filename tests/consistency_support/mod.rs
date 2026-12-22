@@ -1,4 +1,5 @@
 //! Random graphs with facts that contradict each other, and what plain joins find in them.
+#![allow(dead_code, reason = "each test uses some of this")]
 use super::{
     naive::{Naive, Triple},
     owl_support::Numbers,

@@ -1,5 +1,6 @@
 use super::{
     base::BaseIri,
+    check::Purpose,
     metadata::PathRecording,
     profile::{IgnoredDatatype, RuleSet, Rules},
 };
@@ -48,6 +49,9 @@ pub(super) enum Emit {
     All,
     Asserted,
     Inferred,
+    /// For a check.
+    #[value(skip)]
+    Nothing,
 }
 /// How the output has terms that are equal.
 #[derive(Clone, Copy, Debug, ValueEnum, PartialEq)]
@@ -74,7 +78,10 @@ impl SameAs {
     name = "inference-engine",
     version,
     about = "Infer RDF/RDFS facts from RDF files.",
-    after_help = "The output ends with metadata about the run: data quality findings, provenance and
+    after_help = "inference-engine check [OPTIONS] [INPUTS]... finds the same problems, writes no facts and
+fails if the data has a violation. See inference-engine check --help.
+
+The output ends with metadata about the run: data quality findings, provenance and
 a description of each input. In nq and trig it is in a named graph of its own.
 Turtle/N-Triples inputs share the default graph. Named graphs are isolated.
 Assertions stream during parsing; inference follows input EOF. Diagnostics use stderr.
@@ -214,9 +221,13 @@ pub(super) struct Args {
     /// Maximum nesting of triple terms.
     #[arg(long, default_value = "64")]
     pub max_depth: NonZeroU32,
-    /// Suppress successful-run statistics; errors are always reported.
+    /// Suppress successful-run statistics and the list of the first findings; how many
+    /// there are, and errors, are always reported.
     #[arg(short, long)]
     pub quiet: bool,
+    /// Whether to write facts, or only to check the data.
+    #[arg(skip)]
+    pub purpose: Purpose,
 }
 
 impl Args {

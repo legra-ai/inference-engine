@@ -44,6 +44,39 @@ impl PersonalData {
         }
         Self::has_email(&decoded).then_some(PersonalKind::EmailAddress)
     }
+    /// The first kind of personal data in a term in N-Triples syntax: in its IRIs, its
+    /// lexical forms, and those of the terms within it.
+    pub fn find_in_term(&self, term: &str) -> Option<PersonalKind> {
+        let text = Self::unescaped(term);
+        text.split(['"', '<', '>']).find_map(|part| self.find(part))
+    }
+    /// The text without the escapes of N-Triples.
+    fn unescaped(term: &str) -> String {
+        let mut text = String::with_capacity(term.len());
+        let mut characters = term.chars();
+        while let Some(character) = characters.next() {
+            if character != '\\' {
+                text.push(character);
+                continue;
+            }
+            let digits = match characters.next() {
+                Some('u') => 4,
+                Some('U') => 8,
+                Some('t' | 'b' | 'n' | 'r' | 'f') => {
+                    text.push(' ');
+                    continue;
+                }
+                other => {
+                    text.extend(other);
+                    continue;
+                }
+            };
+            let code: String = characters.by_ref().take(digits).collect();
+            let code = u32::from_str_radix(&code, 16).ok();
+            text.extend(code.and_then(char::from_u32));
+        }
+        text
+    }
     /// Whether `text`, percent-decoded, names a home folder from the root.
     pub fn names_an_account(text: &str) -> bool {
         Self::has_account(&Self::percent_decoded(text))
