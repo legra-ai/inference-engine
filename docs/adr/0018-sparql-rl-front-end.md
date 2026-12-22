@@ -25,8 +25,8 @@ depends on reads it, or the parts of SPARQL 1.2 in it.
 
 The code follows the Working Draft of 14 December 2026 and the grammar and tests of
 revision `4b7656a19d161089b94f31fe66eaf0519ac6ba9b` of the W3C `data-shapes`
-repository. The rule files and manifests of the suite are in
-`tests/fixtures/sparql12-rl`, unchanged, with a hash of each file. A newer draft is a
+repository. The rule files and manifests of the suite are stored with the tests,
+unchanged, with a hash of each file. A newer draft is a
 change of its own that replaces both.
 
 ### SPARQL syntax and rules are separate
