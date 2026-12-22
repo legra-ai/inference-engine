@@ -2,7 +2,11 @@
 //! what was read before. It shares nothing with the engine but the program.
 use datalog_structural_model::{Atom, Literal, Program, Rule, Term};
 use inference_engine::reasoning::{Evidence, Inference, RuleReference};
-use std::collections::{BTreeMap, BTreeSet};
+use rdf_reasoning::OwlListRuleId;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    num::NonZeroUsize,
+};
 
 pub type Triple = [u64; 3];
 type Values<'a> = BTreeMap<&'a str, u64>;
@@ -158,11 +162,71 @@ impl<'a> Naive<'a> {
             }
         }
     }
+    /// A rule about a list has the fact that names the list as its first premise, and the
+    /// list itself is among the known facts.
+    fn check_list_proof(&self, id: OwlListRuleId, proof: &Inference<u64>, known: &Facts) {
+        let Evidence::Rule { premises, .. } = &proof.evidence else {
+            unreachable!("the caller looked");
+        };
+        let lengths = (1..=8).filter_map(NonZeroUsize::new);
+        let derives = lengths
+            .flat_map(|n| id.rules(n))
+            .any(|rule| self.proves(&rule, premises.as_slice(), known, &proof.triple));
+        assert!(derives, "{proof:?}");
+    }
+    /// Whether a rule about a list concludes a fact from these premises and some list.
+    fn proves(&self, rule: &Rule, premises: &[Triple], known: &Facts, fact: &Triple) -> bool {
+        let (head, body) = Self::parts(rule);
+        let cell = |atom: &&Atom| match &atom.terms[1] {
+            Term::Constant(name) => ["first", "rest"].iter().any(|end| {
+                let name = name.as_str().strip_suffix(end);
+                name.is_some_and(|name| name.ends_with("22-rdf-syntax-ns#"))
+            }),
+            _ => false,
+        };
+        let (cells, others): (Vec<_>, Vec<_>) = body.into_iter().partition(cell);
+        if others.len() != premises.len() {
+            return false;
+        }
+        let mut values = Values::new();
+        for (atom, fact) in others.into_iter().zip(premises) {
+            assert!(known.all.contains(fact), "{fact:?} is not known");
+            let Some(bound) = self.bind(atom, fact, &values) else {
+                return false;
+            };
+            values = bound;
+        }
+        let mut all = vec![values];
+        for cell in cells {
+            all = self.extend(cell, known, all);
+        }
+        all.iter().any(|values| {
+            let mut terms = head.terms.iter().zip(fact);
+            terms.all(|(term, known)| self.value(term, values) == Some(*known))
+        })
+    }
+    /// How many proofs are from rules about lists.
+    #[allow(dead_code, reason = "each test uses some of this")]
+    pub fn list_proofs(&self, proofs: &[Inference<u64>]) -> usize {
+        let of_list = |proof: &&Inference<u64>| {
+            matches!(
+                proof.evidence,
+                Evidence::Rule {
+                    rule: RuleReference::List(_),
+                    ..
+                }
+            )
+        };
+        proofs.iter().filter(of_list).count()
+    }
     /// Check that the premises of each proof were known before, and that the rule that
     /// it names gives its conclusion from exactly these.
     #[allow(dead_code, reason = "each test uses some of this")]
     pub fn check_proofs(&self, asserted: &BTreeSet<Triple>, proofs: &[Inference<u64>]) {
-        let mut known = asserted.clone();
+        let mut known = Facts::default();
+        for fact in asserted {
+            known.insert(*fact);
+        }
         for proof in proofs {
             let Evidence::Rule { rule, premises } = &proof.evidence else {
                 panic!("{proof:?} is not from a rule");
@@ -170,13 +234,18 @@ impl<'a> Naive<'a> {
             let rule = match rule {
                 RuleReference::Program(index) => self.program.rules[index.get()].clone(),
                 RuleReference::Catalogue(id) => id.definition(),
+                RuleReference::List(id) => {
+                    self.check_list_proof(*id, proof, &known);
+                    assert!(known.insert(proof.triple), "{proof:?} is not new");
+                    continue;
+                }
                 RuleReference::Contradiction(id) => panic!("{id:?} derives nothing"),
             };
             let body = Self::parts(&rule).1;
             assert_eq!(body.len(), premises.as_slice().len(), "{proof:?}");
             let mut values = Values::new();
             for (atom, fact) in body.into_iter().zip(premises) {
-                assert!(known.contains(fact), "{proof:?}");
+                assert!(known.all.contains(fact), "{proof:?}");
                 values = self.bind(atom, fact, &values).expect("a premise matches");
             }
             let terms = &Self::parts(&rule).0.terms;

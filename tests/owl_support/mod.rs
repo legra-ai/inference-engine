@@ -14,7 +14,7 @@ impl Graph {
         self.0.push([s, p, o].map(Self::expand));
     }
     /// `rdf:`, `rdfs:` and `owl:` names, and `urn:` IRIs as they are.
-    fn expand(name: &str) -> String {
+    pub fn expand(name: &str) -> String {
         for (prefix, namespace) in [("rdf:", RDF), ("rdfs:", RDFS), ("owl:", OWL)] {
             if let Some(local) = name.strip_prefix(prefix) {
                 return format!("{namespace}{local}");

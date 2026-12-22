@@ -12,6 +12,7 @@ mod engine;
 mod equality;
 mod equivalence;
 mod join;
+mod lists;
 mod literal;
 mod literal_selection;
 mod literal_typing;
@@ -46,6 +47,7 @@ pub(crate) use equality::EqualityConflicts;
 pub use equality::{EqualityConflict, EqualityConflictReason, EqualityRound};
 pub(crate) use equality::{EqualityVocabulary, FirstConflict};
 pub use equivalence::{RepresentativeError, RepresentativeStore};
+pub use lists::MalformedList;
 pub use literal::{
     LexicalViolation, LiteralError, LiteralInspection, LiteralReader, LiteralReport,
     Rdf12LiteralValidator,
@@ -271,6 +273,17 @@ pub trait ReasoningStore: Send {
     ) -> impl Future<Output = Result<Cardinality, Self::Error>> + Send {
         let _ = literal;
         async { Ok(Cardinality::Unknown) }
+    }
+    /// A fact says that something has a list, and what it has is no list. No rule about
+    /// lists used it. The executor calls this for each such fact when nothing new
+    /// follows any more. An error ends the attempt; the default is to go on.
+    fn malformed_list(
+        &mut self,
+        statement: [Self::Term; 3],
+        reason: MalformedList,
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send {
+        let _ = (statement, reason);
+        async { Ok(()) }
     }
     /// Whether this attempt is cancelled/superseded. Awaited operations must also
     /// support cancellation through the backend's own error/control boundary.

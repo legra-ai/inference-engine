@@ -1,6 +1,6 @@
 //! Rule blocks: named sets of shared clauses that combine by union.
 use super::ProfileError;
-use rdf_reasoning::{OwlContradictionRuleId, Preset, RuleId};
+use rdf_reasoning::{OwlContradictionRuleId, OwlListRuleId, Preset, RuleId};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fmt, str::FromStr};
 
@@ -33,17 +33,23 @@ pub enum RuleBlock {
     /// fact. They find contradictions among the facts and what other blocks derive.
     #[serde(rename = "owl-consistency")]
     OwlConsistency,
+    /// The seven OWL 2 RL rules that read a list and conclude a fact other than
+    /// `owl:sameAs`: `prp-spo2`, `cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`, `scm-int`
+    /// and `scm-uni`.
+    #[serde(rename = "owl-lists")]
+    OwlLists,
 }
 
 impl RuleBlock {
     /// Every block, in the order of their names in help text.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::RdfsSubclass,
         Self::RdfsOwlCommon,
         Self::RdfsCore,
         Self::OwlRelational,
         Self::OwlEquality,
         Self::OwlConsistency,
+        Self::OwlLists,
     ];
     /// The name of the block on the command line and in metadata.
     #[must_use]
@@ -55,6 +61,7 @@ impl RuleBlock {
             Self::OwlRelational => "owl-relational",
             Self::OwlEquality => "owl-equality",
             Self::OwlConsistency => "owl-consistency",
+            Self::OwlLists => "owl-lists",
         }
     }
     /// The blocks whose rules this block needs.
@@ -63,7 +70,7 @@ impl RuleBlock {
         match self {
             Self::RdfsSubclass | Self::OwlEquality | Self::OwlConsistency => &[],
             Self::RdfsOwlCommon => &[Self::RdfsSubclass],
-            Self::RdfsCore | Self::OwlRelational => &[Self::RdfsOwlCommon],
+            Self::RdfsCore | Self::OwlRelational | Self::OwlLists => &[Self::RdfsOwlCommon],
         }
     }
     /// The rules of this block itself that derive facts, without those of the blocks it
@@ -109,7 +116,7 @@ impl FromStr for RuleBlock {
 /// nothing, and each rule is evaluated once.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
 pub struct RuleSelection(
-    // bounded: at most the six blocks.
+    // bounded: at most the seven blocks.
     BTreeSet<RuleBlock>,
 );
 impl RuleSelection {
@@ -166,6 +173,13 @@ impl RuleSelection {
     pub fn checks(&self) -> impl Iterator<Item = OwlContradictionRuleId> + '_ {
         let all = OwlContradictionRuleId::ALL.iter().copied();
         all.filter(|_| self.contains(RuleBlock::OwlConsistency))
+    }
+    /// Each rule of the selection that reads a list, once.
+    pub fn list_rules(&self) -> impl Iterator<Item = OwlListRuleId> + '_ {
+        use OwlListRuleId::{ClsInt1, ClsInt2, ClsOo, ClsUni, PrpSpo2, ScmInt, ScmUni};
+        let all = [PrpSpo2, ClsInt1, ClsInt2, ClsUni, ClsOo, ScmInt, ScmUni];
+        let selected = self.contains(RuleBlock::OwlLists);
+        all.into_iter().filter(move |_| selected)
     }
     /// What the selection is, and what it is not, in one sentence.
     #[must_use]

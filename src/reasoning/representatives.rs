@@ -4,6 +4,7 @@ use super::{
     RuleProgram, RunLimits, RunReport, Staging,
     engine::Round,
     equality::EqualityVocabulary,
+    lists::ListRules,
     program::{ResolvedProgram, Rule},
 };
 
@@ -15,6 +16,7 @@ use super::{
 pub(super) struct Representatives<'a, C> {
     limits: RunLimits,
     program: &'a RuleProgram,
+    lists: Option<&'a ListRules>,
     conflicts: &'a mut C,
 }
 /// What the constants of the rules and of equality are at the moment.
@@ -43,10 +45,16 @@ impl<T: Clone + Eq> Constants<T> {
     }
 }
 impl<'a, C> Representatives<'a, C> {
-    pub const fn new(limits: RunLimits, program: &'a RuleProgram, conflicts: &'a mut C) -> Self {
+    pub const fn new(
+        limits: RunLimits,
+        program: &'a RuleProgram,
+        lists: Option<&'a ListRules>,
+        conflicts: &'a mut C,
+    ) -> Self {
         Self {
             limits,
             program,
+            lists,
             conflicts,
         }
     }
@@ -65,6 +73,7 @@ impl<'a, C> Representatives<'a, C> {
         let mut staging = Staging::new(self.limits.inferred);
         let mut previous: Option<S::Snapshot> = None;
         let mut closed = closed;
+        let mut lists = self.lists.map(ListRules::start);
         loop {
             Reasoner::check_cancelled(store)?;
             if report.rounds == self.limits.rounds.get() {
@@ -96,8 +105,16 @@ impl<'a, C> Representatives<'a, C> {
             round
                 .derive(store, rules, self.limits, &mut staging, &mut report)
                 .await?;
+            if let Some(lists) = &mut lists {
+                lists
+                    .derive(store, &round, self.limits, &mut staging, &mut report)
+                    .await?;
+            }
             Reasoner::check_cancelled(store)?;
             if staging.inferred() == report.inferred {
+                if let Some(lists) = lists {
+                    lists.report(store, self.limits, &mut report).await?;
+                }
                 return Ok(Some(report));
             }
             report.inferred = staging.inferred();

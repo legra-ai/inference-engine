@@ -244,6 +244,8 @@ pub enum Limit {
     Inferred,
     /// Maximum examined cursor rows.
     Matches,
+    /// Members of the lists that rules need in memory as a whole.
+    ListMembers,
 }
 
 /// Failure of the entire attempt; any staged output must remain unpublished.
@@ -292,6 +294,7 @@ impl<E: fmt::Display> fmt::Display for ReasoningError<E> {
                     Limit::Rounds => "rounds",
                     Limit::Inferred => "inferred",
                     Limit::Matches => "matches",
+                    Limit::ListMembers => "list members",
                 }
             ),
             Self::UnsupportedAxiom => f.write_str("unsupported shared ground axiom definition"),

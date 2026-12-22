@@ -2442,9 +2442,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-reasoning"
-version = "2.23.23"
+version = "2.23.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "76b94672ed6c319510a96de75c2a520cc564a2bc37222992bf0fda3798bc6023"
+checksum = "e6027fc0d61da318d495cd955ca159d93cc09e8a01c363dfe884e461a6f3559c"
 dependencies = [
  "datalog-structural-model",
  "iri-rfc3987",

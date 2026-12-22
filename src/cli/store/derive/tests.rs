@@ -29,6 +29,7 @@ pub(super) fn atom(s: usize, p: u64, o: usize) -> Atom<Id> {
 }
 pub(super) fn rule(head: Atom<Id>, premises: Vec<Atom<Id>>) -> Rule<Id> {
     Rule {
+        given: Vec::new(),
         id: RuleReference::Program(RuleIndex::new(0)),
         head,
         premises,

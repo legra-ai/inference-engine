@@ -6,7 +6,7 @@ use super::{
     program::{Atom, Bindings, Rule},
 };
 use crate::lookahead::{AHEAD, Lookahead};
-use std::{cmp::Reverse, collections::VecDeque, future::Future, num::NonZeroU64, pin::Pin};
+use std::{cmp::Reverse, collections::VecDeque, future::Future, num::NonZeroU64};
 
 /// Partial matches that share one probe of the next premise.
 const GROUP_ROWS: usize = 256;
@@ -179,57 +179,109 @@ impl<'a, S: ReasoningStore> Join<'a, S> {
                     Err(error) => end = Some(Err(error)),
                 }
             }
-            self.descend(1, found, joins).await?;
+            self.extend(found, joins).await?;
         }
         Ok(end.unwrap_or(Ok(()))?)
     }
 
-    /// Extend partial matches by the premise at `depth`, and then by the later ones.
-    fn descend<'b, M: Matches<S>>(
+    /// Extend matches of the first premise by the others.
+    ///
+    /// Each level holds partial matches for one premise. A level that has enough of them
+    /// for the next premise waits until that one is done, so memory is bounded for each
+    /// premise, and the levels are not on the stack of the thread.
+    async fn extend<M: Matches<S>>(
+        &self,
+        found: Vec<Bindings<S::Term>>,
+        joins: &mut Joins<'_, S, M>,
+    ) -> Result<(), M::Error> {
+        // bounded: one per premise of a finite rule.
+        let mut levels = Vec::new();
+        self.enter(1, found, &mut levels, joins).await?;
+        while let Some(level) = levels.last_mut() {
+            let more = self.fill(level, joins).await?;
+            let (depth, next) = (level.depth + 1, std::mem::take(&mut level.next));
+            if !more {
+                levels.pop();
+            }
+            self.enter(depth, next, &mut levels, joins).await?;
+        }
+        Ok(())
+    }
+    /// Start with the premise at `depth`, or hand over the matches after the last one.
+    async fn enter<'b, M: Matches<S>>(
         &'b self,
         depth: usize,
         found: Vec<Bindings<S::Term>>,
-        joins: &'b mut Joins<'_, S, M>,
-    ) -> Pin<Box<dyn Future<Output = Result<(), M::Error>> + Send + 'b>> {
-        Box::pin(async move {
-            let Some(step) = self.steps.get(depth) else {
-                for bindings in found {
-                    joins.found(self.rule, bindings).await?;
-                }
-                return Ok(());
-            };
-            let last = depth + 1 == self.steps.len();
-            let mut probes = Probes::new(step, found);
-            // bounded: HELD_ROWS partial matches.
-            let mut next = Vec::new();
-            while let Some((group, rows)) = probes.next().await {
-                let mut rows = rows.map_err(ReasoningError::Storage)?;
-                while let Some(row) = joins.read(&mut rows, &group.probe).await? {
-                    for (index, bindings) in group.found.iter().enumerate() {
-                        if index > 0 {
-                            joins.examine().await?;
-                        }
-                        let Some(bindings) = step.premise.bind(&row, bindings.clone()) else {
-                            continue;
-                        };
-                        if last {
-                            joins.found(self.rule, bindings).await?;
-                            continue;
-                        }
-                        next.push(bindings);
-                        if next.len() == HELD_ROWS {
-                            let full = std::mem::take(&mut next);
-                            self.descend(depth + 1, full, joins).await?;
-                        }
-                    }
-                }
+        levels: &mut Vec<Level<'b, S::Snapshot>>,
+        joins: &mut Joins<'_, S, M>,
+    ) -> Result<(), M::Error> {
+        if let Some(step) = self.steps.get(depth) {
+            if !found.is_empty() {
+                levels.push(Level {
+                    depth,
+                    probes: Probes::new(step, found),
+                    open: None,
+                    next: Vec::new(),
+                });
             }
-            if next.is_empty() {
-                return Ok(());
-            }
-            self.descend(depth + 1, next, joins).await
-        })
+            return Ok(());
+        }
+        for bindings in found {
+            joins.found(self.rule, bindings).await?;
+        }
+        Ok(())
     }
+    /// Read a premise until there is enough for the next one. `false` at its end.
+    async fn fill<M: Matches<S>>(
+        &self,
+        level: &mut Level<'_, S::Snapshot>,
+        joins: &mut Joins<'_, S, M>,
+    ) -> Result<bool, M::Error> {
+        let last = level.depth + 1 == self.steps.len();
+        loop {
+            if level.open.is_none() {
+                let Some((group, rows)) = level.probes.next().await else {
+                    return Ok(false);
+                };
+                level.open = Some((group, rows.map_err(ReasoningError::Storage)?));
+            }
+            let Some((group, rows)) = &mut level.open else {
+                unreachable!("a probe was opened");
+            };
+            let Some(row) = joins.read(rows, &group.probe).await? else {
+                level.open = None;
+                continue;
+            };
+            for (index, bindings) in group.found.iter().enumerate() {
+                if index > 0 {
+                    joins.examine().await?;
+                }
+                let premise = level.probes.step.premise;
+                let Some(bindings) = premise.bind(&row, bindings.clone()) else {
+                    continue;
+                };
+                if last {
+                    joins.found(self.rule, bindings).await?;
+                } else {
+                    level.next.push(bindings);
+                }
+            }
+            if level.next.len() >= HELD_ROWS {
+                return Ok(true);
+            }
+        }
+    }
+}
+
+/// Partial matches on their way through one premise.
+struct Level<'a, P: TripleSource> {
+    depth: usize,
+    probes: Probes<'a, P>,
+    /// The probe that is being read, and the matches that it is for.
+    open: Option<(Group<P::Term>, P::Cursor)>,
+    /// Matches for the premise after it.
+    // bounded: HELD_ROWS partial matches and those of one row.
+    next: Vec<Bindings<P::Term>>,
 }
 
 /// The probes of one premise, a few of them started ahead.
