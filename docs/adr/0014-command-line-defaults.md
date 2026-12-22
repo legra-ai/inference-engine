@@ -27,6 +27,13 @@ same for every input.
 supports. This is safe because a data error no longer ends the run
 ([ADR 0012](0012-datatype-errors.md)).
 
+Beside `rdfs`, a run without `--rules` has the blocks `owl-relational` and
+`owl-equality`; [ADR 0017](0017-owl2-rl-beyond-the-relational-core.md) states which blocks
+are in the default, and why its form of the output, `--same-as linked`, stays close to
+the size of the input. An input that uses none of their vocabulary has the output of
+`rdfs` and what follows for classes and properties in general, such as that each is
+equivalent to itself.
+
 `--ignore-datatype <DATATYPE>` leaves one datatype out of the map and can be
 repeated; `all` leaves out every optional one. A literal of an ignored datatype
 stays in the output, has no known value and is not checked. RDF requires

@@ -13,6 +13,7 @@ SITE = ROOT / "site"
 GUIDES = {
     "install/": "install",
     "cli/": "cli",
+    "equal-terms/": "equal-terms",
     "alpha-scope/": "alpha-scope",
     "conformance/": "conformance",
     "rdfs-inherited/": "rdfs-inherited",

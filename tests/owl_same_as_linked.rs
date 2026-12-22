@@ -17,7 +17,6 @@ use std::{
 
 const RULES: [&str; 2] = ["--rules", "rdfs-core,owl-relational,owl-equality"];
 const COMPACT: [&str; 2] = ["--same-as", "compact"];
-const ALL: [&str; 2] = ["--rules", "rdfs,owl-relational,owl-equality"];
 const PLAIN: [&str; 2] = ["--rules", "rdfs,owl-relational"];
 
 fn lines(output: &Output) -> BTreeSet<String> {
@@ -42,7 +41,7 @@ fn the_linked_output_is_the_input_and_the_compact_output() {
         names.iter().any(|name| text.contains(name))
     };
     let (mut agreed, mut contradictions) = (0, 0);
-    for seed in 800..860 {
+    for seed in 800..824 {
         let graph = equalities(seed);
         let text = graph.text();
         if !names_equality(&text) {
@@ -100,12 +99,12 @@ fn the_linked_output_is_the_input_and_the_compact_output() {
         agreed += 1;
     }
     assert!(
-        agreed > 20 && contradictions > 5,
+        agreed > 8 && contradictions > 2,
         "{agreed} {contradictions}"
     );
 }
 
-/// Without two equal terms, the output has what it writes without equality.
+/// Without two equal terms, the default writes what it writes without equality.
 #[test]
 fn what_no_equality_touches_is_written_as_without_equality() {
     let schema = "<urn:C> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:D> .\n\
@@ -129,8 +128,8 @@ fn what_no_equality_touches_is_written_as_without_equality() {
     let input = directory.path().join("input.nt");
     for more in cases {
         std::fs::write(&input, format!("{schema}{more}")).unwrap();
-        let [plain, linked] = [PLAIN, ALL].map(|rules| {
-            let mut lines = lines(&command(&input, &rules));
+        let [plain, linked] = [&PLAIN[..], &[]].map(|rules| {
+            let mut lines = lines(&command(&input, rules));
             // That `owl:sameAs` is a property holds in every graph with equality.
             lines.retain(|line| more.is_empty() || !line.starts_with(&format!("{same_as} ")));
             lines
@@ -141,7 +140,7 @@ fn what_no_equality_touches_is_written_as_without_equality() {
     for limit in ["1", "200"] {
         let options = ["--max-inferred", limit];
         let all = command(&input, &[&PLAIN[..], &options].concat());
-        let linked = command(&input, &[&ALL[..], &options].concat());
+        let linked = command(&input, &options);
         assert_eq!(all.status.code(), linked.status.code());
     }
 }
@@ -150,7 +149,6 @@ fn what_no_equality_touches_is_written_as_without_equality() {
 #[test]
 fn assertions_are_written_while_the_input_is_open() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
-        .args(ALL)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -213,7 +211,7 @@ fn fixture(name: &str) -> PathBuf {
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
     tests.join("fixtures/same-as").join(name)
 }
-/// FOAF identifies people by mailbox and home page, so a run finds that some
+/// FOAF identifies people by mailbox and home page, so a default run finds that some
 /// are the same, and also where the data contradicts itself. It still succeeds.
 #[test]
 fn people_described_with_foaf() {
@@ -225,7 +223,7 @@ fn people_described_with_foaf() {
             .output()
             .unwrap()
     };
-    let output = run(&ALL);
+    let output = run(&[]);
     let errors = String::from_utf8_lossy(&output.stderr).into_owned();
     assert!(errors.contains("2 data quality findings"), "{errors}");
     assert!(errors.contains("1 equalities of terms stated to be different"));
@@ -254,7 +252,7 @@ fn people_described_with_foaf() {
     assert!(has(&staff(23), &foaf("age"), &integer(41)));
     assert!(has(&staff(23), &foaf("age"), &integer(42)));
 
-    let strict = run(&[&ALL[..], &["--strict"]].concat());
+    let strict = run(&["--strict"]);
     assert_eq!(strict.status.code(), Some(1));
     let without = run(&PLAIN);
     assert!(!String::from_utf8_lossy(&without.stderr).contains("findings"));

@@ -34,6 +34,7 @@ their limits and the work still needed for complete standards support.
 
 - [Install](docs/install.md) — uv, pip, pipx, Homebrew, standalone downloads, Cargo and npm.
 - [Command line](docs/cli.md)
+- [Equal terms (`owl:sameAs`)](docs/equal-terms.md)
 - [Selected numeric value proofs](docs/numeric-datatypes.md)
 - [Current capabilities](docs/alpha-scope.md)
 - [Conformance and testing](docs/conformance.md)

@@ -1,0 +1,382 @@
+---
+title: Equal terms (owl:sameAs)
+permalink: /equal-terms/
+nav_order: 4
+grapharch:
+  subject: urn:inference-engine:docs:equal-terms
+---
+# Work with equal terms (`owl:sameAs`)
+
+One person, place or product often has several names in RDF data, because the data
+comes from several sources. The property `owl:sameAs` says that two names mean the
+same thing. The command then combines what is known under each name.
+
+This is on by default. If nothing in your data says that names are equal, your output
+is the same as without it.
+
+## A small example
+
+One source knows where Anna works. Another knows how old she is, and calls her
+A_Smith. The last line says that both names are for one person.
+
+`people.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+ex:Anna ex:worksFor ex:Acme .
+ex:A_Smith ex:age 42 .
+ex:Anna owl:sameAs ex:A_Smith .
+```
+
+```sh
+inference-engine --no-metadata --rules owl-equality people.ttl
+```
+
+The output has these statements, here with short names:
+
+```turtle
+ex:Anna ex:worksFor ex:Acme .
+ex:A_Smith ex:age 42 .
+ex:Anna owl:sameAs ex:A_Smith .
+ex:A_Smith ex:worksFor ex:Acme .
+```
+
+The first three are yours, unchanged. The last one is new. The command chose one of
+the two names, `ex:A_Smith`, and gave it everything that is known about either.
+
+The examples on this page use `--rules owl-equality` to keep the output short.
+Without it you get the same statements, and the other facts that the default rules
+infer.
+
+## Three forms of output
+
+`--same-as` selects how equal terms are written.
+
+### `linked`, the default
+
+This is the form above. It has:
+
+- each statement of your input, as you wrote it;
+- all facts, given and inferred, under the one chosen name;
+- a link `owl:sameAs` from each other name to the chosen name.
+
+No statement is written twice.
+
+### `compact`
+
+Your own statements are written with the chosen name as well. Each fact is there
+once.
+
+```sh
+inference-engine --no-metadata --rules owl-equality --same-as compact people.ttl
+```
+
+```turtle
+ex:A_Smith ex:worksFor ex:Acme .
+ex:A_Smith ex:age 42 .
+ex:Anna owl:sameAs ex:A_Smith .
+```
+
+### `expanded`
+
+Each fact is written for each name.
+
+```sh
+inference-engine --no-metadata --rules owl-equality --same-as expanded people.ttl
+```
+
+```turtle
+ex:Anna ex:worksFor ex:Acme .
+ex:Anna ex:age 42 .
+ex:A_Smith ex:worksFor ex:Acme .
+ex:A_Smith ex:age 42 .
+ex:Anna owl:sameAs ex:A_Smith .
+ex:A_Smith owl:sameAs ex:Anna .
+ex:Anna owl:sameAs ex:Anna .
+ex:A_Smith owl:sameAs ex:A_Smith .
+ex:Acme owl:sameAs ex:Acme .
+ex:worksFor owl:sameAs ex:worksFor .
+ex:age owl:sameAs ex:age .
+owl:sameAs owl:sameAs owl:sameAs .
+```
+
+The last lines look odd, but they are part of the standard: every term is equal to
+itself.
+
+### Which one to choose
+
+| You want to | Use |
+| --- | --- |
+| Keep your own statements, and find everything about a thing in one place | `linked` |
+| Count or list things, with each thing there once | `compact` |
+| Use a tool that does not know `owl:sameAs`, on data where few names are equal | `expanded` |
+
+The three forms say the same. `linked` and `compact` only leave to the reader what
+the links already say.
+
+### Only the given or only the inferred facts
+
+- `--emit asserted` writes your statements as you wrote them.
+- `--emit inferred` writes the rest: the facts under the chosen name that your input
+  does not have in the same words, and the links.
+- `--emit all`, the default, writes both.
+
+```sh
+inference-engine --no-metadata --rules owl-equality --emit inferred people.ttl
+```
+
+```turtle
+ex:A_Smith ex:worksFor ex:Acme .
+```
+
+Nobody wrote this fact about `ex:A_Smith`, so it counts as inferred.
+
+Named graphs are kept apart. Names that are equal in one graph are not equal in
+another, and the chosen name can differ between graphs.
+
+## Query the default form
+
+Ask with any of the names, and follow the link with `owl:sameAs?`. The question mark
+means: take the link if there is one.
+
+```sh
+inference-engine --no-metadata --rules owl-equality people.ttl
+```
+
+```sparql
+PREFIX ex: <https://example.org/>
+PREFIX owl: <http://www.w3.org/2002/07/owl#>
+
+SELECT DISTINCT ?employer ?age WHERE {
+  ex:Anna owl:sameAs? ?person .
+  ?person ex:worksFor ?employer ; ex:age ?age .
+}
+```
+
+```text
+<https://example.org/Acme> 42
+```
+
+One step is enough, because every other name links to the chosen one directly.
+
+- Follow the link for each name that you write in the query, also for an object:
+  `ex:Acme owl:sameAs? ?company . ?person ex:worksFor ?company .`
+- Variables need nothing extra. All facts are there under the chosen names, so they
+  fit together.
+- Use `DISTINCT`. Your own statements are there too, so an answer can be found in two
+  ways.
+- Do not count with this form. Anna is there under two names. Use
+  `--same-as compact` to count.
+- Resolve [contradictions](#contradictions) first. A link that was refused is still
+  among your statements, and a query would follow it.
+
+In the compact form a name that is not chosen has only its link, so this counts each
+person once:
+
+```sh
+inference-engine --no-metadata --rules owl-equality --same-as compact people.ttl
+```
+
+```sparql
+PREFIX ex: <https://example.org/>
+
+SELECT (COUNT(DISTINCT ?person) AS ?people) WHERE {
+  ?person ex:worksFor|ex:age ?anything .
+}
+```
+
+```text
+1
+```
+
+## What else makes terms equal
+
+Two kinds of properties make terms equal without any `owl:sameAs` in your data.
+
+- An **inverse functional property** has a value that belongs to one thing only, such
+  as a personal mailbox. Two things with the same value are the same thing.
+- A **functional property** has one value for each thing, such as a place of birth. Two
+  values for the same thing are the same value.
+
+`register.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+ex:email a owl:InverseFunctionalProperty .
+ex:birthPlace a owl:FunctionalProperty .
+
+ex:Anna ex:email "anna@example.org" .
+ex:A_Smith ex:email "anna@example.org" .
+ex:Anna ex:birthPlace ex:Leiden , ex:Leyden .
+```
+
+```sh
+inference-engine --no-metadata --rules owl-equality --emit inferred register.ttl
+```
+
+```turtle
+ex:Anna owl:sameAs ex:A_Smith .
+ex:Leyden owl:sameAs ex:Leiden .
+ex:A_Smith ex:birthPlace ex:Leiden .
+```
+
+Look at the vocabularies that you load. The FOAF vocabulary, for example, says that
+`foaf:mbox` and `foaf:homepage` are inverse functional. If you load it together
+with your data, people with the same mailbox become one person. The command only uses
+what is in its input. It does not fetch a vocabulary.
+
+## Common mistakes
+
+`owl:sameAs` is a strong statement. *Everything* about one name is then true for the
+other.
+
+**"Similar" or "related" is not "the same".** If you link a city to the municipality
+around it, the city gets the area and the number of inhabitants of the
+municipality. Use a weaker link instead. The command infers nothing about equality
+from these:
+
+| You mean | Use |
+| --- | --- |
+| Two concepts can stand in for each other in most uses | `skos:exactMatch` |
+| Two concepts are close | `skos:closeMatch` |
+| There is more to read there | `rdfs:seeAlso` |
+| This is a version or a special case of that | `prov:specializationOf` |
+
+**A shared mailbox is not a personal one.** Two people who share
+`support@example.org` become one person if the property is inverse functional. Record
+a shared address with another property.
+
+**A property is called functional, but the data has several values.** Two different
+names then become one thing. Two different numbers or dates cannot, and are reported.
+
+## Contradictions
+
+Some terms cannot be equal:
+
+- terms that `owl:differentFrom` keeps apart;
+- two literals with different values, such as 41 and 42;
+- two names that RDF itself defines, such as `xsd:integer` and `xsd:string`.
+
+Here two people share a mailbox, and someone has stated that they are different:
+
+`contacts.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+ex:email a owl:InverseFunctionalProperty .
+ex:Carla ex:email "support@example.org" .
+ex:Dev ex:email "support@example.org" .
+ex:Carla owl:differentFrom ex:Dev .
+```
+
+```sh
+inference-engine --rules owl-equality contacts.ttl
+```
+
+The command does not make them equal. It goes on with everything else, ends with
+status 0, and reports on stderr:
+
+```text
+1 data quality findings; conflicting facts were not derived
+1 equalities of terms stated to be different
+```
+
+The output ends with a report that names the statement that caused it. This query
+lists the causes:
+
+```sparql
+PREFIX sh: <http://www.w3.org/ns/shacl#>
+
+SELECT ?subject ?property ?value ?message WHERE {
+  GRAPH ?run {
+    ?result sh:focusNode ?subject ; sh:resultPath ?property ;
+      sh:value ?value ; sh:resultMessage ?message .
+  }
+}
+```
+
+```text
+<https://example.org/Dev> <https://example.org/email> <https://example.org/Carla> "The statement makes two terms equal that are stated to be different."
+```
+
+For an inverse functional property, as here, the value is the other thing with the
+same mailbox.
+
+With `--strict` the run ends with status 1 at the first contradiction, and stderr
+names the statement and both terms:
+
+```sh
+inference-engine --no-metadata --strict --rules owl-equality contacts.ttl
+```
+
+```text
+inconsistent: <https://example.org/Dev> <https://example.org/email> "support@example.org" makes <https://example.org/Carla> and <https://example.org/Dev> equal, which are stated to be different
+```
+
+The statement that is reported is the one that could not be used. The mistake can
+also be in an earlier one. If A is the same as B, B the same as C, and A is
+different from C, then any of the three can be wrong. The statements that come first in
+the input are mostly the ones that are kept.
+
+## Which name is chosen
+
+The command takes the first of these that a group of equal terms has:
+
+1. a name from RDF, RDFS, OWL or XSD;
+2. an IRI;
+3. a blank node.
+
+If there are several, it takes the first in alphabetical order. So the choice does not
+depend on the order of your statements, the memory or the number of processors. You
+cannot select it yourself.
+
+A group with only blank nodes also gets one of them. Labels of blank nodes depend on
+the order of the files, and can change from run to run, so do not refer to them.
+
+A literal, such as `"Anna"`, cannot be the subject of a statement in RDF. If a literal
+is equal to an IRI, the link goes from the IRI to the literal.
+
+## Size and time
+
+If nothing in your data can make names equal, equality costs nothing. If something does, the `linked` and
+`compact` forms stay close to the size of the output without equality. The `expanded`
+form grows with the square of a group: `n` equal names have `n × n` links, and `n` copies
+of each other fact.
+
+These are the statements written and the processor time, with all the default rules, on
+a workstation with 16 cores. The elapsed time is shorter, as all cores work together.
+
+| Input | Equality off | `linked` | `compact` | `expanded` |
+| --- | --- | --- | --- | --- |
+| 1 million statements, no equal terms | 5.21 million, 11.1 s | the same, 11.0 s | the same | 5.38 million |
+| 1 million statements, 1% of the terms in groups of 2 to 5 | 5.21 million, 10.9 s | 5.25 million, 11.8 s | 5.19 million, 11.7 s | 5.71 million, 12.4 s |
+| 1.65 million statements, all things in groups of 2 to 5 | 3.20 million, 3.7 s | 3.19 million, 4.7 s | 1.96 million, 4.2 s | 14.46 million, 8.9 s |
+| One group of 3,000 names | 6,011, 0.04 s | 6,011, 0.06 s | 3,012, 0.06 s | 9.01 million, 1.8 s |
+| One group of 1 million names | 2.00 million, 3.1 s | 2.00 million, 3.7 s | 1.00 million, 3.2 s | about 1,000,000 million |
+
+- With 256 MiB of memory, `linked` completes on all of these inputs.
+- Loading a vocabulary with a functional or inverse functional property switches
+  equality on, even if it makes nothing equal. That took 5% to 10% more processor time.
+- The inferred statements of a graph then come at the end, and not step by step,
+  because a later step can still change the chosen name. Your own statements are always
+  written while they are read, except with `compact`.
+- `--max-inferred` stops a run that would write too much. The run then fails, and
+  what it wrote before is not complete.
+
+## Turn it off
+
+Select the other default rules yourself:
+
+```sh
+inference-engine --no-metadata --rules rdfs,owl-relational --emit inferred people.ttl
+```
+
+`owl:sameAs` is then a property like any other. The [command-line guide](cli.md) has
+all options, and [ADR 0017](adr/0017-owl2-rl-beyond-the-relational-core.md) explains
+how it works inside.

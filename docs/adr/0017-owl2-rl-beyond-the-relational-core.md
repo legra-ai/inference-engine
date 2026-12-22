@@ -96,7 +96,7 @@ else, so a fact that the input states about another member is there under the
 chosen name. Graphs have their own classes, and so their own names. A term that nothing
 else equals has the rows it has without `owl-equality`, and none that it equals itself.
 
-**When nothing can be equal**, the linked form does not run any of this. The input is
+**When nothing can be equal**, the default does not run any of this. The input is
 read before the first round. If the terms `owl:sameAs`, `owl:differentFrom`,
 `owl:FunctionalProperty` and `owl:InverseFunctionalProperty` do not occur in it, the
 run uses the plan without `owl-equality`. This is exact. Two terms only become equal
@@ -153,7 +153,8 @@ number of workers. It can differ if the input comes in another order. This is
 done in memory for one class at a time. If the terms of a contradicting class do not
 fit, none of them are made equal, and the run reports that once. Leaving out
 equalities is sound, but this one depends on `--max-memory`, which is why the message
-asks for more. With 1 MiB for the purpose 3,584 terms fit.
+asks for more. At least 57,344 terms fit, and
+458,752 in a container with 256 MiB.
 
 If a difference only follows later, from terms that are equal already, then the finding
 is reported and the terms stay equal: facts that were derived from it cannot be
@@ -207,7 +208,19 @@ adds `rdfs,owl-relational`):
 | One class of 3,000, the values of a functional property | 3,001 | 9.0 million | 1.4 s | 3,001 | 0.01 s |
 | One class of 3 million, in a chain | 3,000,000 | 9 × 10¹² | not feasible | 3,000,000 | 2.9 s |
 
-The first took the flat rules 6.3 s and 2.2 GB of memory; representatives took 0.3 GB.
+The linked output, with all default rules and processor time, against the same rules
+without `owl-equality`:
+
+| Input | Without | Linked | Compact | Expanded |
+| --- | --- | --- | --- | --- |
+| 1 million regular statements, no equality vocabulary | 4.17 million, 4.26 s | the same, 4.21 s | | |
+| 1 million varied statements, no equality vocabulary | 5.21 million, 11.12 s | the same, 11.00 s | | |
+| The latter, and a functional property that is not used | 5.21 million, 10.6 s | the same, 11.5 s | the same, 11.1 s | 5.38 million, 11.4 s |
+| The latter, and 1% of its terms in classes of 2 to 5 | 5.21 million, 10.9 s | 5.25 million, 11.8 s | 5.19 million, 11.7 s | 5.71 million, 12.4 s |
+| 100,000 classes of 2 to 5, as above | 3.20 million, 3.7 s | 3.19 million, 4.7 s | 1.96 million, 4.2 s | 14.46 million, 8.9 s |
+
+In the first table, the flat rules took 6.3 s and 2.2 GB of memory for the first input;
+representatives took 0.3 GB.
 
 ### Join method for cyclic rules
 
@@ -290,9 +303,9 @@ needs a part not yet implemented is reported as unsupported, not as a failure.
 
 The command selects rules as blocks that combine by union (`--rules`), each
 declaring the blocks it needs. Without `--rules` it runs every block that is
-complete and cannot grow quadratically: `rdfs` and `owl-relational` today.
-With representatives and the linked output neither the reasoning nor the output of
-`owl-equality` grows with the square of a class, so it can join. The list and
+complete and cannot grow quadratically: `rdfs`, `owl-relational` and `owl-equality`
+today. With representatives and the linked output neither the reasoning nor the
+output of `owl-equality` grows with the square of a class. The list and
 inconsistency blocks join when each is finished. `owl2-rl` stays refused until
 every block of tables 4 to 9 exists, and then names all of them.
 
@@ -316,4 +329,5 @@ The flat blocks keep their names. For a graph without contradictions
 `owl-equality` has the output of its rules; slice 1 changes how, not what, it
 derives. Equality becomes code beside the rules, as datatypes are,
 which keeps the rule form free of special cases. The default output leaves to its
-reader what the links say, so a query has to follow them.
+reader what the links say, so a query has to follow them. Data that calls a property
+functional and gives it two different values has findings by default.

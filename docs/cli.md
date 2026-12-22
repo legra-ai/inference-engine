@@ -59,8 +59,8 @@ subclass, but no RDFS axioms, `rdfs:Resource` typing, container membership or
 RDFS datatype rules. The run metadata names every selected block.
 
 Without `--rules` the command runs every block that is complete and cannot grow
-quadratically: today `rdfs,owl-relational`. Any `--rules` replaces this default.
-`owl-equality` is not in it yet; see [below](#equal-terms). Blocks for lists and inconsistency rules join
+quadratically: today `rdfs,owl-relational,owl-equality`. Any `--rules` replaces this
+default. Blocks for lists and inconsistency rules join
 the default when they exist.
 
 None of these blocks is OWL 2 RL. Missing are the rules over `rdf:List`
@@ -73,14 +73,11 @@ value is refused. SHACL execution is not available through this command yet. See
 
 ## Equal terms
 
-```sh
-inference-engine --rules rdfs,owl-relational,owl-equality people.ttl
-```
-
-With `owl-equality`, terms are equal if `owl:sameAs` says so,
+With `owl-equality`, which is on by default, terms are equal if `owl:sameAs` says so,
 if they are values of a functional property for the same subject, or if they have the
 same value of an inverse functional property. Every fact about one of them then holds
-for the others.
+for the others. [Equal terms](equal-terms.md) explains with examples what that does to
+the output and how to query it.
 
 `--same-as` selects how equal terms are written:
 
@@ -107,7 +104,8 @@ goes on without it. With `--strict` it stops with status 1.
 When statements contradict each other, those that come first in the input
 mostly win; the result does not depend on the number of workers. To choose, the command
 holds one set of contradicting terms in memory. If it does not fit, it makes none
-of these terms equal, and reports that once; more `--max-memory` avoids it.
+of these terms equal, and reports that once; more `--max-memory` avoids it. At least
+57,344 terms fit.
 [ADR 0017](adr/0017-owl2-rl-beyond-the-relational-core.md) has the details.
 
 ## The RDFS closure
@@ -321,7 +319,7 @@ Direct output is the default. Assertions are written while the input is parsed: 
 group of statements is stored when it is large enough or when no more input arrives
 for 20 ms. After all input has arrived, the engine derives facts in rounds and writes
 the new facts of a round when the round is complete. If terms of the input can be
-[equal](#equal-terms), the inferred facts of a graph wait until its last round, as a
+[equal](equal-terms.md), the inferred facts of a graph wait until its last round, as a
 later one can still change the name they are written with. A slow downstream reader
 provides backpressure; no output-sized memory queue is used. Facts can come out in
 another order each time.
