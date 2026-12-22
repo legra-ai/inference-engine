@@ -1,0 +1,57 @@
+//! SPARQL 1.2 RL, the rule language of the W3C Data Shapes working group.
+//!
+//! Reads the text of a rule set, checks it, orders its rules into layers and
+//! translates it to Datalog. It cannot run rules yet. Experimental: it follows a
+//! working draft, and every type here can change in any release. The types for SPARQL
+//! syntax will move to a crate of their own.
+//!
+//! ```
+//! use inference_engine::sparql_rl::{ParseOptions, RuleLimits, RuleSet};
+//!
+//! let text = "PREFIX : <http://example.org/>
+//!     RULE { ?x :safe true } WHERE { ?x a :Component NOT { ?x :status :broken } }
+//!     RULE { ?x :status :broken } WHERE { ?x :uses ?y . ?y :status :broken }";
+//! let limits = RuleLimits::standard();
+//! let rules = RuleSet::parse(text, &ParseOptions::default(), &limits)?;
+//! let checked = rules.check(&limits)?;
+//! assert_eq!(checked.layers().len(), 2);
+//! assert_eq!(checked.lower(&limits)?.layers().len(), 2);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+mod checked;
+mod dependency;
+mod element;
+mod error;
+mod limits;
+mod lowering;
+mod parser;
+mod rule;
+mod rule_set;
+mod stratification;
+mod well_formed;
+
+pub use checked::CheckedRuleSet;
+pub use dependency::{Dependency, DependencyGraph, DependencyKind};
+pub use error::{CheckError, ParseError, UnstratifiableRules};
+pub use limits::RuleLimits;
+pub use lowering::{
+    BASE_TRIPLE_RELATION, LoweredLayer, LoweredRuleSet, LoweredRules, LoweringError,
+    LoweringErrorReason,
+};
+pub use rule::RuleLabel;
+pub use rule_set::{Import, RuleSet};
+pub use stratification::Layer;
+pub use well_formed::{WellFormednessError, WellFormednessProblem};
+
+/// What the types above contain of the syntax shared with SPARQL. Experimental.
+pub use crate::sparql_syntax::{
+    BlankNode, BlankNodeLabel, BuiltInFunction, ParseOptions, Position, SyntaxError,
+    SyntaxErrorReason, SyntaxLimits, Variable,
+};
+
+use element::{
+    AggregateAssignment, Assignment, Element, Group, MatchedGraph, Negation, RuleElement,
+};
+use rule::Rule;
+use rule_set::DataBlock;

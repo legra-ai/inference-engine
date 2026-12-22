@@ -1,0 +1,25 @@
+//! From checked rules to Datalog programs of the shared model.
+//!
+//! A rule becomes one Datalog rule with all its head triples. A `NOT` or `GROUP` that
+//! Datalog cannot say in the place where it stands gets rules of its own, with
+//! relations that no other rule uses.
+
+mod aggregates;
+mod casts;
+mod conditions;
+mod conjunction;
+mod error;
+mod expressions;
+mod functions;
+mod lowered;
+mod negation;
+mod plain;
+mod rule;
+mod rule_set;
+mod sequence;
+mod symbols;
+
+pub use error::{LoweringError, LoweringErrorReason};
+pub use lowered::{LoweredLayer, LoweredRuleSet, LoweredRules};
+pub(super) use rule_set::Lowering;
+pub use symbols::BASE_TRIPLE_RELATION;

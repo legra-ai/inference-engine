@@ -24,6 +24,7 @@ GUIDES = {
     "rdfs-ground/": "rdfs-ground",
     "rdfs-schema/": "rdfs-schema",
     "shacl12/": "shacl12",
+    "sparql-rl/": "sparql-rl",
     "publication/": "publication",
     "architecture/": "architecture",
 }
