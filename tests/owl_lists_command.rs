@@ -2,6 +2,7 @@
 #![cfg(feature = "cli")]
 mod list_support;
 mod naive;
+mod nemo_support;
 mod owl_support;
 mod same_as_support;
 use list_support::{list, program, with_lists};
@@ -54,6 +55,26 @@ fn random_graphs_have_the_facts_of_the_plain_rules() {
         }
     }
     assert!(compared > seeds, "{compared}");
+}
+
+/// The same with Nemo, an engine that shares no code with this one. `IE_NEMO` names it.
+#[test]
+fn random_graphs_agree_with_nemo() {
+    let Some(nemo) = nemo_support::Nemo::installed() else {
+        return;
+    };
+    let rules = "rdfs-core,owl-relational,owl-lists";
+    let blocks = rules.split(',').map(|name| name.parse().unwrap()).collect();
+    let program = program(&blocks);
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("input.nt");
+    for seed in 2000..2012 {
+        std::fs::write(&input, with_lists(seed, 40, false).n_triples()).unwrap();
+        let mut names = Names::default();
+        let expected = found(nemo.close(&program, &input).as_bytes(), &mut names);
+        let output = command(&input, &["--rules", rules]);
+        assert_eq!(found(&output.stdout, &mut names), expected, "seed {seed}");
+    }
 }
 
 /// Every property of a chain multiplies the matches, and every class of an intersection

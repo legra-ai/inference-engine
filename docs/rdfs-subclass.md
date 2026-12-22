@@ -58,6 +58,12 @@ variant without equality. Rules have up to five premises; proofs list all of the
 `Reasoner::run_with_representatives` gives the same conclusions for one member of each
 class of equal terms, for a store that implements `RepresentativeStore`.
 
+`RuleBlock::OwlLists` (`owl-lists`) holds seven rules about the members of a list, for
+property chains, intersections, unions and enumerations. `Reasoner` reads the lists and
+makes a rule for each. A proof has the fact that names the list as its first premise, and
+does not repeat the cells. `ReasoningStore::malformed_list` hears of each list that is not
+well formed; by default the run goes on without it.
+
 `RuleBlock::OwlConsistency` (`owl-consistency`) holds the twelve inconsistency rules
 without a list. They derive nothing. `Reasoner::run` applies them once to the finished
 result and ends with `ReasoningError::Inconsistent` at the first match;

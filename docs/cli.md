@@ -47,6 +47,7 @@ default features to omit the command's parsing and storage dependencies.
 | `rdfs-core` | The fourteen shared RDF/RDFS structural clauses. Needs `rdfs-owl-common`. |
 | `owl-relational` | The thirty-six OWL 2 RL clauses without lists or `owl:sameAs`: inverse, symmetric and transitive properties, equivalent classes and properties, `owl:hasValue`, `owl:someValuesFrom`, `owl:allValuesFrom` and the `scm-*` schema rules. Needs `rdfs-owl-common`. |
 | `owl-equality` | `owl:sameAs`, by itself and from functional and inverse functional properties: what `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`, `prp-fp` and `prp-ifp` derive, with a check for terms that cannot be equal (`eq-diff1`). |
+| `owl-lists` | Seven OWL 2 RL rules about lists: property chains, intersections, unions and `owl:oneOf` (`prp-spo2`, `cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`, `scm-int`, `scm-uni`). Needs `rdfs-owl-common`. Not in the default. |
 | `owl-consistency` | The twelve OWL 2 RL rules that conclude `false` and need no list. It derives nothing and reports facts that contradict each other: `eq-diff1`, `prp-irp`, `prp-asyp`, `prp-pdw`, `prp-npa1`, `prp-npa2`, `cls-nothing2`, `cls-com`, `cls-maxc1`, `cls-maxqc1`, `cls-maxqc2`, `cax-dw`. |
 
 Except for `rdfs`, the blocks run only their rules, without axioms or datatypes.
@@ -61,10 +62,17 @@ RDFS datatype rules. The run metadata names every selected block.
 
 Without `--rules` the command runs every block that is complete and cannot grow
 quadratically: today `rdfs,owl-relational,owl-equality,owl-consistency`. Any `--rules`
-replaces this default. Blocks for lists join the default when they exist.
+replaces this default. `owl-lists` is not in it, as it does not have all rules about lists
+yet and can take a while on an ontology with many thousands of lists.
 
-None of these blocks is OWL 2 RL. Missing are the rules over `rdf:List`
-(property chains, intersections, unions, keys, `owl:oneOf`, `owl:AllDisjoint…`),
+A list is only used if it is well formed: each cell has one `rdf:first` and one `rdf:rest`,
+and the last rest is `rdf:nil`. `owl-lists` derives nothing from others. The run ends with
+a notice on stderr that has their number and the first three. `--quiet` leaves the notice
+out, and `--strict` makes it an error. A property chain can have 32 properties; a longer one
+is in the notice too.
+
+None of these blocks is OWL 2 RL. Missing are keys, `owl:AllDifferent` and
+`owl:AllDisjoint…`,
 cardinalities other than a maximum of 0, and datatypes. The names `owl2-rl` and
 `owl-horst` are refused; `owl2-rl` will name all OWL 2 RL blocks once they exist.
 A file of one's own Datalog rules (`--rules my-rules.dl`) is planned; today such a

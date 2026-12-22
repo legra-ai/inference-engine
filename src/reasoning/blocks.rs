@@ -184,14 +184,14 @@ impl RuleSelection {
     /// What the selection is, and what it is not, in one sentence.
     #[must_use]
     pub fn summary(&self) -> &'static str {
-        let derives =
-            self.contains(RuleBlock::OwlRelational) || self.contains(RuleBlock::OwlEquality);
-        if self.contains(RuleBlock::OwlConsistency) {
-            "selected OWL 2 RL clauses, not OWL 2 RL: no list or datatype rules, and of \
-             cardinalities only the maximum 0"
-        } else if derives {
-            "selected OWL 2 RL clauses, not OWL 2 RL: no list, cardinality, datatype or \
-             inconsistency rules"
+        let owl = [
+            RuleBlock::OwlRelational,
+            RuleBlock::OwlEquality,
+            RuleBlock::OwlLists,
+            RuleBlock::OwlConsistency,
+        ];
+        if owl.into_iter().any(|block| self.contains(block)) {
+            "selected OWL 2 RL clauses, not OWL 2 RL"
         } else {
             "restricted profile, not full RDFS"
         }
