@@ -3,7 +3,7 @@ title: Run it with little memory
 description: Limit the memory and processors of inference-engine, also in a container.
 permalink: /guides/small-machines/
 parent: Guides
-nav_order: 8
+nav_order: 9
 grapharch:
   subject: urn:inference-engine:docs:small-machines
 ---

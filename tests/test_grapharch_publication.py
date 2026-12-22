@@ -18,6 +18,7 @@ GUIDES = {
     "get-started/": "get-started",
     "guides/": "guides",
     "guides/what-is-inference/": "what-is-inference",
+    "guides/hidden-connection/": "hidden-connection",
     "guides/choose-rules/": "choose-rules",
     "guides/files/": "files",
     "guides/check-data/": "check-data",
@@ -86,7 +87,7 @@ class GraphArchPublicationTests(unittest.TestCase):
     def test_home_is_a_landing_page(self) -> None:
         home = self.article("")
         for route in (
-            "get-started/", "guides/", "guides/what-is-inference/", "guides/files/",
+            "get-started/", "guides/", "guides/hidden-connection/", "guides/what-is-inference/", "guides/files/",
             "guides/check-data/", "guides/python-and-node/", "equal-terms/", "alpha-scope/",
         ):
             with self.subTest(route=route):
