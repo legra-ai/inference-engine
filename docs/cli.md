@@ -90,6 +90,13 @@ and `n` copies of each other fact. With classes of a few terms that is little. A
 class of 3,000 terms gives 9 million facts, and one of a million a trillion.
 Nothing limits that by default; `--max-inferred` ends such a run with an error.
 
+`--same-as compact` writes each fact once instead, for one of the equal terms, and one
+`owl:sameAs` fact for each other term. The output then grows with the input and not
+with the square of a class. It says the same: any OWL 2 RL reasoner derives
+the full list from it. The term that is shown is an IRI if there is one, and does not
+depend on the order of the statements. Facts of the input are written with that term too, so
+nothing is written before reasoning ends.
+
 Some terms cannot be equal: those that `owl:differentFrom` separates, and literals
 of recognized datatypes with different values, such as two numbers as values of a
 functional property. The command reports each statement that would make them equal, and

@@ -2,85 +2,18 @@
 #![cfg(feature = "cli")]
 #[expect(dead_code, reason = "the command keeps no proofs to check")]
 mod naive;
+mod nemo_support;
 mod owl_support;
 mod same_as_support;
 use datalog_structural_model::{ConstantSymbol, Literal, Program, Term};
-use inference_engine::reasoning::{RuleBlock, RuleSelection};
 use naive::Triple;
 use owl_support::Numbers;
 use rdf_reasoning::RuleId;
-use same_as_support::{Generator, Names, OPTIONS, Statements, close, command, found, program};
+use same_as_support::{
+    Generator, Names, OPTIONS, Statements, blocks, close, command, contradicts, equalities, found,
+    program,
+};
 use std::collections::{BTreeMap, BTreeSet};
-
-fn blocks() -> RuleSelection {
-    let blocks = [
-        RuleBlock::RdfsCore,
-        RuleBlock::OwlRelational,
-        RuleBlock::OwlEquality,
-    ];
-    blocks.into_iter().collect()
-}
-/// Data with equal resources, properties, classes and literals, and in some graphs
-/// with other names for the terms that the rules read.
-fn equalities(seed: u64) -> Statements {
-    let mut numbers = Numbers(seed);
-    let names = [4, 6, 10][numbers.below(3) as usize];
-    let size = [8, 14, 24][numbers.below(3) as usize];
-    let mut g = Generator { numbers, names };
-    let renamed = g.numbers.below(3) == 0;
-    let mut graph = Statements::default();
-    while graph.0.len() < size {
-        let (x, p, c) = (g.resource(), g.property(), g.class());
-        match g.numbers.below(20) {
-            0..3 => graph.add(&x, "owl:sameAs", &g.object()),
-            3 => graph.add(&p, "owl:sameAs", &g.property()),
-            4 => graph.add(&c, "owl:sameAs", &g.class()),
-            5 | 6 => {
-                let kinds = [
-                    "owl:FunctionalProperty",
-                    "owl:InverseFunctionalProperty",
-                    "owl:TransitiveProperty",
-                    "owl:SymmetricProperty",
-                ];
-                graph.add(&p, "rdf:type", g.pick(&kinds));
-            }
-            7 => graph.add(&c, "rdfs:subClassOf", &g.class()),
-            8 => {
-                let property = g.pick(&["rdfs:domain", "rdfs:range"]);
-                graph.add(&p, property, &c);
-            }
-            9 => graph.add(&p, "owl:inverseOf", &g.property()),
-            10 => graph.add(&p, "rdfs:subPropertyOf", "owl:sameAs"),
-            11 => graph.add(&x, "rdf:type", &c),
-            12 if renamed => {
-                let same = g.pick(&[
-                    "owl:FunctionalProperty",
-                    "owl:InverseFunctionalProperty",
-                    "owl:TransitiveProperty",
-                    "owl:sameAs",
-                    "owl:differentFrom",
-                    "rdf:type",
-                ]);
-                let other = [x, p, c][g.numbers.below(3) as usize].clone();
-                graph.add(&other, "owl:sameAs", same);
-            }
-            13 if g.numbers.below(4) == 0 => graph.add(&x, "owl:differentFrom", &g.resource()),
-            _ => graph.add(&x, &p, &g.object()),
-        }
-    }
-    graph
-}
-
-/// Terms that a closure makes equal although they are different.
-fn contradicts(names: &mut Names, closure: &BTreeSet<Triple>) -> bool {
-    let same_as = names.of(&Statements::expand("owl:sameAs"));
-    let different = names.of(&Statements::expand("owl:differentFrom"));
-    closure.iter().any(|[s, p, o]| {
-        let values = [names.value(*s), names.value(*o)];
-        let unlike = values.iter().all(Option::is_some) && values[0] != values[1];
-        *p == same_as && (unlike || closure.contains(&[*s, different, *o]))
-    })
-}
 
 #[test]
 fn random_graphs_have_the_closure_of_the_plain_rules() {
@@ -123,6 +56,57 @@ fn random_graphs_have_the_closure_of_the_plain_rules() {
         agreed > 50 && contradictions > 12,
         "{agreed} {contradictions}"
     );
+}
+
+/// Set `IE_NEMO` to compare with Nemo as well. It reads each term as an opaque IRI,
+/// because it would make literals with the same value one term.
+#[test]
+fn random_graphs_agree_with_nemo() {
+    let Some(nemo) = nemo_support::Nemo::installed() else {
+        return;
+    };
+    let directory = tempfile::tempdir().unwrap();
+    let program = program(&blocks(), |_| true);
+    let mut agreed = 0;
+    for seed in 500..540 {
+        let graph = equalities(seed);
+        let mut names = Names::default();
+        let facts = graph.facts(&mut names);
+        if close(&program, &mut names, &facts).len() > 500 {
+            // Nemo needs minutes for these.
+            continue;
+        }
+        let opaque = |names: &Names, term: u64| match names.text(term) {
+            iri if iri.starts_with('<') => iri.to_owned(),
+            _ => format!("<urn:opaque:{term}>"),
+        };
+        let [input, encoded] = ["input.nt", "encoded.nt"].map(|name| directory.path().join(name));
+        std::fs::write(&input, graph.text()).unwrap();
+        let rows = facts.iter().map(|row| row.map(|t| opaque(&names, t)));
+        let rows = rows.map(|row| row.join(" ") + " .\n");
+        std::fs::write(&encoded, rows.collect::<String>()).unwrap();
+        let mut term = |text: &str| match text.strip_prefix("<urn:opaque:") {
+            Some(number) => number.trim_end_matches('>').parse().unwrap(),
+            None => names.of(text),
+        };
+        let mut expected = BTreeSet::new();
+        for line in nemo.close(&program, &encoded).lines() {
+            let mut terms = line.trim_end_matches(['.', ' ']).split(' ');
+            expected.insert([(); 3].map(|()| term(terms.next().unwrap())));
+        }
+        if contradicts(&mut names, &expected) {
+            continue;
+        }
+        expected.retain(|fact| names.is_rdf(fact));
+        let rules = ["--rules", "rdfs-core,owl-relational,owl-equality"];
+        let output = command(&input, &rules);
+        if output.status.success() {
+            assert_eq!(found(&output.stdout, &mut names), expected, "seed {seed}");
+            agreed += 1;
+        }
+    }
+    println!("{agreed} graphs agree");
+    assert!(agreed > 15, "{agreed}");
 }
 
 /// Statements of which some make different terms equal. Each term gets a fact that

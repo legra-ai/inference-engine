@@ -102,6 +102,9 @@ impl Graph {
             matches += edges.rows() + found.renames.rows();
             let blocked = found.blocked(&env, vocabulary.same_as).await?;
             self.relation.remove(&env, &blocked).await?;
+            if let Some(classes) = self.classes_mut() {
+                classes.contradicted |= !blocked.is_empty();
+            }
             conflicts.push_run(found.conflicts);
             if found.renames.is_empty() {
                 break;
