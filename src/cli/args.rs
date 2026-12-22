@@ -61,7 +61,8 @@ Assertions stream during parsing; inference follows input EOF. Diagnostics use s
 Use --buffer-output to withhold data until parsing and inference succeed.
 --rules rdfs computes the finite RDFS closure and reports datatype errors;
 rdfs-subclass, rdfs-core, owl-relational and owl-equality run only their rules,
-without axioms or datatypes. Rule sets combine: --rules rdfs,owl-relational and
+without axioms or datatypes. owl-equality also reports terms that cannot be equal,
+and its output has every fact for every equal term. Rule sets combine: --rules rdfs,owl-relational and
 --rules rdfs --rules owl-relational run the union of their rules. owl-relational
 and owl-equality are not OWL 2 RL: list, cardinality, datatype and inconsistency
 rules are missing, so owl2-rl is refused."
@@ -206,9 +207,10 @@ impl Args {
     pub fn rules(&self) -> Rules {
         Rules::new(&self.rule_sets)
     }
-    /// Whether the run reports the quality of the data; only `rdfs` checks it.
+    /// Whether the run reports the quality of the data; only `rdfs` and equality
+    /// check it.
     pub fn quality(&self) -> bool {
-        !self.no_quality && self.rules().closure()
+        !self.no_quality && self.rules().checks()
     }
     /// Whether inferred triples that hold in every graph are left out.
     pub fn hides_axioms(&self) -> bool {
@@ -281,8 +283,10 @@ impl Args {
                 }
             }
         }
-        if !self.rules().closure() && self.strict {
-            anyhow::bail!("--strict requires --rules rdfs; other rules check nothing");
+        if !self.rules().checks() && self.strict {
+            anyhow::bail!(
+                "--strict requires --rules rdfs or owl-equality; other rules check nothing"
+            );
         }
         if self.inputs.iter().filter(|p| p.as_os_str() == "-").count() > 1 {
             anyhow::bail!("stdin can be read only once");

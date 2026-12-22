@@ -146,23 +146,8 @@ impl Round {
         !self.rules.hidden.is_empty() && self.rules.hidden.contains(row)
     }
     /// Whether the caller decides about a derived row.
-    pub fn needs_review(&self, [s, p, o]: &[Id; 3]) -> bool {
-        let Some(review) = &self.rules.review else {
-            return false;
-        };
-        let class = |term: &Id| review.classes.iter().find(|(class, _)| class == term);
-        if *p == review.subclass {
-            return class(o).is_some() && class(s).is_some();
-        }
-        if *p != review.rdf_type {
-            return false;
-        }
-        let Some((_, certain)) = class(o) else {
-            return false;
-        };
-        match s.class().datatype() {
-            Some(datatype) => review.map.contains(datatype) && !certain.contains(datatype),
-            None => class(s).is_some(),
-        }
+    pub fn needs_review(&self, row: &[Id; 3]) -> bool {
+        let review = self.rules.review.as_ref();
+        review.is_some_and(|review| review.has(row))
     }
 }

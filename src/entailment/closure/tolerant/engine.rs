@@ -1,6 +1,6 @@
 use super::{
     Rdfs12Finding, Rdfs12FindingSink, Rdfs12TolerantReport,
-    guard::{DatatypeFacts, Guard},
+    guard::{DatatypeFacts, Guard, Reported},
     literals::Unvalued as UnvaluedLiterals,
     view::SoundView,
 };
@@ -175,7 +175,10 @@ impl Rdfs12Closure {
             refuted: Arc::new([]),
         });
         let closure = loop {
-            let run = self.reasoner.extend(&mut guard, closed.as_ref()).await?;
+            let run = self
+                .reasoner
+                .extend(&mut guard, closed.as_ref(), &mut Reported)
+                .await?;
             report.closure.add(|r| &mut r.inferred, run.inferred)?;
             report
                 .closure

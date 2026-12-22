@@ -29,5 +29,6 @@ pub use compile::RuleProgram;
 pub(super) use compile::Signature;
 pub use error::ProgramError;
 pub(crate) use relation::Relation;
+pub(crate) use resolved::ResolvedProgram;
 pub use rule::RuleReference;
 pub(crate) use rule::{Creation, Rule};

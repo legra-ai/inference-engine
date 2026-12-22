@@ -1,8 +1,10 @@
 use super::{
-    Evidence, ExecutionProfile, Inference, Limit, Premises, ReasoningError, ReasoningStore,
-    RoundStep, RuleProgram, RuleRound, RuleSelection, RunLimits, RunReport, Staging, TripleSource,
+    EqualityConflicts, Evidence, ExecutionProfile, FirstConflict, Inference, Limit, Premises,
+    ReasoningError, ReasoningStore, RoundStep, RuleProgram, RuleRound, RuleSelection, RunLimits,
+    RunReport, Staging, TripleSource,
     join::{Joins, Matches},
     program::{Bindings, Rule},
+    representatives::Representatives,
 };
 use std::sync::Arc;
 
@@ -11,8 +13,11 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct Reasoner {
     program: Arc<RuleProgram>,
+    /// The program without the rules of equality, for a store that keeps
+    /// representatives of equal terms. `None` if there are no such rules.
+    others: Option<Arc<RuleProgram>>,
     profile: Option<ExecutionProfile>,
-    limits: RunLimits,
+    pub(super) limits: RunLimits,
 }
 
 impl Reasoner {
@@ -21,6 +26,7 @@ impl Reasoner {
     pub fn new(profile: ExecutionProfile, limits: RunLimits) -> Self {
         Self {
             program: Arc::new(profile.into()),
+            others: None,
             profile: Some(profile),
             limits,
         }
@@ -28,13 +34,18 @@ impl Reasoner {
     /// Select a union of rule blocks, with explicit resource limits.
     #[must_use]
     pub fn for_rules(selection: &RuleSelection, limits: RunLimits) -> Self {
-        Self::for_program(Arc::new(selection.into()), limits)
+        let others = selection.without_equality();
+        Self {
+            others: others.map(|others| Arc::new((&others).into())),
+            ..Self::for_program(Arc::new(selection.into()), limits)
+        }
     }
     /// Select a program of the caller, with explicit resource limits.
     #[must_use]
     pub const fn for_program(program: Arc<RuleProgram>, limits: RunLimits) -> Self {
         Self {
             program,
+            others: None,
             profile: None,
             limits,
         }
@@ -74,17 +85,26 @@ impl Reasoner {
         &self,
         store: &mut S,
     ) -> Result<RunReport, ReasoningError<S::Error>> {
-        self.extend(store, None).await
+        self.extend(store, None, &mut FirstConflict(None)).await
     }
 
     /// Like [`Self::run`], for a store in which `closed`, an earlier snapshot, was
     /// already a fixpoint of the same rules. Only later tuples are new premises.
+    ///
+    /// `conflicts` decides about terms that a store cannot make equal.
     pub(crate) async fn extend<S: ReasoningStore>(
         &self,
         store: &mut S,
         closed: Option<&S::Snapshot>,
+        conflicts: &mut impl EqualityConflicts<S>,
     ) -> Result<RunReport, ReasoningError<S::Error>> {
         Self::check_cancelled(store)?;
+        if let Some(others) = &self.others {
+            let run = Representatives::new(self.limits, others, conflicts);
+            if let Some(report) = run.extend(store, closed).await? {
+                return Ok(report);
+            }
+        }
         let program = self.program.resolve(store).await?;
         let mut report = RunReport::default();
         let mut staging = Staging::new(self.limits.inferred);
@@ -122,18 +142,9 @@ impl Reasoner {
                 view: &view,
                 earlier: previous.as_ref().or(closed),
             };
-            if !self.in_bulk(store, rules, &round, staging, report).await? {
-                for rule in rules {
-                    let mut joins = Joins {
-                        store,
-                        matches: staging,
-                        examined: &mut report.matches,
-                        limit: self.limits.matches,
-                    };
-                    round.apply(rule, &mut joins).await?;
-                }
-            }
-            staging.settle(store).await?;
+            round
+                .derive(store, rules, self.limits, staging, report)
+                .await?;
             Self::check_cancelled(store)?;
             if staging.inferred() == report.inferred {
                 return Ok(());
@@ -143,19 +154,66 @@ impl Reasoner {
         }
     }
 
-    /// Let the store evaluate a round by itself, if it can.
-    async fn in_bulk<S: ReasoningStore>(
+    pub(super) fn check_cancelled<S: ReasoningStore>(
+        store: &S,
+    ) -> Result<(), ReasoningError<S::Error>> {
+        if store.is_cancelled() {
+            Err(ReasoningError::Cancelled)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// The views of one round.
+pub(super) struct Round<'a, P> {
+    /// Every tuple known at the start of the round.
+    pub view: &'a P,
+    /// A view on which every rule was applied before.
+    pub earlier: Option<&'a P>,
+}
+impl<P: TripleSource> Round<'_, P> {
+    /// Apply every rule once.
+    pub async fn derive<S>(
         &self,
         store: &mut S,
-        rules: &[Rule<S::Term>],
-        round: &Round<'_, S::Snapshot>,
+        rules: &[Rule<P::Term>],
+        limits: RunLimits,
         staging: &mut Staging,
         report: &mut RunReport,
-    ) -> Result<bool, ReasoningError<S::Error>> {
+    ) -> Result<(), ReasoningError<S::Error>>
+    where
+        S: ReasoningStore<Term = P::Term, Error = P::Error, Snapshot = P>,
+    {
+        if !self.in_bulk(store, rules, limits, staging, report).await? {
+            for rule in rules {
+                let mut joins = Joins {
+                    store,
+                    matches: staging,
+                    examined: &mut report.matches,
+                    limit: limits.matches,
+                };
+                self.apply(rule, &mut joins).await?;
+            }
+        }
+        staging.settle(store).await
+    }
+    /// Let the store evaluate a round by itself, if it can.
+    async fn in_bulk<S>(
+        &self,
+        store: &mut S,
+        rules: &[Rule<P::Term>],
+        limits: RunLimits,
+        staging: &mut Staging,
+        report: &mut RunReport,
+    ) -> Result<bool, ReasoningError<S::Error>>
+    where
+        S: ReasoningStore<Term = P::Term, Error = P::Error, Snapshot = P>,
+    {
         let bulk = RuleRound {
             rules,
-            view: round.view,
-            earlier: round.earlier,
+            view: self.view,
+            earlier: self.earlier,
             hidden: Arc::new([]),
             review: None,
         };
@@ -166,9 +224,12 @@ impl Reasoner {
         loop {
             match store.next_step().await.map_err(ReasoningError::Storage)? {
                 RoundStep::Review(inference) => staging.stage(store, inference).await?,
+                RoundStep::Conflict(_) => {
+                    unreachable!("the rules of a round make no terms equal")
+                }
                 RoundStep::Done { matches } => {
                     report.matches = report.matches.saturating_add(matches);
-                    if report.matches > self.limits.matches.get() {
+                    if report.matches > limits.matches.get() {
                         return Err(ReasoningError::LimitExceeded(Limit::Matches));
                     }
                     return Ok(true);
@@ -177,23 +238,6 @@ impl Reasoner {
         }
     }
 
-    fn check_cancelled<S: ReasoningStore>(store: &S) -> Result<(), ReasoningError<S::Error>> {
-        if store.is_cancelled() {
-            Err(ReasoningError::Cancelled)
-        } else {
-            Ok(())
-        }
-    }
-}
-
-/// The views of one round.
-struct Round<'a, P> {
-    /// Every tuple known at the start of the round.
-    view: &'a P,
-    /// A view on which every rule was applied before.
-    earlier: Option<&'a P>,
-}
-impl<P: TripleSource> Round<'_, P> {
     /// Derive every consequence that `earlier` alone does not have.
     async fn apply<S>(
         &self,

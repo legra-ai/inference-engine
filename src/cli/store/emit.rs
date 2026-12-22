@@ -122,57 +122,81 @@ impl Emission {
     where
         R: ColumnRow<N> + Statement,
     {
-        let mut output = Output::new(self.style);
-        let mut hidden = 0;
-        let mut terms: [_; 4] = std::array::from_fn(|_| Cached::new(&self.texts));
-        let wanted = self.axioms.is_none() || self.style.accepts(true);
-        let together = self.env.budget.text_bytes() / Self::ROW_BYTES;
+        let mut formatter = self.formatter(writer);
         let mut rows = run.range(part);
         while let Some(rows) = rows.next().await? {
-            for rows in rows.chunks(together) {
-                if wanted {
-                    self.expect(rows, &mut terms).await?;
+            formatter.rows(rows).await?;
+        }
+        formatter.finish().await
+    }
+    /// Write rows from one task.
+    pub fn formatter(self, writer: Writer) -> Formatter {
+        Formatter {
+            output: Output::new(self.style),
+            hidden: 0,
+            terms: std::array::from_fn(|_| Cached::new(&self.texts)),
+            writer,
+            emission: self,
+        }
+    }
+}
+/// Formats rows, and writes many of them together.
+pub(super) struct Formatter {
+    emission: Emission,
+    output: Output,
+    hidden: u64,
+    terms: [Cached; 4],
+    writer: Writer,
+}
+impl Formatter {
+    pub async fn rows<R: Statement>(&mut self, rows: &[R]) -> io::Result<()> {
+        let axioms = self.emission.axioms.clone();
+        let wanted = axioms.is_none() || self.emission.style.accepts(true);
+        let together = self.emission.env.budget.text_bytes() / Emission::ROW_BYTES;
+        for rows in rows.chunks(together) {
+            if wanted {
+                self.expect(rows).await?;
+            }
+            for row in rows {
+                let triple = row.triple();
+                if axioms.as_ref().is_some_and(|a| a.hides(&triple)) {
+                    self.hidden += 1;
+                } else if wanted {
+                    let graph = row.graph().or(self.emission.graph);
+                    self.record(triple, graph).await?;
                 }
-                for row in rows {
-                    let triple = row.triple();
-                    if self.axioms.as_ref().is_some_and(|a| a.hides(&triple)) {
-                        hidden += 1;
-                    } else if wanted {
-                        let graph = row.graph().or(self.graph);
-                        Self::record(&mut output, &mut terms, triple, graph).await?;
-                    }
-                    if output.bytes.len() >= Self::BYTES {
-                        writer.write(std::mem::take(&mut output.bytes)).await?;
-                    }
+                if self.output.bytes.len() >= Emission::BYTES {
+                    let bytes = std::mem::take(&mut self.output.bytes);
+                    self.writer.write(bytes).await?;
                 }
             }
         }
-        writer.write(output.bytes).await?;
+        Ok(())
+    }
+    pub async fn finish(self) -> io::Result<Emitted> {
+        self.writer.write(self.output.bytes).await?;
         Ok(Emitted {
-            written: output.written,
-            hidden,
+            written: self.output.written,
+            hidden: self.hidden,
         })
     }
     /// Read the texts of some rows together.
-    async fn expect<S: Statement>(&self, rows: &[S], terms: &mut [Cached]) -> io::Result<()> {
+    async fn expect<S: Statement>(&mut self, rows: &[S]) -> io::Result<()> {
         // The texts of the rows before make room first.
-        for cached in &mut *terms {
+        for cached in &mut self.terms {
             cached.reader.expect(&Arc::default());
         }
         // bounded: the terms of `Budget::text_bytes` / `ROW_BYTES` rows.
         let ids: Vec<Id> = rows.iter().flat_map(Statement::triple).collect();
-        let fetched = Arc::new(self.texts.fetch(&ids).await?);
-        for cached in terms {
+        let fetched = Arc::new(self.emission.texts.fetch(&ids).await?);
+        for cached in &mut self.terms {
             cached.reader.expect(&fetched);
         }
         Ok(())
     }
-    async fn record(
-        output: &mut Output,
-        [s, p, o, g]: &mut [Cached; 4],
-        triple: [Id; 3],
-        graph: Option<Id>,
-    ) -> io::Result<()> {
+    async fn record(&mut self, triple: [Id; 3], graph: Option<Id>) -> io::Result<()> {
+        let output = &mut self.output;
+        let [s, p, o, g] = &mut self.terms;
         // Do not read texts that RDF has no place for.
         if !Record::is_rdf(&triple) {
             output.written.omitted += 1;

@@ -61,7 +61,9 @@ Neither OWL block is OWL 2 RL. Missing are the rules over `rdf:List`
 cardinalities, datatypes and the inconsistency rules. The names `owl2-rl` and
 `owl-horst` are refused.
 
-`owl:sameAs` is evaluated as plain rules here. `eq-ref` makes every term equal to
+The library evaluates `owl:sameAs` as plain rules for every store that does not
+implement `ReasoningStore::begin_equality`. The command does implement it, and keeps
+[representatives](adr/0017-owl2-rl-beyond-the-relational-core.md) instead. As rules, `eq-ref` makes every term equal to
 itself, and `n` equal terms give `n²` equalities, each fact about one of them being
 repeated for all. A functional property with many values of one subject therefore
 grows quadratically; the output limit then ends the run with an error, never with

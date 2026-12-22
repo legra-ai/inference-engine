@@ -1,6 +1,7 @@
 //! One graph while it is reasoned over.
 use super::{
     derive::{Derivation, Event, Reservations},
+    equality::{Classes, Expansion},
     key::{Key, Order},
     pattern::PatternCursor,
     relation::{Relation, View},
@@ -35,6 +36,10 @@ pub(in crate::cli) struct Graph {
     pub mentions: Mentions,
     pub(super) relation: Relation,
     purpose: Purpose,
+    /// Inferred rows that are not written yet.
+    waiting: u64,
+    /// The representatives of equal terms, if equality is reasoned over.
+    classes: Option<Classes>,
 }
 /// The closure of the empty graph, of which no row belongs in the output.
 #[derive(Clone)]
@@ -89,7 +94,14 @@ impl Handle {
         relation: Relation,
         purpose: Purpose,
     ) -> Graph {
+        let equality = self.0.equality;
+        let classes = equality.then(|| {
+            let asserted = relation.runs().map(|(_, keys)| keys);
+            Classes::new(asserted.collect())
+        });
         Graph {
+            classes,
+            waiting: 0,
             handle: self.clone(),
             name,
             mentions,
@@ -166,6 +178,11 @@ impl Graph {
         self.relation.push(&env, keys.clone()).await?;
         let shared = &self.handle.0;
         match self.purpose {
+            // The rows are of representatives; see `complete`.
+            Purpose::Output if self.classes.is_some() => {
+                self.waiting = self.waiting.saturating_add(rows);
+                shared.check_inferred(self.waiting)?;
+            }
             Purpose::Output => {
                 shared.count_inferred(rows, 0)?;
                 shared.emit_inferred(&keys, self.name.name()).await?;
@@ -184,6 +201,30 @@ impl Graph {
             Purpose::Base => {}
         }
         Ok(rows)
+    }
+    /// The term that stands for this one in the rows.
+    pub async fn representative(&self, term: Id) -> io::Result<Id> {
+        match &self.classes {
+            Some(classes) => classes.representative(term).await,
+            None => Ok(term),
+        }
+    }
+    pub(super) const fn classes_mut(&mut self) -> Option<&mut Classes> {
+        self.classes.as_mut()
+    }
+    /// Write what was inferred, if that was not done yet: each row stands for the rows
+    /// with every combination of the terms that its terms represent.
+    pub async fn complete(&mut self) -> io::Result<()> {
+        self.settle().await?;
+        let Some(classes) = self.classes.take() else {
+            return Ok(());
+        };
+        if self.purpose != Purpose::Output {
+            return Ok(());
+        }
+        let view = self.relation.view();
+        let expansion = Expansion::new(self.handle.clone(), self.name, &classes).await?;
+        expansion.write(&view).await
     }
     /// Store the rows that wait, and return how many are new since the last time.
     pub async fn settle(&mut self) -> io::Result<u64> {
@@ -285,7 +326,7 @@ impl Graph {
         let mut session = self.relation.others(env.sort());
         session.push_run(keys.clone());
         let keys = session.finish().await?;
-        if self.purpose == Purpose::Output {
+        if self.purpose == Purpose::Output && self.classes.is_none() {
             self.handle.0.count_inferred(keys.rows(), keys.rows())?;
         }
         let asserted = std::mem::take(&mut self.relation);

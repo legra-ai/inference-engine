@@ -9,9 +9,9 @@ use crate::{
         values::{Isolation, ValueCatalogue, ValueClassifier, ValueResources},
     },
     reasoning::{
-        ExecutionProfile, LiteralRole, LiteralTermAccess, Rdf12ContainerAccess,
-        Rdf12LiteralPreflight, Rdf12SourceDiagnosticSink, Rdf12WitnessStore, Reasoner,
-        ReasoningError, RuleBlock, RuleSelection,
+        ExecutionProfile, FirstConflict, LiteralRole, LiteralTermAccess, Rdf12ContainerAccess,
+        Rdf12LiteralPreflight, Rdf12SourceDiagnostic, Rdf12SourceDiagnosticSink, Rdf12WitnessStore,
+        Reasoner, ReasoningError, RuleBlock, RuleSelection,
     },
 };
 use rdf_reasoning::Rdf12ExistentialAxiomId;
@@ -171,7 +171,17 @@ impl Rdfs12Closure {
         let terms = MappedLiterals { access, map };
         let mut closed = axioms;
         let closure = loop {
-            let run = self.reasoner.extend(store, closed.as_ref()).await?;
+            let mut conflicts = FirstConflict(None);
+            let run = self.reasoner.extend(store, closed.as_ref(), &mut conflicts);
+            let run = match (run.await, conflicts.0) {
+                (Err(ReasoningError::Inconsistent), Some(conflict)) => {
+                    sink.record(Rdf12SourceDiagnostic::EqualityConflict(conflict))
+                        .await
+                        .map_err(ReasoningError::Storage)?;
+                    return Ok(false);
+                }
+                (run, _) => run?,
+            };
             report.add(|r| &mut r.inferred, run.inferred)?;
             report.add(|r| &mut r.structural.inferred, run.inferred)?;
             report.add(|r| &mut r.structural.matches, run.matches)?;

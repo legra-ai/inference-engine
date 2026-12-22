@@ -1,9 +1,13 @@
 //! Descriptions of contradictions for people.
 use super::{
     id::{GraphId, Id},
+    source::Store,
     store::Handle,
 };
-use crate::reasoning::{Rdf12SourceDiagnostic, Rdf12SourceDiagnosticSink};
+use crate::reasoning::{
+    EqualityConflict, EqualityConflictReason, EqualityConflicts, Rdf12SourceDiagnostic,
+    Rdf12SourceDiagnosticSink, ReasoningError,
+};
 use std::io;
 
 /// Printed prefix of one term, whose whole text can take a mebibyte.
@@ -25,6 +29,22 @@ impl Printer {
             None => "the default graph".to_owned(),
             Some(name) => format!("graph {}", self.text(name).await?),
         })
+    }
+    async fn equality(&self, conflict: EqualityConflict<Id>) -> io::Result<String> {
+        use EqualityConflictReason as R;
+        let [s, p, o] = conflict.statement;
+        let ([first, second], why) = match conflict.reason {
+            R::DeclaredDifferent(terms) => (terms, "are stated to be different"),
+            R::DifferentValues(terms) => (terms, "have different values"),
+        };
+        Ok(format!(
+            "{} {} {} makes {} and {} equal, which {why}",
+            self.text(s).await?,
+            self.text(p).await?,
+            self.text(o).await?,
+            self.text(first).await?,
+            self.text(second).await?,
+        ))
     }
     async fn contradiction(&self, diagnostic: Rdf12SourceDiagnostic<Id>) -> io::Result<String> {
         use Rdf12SourceDiagnostic as D;
@@ -60,6 +80,7 @@ impl Printer {
                 self.text(literal).await?,
                 datatype.iri()
             ),
+            D::EqualityConflict(conflict) => self.equality(conflict).await?,
             D::FalseDatatypeInclusion { subset, superset } => format!(
                 "<{}> is stated to be a subclass of <{}>, which lacks some of its values",
                 subset.iri(),
@@ -75,5 +96,17 @@ impl Rdf12SourceDiagnosticSink for Printer {
     async fn record(&mut self, diagnostic: Rdf12SourceDiagnostic<Id>) -> io::Result<()> {
         eprintln!("inconsistent: {}", self.contradiction(diagnostic).await?);
         Ok(())
+    }
+}
+impl EqualityConflicts<Store> for Printer {
+    async fn record(
+        &mut self,
+        _: &mut Store,
+        conflict: EqualityConflict<Id>,
+    ) -> Result<(), ReasoningError<io::Error>> {
+        let diagnostic = Rdf12SourceDiagnostic::EqualityConflict(conflict);
+        let printed = Rdf12SourceDiagnosticSink::record(self, diagnostic).await;
+        printed.map_err(ReasoningError::Storage)?;
+        Err(ReasoningError::Inconsistent)
     }
 }

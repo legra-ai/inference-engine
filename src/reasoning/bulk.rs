@@ -1,5 +1,5 @@
 //! What a store needs to evaluate one round of rules by itself.
-use super::{Inference, ReasoningError, TripleSource, program::Rule};
+use super::{EqualityConflict, Inference, ReasoningError, TripleSource, program::Rule};
 use rdf_reasoning::{RdfMappedDatatype, RdfMappedDatatypeSet};
 use std::sync::Arc;
 
@@ -44,6 +44,8 @@ pub(crate) struct Review<T> {
 pub enum RoundStep<T> {
     /// A tuple that the store did not add, for the caller to stage or refuse.
     Review(Inference<T>),
+    /// Two terms that the store did not make equal, because they cannot be.
+    Conflict(EqualityConflict<T>),
     /// Every other new tuple is staged.
     Done {
         /// Examined rows.

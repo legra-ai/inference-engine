@@ -5,8 +5,9 @@ use crate::{
         numeric::values::Recognition, rdf::SelectedReads, values::ValueCatalogue,
     },
     reasoning::{
-        Evidence, Inference, LiteralError, LiteralRuleSelection, LiteralTermAccess,
-        Rdf12LiteralValidator, ReasoningStore, Review, RoundStep, RuleRound,
+        EqualityConflict, EqualityConflicts, EqualityRound, Evidence, Inference, LiteralError,
+        LiteralRuleSelection, LiteralTermAccess, Rdf12LiteralValidator, ReasoningError,
+        ReasoningStore, Review, RoundStep, RuleRound,
     },
 };
 use rdf_reasoning::RdfMappedDatatypeSet;
@@ -76,6 +77,18 @@ impl<'a, T: Clone + Eq> DatatypeFacts<'a, T> {
     fn class(&self, term: &T) -> Option<usize> {
         let mut classes = self.catalogue.classes.iter();
         classes.position(|(_, class)| class == term)
+    }
+    /// Which tuples [`Guard::admits`] has to see.
+    fn review(&self) -> Review<T> {
+        let classes = self.catalogue.classes.iter().zip(&self.certain);
+        Review {
+            rdf_type: self.catalogue.rdf_type.clone(),
+            subclass: self.subclass.clone(),
+            classes: classes
+                .map(|((_, class), certain)| (class.clone(), *certain))
+                .collect(),
+            map: self.catalogue.map,
+        }
     }
     /// The finding for a tuple about two mapped datatypes, if it is false.
     pub fn refute(&self, [subject, predicate, object]: &[T; 3]) -> Option<Rdfs12Finding<T>> {
@@ -277,28 +290,48 @@ where
         &mut self,
         round: RuleRound<'_, Self::Snapshot>,
     ) -> Result<bool, S::Error> {
-        let rules = &self.rules;
-        let classes = rules.catalogue.classes.iter().zip(&rules.certain);
         let round = RuleRound {
             rules: round.rules,
             view: &round.view.graph,
             earlier: round.earlier.map(|earlier| &earlier.graph),
             hidden: self.refuted.clone(),
-            review: Some(Review {
-                rdf_type: rules.catalogue.rdf_type.clone(),
-                subclass: rules.subclass.clone(),
-                classes: classes
-                    .map(|((_, class), certain)| (class.clone(), *certain))
-                    .collect(),
-                map: rules.catalogue.map,
-            }),
+            review: Some(self.rules.review()),
         };
         self.store.begin_round(round).await
+    }
+    async fn begin_equality(
+        &mut self,
+        round: EqualityRound<'_, Self::Snapshot>,
+    ) -> Result<bool, S::Error> {
+        let round = EqualityRound {
+            vocabulary: round.vocabulary,
+            earlier: round.earlier.map(|earlier| &earlier.graph),
+            review: Some(self.rules.review()),
+        };
+        self.store.begin_equality(round).await
     }
     async fn next_step(&mut self) -> Result<RoundStep<S::Term>, S::Error> {
         self.store.next_step().await
     }
     fn is_cancelled(&self) -> bool {
         self.store.is_cancelled()
+    }
+}
+
+/// Reports each equality that cannot be, and goes on without it.
+pub(super) struct Reported;
+impl<S, A, D> EqualityConflicts<Guard<'_, S, A, D>> for Reported
+where
+    S: ReasoningStore,
+    A: LiteralTermAccess<Term = S::Term, Error = S::Error>,
+    D: Rdfs12FindingSink<Term = S::Term, Error = S::Error>,
+{
+    async fn record(
+        &mut self,
+        store: &mut Guard<'_, S, A, D>,
+        conflict: EqualityConflict<S::Term>,
+    ) -> Result<(), ReasoningError<S::Error>> {
+        let recorded = store.record(Rdfs12Finding::EqualityConflict(conflict));
+        recorded.await.map_err(ReasoningError::Storage)
     }
 }

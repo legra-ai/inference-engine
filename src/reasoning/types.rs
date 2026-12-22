@@ -257,6 +257,9 @@ pub enum ReasoningError<E> {
     Cancelled,
     /// Explicit budget prevented complete closure.
     LimitExceeded(Limit),
+    /// The facts make two terms equal that cannot be: they are stated to be different,
+    /// or are literals with different values.
+    Inconsistent,
     /// A shared axiom is not an empty-body ground triple of IRI constants.
     UnsupportedAxiom,
     /// A shared definition of another phase uses something that this phase cannot do.
@@ -275,6 +278,9 @@ impl<E: fmt::Display> fmt::Display for ReasoningError<E> {
                 f.write_str("reasoning snapshot returned a row outside an exact probe")
             }
             Self::Cancelled => f.write_str("reasoning cancelled"),
+            Self::Inconsistent => {
+                f.write_str("the facts make two terms equal that cannot be equal")
+            }
             Self::LimitExceeded(limit) => write!(
                 f,
                 "reasoning {} limit exceeded",

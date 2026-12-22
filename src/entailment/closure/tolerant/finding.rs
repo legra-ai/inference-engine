@@ -1,10 +1,11 @@
 use super::super::Rdfs12ClosureReport;
-use crate::reasoning::LiteralOccurrence;
+use crate::reasoning::{EqualityConflict, LiteralOccurrence};
 use rdf_reasoning::{RdfMappedDatatype, RdfMappedDatatypeSet};
 use serde::{Deserialize, Serialize};
 use std::{error::Error, future::Future};
 
-/// One statement or resource that conflicts with the datatype map.
+/// One statement or resource that conflicts with the datatype map, or an equality that
+/// cannot be.
 ///
 /// A graph with a finding other than [`Self::UncheckedLiteral`] is inconsistent.
 /// [`super::super::Rdfs12Closure::run_tolerant`] documents what the closure
@@ -60,6 +61,9 @@ pub enum Rdfs12Finding<T> {
         /// Its mapped datatypes in the closure.
         datatypes: RdfMappedDatatypeSet,
     },
+    /// The facts make two terms equal that are stated to be different, or that are
+    /// literals with different values. They stay apart.
+    EqualityConflict(EqualityConflict<T>),
 }
 
 /// Receives the findings of one tolerant closure, one at a time.

@@ -19,7 +19,7 @@ impl From<RuleId> for RuleReference {
 }
 
 /// A variable that gets a new triple term as its value.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Creation<T> {
     pub variable: usize,
     /// The components of the triple term. It is not a fact.
@@ -27,7 +27,7 @@ pub(crate) struct Creation<T> {
 }
 
 /// A rule: what follows, and the premises that must all match.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Rule<T> {
     pub id: RuleReference,
     pub head: Atom<T>,

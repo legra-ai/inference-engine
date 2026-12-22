@@ -7,7 +7,8 @@ grapharch:
 ---
 # ADR 0017: OWL 2 RL beyond the relational core
 
-Status: Proposed. Nothing here is implemented.
+Status: Accepted for section 1, of which the command implements the expanded output. The
+other sections are proposed.
 
 ## Context
 
@@ -16,7 +17,7 @@ the shared catalogue through the one rule form of [ADR 0016](0016-one-rule-progr
 It is not OWL 2 RL. Four parts of the rule set of the OWL 2 profiles specification
 (tables 4 to 9) are missing:
 
-1. **Equality as rules is quadratic.** `eq-ref`, `eq-sym`, `eq-trans` and `eq-rep-*`
+1. **Equality as rules is quadratic**, which section 1 solves. `eq-ref`, `eq-sym`, `eq-trans` and `eq-rep-*`
    derive, for a class of `n` equal terms, `n²` `owl:sameAs` facts and repeat every
    fact about one member `n` times in each position. The tests
    (`tests/owl_core.rs`, `equality_explosion`, added with the blocks) measure this.
@@ -37,60 +38,105 @@ negation, new terms and an order between rules.
 
 ### 1. `owl:sameAs` through representatives
 
-Equality is not evaluated by rules. A dedicated component beside the rules keeps a
-union–find of terms over the immutable runs of ADR 0015:
+The command does not evaluate equality by rules. When the block `owl-equality` is
+selected, a component beside the rules (`src/cli/store/equality`) keeps one
+representative for each class of equal terms, over the immutable runs of ADR 0015.
+The rules only ever read representatives.
 
-- **Representatives.** Each class of equal terms has one representative, the
-  smallest identifier in it, so the choice is deterministic and independent of
-  workers. `prp-fp`, `prp-ifp` and asserted `owl:sameAs` produce *merges*, not
-  facts. A merge round rewrites the runs that mention a merged term: the next run
-  generation stores each triple with representatives only, and duplicates fold in
-  the sorted merge. Runs stay immutable; rewriting is one more sorted pass, written
-  to spill storage as every other run. The class table itself is a sorted run of
-  `(member, representative)` pairs, so it is bounded by the number of merged terms
-  and spills like everything else.
-- **Rules see representatives only.** All other rules run unchanged on the
-  rewritten runs. A rule whose premises join on equal terms then joins on one
-  identifier, which removes `eq-rep-*` and `eq-trans` from the rule set.
-- **Output.** By default the output **expands**: each triple over representatives
-  is written once for each combination of members, which is what OWL 2 RL entails
-  and what the block `owl-equality` now writes. Expansion is a streamed product at output
-  time and never stored. Because the expansion can be quadratic, the command gets
-  an option to write instead one triple per representative and one
-  `owl:sameAs` triple per member to its representative (`n` facts for a class,
-  rather than `n²` plus the copies). The library offers the same as two methods of
-  the closure.
-- **Proofs.** A rewritten fact has a proof over representatives. The proof of an
-  expanded fact is that proof plus, for each position, the chain of merges that
-  made the member equal to the representative; each merge records its own premises
-  (`prp-fp`: the two triples and the functional declaration). Stored premises then
-  still derive the conclusion by the rules of the specification. Merge records
-  are one per merge, bounded by the number of merged terms.
-- **`owl:differentFrom` and `owl:AllDifferent`.** A merge of two terms that are
-  declared different is an inconsistency (`eq-diff1..3`), found when the merge is
-  made, with both proofs.
-- **Literals and datatypes.** Literals are never merged with each other by rules:
-  equality of literal values is the datatype code's (`dt-eq`, `dt-diff`). A merge
-  that makes two different literal values equal (a functional property with values
-  `"1"^^xsd:integer` and `"2"^^xsd:integer`) is an inconsistency, reported by the
-  datatype code; values equal by datatype (`"1"^^xsd:integer` and `"01"^^xsd:integer`)
-  share a representative chosen by the value index, never by lexical form. IRIs
-  and blank nodes can be equal to a literal only through `owl:sameAs` asserted
-  for a literal subject, which RDF 1.2 allows; the representative is then the
-  literal.
+**A step.** Before each round of the rules, the store works out what the facts
+added since the last round make equal:
+
+1. Every term of an added row gets the row that it equals itself (`eq-ref`).
+2. Pairs of equal terms are collected in a sorted run: one for each added
+   `owl:sameAs` row, and for each term with several values of a functional or
+   inverse functional property a pair of the smallest value and each other one
+   (`prp-fp`, `prp-ifp`). These are never more pairs than rows. A property that is
+   newly declared, or whose declaration has new terms, is read as a whole; for
+   others only the terms with a new value are.
+3. The pairs are joined to classes with a union-find of a limited size. Pairs that
+   do not fit wait for the next pass, in which the terms so far are replaced by
+   their representatives. `n` terms take about `2n / limit` passes over fewer and
+   fewer pairs, whatever the shape of the classes, and the result does not depend on
+   the limit.
+4. Each run is read once for each table of renames that fits in memory. Rows with
+   a renamed term leave their run. They come back, with representatives and without
+   duplicates, as a new run.
+5. The table of members and representatives is a sorted run as well.
+
+The step repeats until no more terms are equal, because changed rows can hold
+further equalities.
+
+**Semi-naive evaluation stays right** because a changed row is a new row in a new
+run. A rule reads it as added, so each join that the change makes possible is
+found in the next round. Rows that did not change keep their age, and what they
+derive together was derived before.
+
+**The names in the rules** can be equal to other terms too. Rules, and the
+component itself, read the representative of each constant. If a step changes one of
+these, the next round reads every fact as new, since the rule now means something
+else. RDF, RDFS and datatype names, and `rdf:_n`, are looked for outside the
+rules as well, by the closure of ADR 0009. They always represent their class. If two
+of them follow to be equal, or one and a literal with a recognized datatype, the
+run ends with an error that names both, in tolerant mode too.
+
+**The choice of the representative** is internal and never shown: a name of RDF
+first, then a literal of a recognized datatype, a triple term, and otherwise the
+term with the smallest identifier. Identifiers follow the first occurrence in the
+input, so they do not depend on workers, memory or spilling, but they do depend on
+the order of the input.
+
+**Output.** Each row over representatives stands for the rows with every
+combination of members, which is what OWL 2 RL entails. They are not stored. After the
+last round each worker reads some rows, makes the combinations a batch at a time,
+sorts the batch, leaves out the rows of the input, and writes the others. Assertions are
+written while they are read, as in other runs. Inferred rows of a graph come after
+its last round. A graph with a class of `n` terms still has `n²` equalities in the
+output; only writing them takes that long. `--max-inferred` counts rows as they are
+written: beyond it the run ends with an error and status 1, and stdout then has every
+assertion and an arbitrary part of the inferred rows. There is no limit by
+default. `--buffer-output` keeps such a part back.
+
+**Equalities that cannot be.** Two terms are not made equal if a fact states that
+members of their classes are different (`eq-diff1`), or if both classes have a
+literal of a recognized datatype and these are not known to have the same value.
+Values are compared as XSD defines them, across datatypes: `"1"^^xsd:integer`,
+`"01"^^xsd:integer` and `"1.0"^^xsd:decimal` can be equal, `"1"^^xsd:double` cannot be
+equal to them. An ill-typed or unchecked literal has no known value, and is equal
+to no other literal with a recognized datatype. Literals with other datatypes have values that
+nobody here knows; they become equal like other terms. A class
+of terms has a value if its representative is a literal, so nothing else has to be
+remembered between steps.
+
+A strict run prints the first such equality and fails. A tolerant one records a
+finding, does not make the terms equal, and leaves the `owl:sameAs` fact out of
+what the rules read; if it was asserted, it stays in the output. The classes
+without a contradiction are not affected. In the others the pairs are taken one by
+one, in the order of the identifiers of their terms, so the result is the same with any
+number of workers. It can differ if the input comes in another order. This is
+done in memory for one class at a time; a contradicting class with more terms than fit ends the
+run with an error that asks for more memory.
+
+If a difference only follows later, from terms that are equal already, then the finding
+is reported and the terms stay equal: facts that were derived from it cannot be
+told from others.
+
+**Literals.** The rules `dt-eq` and `dt-diff` are not part of this: two literals of the
+input with the same value are not made equal by themselves, and stay separate
+terms until something else makes them equal.
+
+**Proofs.** The command keeps none. The library still applies the ten rules, with an
+ordinary proof for each fact, to stores that do not offer representatives
+(`ReasoningStore::begin_equality`).
 
 **Alternatives.**
 
-| Approach | Space for a class of `n` | Cost | Proofs |
-| --- | --- | --- | --- |
-| Rules, as in `owl-equality` now | `n²` `owl:sameAs` plus `n` copies of each fact per position | Measured below; grows quadratically | Ordinary |
-| Representatives, expanded output (proposed) | `n` pairs; output still `n²` when asked | One rewrite per merge round | Merge chains |
-| Representatives, compact output (proposed option) | `n` pairs and `n` `owl:sameAs` | As above | As above |
-| Expansion in place: add facts for every member at each derivation | As for rules | Each derivation copied `n^k` times for `k` positions | Ordinary |
+| Approach | Stored for a class of `n` | Output |
+| --- | --- | --- |
+| Rules | `n²` `owl:sameAs` plus `n` copies of each fact per position | the same facts |
+| Representatives, expanded output (built) | `n` pairs, and each fact once | the same facts |
+| Representatives, compact output (next) | as above | each fact once, and `n` `owl:sameAs` |
 
-The measurements in the tests decide between the first two: with `n` values of a
-functional property, rules produce the following (release build, one machine with
-other load; `cargo test --release --test owl_core explosion -- --ignored`):
+With the rules, `n` values of a functional property took (release build):
 
 | Equal values `n` | Facts, with equality rules | Time | Facts, without them |
 | --- | --- | --- | --- |
@@ -99,10 +145,7 @@ other load; `cargo test --release --test owl_core explosion -- --ignored`):
 | 400 | 321,639 | 0.77 s | 1,625 |
 | 800 | 1,283,239 | 4.83 s | 3,225 |
 
-The facts grow as `2n²`; with representatives the stored relation stays at about
-`4n` (the facts without equality plus `n` class pairs), and only an expanded
-output pays `n²`, as a stream. With the default output limit a run over a few
-thousand equal terms ends with `LimitExceeded`, never with a partial closure.
+@@MEASURE@@
 
 ### Join method for cyclic rules
 
@@ -148,11 +191,10 @@ program form: their matches are findings with proofs, not facts. In strict mode 
 finding ends the run with an inconsistency, as `Rdfs12Closure::run` does. The
 tolerant mode of [ADR 0012](0012-datatype-errors.md) keeps all assertions and
 reports each finding; for OWL it withholds nothing more, because none of these
-rules derives facts, except merges: a merge that makes declared-different terms
-equal is reported and **not made**, so the classes stay as before it. This is the
-one place where tolerant output differs from the strict closure of a consistent
-graph, and it is deterministic because merges are applied in order of their
-smallest premise.
+rules derives facts, except equality: terms that cannot be equal are reported and
+stay apart, as section 1 describes. That part, `eq-diff1` and `dt-diff` for terms
+that would become equal, is built with section 1. `eq-diff2` and `eq-diff3`, for
+`owl:AllDifferent`, need the lists of section 2.
 
 ### 4. Negation, term creation and ordering for SHACL and SPARQL rules
 
@@ -187,16 +229,17 @@ needs a part not yet implemented is reported as unsupported, not as a failure.
 The command selects rules as blocks that combine by union (`--rules`), each
 declaring the blocks it needs. Without `--rules` it runs every block that is
 complete and cannot grow quadratically: `rdfs` and `owl-relational` today.
-`owl-equality` joins the default when section 1 is implemented; the list and
+`owl-equality` is not among them. Its reasoning no longer grows with the square of
+a class, but its expanded output does, as that is what is entailed. The list and
 inconsistency blocks join when each is finished. `owl2-rl` stays refused until
 every block of tables 4 to 9 exists, and then names all of them.
 
 ## Slices, in order
 
-1. **Equality by representatives** (section 1) behind the block `owl-equality`,
-   with the merge component, rewriting, expanded output and proofs; then the
-   compact output option. Checked against the flat rules on the generated graphs
-   of `tests/owl_core.rs`, which must agree exactly in expanded output.
+1. **Equality by representatives** (section 1) behind the block `owl-equality`:
+   the command with expanded output is built. It agrees exactly with the flat rules
+   and with a naive evaluation of them on generated graphs. The compact output
+   option, and representatives with proofs in the library, follow.
 2. **Inconsistency rules** (section 3) and the tolerant mode for them.
 3. **List-driven rules** (section 2), with cardinality 0 and 1.
 4. **The W3C OWL 2 RL RDF-based tests** pinned in the harness, and the name
@@ -207,7 +250,8 @@ every block of tables 4 to 9 exists, and then names all of them.
 
 ## Consequences
 
-The flat blocks keep their names and their exact output; slice 1 changes how,
-not what, they derive. Equality becomes code beside the rules, as datatypes are,
+The flat blocks keep their names. For a graph without contradictions
+`owl-equality` has the output of its rules; slice 1 changes how, not what, it
+derives. Equality becomes code beside the rules, as datatypes are,
 which keeps the rule form free of special cases. The output option of section 1 is
 a new choice for users; the default keeps what OWL 2 RL entails.

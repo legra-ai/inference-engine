@@ -40,9 +40,9 @@ use tokio::{sync::mpsc, task::JoinSet};
 use worker::Worker;
 
 #[cfg(test)]
-pub(super) use tests::chain;
+pub(super) use tests::{chain, env as environment};
 
-type Bounds = (Bound<Key>, Bound<Key>);
+pub(super) type Bounds = (Bound<Key>, Bound<Key>);
 
 /// A round in progress. Dropping it stops the workers.
 pub(in crate::cli) struct Derivation {

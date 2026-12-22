@@ -3,6 +3,7 @@ use super::{Atom, Creation, Rule, RuleProgram, Slot};
 use crate::reasoning::{ReasoningError, ReasoningStore};
 
 /// The rules of a [`RuleProgram`], with the terms that a store has for its constants.
+#[derive(Eq, PartialEq)]
 pub(crate) struct ResolvedProgram<T> {
     // bounded: as those of the program.
     pub facts: Vec<Rule<T>>,

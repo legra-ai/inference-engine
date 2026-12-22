@@ -2,9 +2,13 @@
 use super::{
     finding::{Finding, FindingKind},
     id::{GraphId, Id},
+    source::Store,
     store::Handle,
 };
-use crate::entailment::{Rdfs12Finding, Rdfs12FindingSink};
+use crate::{
+    entailment::{Rdfs12Finding, Rdfs12FindingSink},
+    reasoning::{EqualityConflict, EqualityConflictReason, EqualityConflicts, ReasoningError},
+};
 use rdf_reasoning::{RdfMappedDatatype, RdfMappedDatatypeSet};
 use std::io;
 
@@ -35,6 +39,26 @@ impl Findings {
             member,
             datatypes: [object].into_iter().collect(),
         })
+    }
+    fn equality(&self, conflict: &EqualityConflict<Id>) -> Finding {
+        let [first, second] = conflict.terms;
+        let [_, _, object] = conflict.statement;
+        let statement_object = object == first || object == second;
+        Finding {
+            graph: self.graph,
+            kind: match conflict.reason {
+                EqualityConflictReason::DeclaredDifferent(_) => {
+                    FindingKind::EqualButStatedDifferent
+                }
+                EqualityConflictReason::DifferentValues(_) => {
+                    FindingKind::EqualLiteralsWithDifferentValues
+                }
+            },
+            statement: Some(conflict.statement),
+            // The subjects of an inverse functional property are not its objects.
+            member: if statement_object { object } else { first },
+            datatypes: RdfMappedDatatypeSet::EMPTY,
+        }
     }
     async fn stored(&self, finding: Rdfs12Finding<Id>) -> io::Result<Finding> {
         use Rdfs12Finding as F;
@@ -78,6 +102,7 @@ impl Findings {
             F::EmptyValueIntersection { member, datatypes } => {
                 at(FindingKind::EmptyValueIntersection, None, member, datatypes)
             }
+            F::EqualityConflict(conflict) => self.equality(&conflict),
             F::DatatypeAsValue { member, datatype } => {
                 let predicate = oxrdf::vocab::rdf::TYPE.as_str();
                 self.datatypes(FindingKind::DatatypeAsValue, member, predicate, datatype)
@@ -97,5 +122,16 @@ impl Rdfs12FindingSink for Findings {
     async fn record(&mut self, finding: Rdfs12Finding<Id>) -> io::Result<()> {
         let finding = self.stored(finding).await?;
         self.storage.report(&finding).await
+    }
+}
+/// The rules alone have no closure that hands the conflicts on.
+impl EqualityConflicts<Store> for Findings {
+    async fn record(
+        &mut self,
+        _: &mut Store,
+        conflict: EqualityConflict<Id>,
+    ) -> Result<(), ReasoningError<io::Error>> {
+        let recorded = Rdfs12FindingSink::record(self, Rdfs12Finding::EqualityConflict(conflict));
+        recorded.await.map_err(ReasoningError::Storage)
     }
 }

@@ -46,10 +46,10 @@ default features to omit the command's parsing and storage dependencies.
 | `rdfs-owl-common` | The RDFS rules that OWL 2 RL repeats: domain, range, subproperty and subclass (`prp-dom`, `prp-rng`, `prp-spo1`, `scm-spo`, `cax-sco`, `scm-sco`). Needs `rdfs-subclass`. |
 | `rdfs-core` | The fourteen shared RDF/RDFS structural clauses. Needs `rdfs-owl-common`. |
 | `owl-relational` | The thirty-six OWL 2 RL clauses without lists or `owl:sameAs`: inverse, symmetric and transitive properties, equivalent classes and properties, `owl:hasValue`, `owl:someValuesFrom`, `owl:allValuesFrom` and the `scm-*` schema rules. Needs `rdfs-owl-common`. |
-| `owl-equality` | The ten `owl:sameAs` clauses: `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`, `prp-fp`, `prp-ifp`. |
+| `owl-equality` | `owl:sameAs`, by itself and from functional and inverse functional properties: what `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`, `prp-fp` and `prp-ifp` derive, with a check for terms that cannot be equal (`eq-diff1`). |
 
-Except for `rdfs`, the blocks run only their rules, without axioms, datatypes or
-consistency checking.
+Except for `rdfs`, the blocks run only their rules, without axioms or datatypes.
+Only `rdfs` and `owl-equality` check anything.
 
 Rule sets combine. `--rules rdfs,owl-relational` and `--rules rdfs --rules
 owl-relational` run the same union of rules, in any order; a set that another
@@ -60,9 +60,8 @@ RDFS datatype rules. The run metadata names every selected block.
 
 Without `--rules` the command runs every block that is complete and cannot grow
 quadratically: today `rdfs,owl-relational`. Any `--rules` replaces this default.
-`owl-equality` stays out of it, because `owl:sameAs` as plain rules copies every
-fact to every equal term; it joins once [ADR 0017](adr/0017-owl2-rl-beyond-the-relational-core.md)
-replaces this with representatives. Blocks for lists and inconsistency rules join
+`owl-equality` stays out of it, because its output lists every fact for every
+equal term; see [below](#equal-terms). Blocks for lists and inconsistency rules join
 the default when they exist.
 
 None of these blocks is OWL 2 RL. Missing are the rules over `rdf:List`
@@ -72,6 +71,33 @@ cardinalities, datatypes and the inconsistency rules. The names `owl2-rl` and
 A file of one's own Datalog rules (`--rules my-rules.dl`) is planned; today such a
 value is refused. SHACL execution is not available through this command yet. See [Current capabilities](alpha-scope.md) and
 [Rule sets](rdfs-subclass.md).
+
+## Equal terms
+
+```sh
+inference-engine --rules rdfs,owl-relational,owl-equality people.ttl
+```
+
+With `owl-equality`, terms are equal if `owl:sameAs` says so, if they are values
+of a functional property for the same subject, or if they have the same value of an
+inverse functional property. Every fact about one of them then holds for the
+others, whether it is the subject, the predicate or the object.
+
+While it reasons, the command keeps each fact once, for one representative of the
+equal terms, so memory and time do not depend on how many are equal. The output
+lists all that follows: `n` equal terms have `n²` `owl:sameAs` facts between them,
+and `n` copies of each other fact. With classes of a few terms that is little. A
+class of 3,000 terms gives 9 million facts, and one of a million a trillion.
+Nothing limits that by default; `--max-inferred` ends such a run with an error.
+
+Some terms cannot be equal: those that `owl:differentFrom` separates, and literals
+of recognized datatypes with different values, such as two numbers as values of a
+functional property. The command reports each statement that would make them equal, and
+goes on without it. With `--strict` it stops with status 1. Two names of RDF itself, such as
+`xsd:integer` and `xsd:string`, cannot be equal either, and always stop the run.
+When statements contradict each other, those that come first in the input
+mostly win; the result does not depend on the number of workers.
+[ADR 0017](adr/0017-owl2-rl-beyond-the-relational-core.md) has the details.
 
 ## The RDFS closure
 
@@ -206,7 +232,7 @@ when selected output contains named graphs. Use N-Quads or TriG for a dataset.
 After the facts, the command writes what it knows about the run itself:
 
 - **Quality**: a SHACL validation report with one result for each data error. Only
-  the `rdfs` profile checks data, so only it writes a report.
+  `rdfs` and `owl-equality` check data, so only runs with one of them write a report.
 - **Provenance**: a PROV description of the run, with its times, version, profile
   and inputs.
 - **Distribution**: a DCAT description of each input, with its media type, size and
