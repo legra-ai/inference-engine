@@ -133,10 +133,17 @@ The closure is finite, and the command reports what that leaves out:
 Inputs may mix Turtle (`.ttl`), TriG (`.trig`), N-Triples (`.nt`) and N-Quads (`.nq`).
 The extension selects the parser unless `--input-format` explicitly overrides it.
 Relative IRIs in a Turtle or TriG file resolve against `file:///` and the file's
-path below the deepest folder that all file inputs share, unless the file sets
-its own base: one input `r.ttl` gives `<#me>` the IRI `<file:///r.ttl#me>`.
-`--base <IRI>` names that folder instead; it must end with `/`. Stdin has
-`--base` as its base, and none without it.
+path below the deepest folder that it shares with the other inputs in the same
+home folder, or else below the same top folder, unless the file sets its own
+base: one input `r.ttl` gives `<#me>` the IRI `<file:///r.ttl#me>`. No home
+folder, account name or folder above that shared folder shows. Inputs in
+different homes or top folders are numbered groups, in the order the command
+line first names them: `/tmp/x/a.ttl` and `/Users/alice/r.ttl` give
+`file:///1/a.ttl` and `file:///2/r.ttl`. Folder names below the shared folder
+do show when several inputs are in different folders; run each input on its
+own or give it an `@base` to avoid that. `--base <IRI>` takes the place of
+`file:///`; it must end with `/`. Stdin has `--base` as its base, and none
+without it.
 
 ```sh
 inference-engine r.ttl                                    # <file:///r.ttl#me>

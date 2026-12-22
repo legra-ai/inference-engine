@@ -17,6 +17,6 @@ pub(super) use describe::{Metadata, Run};
 pub(super) use earlier::EarlierRuns;
 pub(super) use file::SourceFile;
 pub(super) use input::{Fingerprint, Input};
-pub(super) use personal::DatasetMarking;
+pub(super) use personal::{DatasetMarking, HomeFolder, PersonalData};
 pub(super) use place::{LocalPath, PathRecording};
 pub(super) use report::Report;
