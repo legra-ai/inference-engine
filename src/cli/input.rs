@@ -1,7 +1,7 @@
 //! Reads the input files on a thread of their own, and parses them on the workers.
 use super::{
     args::{Args, Format},
-    base::DocumentBase,
+    base::{DocumentBase, InputRoot},
     lines::LineParser,
     metadata::{Fingerprint, Input, SourceFile},
     store::{Batch, EncodedTerm, Handle},
@@ -13,7 +13,7 @@ use std::{
     cell::RefCell,
     fs::File,
     io::{self, Read},
-    path::Path,
+    path::{Path, PathBuf},
     sync::Arc,
 };
 use tokio::{
@@ -159,10 +159,11 @@ impl Loader {
         // bounded: the input count checked above.
         let mut inputs = Vec::with_capacity(self.args.inputs.len());
         let mut total = self.args.max_input_bytes.get();
+        let root = InputRoot::new(self.args.inputs.iter().map(PathBuf::as_path));
         for (scope, path) in self.args.inputs.iter().enumerate() {
             use anyhow::Context;
             let input = self
-                .read_one(path, scope, &mut total, batches, runtime)
+                .read_one(path, &root, scope, &mut total, batches, runtime)
                 .with_context(|| format!("reading {}", path.display()))?;
             inputs.push(input);
         }
@@ -172,6 +173,7 @@ impl Loader {
     fn read_one(
         &self,
         path: &Path,
+        root: &InputRoot,
         scope: usize,
         total: &mut u64,
         batches: &Batches,
@@ -183,7 +185,7 @@ impl Loader {
             None if stdin => Format::Nq,
             None => Format::from_path(path)?,
         };
-        let mut file = match stdin {
+        let file = match stdin {
             true => None,
             false => SourceFile::open(path, self.args.record_paths)?,
         };
@@ -209,9 +211,10 @@ impl Loader {
             };
             parts.read(&mut reader)?;
         } else {
+            let base = self.args.base.as_ref();
             let base = match stdin {
-                true => DocumentBase::stdin(),
-                false => DocumentBase::of(path, file.as_mut(), self.args.record_paths)?,
+                true => DocumentBase::stdin(base),
+                false => DocumentBase::of(path, root, base, self.args.record_paths)?,
             };
             let is_file = file.is_some();
             let document = Document { base, is_file };

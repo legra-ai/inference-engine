@@ -1,11 +1,6 @@
 //! Git blob ids, computed over the bytes that are read.
 use gix::{ObjectId, hash::Kind};
-use std::{
-    fmt,
-    fs::File,
-    io::{self, Read},
-    path::Path,
-};
+use std::fmt;
 
 /// The id that Git gives to a file with certain contents.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -13,21 +8,6 @@ pub(in crate::cli::metadata) struct GitBlobId(ObjectId);
 impl GitBlobId {
     pub fn new(id: ObjectId) -> Self {
         Self(id)
-    }
-    /// The id of the file's contents now, read to the end in pieces.
-    pub fn of_file(path: &Path, kind: Kind, len: u64) -> io::Result<Option<Self>> {
-        let mut hasher = GitBlobHasher::new(kind, len);
-        let mut file = File::open(path)?;
-        // bounded: one read buffer.
-        let mut buffer = vec![0; 64 * 1024];
-        loop {
-            match file.read(&mut buffer) {
-                Ok(0) => return Ok(hasher.finish()),
-                Ok(n) => hasher.update(&buffer[..n]),
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => return Err(error),
-            }
-        }
     }
 }
 impl fmt::Display for GitBlobId {

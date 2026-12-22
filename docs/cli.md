@@ -132,8 +132,17 @@ The closure is finite, and the command reports what that leaves out:
 
 Inputs may mix Turtle (`.ttl`), TriG (`.trig`), N-Triples (`.nt`) and N-Quads (`.nq`).
 The extension selects the parser unless `--input-format` explicitly overrides it.
-Relative IRIs in files resolve against that file's absolute file IRI, unless its
-own RDF declarations set a base. Stdin has no implicit base IRI.
+Relative IRIs in a Turtle or TriG file resolve against `file:///` and the file's
+path below the deepest folder that all file inputs share, unless the file sets
+its own base: one input `r.ttl` gives `<#me>` the IRI `<file:///r.ttl#me>`.
+`--base <IRI>` names that folder instead; it must end with `/`. Stdin has
+`--base` as its base, and none without it.
+
+```sh
+inference-engine r.ttl                                    # <file:///r.ttl#me>
+inference-engine --base https://example.org/data/ a/r.ttl b/r.ttl
+# <https://example.org/data/a/r.ttl#me>, <https://example.org/data/b/r.ttl#me>
+```
 
 ```sh
 cat facts.nt | inference-engine
@@ -231,9 +240,9 @@ address or a credential in a URL. The warning names the kind, never the value.
 It is left out when the input marks a dataset with
 `dprod:informationSensitivityClassification` or `dpv:hasPersonalDataCategory`.
 
-Relative IRIs in Turtle and TriG resolve against that download URL, or against
-the file's path with `--record-paths=full`. Without either, a relative IRI fails
-the run, so that no path enters the facts unasked.
+Relative IRIs never resolve against the download URL, which changes with every
+commit. With `--record-paths=full` and no `--base` they resolve against the
+file's absolute path.
 
 ```sh
 inference-engine data.ttl                      # no local path

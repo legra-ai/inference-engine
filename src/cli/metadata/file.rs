@@ -18,8 +18,6 @@ pub(in crate::cli) struct SourceFile {
     modified: Option<Timestamp>,
     git: Option<GitOrigin>,
     recording: Option<PathRecording>,
-    /// The blob read before parsing, when it chose the base IRI.
-    before: Option<GitBlobId>,
     /// The blob of the bytes that were parsed.
     read: Option<GitBlobId>,
 }
@@ -41,32 +39,14 @@ impl SourceFile {
             len: metadata.len(),
             modified: metadata.modified().ok().map(Timestamp::from),
             recording,
-            before: None,
             read: None,
         }))
-    }
-    /// The IRI that relative IRIs in the file resolve against: its path when the
-    /// path is recorded in full, else its forge URL when it is unmodified, else
-    /// none. Finding out whether it is modified reads the file once more.
-    pub fn base_iri(&mut self) -> io::Result<Option<String>> {
-        if self.recording == Some(PathRecording::Full) {
-            return self.path.iri().map(|iri| Some(iri.into_string()));
-        }
-        let Some(git) = self.git.as_ref().filter(|git| git.may_have_download_url()) else {
-            return Ok(None);
-        };
-        let Some(blob) = GitBlobId::of_file(self.path.as_path(), git.kind(), self.len)? else {
-            return Ok(None);
-        };
-        self.before = Some(blob);
-        let url = git.download_url(blob)?;
-        Ok(url.map(|url| url.as_str().to_owned()))
     }
     /// Hashes the bytes as they are parsed, when they are compared with Git.
     pub(super) fn hasher(&self) -> Option<GitBlobHasher> {
         self.git.as_ref().map(|git| git.hasher(self.len))
     }
-    /// Record what was parsed. It must be what chose the base.
+    /// Record what was parsed.
     pub(super) fn finish(&mut self, read: Option<GitBlobHasher>) -> io::Result<()> {
         let Some(read) = read else {
             return Ok(());
@@ -77,12 +57,6 @@ impl SourceFile {
                 self.name
             )));
         };
-        if self.before.is_some_and(|before| before != blob) {
-            return Err(io::Error::other(format!(
-                "{} changed while it was read",
-                self.name
-            )));
-        }
         self.read = Some(blob);
         Ok(())
     }
