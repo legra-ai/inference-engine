@@ -301,7 +301,8 @@ fn files_are_described_with_their_origin() {
         (write("b.nt", b), b, "application/n-triples"),
         (write("copy.ttl", a), a, "text/turtle"),
     ];
-    let paths: Vec<_> = files.iter().map(|(p, ..)| p.to_str().unwrap()).collect();
+    let mut paths: Vec<_> = files.iter().map(|(p, ..)| p.to_str().unwrap()).collect();
+    paths.insert(0, "--record-paths");
     let doc = Document::nq(&run(b"", &paths));
     let sources = doc.typed(&format!("{RAW}File"));
     // Equal contents are one source, as in triplify.
@@ -316,7 +317,11 @@ fn files_are_described_with_their_origin() {
             .unwrap();
         doc.assert_describes(source, text.as_bytes(), media_type);
         doc.assert_time(source, &format!("{DCTERMS}modified"));
-        let url = doc.object(source, &format!("{DCAT}downloadURL"));
+        assert!(
+            doc.objects(source, &format!("{DCAT}downloadURL"))
+                .is_empty()
+        );
+        let url = doc.object(source, &format!("{PROV}atLocation"));
         let url = url::Url::parse(url.to_string().trim_matches(['<', '>'])).unwrap();
         let described = url.to_file_path().unwrap().canonicalize().unwrap();
         assert_eq!(&described, path);

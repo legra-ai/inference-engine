@@ -2,6 +2,7 @@
 use super::{
     input::Input,
     name::{Namespace, RunId},
+    personal::{DatasetMarking, PersonalData, Sighting, Sightings},
     timestamp::Timestamp,
     vocab::{dcat, prov},
 };
@@ -49,9 +50,17 @@ pub(in crate::cli) struct Metadata {
     inputs: Vec<Input>,
     // bounded: one per earlier run in the input, at most `EarlierRuns::MAXIMUM`.
     earlier: Vec<RunId>,
+    /// Finds personal data in the metadata, unless the input marks it sensitive.
+    personal: Option<PersonalData>,
 }
 impl Metadata {
-    pub fn new(args: &Args, run: Run, inputs: Vec<Input>, earlier: Vec<RunId>) -> Self {
+    pub fn new(
+        args: &Args,
+        run: Run,
+        inputs: Vec<Input>,
+        earlier: Vec<RunId>,
+        marking: &DatasetMarking,
+    ) -> Self {
         Self {
             run,
             selection: Selection {
@@ -62,6 +71,15 @@ impl Metadata {
             profile: args.profile,
             inputs,
             earlier,
+            personal: (!marking.marked).then(PersonalData::of_this_host),
+        }
+    }
+    /// Statements about the run itself, watched for personal data.
+    pub fn statements<'o>(&self, output: &'o mut Output) -> Statements<'o, '_> {
+        Statements {
+            graph: self.run.graph().to_string(),
+            output,
+            sightings: self.personal.as_ref().map(Sightings::new),
         }
     }
     pub fn has_report(&self) -> bool {
@@ -69,7 +87,7 @@ impl Metadata {
     }
     /// State the run and its inputs. The run is always typed, because that tells
     /// a later run that this graph is metadata.
-    pub fn describe(&self, out: &mut Statements<'_>) -> io::Result<()> {
+    pub fn describe(&self, out: &mut Statements<'_, '_>) -> io::Result<()> {
         let run = self.run.id.iri();
         out.state(&run, rdf::TYPE, prov::ACTIVITY)?;
         // Files with equal contents are one resource, described once.
@@ -90,7 +108,7 @@ impl Metadata {
         }
         Ok(())
     }
-    fn provenance(&self, out: &mut Statements<'_>) -> io::Result<()> {
+    fn provenance(&self, out: &mut Statements<'_, '_>) -> io::Result<()> {
         let run = self.run.id.iri();
         out.state(&run, prov::STARTED_AT_TIME, self.run.started.literal())?;
         let agent = concat!("agent/inference-engine/", env!("CARGO_PKG_VERSION"));
@@ -122,7 +140,7 @@ impl Metadata {
         out.state(&run, prov::ENDED_AT_TIME, Timestamp::now().literal())
     }
     /// Something that this run made, and a statement that it did.
-    pub fn product(&self, name: &str, out: &mut Statements<'_>) -> io::Result<NamedNode> {
+    pub fn product(&self, name: &str, out: &mut Statements<'_, '_>) -> io::Result<NamedNode> {
         let product = self.run.id.child(name);
         if self.selection.provenance {
             out.state(&product, prov::WAS_GENERATED_BY, self.run.id.iri())?;
@@ -135,24 +153,33 @@ impl Metadata {
 }
 
 /// Writes metadata triples to the graph of one run.
-pub(in crate::cli) struct Statements<'o> {
+pub(in crate::cli) struct Statements<'o, 'd> {
     graph: String,
     output: &'o mut Output,
+    /// Only for what the run states about itself, never for the user's terms.
+    sightings: Option<Sightings<'d>>,
 }
-impl<'o> Statements<'o> {
+impl<'o> Statements<'o, 'static> {
     pub fn new(run: &Run, output: &'o mut Output) -> Self {
         Self {
             graph: run.graph().to_string(),
             output,
+            sightings: None,
         }
     }
+}
+impl Statements<'_, '_> {
     pub fn state(
         &mut self,
         subject: &NamedNode,
         predicate: NamedNodeRef<'_>,
         object: impl Into<Term>,
     ) -> io::Result<()> {
-        self.state_text(subject, predicate, &object.into().to_string())
+        let object = object.into();
+        if let Some(sightings) = &mut self.sightings {
+            sightings.observe(subject, predicate, &object);
+        }
+        self.state_text(subject, predicate, &object.to_string())
     }
     /// State a triple whose object is in N-Triples syntax already.
     pub fn state_text(
@@ -163,6 +190,12 @@ impl<'o> Statements<'o> {
     ) -> io::Result<()> {
         let triple = format!("{subject} {predicate} {object}");
         self.output.metadata(&triple, &self.graph)
+    }
+    /// Where the statements held personal data.
+    pub fn into_sightings(self) -> Vec<Sighting> {
+        self.sightings
+            .map(Sightings::into_found)
+            .unwrap_or_default()
     }
 }
 impl Format {

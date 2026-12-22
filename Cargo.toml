@@ -47,6 +47,8 @@ serde = { version = "1", features = ["derive"] }
 shacl-structural-model = "6.5.23"
 sort-governor = { version = "0.4.20", optional = true }
 xsd-datatypes = "0.1.0-alpha.5"
+gix = { version = "0.90", default-features = false, features = ["sha1", "revision"], optional = true }
+gethostname = { version = "1.1.0", optional = true }
 
 [build-dependencies]
 rhusky = "2.0.21"
@@ -69,7 +71,7 @@ required-features = ["cli"]
 
 [features]
 default = ["cli"]
-cli = ["dep:anyhow", "dep:chrono", "dep:clap", "dep:iri-rfc3987", "dep:libc", "dep:rdf-line-codec", "dep:fs4", "dep:oxrdf", "dep:oxrdfio", "dep:sha2", "dep:sort-governor", "dep:sysinfo", "dep:tempfile", "dep:tokio", "dep:url", "dep:uuid"]
+cli = ["dep:anyhow", "dep:chrono", "dep:clap", "dep:iri-rfc3987", "dep:libc", "dep:rdf-line-codec", "dep:fs4", "dep:oxrdf", "dep:oxrdfio", "dep:sha2", "dep:sort-governor", "dep:sysinfo", "dep:tempfile", "dep:tokio", "dep:url", "dep:uuid", "dep:gix", "dep:gethostname"]
 oxigraph-disk-tests = ["oxigraph/rocksdb"]
 
 [package.metadata.binstall]

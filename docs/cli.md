@@ -177,8 +177,8 @@ After the facts, the command writes what it knows about the run itself:
 - **Provenance**: a PROV description of the run, with its times, version, profile
   and inputs.
 - **Distribution**: a DCAT description of each input, with its media type, size and
-  SHA-256 checksum. A file also has its name, address and time of change; stdin
-  has none.
+  SHA-256 checksum. A file also has its name and time of change, and in a Git work
+  tree its commit, path, blob id and whether it is modified; stdin has none.
 
 In N-Quads and TriG the metadata is in a named graph of its own. N-Triples and
 Turtle cannot name a graph, so there it is merged with the facts.
@@ -190,6 +190,39 @@ Turtle cannot name a graph, so there it is merged with the facts.
 | `--no-distribution` | Leave out the descriptions of the inputs. |
 | `--no-metadata` | Write facts only. |
 | `--metadata-output <FILE>` | Write the metadata to this file and only facts to the output. Its extension selects the format. |
+| `--record-paths[=full\|hash]` | Record the local path of each input file: `full`, the default of the bare option, as a `file:` IRI; `hash` as the SHA-256 of the path. No effect with `--no-distribution` or on stdin. |
+
+### Local paths and Git
+
+Output is often shared, so by default it contains no local path: a path such as
+`/Users/<name>/Work/clients/<client>/export.ttl` reveals a user, a client and
+folders. `--record-paths` records it for forensic or audit use. The `hash` mode is
+an unsalted SHA-256 of the canonical path; whoever can guess the path, for example
+from user and client names, can confirm it, so it hides paths from casual readers
+only.
+
+A file in a Git work tree states its commit, its path in the repository, its Git
+blob id and whether it differs from `HEAD`, when the default remote is one that
+others can reach. The remote is stated without user name or password. A remote
+that is a local folder is left out unless `--record-paths=full`. An unmodified
+file on GitHub, GitLab, Codeberg or Bitbucket also gets a `dcat:downloadURL` that
+is pinned to the commit.
+
+With the `rdfs` profile, the validation report warns when the metadata that the
+run writes holds a local account name in a path, the host name, an e-mail
+address or a credential in a URL. The warning names the kind, never the value.
+It is left out when the input marks a dataset with
+`dprod:informationSensitivityClassification` or `dpv:hasPersonalDataCategory`.
+
+Relative IRIs in Turtle and TriG resolve against that download URL, or against
+the file's path with `--record-paths=full`. Without either, a relative IRI fails
+the run, so that no path enters the facts unasked.
+
+```sh
+inference-engine data.ttl                      # no local path
+inference-engine --record-paths data.ttl       # prov:atLocation <file:///…/data.ttl>
+inference-engine --record-paths=hash data.ttl  # prov:atLocation <urn:uuid:…>
+```
 
 Commands can be piped into each other. A later run passes on the metadata of
 earlier ones without inferring anything from it, and adds its own:

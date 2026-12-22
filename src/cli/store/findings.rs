@@ -8,7 +8,7 @@ use crate::cli::{
     datatypes::Mentions,
     finding::{Finding, FindingCounts, FindingKind},
     id::{GraphId, Id},
-    metadata::{Metadata, Report, Statements},
+    metadata::{Metadata, Report},
     output::{Output, Style, Written},
 };
 use sort_governor::{ColumnRow, ColumnRun};
@@ -83,9 +83,15 @@ impl Description<'_> {
     pub async fn write(&self, metadata: &Metadata, findings: &FindingRun) -> io::Result<Written> {
         const PART: usize = 64 * 1024;
         let mut output = Output::new(self.style);
-        metadata.describe(&mut Statements::new(&metadata.run, &mut output))?;
+        let mut statements = metadata.statements(&mut output);
+        metadata.describe(&mut statements)?;
+        let sightings = statements.into_sightings();
         if metadata.has_report() {
-            let mut report = Report::start(metadata, &mut output, findings.is_empty())?;
+            let conforms = findings.is_empty() && sightings.is_empty();
+            let mut report = Report::start(metadata, &mut output, conforms)?;
+            for sighting in &sightings {
+                report.personal(&mut output, sighting)?;
+            }
             let mut reader = TextReader::new(self.texts);
             let mut rows = findings.cursor();
             while let Some(rows) = rows.next().await? {
