@@ -224,7 +224,7 @@ impl Graph {
         Ok((self.relation.view(), novel))
     }
     /// Start to apply rules to a view on every worker.
-    pub fn derive(&self, round: &RuleRound<'_, impl AsView>) -> Derivation {
+    pub async fn derive(&self, round: &RuleRound<'_, impl AsView>) -> io::Result<Derivation> {
         let reservations = Reservations {
             hidden: round.hidden.clone(),
             review: round.review.clone(),
@@ -237,6 +237,7 @@ impl Graph {
             earlier,
             reservations,
         )
+        .await
     }
     /// The next tuple to review, or the number of new rows and of examined ones.
     pub async fn advance(

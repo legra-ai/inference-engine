@@ -54,6 +54,9 @@ impl Key {
     pub const fn pack([a, b, c]: [u64; 3]) -> Self {
         Self(((a as u128) << (2 * FIELD_BITS)) | ((b as u128) << FIELD_BITS) | c as u128)
     }
+    pub const fn number(self) -> u128 {
+        self.0
+    }
     pub const fn fields(self) -> [u64; 3] {
         [
             (self.0 >> (2 * FIELD_BITS)) as u64,

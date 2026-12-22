@@ -8,6 +8,8 @@
 #[cfg(test)]
 mod cyclic;
 mod join;
+mod presence;
+mod restated;
 mod round;
 mod rule;
 mod table;
@@ -25,6 +27,7 @@ use crate::{
     reasoning::{Inference, program::Rule},
 };
 use join::Join;
+use presence::Runs;
 pub(super) use round::Reservations;
 use round::Round;
 use sort_governor::ColumnSession;
@@ -59,13 +62,13 @@ impl Derivation {
     /// A graph with so few rows is not worth more than one worker.
     const SMALL: u64 = 4096;
 
-    pub(super) fn start(
+    pub(super) async fn start(
         env: &Arc<Env>,
         rules: &[Rule<Id>],
         view: &View,
         earlier: Option<&View>,
         reservations: Reservations,
-    ) -> Self {
+    ) -> io::Result<Self> {
         let mut derived = ColumnSession::with_storage(env.budget.plan(), env.clone()).distinct();
         for run in view.runs() {
             derived = derived.without(run.keys.clone());
@@ -77,7 +80,7 @@ impl Derivation {
             1
         };
         let (sender, reviewed) = mpsc::channel(Self::REVIEWS);
-        let joins = Join::all(rules, view, earlier);
+        let joins = Join::all(rules, Runs::new(view, earlier)).await?;
         let round = Round::new(env, joins, derived.fork(), sender, reservations);
         let round = Arc::new(round);
         let count = workers.min(round.waiting().max(1));
@@ -85,12 +88,12 @@ impl Derivation {
         for _ in 0..count {
             workers.spawn(Worker::new(round.clone()).run());
         }
-        Self {
+        Ok(Self {
             round,
             reviewed,
             workers,
             derived: derived.with_workers(count),
-        }
+        })
     }
     pub(super) async fn next(&mut self) -> io::Result<Event> {
         loop {

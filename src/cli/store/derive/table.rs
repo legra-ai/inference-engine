@@ -36,6 +36,11 @@ impl Table {
         self.rows += 1;
         &mut self.values[start..]
     }
+    /// Take the last match out again.
+    pub fn pop(&mut self) {
+        self.rows -= 1;
+        self.values.truncate(self.rows * self.width);
+    }
     pub fn clear(&mut self) {
         self.values.clear();
         self.rows = 0;

@@ -180,7 +180,7 @@ impl ReasoningStore for Store {
         Ok(std::mem::take(&mut self.novel))
     }
     async fn begin_round(&mut self, round: RuleRound<'_, Snapshot>) -> io::Result<bool> {
-        self.derivation = Some(self.graph.derive(&round));
+        self.derivation = Some(self.graph.derive(&round).await?);
         Ok(true)
     }
     async fn next_step(&mut self) -> io::Result<RoundStep<Id>> {
