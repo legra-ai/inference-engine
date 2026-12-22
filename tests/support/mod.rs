@@ -1,8 +1,8 @@
 //! Capped, test-only graph adapter; never used by production execution.
 
 use inference_engine::reasoning::{
-    Inference, Rdf12TripleTermStore, Rdf12WitnessStore, ReasoningStore, RunLimits, TripleCursor,
-    TripleSource,
+    Cardinality, Inference, Rdf12TripleTermStore, Rdf12WitnessStore, ReasoningStore, RunLimits,
+    TripleCursor, TripleSource,
 };
 use rdf_reasoning::Rdf12ExistentialAxiomId;
 use std::{
@@ -97,6 +97,8 @@ pub struct Store {
     pub constructed: BTreeMap<Triple, u64>,
     pub term_depths: BTreeMap<u64, u32>,
     pub snapshot_calls: u64,
+    /// The literals with the value 0, if the store knows the values of literals.
+    pub zeros: Option<BTreeSet<u64>>,
     iris: BTreeMap<String, u64>,
 }
 
@@ -115,6 +117,7 @@ impl Store {
         self.iris.insert(iri.to_owned(), value);
         value
     }
+    #[allow(dead_code, reason = "each test uses some of this")]
     pub fn new(asserted: impl IntoIterator<Item = Triple>) -> Self {
         // bounded: these test fixtures contain at most 4096 tuples, enforced at insertion.
         let mut store = Self::default();
@@ -163,6 +166,13 @@ impl ReasoningStore for Store {
             self.evidence.push(inference);
         }
         Ok(inserted)
+    }
+    async fn cardinality(&mut self, literal: &u64) -> io::Result<Cardinality> {
+        Ok(match &self.zeros {
+            None => Cardinality::Unknown,
+            Some(zeros) if zeros.contains(literal) => Cardinality::Zero,
+            Some(_) => Cardinality::Other,
+        })
     }
     fn is_cancelled(&self) -> bool {
         self.cancelled

@@ -363,7 +363,8 @@ a workstation with 16 cores. The elapsed time is shorter, as all cores work toge
 
 - With 256 MiB of memory, `linked` completes on all of these inputs.
 - Loading a vocabulary with a functional or inverse functional property switches
-  equality on, even if it makes nothing equal. That took 5% to 10% more processor time.
+  equality on, even if it makes nothing equal. That took 9% to 11% more processor
+  time and 7% to 10% more memory.
 - The inferred statements of a graph then come at the end, and not step by step,
   because a later step can still change the chosen name. Your own statements are always
   written while they are read, except with `compact`.

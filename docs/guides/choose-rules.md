@@ -12,15 +12,16 @@ grapharch:
 If you are not sure, don't choose: without `--rules` the command applies all rules that are
 ready. Choose when you want a shorter result.
 
-## The three that matter most
+## The four that matter most
 
 | Rules | What they do | Use them when |
 | --- | --- | --- |
 | `owl-relational` | Follow relations between classes and between properties: subclasses, inverse, symmetric and transitive properties, and more. | You want the useful facts and little else. |
 | `rdfs` | Everything in the RDFS standard, including small facts such as "every class is a subclass of itself". It also checks values such as dates and numbers. | You need what the standard prescribes, or want to [check your data](check-data.md). |
 | `owl-equality` | Combine what is known about different names for one thing. | Your sources use [different names](../equal-terms.md). |
+| `owl-consistency` | Report facts that contradict each other, such as a cat that is also a dog. It adds no facts. | You want to [check your data](check-data.md). |
 
-The default is all three. There are also [smaller sets](../cli.md#select-rules).
+The default is all four. There are also [smaller sets](../cli.md#select-rules).
 
 ## Compare them
 
@@ -70,10 +71,10 @@ inference-engine pets.ttl --emit inferred --no-metadata
 The command ends with the number of facts:
 
 ```text
-rules=rdfs,owl-relational,owl-equality; asserted=5; inferred=33; emitted=33; metadata=0
+rules=rdfs,owl-relational,owl-equality,owl-consistency; asserted=5; inferred=33; emitted=33; metadata=0
 ```
 
-The three above are among the 33. The others are facts such as "Fido is a resource" and "Dog is a
+The three facts above are among the 33. The others are facts such as "Fido is a resource" and "Dog is a
 class".
 
 ## Combine them

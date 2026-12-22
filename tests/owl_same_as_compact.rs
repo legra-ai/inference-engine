@@ -1,6 +1,5 @@
 //! `--same-as compact` writes each fact once, and loses nothing.
 #![cfg(feature = "cli")]
-#[expect(dead_code, reason = "the command keeps no proofs to check")]
 mod naive;
 mod owl_support;
 mod same_as_support;

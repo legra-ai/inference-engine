@@ -7,7 +7,10 @@ use super::{
 };
 use crate::{
     entailment::{Rdfs12Finding, Rdfs12FindingSink},
-    reasoning::{EqualityConflict, EqualityConflictReason, EqualityConflicts, ReasoningError},
+    reasoning::{
+        EqualityConflict, EqualityConflictReason, EqualityConflicts, OwlViolation,
+        OwlViolationSink, ReasoningError,
+    },
 };
 use rdf_reasoning::{RdfMappedDatatype, RdfMappedDatatypeSet};
 use std::io;
@@ -107,6 +110,7 @@ impl Findings {
                 at(FindingKind::EmptyValueIntersection, None, member, datatypes)
             }
             F::EqualityConflict(conflict) => self.equality(&conflict),
+            F::OwlViolation(violation) => Finding::of_violation(self.graph, &violation),
             F::DatatypeAsValue { member, datatype } => {
                 let predicate = oxrdf::vocab::rdf::TYPE.as_str();
                 self.datatypes(FindingKind::DatatypeAsValue, member, predicate, datatype)
@@ -137,5 +141,13 @@ impl EqualityConflicts<Store> for Findings {
     ) -> Result<(), ReasoningError<io::Error>> {
         let recorded = Rdfs12FindingSink::record(self, Rdfs12Finding::EqualityConflict(conflict));
         recorded.await.map_err(ReasoningError::Storage)
+    }
+}
+impl OwlViolationSink for Findings {
+    type Term = Id;
+    type Error = io::Error;
+    async fn record(&mut self, violation: OwlViolation<Id>) -> io::Result<()> {
+        let finding = Finding::of_violation(self.graph, &violation);
+        self.storage.report(&finding).await
     }
 }

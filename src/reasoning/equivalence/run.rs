@@ -6,8 +6,9 @@ use super::{
 };
 use crate::reasoning::{
     EqualityVocabulary, Limit, Reasoner, ReasoningError, RunReport, Staging,
-    engine::Round,
-    program::{ResolvedProgram, Slot},
+    consistency::FirstViolation,
+    engine::{Closed, Round},
+    program::ResolvedProgram,
 };
 
 /// What a run knows beside the facts.
@@ -18,7 +19,12 @@ struct Names<T> {
     constants: Vec<T>,
 }
 impl<T: Clone + Eq> Names<T> {
-    fn new(program: ResolvedProgram<T>, vocabulary: EqualityVocabulary<T>) -> Self {
+    /// `checked` are the names in rules that only find contradictions.
+    fn new(
+        program: ResolvedProgram<T>,
+        vocabulary: EqualityVocabulary<T>,
+        checked: Vec<T>,
+    ) -> Self {
         let EqualityVocabulary {
             rdf_type,
             same_as,
@@ -33,13 +39,9 @@ impl<T: Clone + Eq> Names<T> {
             functional,
             inverse_functional,
         ];
-        let rules = program.strata.iter().flatten();
-        let atoms = rules.flat_map(|rule| rule.premises.iter().chain([&rule.head]));
-        for slot in atoms.flat_map(|atom| &atom.slots) {
-            if let Slot::Constant(term) = slot
-                && !constants.contains(term)
-            {
-                constants.push(term.clone());
+        for term in program.constants().chain(checked) {
+            if !constants.contains(&term) {
+                constants.push(term);
             }
         }
         Self {
@@ -67,7 +69,7 @@ impl Reasoner {
     ///
     /// # Errors
     /// As for [`Self::run`], and if terms are equal that cannot be. The run is strict: it
-    /// does not go on without such an equality.
+    /// does not go on without such an equality, nor after a contradiction.
     pub async fn run_with_representatives<S: RepresentativeStore>(
         &self,
         store: &mut S,
@@ -77,7 +79,12 @@ impl Reasoner {
         };
         Self::check_cancelled(store)?;
         let program = program.resolve(store).await?;
-        let names = Names::new(program, EqualityVocabulary::resolve(store).await?);
+        let checked = match &self.checks {
+            Some(checks) => checks.constants(store).await?,
+            None => Vec::new(),
+        };
+        let vocabulary = EqualityVocabulary::resolve(store).await?;
+        let names = Names::new(program, vocabulary, checked);
         let mut staging = Staging::new(self.limits.inferred());
         let mut report = RunReport::default();
         let mut previous: Option<S::Snapshot> = None;
@@ -103,7 +110,12 @@ impl Reasoner {
             }
             Self::check_cancelled(store)?;
             if staging.inferred() == report.inferred {
-                return Ok(report);
+                let mut closed = Closed {
+                    report,
+                    merged: true,
+                };
+                self.check(store, &mut closed, &mut FirstViolation).await?;
+                return Ok(closed.report);
             }
             previous = Some(view);
         }

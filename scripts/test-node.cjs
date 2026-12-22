@@ -25,8 +25,8 @@ test('complete RDFS closure through the profile and the native CLI', () => {
   }
 });
 test('rule sets and the default', () => {
-  assert.deepEqual(engine.defaultRuleSets(), ['rdfs', 'owl-relational', 'owl-equality']);
-  for (const name of ['rdfs', 'rdfs-core', 'owl-relational', 'owl-equality']) assert.ok(engine.ruleSets().includes(name));
+  assert.deepEqual(engine.defaultRuleSets(), ['rdfs', 'owl-relational', 'owl-equality', 'owl-consistency']);
+  for (const name of ['rdfs', 'rdfs-core', 'owl-relational', 'owl-equality', 'owl-consistency']) assert.ok(engine.ruleSets().includes(name));
   assert.ok(!engine.ruleSets().includes('owl2-rl'));
 });
 test('unsupported full profile fails', () => {
@@ -61,7 +61,7 @@ test('installed native CLI accepts bare Unix pipes with optional buffering', () 
     });
     assert.equal(result.status, 0, result.stderr);
     assert.ok(result.stdout.includes('<urn:s> <urn:p> "literal" .'));
-    assert.ok(result.stderr.includes('rules=rdfs,owl-relational,owl-equality;'));
+    assert.ok(result.stderr.includes('rules=rdfs,owl-relational,owl-equality,owl-consistency;'));
   }
 });
 

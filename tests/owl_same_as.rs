@@ -1,6 +1,5 @@
 //! `owl:sameAs` through representatives gives what the plain rules of OWL 2 RL give.
 #![cfg(feature = "cli")]
-#[expect(dead_code, reason = "the command keeps no proofs to check")]
 mod naive;
 mod nemo_support;
 mod owl_support;

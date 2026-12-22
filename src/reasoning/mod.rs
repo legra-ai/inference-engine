@@ -6,6 +6,7 @@
 mod blocks;
 pub(crate) mod bulk;
 mod conflict;
+mod consistency;
 mod context;
 mod engine;
 mod equality;
@@ -34,6 +35,8 @@ pub use conflict::{
     DatatypeConflictSink, NumericDatatypeConflict, NumericDatatypeConflictChecker,
     NumericDatatypeConflictSink, Rdf12DatatypeConflictChecker,
 };
+pub(crate) use consistency::OwlViolations;
+pub use consistency::{Cardinality, OwlViolation, OwlViolationSink};
 pub use context::{
     Rdfs12Context, Rdfs12ContextConfig, Rdfs12ContextError, Rdfs12ContextOutcome,
     Rdfs12TargetConfig, Rdfs12TargetReport,
@@ -255,6 +258,19 @@ pub trait ReasoningStore: Send {
     ) -> impl Future<Output = Result<Option<u64>, Self::Error>> + Send {
         let _ = typing;
         async { Ok(None) }
+    }
+    /// What number a literal is as the maximum of a cardinality restriction.
+    /// [`Cardinality::of`] tells it from the lexical form and the datatype.
+    ///
+    /// The inconsistency rules ask it for each literal that a restriction has as its
+    /// maximum. The default is [`Cardinality::Unknown`], which ends such a run with
+    /// [`ReasoningError::UnknownCardinality`]: no contradiction is missed silently.
+    fn cardinality(
+        &mut self,
+        literal: &Self::Term,
+    ) -> impl Future<Output = Result<Cardinality, Self::Error>> + Send {
+        let _ = literal;
+        async { Ok(Cardinality::Unknown) }
     }
     /// Whether this attempt is cancelled/superseded. Awaited operations must also
     /// support cancellation through the backend's own error/control boundary.

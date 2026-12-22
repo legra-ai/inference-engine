@@ -62,6 +62,14 @@ An `UncheckedLiteral` is not evidence of an error, and a graph that has only suc
 findings can be consistent. With `--strict` an unchecked literal is still a
 failure, because the consistency of its graph is unknown.
 
+### Facts that contradict each other
+
+The inconsistency rules of OWL 2 RL
+([ADR 0017](0017-owl2-rl-beyond-the-relational-core.md)) withhold nothing. Their
+conclusion is `false` and no fact, and none of the facts that match is known to be the
+wrong one. All of them stay, and so does what follows from them. A run reports each match
+as `Rdfs12Finding::OwlViolation`, and with `--strict` the first of them ends it.
+
 ### Properties
 
 - **Equal for consistent graphs.** Without findings, the result is the closure of

@@ -120,11 +120,20 @@ impl Plan {
             } => {
                 let (storage, graph) = (store.storage.clone(), store.graph.name);
                 if *strict {
-                    let mut conflicts = Printer { storage };
-                    reasoner.extend(&mut store, None, &mut conflicts).await?;
+                    let mut conflicts = Printer::new(storage, graph);
+                    let mut closed = reasoner.extend(&mut store, None, &mut conflicts).await?;
+                    reasoner
+                        .check(&mut store, &mut closed, &mut conflicts)
+                        .await?;
+                    if conflicts.finish().await? {
+                        anyhow::bail!("{} is inconsistent", conflicts.graph(graph).await?);
+                    }
                 } else {
                     let mut conflicts = Findings { storage, graph };
-                    reasoner.extend(&mut store, None, &mut conflicts).await?;
+                    let mut closed = reasoner.extend(&mut store, None, &mut conflicts).await?;
+                    reasoner
+                        .check(&mut store, &mut closed, &mut conflicts)
+                        .await?;
                 }
                 store.graph.complete().await?;
                 Ok(())
@@ -220,9 +229,11 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<()> {
         }
     }
     if statistics.findings.total() > 0 {
+        let merged = args.rules().equality();
         eprintln!(
-            "{} data quality findings; conflicting facts were not derived",
-            statistics.findings.total()
+            "{} data quality findings{}",
+            statistics.findings.total(),
+            statistics.findings.effect(merged)
         );
         for (kind, count) in statistics.findings.iter() {
             eprintln!("  {count} {}", kind.counted());

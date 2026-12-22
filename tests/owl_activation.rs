@@ -2,7 +2,6 @@
 //! graphs give a rule its last premise late, in every way that would be missed if a
 //! rule stayed skipped or if older rows were forgotten.
 #![cfg(feature = "cli")]
-#[expect(dead_code, reason = "the command keeps no proofs to check")]
 mod naive;
 mod owl_support;
 use datalog_structural_model::{Atom, Literal, Program, Term};

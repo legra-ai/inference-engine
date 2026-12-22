@@ -5,12 +5,15 @@ use super::{
     work::Work,
 };
 use crate::reasoning::{
-    EqualityRound, Inference, LiteralTyping, ReasoningStore, Roots, RoundStep, RuleRound,
-    TripleCursor, TripleSource,
+    Cardinality, EqualityRound, Inference, LiteralTyping, ReasoningStore, Roots, RoundStep,
+    RuleRound, TripleCursor, TripleSource,
 };
+use oxrdf::Term;
+use rdf_reasoning::RdfMappedDatatype;
 use std::{
     hash::{BuildHasher, BuildHasherDefault, DefaultHasher},
     io,
+    str::FromStr,
     sync::Arc,
 };
 
@@ -197,6 +200,18 @@ impl ReasoningStore for Store {
         self.stored = StoredTriples::new();
         self.equated = Some(equated);
         Ok(true)
+    }
+    async fn cardinality(&mut self, literal: &Id) -> io::Result<Cardinality> {
+        let TermClass::Literal(Some(RdfMappedDatatype::Selected(datatype))) = literal.class()
+        else {
+            return Ok(Cardinality::Other);
+        };
+        self.work.step()?;
+        let text = self.storage.text(*literal).await?;
+        match Term::from_str(&text).map_err(io::Error::other)? {
+            Term::Literal(literal) => Ok(Cardinality::of(literal.value(), datatype)),
+            _ => Err(io::Error::other("scratch literal is malformed")),
+        }
     }
     async fn next_step(&mut self) -> io::Result<RoundStep<Id>> {
         if let Some(equated) = &mut self.equated {
