@@ -5,6 +5,7 @@ use super::{
         disk::Disk,
         key::{Key, Order},
         relation::Relation,
+        run::Keys,
     },
     Derivation, Event, Reservations,
 };
@@ -54,6 +55,30 @@ pub(in crate::cli::store) fn chain(count: u64) -> (Vec<Key>, [Rule<Id>; 2]) {
     let keys = rows.map(|row| Key::new(Order::Pos, row.map(id)));
     (keys.collect(), rules())
 }
+/// Apply rules once. Returns the new rows, and how many rows were examined for them.
+async fn round(
+    env: &Arc<Env>,
+    rules: &[Rule<Id>],
+    view: &View,
+    earlier: Option<&View>,
+) -> (Keys, u64) {
+    let nothing = Reservations {
+        hidden: Arc::new([]),
+        review: None,
+    };
+    let round = Derivation::start(env, rules, view, earlier, nothing).await;
+    let Event::Done(keys, examined) = round.unwrap().next().await.unwrap() else {
+        unreachable!("nothing is reviewed");
+    };
+    (keys, examined)
+}
+async fn add(env: &Arc<Env>, relation: &mut Relation, rows: &[Triple]) {
+    let mut session = env.sort();
+    let keys = rows.iter().map(|row| Key::new(Order::Pos, row.map(id)));
+    session.extend(&keys.collect::<Vec<_>>()).await.unwrap();
+    let keys = session.finish().await.unwrap();
+    relation.push(env, keys).await.unwrap();
+}
 /// Apply rules until nothing is new. Returns the rows and the number of rounds.
 pub(super) async fn close(
     env: &Arc<Env>,
@@ -61,24 +86,13 @@ pub(super) async fn close(
     rules: &[Rule<Id>],
 ) -> (Relation, usize) {
     let mut relation = Relation::default();
-    let mut session = env.sort();
-    let keys = rows.iter().map(|row| Key::new(Order::Pos, row.map(id)));
-    session.extend(&keys.collect::<Vec<_>>()).await.unwrap();
-    let keys = session.finish().await.unwrap();
-    relation.push(env, keys).await.unwrap();
+    add(env, &mut relation, rows).await;
     let mut earlier: Option<View> = None;
     let mut rounds = 0;
     loop {
         rounds += 1;
         let view = relation.view();
-        let nothing = Reservations {
-            hidden: Arc::new([]),
-            review: None,
-        };
-        let mut round = Derivation::start(env, rules, &view, earlier.as_ref(), nothing);
-        let Event::Done(keys, _) = round.next().await.unwrap() else {
-            unreachable!("nothing is reviewed");
-        };
+        let (keys, _) = round(env, rules, &view, earlier.as_ref()).await;
         if keys.is_empty() {
             return (relation, rounds);
         }
@@ -137,6 +151,44 @@ async fn recursion_and_three_premises_match_a_plain_evaluation() {
         assert_eq!(rows(&mut relation).await, expected);
         assert_eq!(env.disk.peak() > 0, memory.is_some());
     }
+}
+
+/// `x 1 c, c 9 d → x 1 d`: property 1 gives the class, and 9 is an equivalence.
+fn equivalence() -> Rule<Id> {
+    rule(atom(0, 1, 2), vec![atom(1, 9, 2), atom(0, 1, 1)])
+}
+#[tokio::test]
+async fn a_rule_that_cannot_match_reads_nothing_until_it_can() {
+    let env = env(1, None);
+    let mut relation = Relation::default();
+    let mut members: Vec<Triple> = (0..10_000).map(|n| [1000 + n, 1, 5]).collect();
+    // Rows on both sides of the missing premise, in the same block.
+    members.extend([[5, 8, 6], [5, 10, 6]]);
+    add(&env, &mut relation, &members).await;
+    let rules = [equivalence()];
+    let first = relation.view();
+    let (new, examined) = round(&env, &rules, &first, None).await;
+    assert_eq!((new.rows(), examined), (0, 0));
+    // The premise appears in the second round, and the members are old by then.
+    add(&env, &mut relation, &[[5, 9, 6]]).await;
+    let (new, _) = round(&env, &rules, &relation.view(), Some(&first)).await;
+    assert_eq!(new.rows(), 10_000);
+}
+#[tokio::test]
+async fn a_reflexive_row_does_not_read_every_fact_again() {
+    let env = env(1, None);
+    let mut relation = Relation::default();
+    let mut members: Vec<Triple> = (0..10_000).map(|n| [1000 + n, 1, 5]).collect();
+    members.push([5, 9, 5]);
+    add(&env, &mut relation, &members).await;
+    let rules = [equivalence()];
+    let first = relation.view();
+    let (new, examined) = round(&env, &rules, &first, None).await;
+    assert_eq!((new.rows(), examined), (0, 1));
+    // Another row for the same class still reads all of them.
+    add(&env, &mut relation, &[[5, 9, 6]]).await;
+    let (new, _) = round(&env, &rules, &relation.view(), Some(&first)).await;
+    assert_eq!(new.rows(), 10_000);
 }
 
 /// Run with `cargo test --release closure_speed -- --ignored --nocapture`.

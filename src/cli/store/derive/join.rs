@@ -3,16 +3,16 @@ use super::{
     super::{
         Env,
         key::{KeyRange, Order},
-        relation::View,
-        run::{Keys, Run},
+        run::Keys,
     },
+    presence::{Runs, Sources},
     rule::{Projection, Step},
 };
 use crate::{
     cli::id::Id,
     reasoning::program::{Atom, Rule},
 };
-use std::{cmp::Ordering, sync::Arc};
+use std::io;
 
 /// One rule driven by the rows of one premise.
 pub(super) struct Join {
@@ -24,26 +24,7 @@ pub(super) struct Join {
     // bounded: as `steps`.
     pub restated: Vec<Projection>,
     /// The runs that each step reads. The first are the driving ones.
-    pub sources: Vec<Arc<[Arc<Run>]>>,
-}
-/// The runs of a round, by when they were added.
-struct Runs {
-    current: Arc<[Arc<Run>]>,
-    /// The runs that every rule has read before, if there are any.
-    old: Option<Arc<[Arc<Run>]>>,
-    added: Arc<[Arc<Run>]>,
-}
-impl Runs {
-    /// What a premise reads in the join for the added rows of another one: the ones
-    /// before that read the earlier rows, and the ones after it all, so that no
-    /// combination is found twice.
-    fn of(&self, premise: usize, added: usize) -> &Arc<[Arc<Run>]> {
-        match (premise.cmp(&added), &self.old) {
-            (_, None) | (Ordering::Greater, _) => &self.current,
-            (Ordering::Equal, _) => &self.added,
-            (Ordering::Less, Some(old)) => old,
-        }
-    }
+    pub sources: Vec<Sources>,
 }
 /// Some rows that drive a join, for one worker.
 pub(super) struct Part {
@@ -52,40 +33,36 @@ pub(super) struct Part {
     pub range: super::Bounds,
 }
 impl Join {
-    pub fn all(rules: &[Rule<Id>], view: &View, earlier: Option<&View>) -> Vec<Self> {
-        let runs = Runs {
-            current: view.runs().into(),
-            old: earlier.map(|earlier| earlier.runs().into()),
-            added: earlier
-                .map_or_else(|| view.runs(), |earlier| view.added(earlier))
-                .into(),
-        };
-        rules
-            .iter()
-            .flat_map(|rule| Self::of(rule, &runs))
-            .collect()
-    }
-    fn of(rule: &Rule<Id>, runs: &Runs) -> Vec<Self> {
-        // Without an earlier view, one join reads everything.
-        let joins = if runs.old.is_some() {
-            rule.premises.len()
-        } else {
-            1
-        };
-        let joins = (0..joins).filter_map(|added| Self::over(rule, runs, added));
-        joins.collect()
+    /// The joins that can have a match in this round.
+    pub async fn all(rules: &[Rule<Id>], mut runs: Runs) -> io::Result<Vec<Self>> {
+        let mut joins = Vec::new();
+        for rule in rules {
+            // Without an earlier view, one join reads everything.
+            let driven = if runs.has_old() {
+                rule.premises.len()
+            } else {
+                1
+            };
+            for added in 0..driven {
+                joins.extend(Self::over(rule, &mut runs, added).await?);
+            }
+        }
+        Ok(joins)
     }
     /// The join for the added rows of one premise. `None` if a premise has no rows.
-    fn over(rule: &Rule<Id>, runs: &Runs, added: usize) -> Option<Self> {
-        let rows = rule.premises.iter().enumerate().map(|(premise, atom)| {
+    async fn over(rule: &Rule<Id>, runs: &mut Runs, added: usize) -> io::Result<Option<Self>> {
+        let mut rows = Vec::with_capacity(rule.premises.len());
+        for (premise, atom) in rule.premises.iter().enumerate() {
             let range = Self::covered(atom.constants());
-            let runs = runs.of(premise, added).iter();
-            let rows = runs.map(|run| run.keys.estimate(range)).sum::<u64>();
-            (rows > 0).then_some(rows)
-        });
-        let rows = rows.collect::<Option<Vec<_>>>()?;
+            match runs.rows((premise, added), range).await? {
+                Some(count) => rows.push(count),
+                None => return Ok(None),
+            }
+        }
         // The premise with the fewest rows comes first, whether these are new or not.
-        let first = (0..rows.len()).min_by_key(|premise| rows[*premise])?;
+        let Some(first) = (0..rows.len()).min_by_key(|premise| rows[*premise]) else {
+            return Ok(None);
+        };
         let steps = rule.steps(first, &rows);
         let last = &steps[steps.len() - 1];
         let restated = rule
@@ -93,13 +70,13 @@ impl Join {
             .iter()
             .filter(|atom| atom.can_equal(&rule.head));
         let source = |step: &Step| runs.of(step.premise, added).clone();
-        Some(Self {
+        Ok(Some(Self {
             rule: rule.clone(),
             conclusion: Projection::new(&rule.head, last),
             restated: restated.map(|atom| Projection::new(atom, last)).collect(),
             sources: steps.iter().map(source).collect(),
             steps,
-        })
+        }))
     }
     /// The rows in `Pos` order that can have some constants. An object without a
     /// predicate is looked at row by row.

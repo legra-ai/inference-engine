@@ -96,7 +96,9 @@ async fn an_abandoned_round_ends_its_tasks_and_returns_its_space() {
             hidden: Arc::new([]),
             review: None,
         };
-        let mut round = Derivation::start(&env, &rules, &view, None, nothing);
+        let mut round = Derivation::start(&env, &rules, &view, None, nothing)
+            .await
+            .unwrap();
         let result = tokio::time::timeout(Duration::from_millis(wait), round.next()).await;
         drop((result, round, view, relation));
         let ended = async {

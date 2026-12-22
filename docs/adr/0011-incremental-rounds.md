@@ -49,6 +49,24 @@ probe of the other premise share it, up to 256 rows. Up to 64 probes are open at
 time, for at most 4,096 driving rows, so that storage can work ahead. A
 consequence equal to one of its own premises is not offered to the store.
 
+### Rules without work
+
+The rules of OWL are always there, and most graphs give them nothing to do. Two tests
+keep the command from reading facts for them. Both are exact.
+
+- **A premise without a row.** Before a rule is applied for the added rows of one of
+  its premises, the command looks whether each premise has a row with its constants
+  among the rows that this premise reads. If one has none, there is no match. Nothing
+  is remembered: every round asks again, so the rule applies in the round in which the
+  missing row is among those that it reads.
+- **A conclusion that is a premise.** With `c ≡ c`, the rule `c ≡ d, x a c → x a d`
+  derives `x a c` from `x a c`. A partial match is dropped as soon as its values make
+  the conclusion equal to one of the premises, whatever the open ones are. That row
+  is in the graph already.
+
+Neither looks at the kind of a graph, so data can still change the schema. These are
+the only ways in which a rule is left out.
+
 The proof of an inference still has its premises in the order of the shared rule
 definition, and uses only triples stored in earlier rounds. With several proofs of
 one triple, the recorded one can differ from that of earlier versions.
@@ -58,4 +76,7 @@ one triple, the recorded one can differ from that of earlier versions.
 - `tests/semi_naive.rs` compares both ways of evaluation on 300 generated graphs,
   in which schema terms are also subjects and objects, for both rule profiles:
   equal closures and equal numbers of rounds.
+- `tests/owl_activation.rs` gives each rule each of its premises late, by inference,
+  and compares the command with a plain evaluation, also for graphs in which the
+  vocabulary has every position.
 - [ADR 0015](0015-sorted-column-runs.md) has measurements of the command.

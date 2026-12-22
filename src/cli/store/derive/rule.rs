@@ -1,5 +1,5 @@
 //! How the premises of a rule are read, one after the other.
-use super::table::Table;
+use super::{restated::Restatement, table::Table};
 use crate::{
     cli::id::Id,
     reasoning::program::{Atom, Rule, Slot},
@@ -7,7 +7,7 @@ use crate::{
 use std::cmp::Reverse;
 
 impl Slot<Id> {
-    fn value(&self, bindings: &[Id]) -> Id {
+    pub(super) fn value(&self, bindings: &[Id]) -> Id {
         match self {
             Self::Constant(id) => *id,
             Self::Variable(variable) => bindings[*variable],
@@ -38,6 +38,9 @@ pub(super) struct Step {
     /// Fields that have to equal another one of the same row.
     // bounded: two of the three fields.
     equal: Vec<[usize; 2]>,
+    /// Matches to leave out after this step.
+    // bounded: the premises of one finite rule.
+    pub restated: Vec<Restatement>,
 }
 impl Step {
     fn new(premise: usize, atom: &Atom<Id>, known: &mut [bool]) -> Self {
@@ -56,6 +59,7 @@ impl Step {
             slots,
             bound,
             equal,
+            restated: Vec::new(),
         }
     }
     pub fn pattern(&self, bindings: &[Id]) -> [Option<Id>; 3] {
@@ -66,13 +70,17 @@ impl Step {
     pub fn admits(&self, row: &[Id; 3]) -> bool {
         self.equal.iter().all(|[a, b]| row[*a] == row[*b])
     }
-    /// Add a match with the values of a row that matches for `bindings`.
+    /// Add a match with the values of a row that matches for `bindings`, unless it can
+    /// only derive one of its own premises.
     pub fn bind(&self, row: &[Id; 3], bindings: &[Id], matches: &mut Table) {
         let bindings = matches.push(bindings);
         for (slot, value) in self.slots.iter().zip(row) {
             if let Slot::Variable(variable) = slot {
                 bindings[*variable] = *value;
             }
+        }
+        if self.restated.iter().any(|one| one.holds(bindings)) {
+            matches.pop();
         }
     }
 }
@@ -118,8 +126,10 @@ impl Rule<Id> {
         });
         let mut known = vec![false; self.variables];
         let steps = order.into_iter();
-        steps
+        let mut steps: Vec<_> = steps
             .map(|premise| Step::new(premise, &self.premises[premise], &mut known))
-            .collect()
+            .collect();
+        Restatement::assign(self, &mut steps);
+        steps
     }
 }
