@@ -7,8 +7,8 @@ grapharch:
 ---
 # ADR 0017: OWL 2 RL beyond the relational core
 
-Status: Accepted for section 1, of which the command implements all,
-without proofs. The other sections are proposed.
+Status: Accepted for section 1, of which the command and the library implement
+all. The other sections are proposed.
 
 ## Context
 
@@ -138,9 +138,19 @@ told from others.
 input with the same value are not made equal by themselves, and stay separate
 terms until something else makes them equal.
 
-**Proofs.** The command keeps none. The library still applies the ten rules, with an
-ordinary proof for each fact, to stores that do not offer representatives
-(`ReasoningStore::begin_equality`).
+**Proofs.** The command keeps none. The library has them, and works on any store that
+can remember one link for each term (`RepresentativeStore`,
+`Reasoner::run_with_representatives`). It never replaces a fact. It states the same
+fact about representatives as well, by `eq-rep-*` from the fact that the old name
+equals the new one. When two classes merge, that fact follows from the one that makes
+them equal by `eq-sym` and `eq-trans`, along the links of the two terms. So each fact is
+the conclusion of a rule of the catalogue from facts that were there before, and no
+other kind of evidence is needed. `n` equal terms take a number of facts in
+proportion to `n`. `Reasoner::state_member_fact` states any other fact that follows,
+with the chain that proves it. Names in the rules always represent their class; if two
+of them are equal, or one and a literal with a value, the run ends with a typed error.
+This run is strict. Facts about replaced names stay, and rules read them, so it also
+derives what follows without equality. `Reasoner::run` still applies the ten rules.
 
 **Alternatives.**
 
@@ -263,8 +273,8 @@ every block of tables 4 to 9 exists, and then names all of them.
 ## Slices, in order
 
 1. **Equality by representatives** (section 1) behind the block `owl-equality`:
-   built, with both outputs in the command. Representatives with proofs in the
-   library follow. They agree exactly with the flat rules and with a naive evaluation of them on generated
+   built, with both outputs in the command and with proofs in the library. All agree
+   exactly with the flat rules and with a naive evaluation of them on generated
    graphs.
 2. **Inconsistency rules** (section 3) and the tolerant mode for them.
 3. **List-driven rules** (section 2), with cardinality 0 and 1.

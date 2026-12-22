@@ -1,0 +1,169 @@
+//! The rounds of rules and equality together.
+use super::{
+    RepresentativeStore,
+    links::{Failure, Links},
+    merging::Merging,
+};
+use crate::reasoning::{
+    EqualityVocabulary, Limit, Reasoner, ReasoningError, RunReport, Staging,
+    engine::Round,
+    program::{ResolvedProgram, Slot},
+};
+
+/// What a run knows beside the facts.
+struct Names<T> {
+    program: ResolvedProgram<T>,
+    vocabulary: EqualityVocabulary<T>,
+    // bounded: the constants of the rule catalogue.
+    constants: Vec<T>,
+}
+impl<T: Clone + Eq> Names<T> {
+    fn new(program: ResolvedProgram<T>, vocabulary: EqualityVocabulary<T>) -> Self {
+        let EqualityVocabulary {
+            rdf_type,
+            same_as,
+            different_from,
+            functional,
+            inverse_functional,
+        } = vocabulary.clone();
+        let mut constants = vec![
+            rdf_type,
+            same_as,
+            different_from,
+            functional,
+            inverse_functional,
+        ];
+        let rules = program.strata.iter().flatten();
+        let atoms = rules.flat_map(|rule| rule.premises.iter().chain([&rule.head]));
+        for slot in atoms.flat_map(|atom| &atom.slots) {
+            if let Slot::Constant(term) = slot
+                && !constants.contains(term)
+            {
+                constants.push(term.clone());
+            }
+        }
+        Self {
+            program,
+            vocabulary,
+            constants,
+        }
+    }
+}
+
+impl Reasoner {
+    /// Like [`Self::run`], with one representative for each class of equal terms.
+    ///
+    /// The rules of the block `owl-equality` state each fact for every member of a
+    /// class, so `n` equal terms take `n²` facts. This run states it for the
+    /// representative of the class only, with the same rules and an ordinary proof. The
+    /// store has afterwards:
+    ///
+    /// - every fact that follows, about representatives;
+    /// - for each other term that it is equal to its representative, and the facts on
+    ///   the way to that: a number of facts in proportion to that of the terms;
+    /// - what follows from the facts of the input without equality.
+    ///
+    /// [`Self::state_member_fact`] gives any other fact with its proof.
+    ///
+    /// # Errors
+    /// As for [`Self::run`], and if terms are equal that cannot be. The run is strict: it
+    /// does not go on without such an equality.
+    pub async fn run_with_representatives<S: RepresentativeStore>(
+        &self,
+        store: &mut S,
+    ) -> Result<RunReport, Failure<S>> {
+        let Some(program) = &self.linking else {
+            return Ok(self.run(store).await?);
+        };
+        Self::check_cancelled(store)?;
+        let program = program.resolve(store).await?;
+        let names = Names::new(program, EqualityVocabulary::resolve(store).await?);
+        let mut staging = Staging::new(self.limits.inferred());
+        let mut report = RunReport::default();
+        let mut previous: Option<S::Snapshot> = None;
+        loop {
+            Self::check_cancelled(store)?;
+            if report.rounds == self.limits.rounds.get() {
+                return Err(ReasoningError::LimitExceeded(Limit::Rounds).into());
+            }
+            report.rounds += 1;
+            let earlier = previous.as_ref();
+            let view = self
+                .merge(store, &names, earlier, &mut staging, &mut report)
+                .await?;
+            report.inferred = staging.inferred();
+            let round = Round {
+                view: &view,
+                earlier: previous.as_ref(),
+            };
+            for rules in &names.program.strata {
+                round
+                    .derive(store, rules, self.limits, &mut staging, &mut report)
+                    .await?;
+            }
+            Self::check_cancelled(store)?;
+            if staging.inferred() == report.inferred {
+                return Ok(report);
+            }
+            previous = Some(view);
+        }
+    }
+    /// Make terms equal until no fact makes more so. Returns a view of the result.
+    async fn merge<S: RepresentativeStore>(
+        &self,
+        store: &mut S,
+        names: &Names<S::Term>,
+        earlier: Option<&S::Snapshot>,
+        staging: &mut Staging,
+        report: &mut RunReport,
+    ) -> Result<S::Snapshot, Failure<S>> {
+        let mut last: Option<S::Snapshot> = None;
+        loop {
+            let known = staging.inferred();
+            let view = store.snapshot().await.map_err(ReasoningError::Storage)?;
+            let mut links = Links {
+                store,
+                staging,
+                vocabulary: &names.vocabulary,
+                constants: &names.constants,
+            };
+            let mut merging = Merging {
+                links: &mut links,
+                view: &view,
+                earlier: last.as_ref().or(earlier),
+                examined: &mut report.matches,
+                limit: self.limits.matches,
+            };
+            let merged = merging.unite().await?;
+            merging.restate(merged).await?;
+            staging.settle(store).await?;
+            if staging.inferred() == known {
+                return Ok(view);
+            }
+            last = Some(view);
+        }
+    }
+    /// After [`Self::run_with_representatives`], state a fact about any members of
+    /// classes, with the steps that prove it from the fact about their representatives.
+    /// The answer is whether the fact follows.
+    ///
+    /// # Errors
+    /// Any failure of the store, and the limit of inferred facts.
+    pub async fn state_member_fact<S: RepresentativeStore>(
+        &self,
+        store: &mut S,
+        fact: &[S::Term; 3],
+    ) -> Result<bool, Failure<S>> {
+        let vocabulary = EqualityVocabulary::resolve(store).await?;
+        let mut staging = Staging::new(self.limits.inferred());
+        let mut links = Links {
+            store,
+            staging: &mut staging,
+            vocabulary: &vocabulary,
+            constants: &[],
+        };
+        let follows = links.state(fact).await?;
+        staging.settle(store).await?;
+        Ok(follows)
+    }
+}

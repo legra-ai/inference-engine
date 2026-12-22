@@ -120,6 +120,19 @@ impl RuleSelection {
         let mut others = self.clone();
         others.0.remove(&RuleBlock::OwlEquality).then_some(others)
     }
+    /// The rules that are left if a union-find makes terms equal, if the selection has
+    /// equality. A term still equals itself by a rule.
+    pub(crate) fn linking(&self) -> Option<impl Iterator<Item = RuleId> + '_> {
+        let reflexive = |rule| {
+            matches!(
+                rule,
+                RuleId::EqRefSubject | RuleId::EqRefPredicate | RuleId::EqRefObject
+            )
+        };
+        let rules = self.rules();
+        let left = rules.filter(move |r| !r.has_owl_equality_semantics() || reflexive(*r));
+        self.contains(RuleBlock::OwlEquality).then_some(left)
+    }
     /// The blocks, those needed by others included, in a fixed order.
     pub fn blocks(&self) -> impl Iterator<Item = RuleBlock> + '_ {
         self.0.iter().copied()

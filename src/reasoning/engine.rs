@@ -16,6 +16,10 @@ pub struct Reasoner {
     /// The program without the rules of equality, for a store that keeps
     /// representatives of equal terms. `None` if there are no such rules.
     others: Option<Arc<RuleProgram>>,
+    /// The program for a [`RepresentativeStore`], if it differs.
+    ///
+    /// [`RepresentativeStore`]: super::RepresentativeStore
+    pub(super) linking: Option<Arc<RuleProgram>>,
     profile: Option<ExecutionProfile>,
     pub(super) limits: RunLimits,
 }
@@ -27,6 +31,7 @@ impl Reasoner {
         Self {
             program: Arc::new(profile.into()),
             others: None,
+            linking: None,
             profile: Some(profile),
             limits,
         }
@@ -37,6 +42,7 @@ impl Reasoner {
         let others = selection.without_equality();
         Self {
             others: others.map(|others| Arc::new((&others).into())),
+            linking: selection.linking().map(|r| Arc::new(RuleProgram::of(r))),
             ..Self::for_program(Arc::new(selection.into()), limits)
         }
     }
@@ -46,6 +52,7 @@ impl Reasoner {
         Self {
             program,
             others: None,
+            linking: None,
             profile: None,
             limits,
         }
