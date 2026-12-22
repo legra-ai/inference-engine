@@ -75,7 +75,7 @@ test('installed native CLI records paths only when asked for', () => {
     const input = join(directory, 'input.ttl');
     writeFileSync(input, '<urn:a> <urn:p> <urn:b> .\n');
     const modulePath = require.resolve(process.env.INFERENCE_ENGINE_PACKAGE || '..');
-    const run = (options) => spawnSync(process.execPath, [join(dirname(modulePath), 'cli.cjs'), '--profile', 'rdfs-core', ...options, input], {encoding: 'utf8', cwd: directory});
+    const run = (options) => spawnSync(process.execPath, [join(dirname(modulePath), 'cli.cjs'), '--rules', 'rdfs-core', ...options, input], {encoding: 'utf8', cwd: directory});
     const plain = run([]);
     assert.equal(plain.status, 0, plain.stderr);
     assert.ok(!plain.stdout.includes(directory));

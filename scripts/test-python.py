@@ -83,7 +83,7 @@ class NativeTests(unittest.TestCase):
             folder = str(path.resolve().parent)
             outputs = {}
             for option in [[], ['--record-paths=hash'], ['--record-paths']]:
-                result = subprocess.run([sys.executable, '-m', 'inference_engine', '--profile', 'rdfs-core', *option, str(path)], capture_output=True, text=True, check=True, cwd=directory)
+                result = subprocess.run([sys.executable, '-m', 'inference_engine', '--rules', 'rdfs-core', *option, str(path)], capture_output=True, text=True, check=True, cwd=directory)
                 outputs[tuple(option)] = result.stdout
             self.assertNotIn(folder, outputs[()])
             self.assertNotIn('prov#atLocation', outputs[()])
