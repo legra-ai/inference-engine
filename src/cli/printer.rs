@@ -89,11 +89,14 @@ impl Printer {
         })
     }
     pub async fn text(&self, term: Id) -> io::Result<String> {
-        let text = self.storage.text(term).await?;
-        Ok(match text.char_indices().nth(PRINTED_CHARACTERS) {
+        Ok(Self::shortened(&self.storage.text(term).await?))
+    }
+    /// The start of a text that is too long to print.
+    pub fn shortened(text: &str) -> String {
+        match text.char_indices().nth(PRINTED_CHARACTERS) {
             Some((end, _)) => format!("{}...", &text[..end]),
-            None => text,
-        })
+            None => text.to_owned(),
+        }
     }
     pub async fn graph(&self, graph: GraphId) -> io::Result<String> {
         Ok(match graph.name() {

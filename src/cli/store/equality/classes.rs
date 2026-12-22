@@ -6,6 +6,7 @@ use super::{
     renames::{Lookup, Table},
 };
 use crate::cli::id::Id;
+use sort_governor::ColumnSession;
 use std::{io, sync::Arc};
 
 /// What a graph remembers about equal terms.
@@ -18,6 +19,9 @@ pub(in crate::cli::store) struct Classes {
     pub asserted: Arc<[Keys]>,
     /// Whether some equalities of the input are not among the rows, because they cannot be.
     pub contradicted: bool,
+    /// Properties with the names that they made equal, for a notice. `None` until there
+    /// are some.
+    caused: Option<ColumnSession<[u64; 2], 2, Env>>,
 }
 impl Classes {
     pub fn new(asserted: Vec<Keys>) -> Self {
@@ -25,6 +29,7 @@ impl Classes {
             renames: None,
             asserted: asserted.into(),
             contradicted: false,
+            caused: None,
         }
     }
     pub async fn representative(&self, term: Id) -> io::Result<Id> {
@@ -48,6 +53,23 @@ impl Classes {
             }
         }
         Ok(Table::new(names))
+    }
+    /// Add names that properties made equal in one step.
+    pub(super) fn add_caused(&mut self, env: &Arc<Env>, names: Pairs) {
+        if !names.is_empty() {
+            let caused = self.caused.get_or_insert_with(|| env.sort_few());
+            caused.push_run(names);
+        }
+    }
+    /// Each property that made names equal, with those names.
+    pub async fn take_caused(&mut self) -> io::Result<Option<Pairs>> {
+        match self.caused.take() {
+            Some(caused) => Ok(Some(caused.finish().await?)),
+            None => Ok(None),
+        }
+    }
+    pub(super) const fn renames(&self) -> Option<&Pairs> {
+        self.renames.as_ref()
     }
     /// Add the renames of one step. `limit` terms are in memory at a time.
     pub(super) async fn add(

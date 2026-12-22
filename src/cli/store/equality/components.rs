@@ -18,7 +18,10 @@ pub(super) struct Components<'a> {
 impl Components<'_> {
     /// Every term of the edges that is not the representative of its class, with that.
     pub async fn of(&self, edges: &Edges) -> io::Result<Pairs> {
-        let mut links = self.links(edges).await?;
+        self.of_links(self.links(edges).await?).await
+    }
+    /// The same for pairs of terms.
+    pub async fn of_links(&self, mut links: Pairs) -> io::Result<Pairs> {
         let mut renames: Option<Pairs> = None;
         while !links.is_empty() {
             let mut forest = Forest::new(self.ranks, self.limit.max(2));
