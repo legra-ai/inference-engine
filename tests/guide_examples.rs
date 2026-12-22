@@ -81,7 +81,10 @@ impl Reader {
         let (piped, command) = match line.split_once(" | ") {
             Some((source, command)) => {
                 let name = source.strip_prefix("cat ").expect("a pipe starts with cat");
-                (std::fs::read(self.directory.path().join(name)).unwrap(), command)
+                (
+                    std::fs::read(self.directory.path().join(name)).unwrap(),
+                    command,
+                )
             }
             None => (Vec::new(), line),
         };
@@ -169,7 +172,9 @@ fn statements(format: RdfFormat, text: &[u8]) -> BTreeSet<String> {
 
 /// Follow a page from top to bottom. Returns the reader and the numbers of commands and checks.
 fn follow(name: &str) -> (Reader, usize, usize) {
-    let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs").join(name);
+    let page = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("docs")
+        .join(name);
     let page = std::fs::read_to_string(page).unwrap().replace('\r', "");
     let mut reader = Reader::new();
     let (mut commands, mut checks) = (0, 0);
