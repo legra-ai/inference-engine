@@ -71,7 +71,7 @@ cardinalities, datatypes and the inconsistency rules. The names `owl2-rl` and
 `owl-horst` are refused; `owl2-rl` will name all OWL 2 RL blocks once they exist.
 A file of one's own Datalog rules (`--rules my-rules.dl`) is planned; today such a
 value is refused. SHACL execution is not available through this command yet. See [Current capabilities](alpha-scope.md) and
-[RDF/RDFS profiles](rdfs-subclass.md).
+[Rule sets](rdfs-subclass.md).
 
 ## The RDFS closure
 
