@@ -1,7 +1,8 @@
 ---
 title: Selected datatype value proofs
 permalink: /numeric-datatypes/
-nav_order: 21
+parent: Rust library
+nav_order: 7
 grapharch:
   subject: urn:inference-engine:docs:numeric-datatypes
 ---

@@ -1,7 +1,8 @@
 ---
 title: Graph-set and dataset-name admission
 permalink: /set-admission/
-nav_order: 19
+parent: Rust library
+nav_order: 9
 grapharch:
   subject: urn:inference-engine:docs:set-admission
 ---

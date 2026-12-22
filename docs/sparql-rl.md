@@ -1,7 +1,8 @@
 ---
 title: SPARQL 1.2 RL rules
 permalink: /sparql-rl/
-nav_order: 13
+parent: Rust library
+nav_order: 11
 grapharch:
   subject: urn:inference-engine:docs:sparql-rl
 ---

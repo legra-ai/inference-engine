@@ -1,7 +1,8 @@
 ---
 title: Inherited semantic test matrix
 permalink: /rdfs-inherited/
-nav_order: 14
+parent: Rust library
+nav_order: 6
 grapharch:
   subject: urn:inference-engine:docs:rdfs-inherited
 ---

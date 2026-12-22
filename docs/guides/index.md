@@ -1,0 +1,31 @@
+---
+title: Guides
+description: Short guides for common tasks with inference-engine.
+permalink: /guides/
+nav_order: 1
+grapharch:
+  subject: urn:inference-engine:docs:guides
+---
+# Guides
+
+New here? [Get started](../home/get-started.md) takes five minutes.
+
+## Understand it
+
+- [What is inference?](what-is-inference.md) — the idea, with everyday examples.
+- [Choose the rules](choose-rules.md) — what each set of rules adds, and which you need.
+
+## Do something with it
+
+- [Add facts to your files](files.md) — several files, formats, pipes, only the new facts.
+- [Work with equal terms](../equal-terms.md) — combine what is known under different names.
+- [Check your data](check-data.md) — find values that cannot be right, by hand or in CI.
+- [Use it from Python or Node.js](python-and-node.md) — call it and load the result.
+- [Run it with little memory](small-machines.md) — containers, shared machines, large files.
+- [Share the output safely](share-output.md) — what the output says about you and your files.
+
+## When it does not do what you expect
+
+- [Something looks wrong](troubleshooting.md) — too many facts, too few, or an error.
+
+All options are in the [command-line reference](../cli.md).

@@ -1,0 +1,93 @@
+---
+title: Choose the rules
+description: Which rules inference-engine applies by default, and how to select fewer.
+permalink: /guides/choose-rules/
+parent: Guides
+nav_order: 3
+grapharch:
+  subject: urn:inference-engine:docs:choose-rules
+---
+# Choose the rules
+
+If you are not sure, don't choose: without `--rules` the command applies all rules that are
+ready. Choose when you want a shorter result.
+
+## The three that matter most
+
+| Rules | What they do | Use them when |
+| --- | --- | --- |
+| `owl-relational` | Follow relations between classes and between properties: subclasses, inverse, symmetric and transitive properties, and more. | You want the useful facts and little else. |
+| `rdfs` | Everything in the RDFS standard, including small facts such as "every class is a subclass of itself". It also checks values such as dates and numbers. | You need what the standard prescribes, or want to [check your data](check-data.md). |
+| `owl-equality` | Combine what is known about different names for one thing. | Your sources use [different names](../equal-terms.md). |
+
+The default is all three. There are also [smaller sets](../cli.md#select-rules).
+
+## Compare them
+
+`pets.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+ex:Dog rdfs:subClassOf ex:Animal .
+ex:owns rdfs:domain ex:Person .
+ex:owns owl:inverseOf ex:ownedBy .
+
+ex:Fido a ex:Dog .
+ex:Anna ex:owns ex:Fido .
+```
+
+Only the smallest set, which knows about subclasses:
+
+```sh
+inference-engine pets.ttl --rules rdfs-subclass --emit inferred --no-metadata
+```
+
+```turtle
+ex:Fido a ex:Animal .
+```
+
+A larger one:
+
+```sh
+inference-engine pets.ttl --rules owl-relational --emit inferred --no-metadata
+```
+
+```turtle
+ex:Fido a ex:Animal .
+ex:Fido ex:ownedBy ex:Anna .
+ex:Anna a ex:Person .
+```
+
+All of them:
+
+```sh
+inference-engine pets.ttl --emit inferred --no-metadata
+```
+
+The command ends with the number of facts:
+
+```text
+rules=rdfs,owl-relational,owl-equality; asserted=5; inferred=33; emitted=33; metadata=0
+```
+
+The three above are among the 33. The others are facts such as "Fido is a resource" and "Dog is a
+class".
+
+## Combine them
+
+Separate the names with a comma. The order makes no difference:
+
+```sh
+inference-engine pets.ttl --rules owl-relational,owl-equality --no-metadata
+```
+
+`--rules` replaces the default, so name every set you want.
+
+## Not there yet
+
+OWL 2 RL is not complete: rules for lists, such as intersections and property chains, are
+missing. The names `owl2-rl` and `owl-horst` give an error until they do what they promise. Rules of your
+own and SHACL come later. [Current capabilities](../alpha-scope.md) has the details.

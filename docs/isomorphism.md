@@ -1,7 +1,8 @@
 ---
 title: Graph and dataset isomorphism
 permalink: /isomorphism/
-nav_order: 18
+parent: Rust library
+nav_order: 8
 grapharch:
   subject: urn:inference-engine:docs:isomorphism
 ---

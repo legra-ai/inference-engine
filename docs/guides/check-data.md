@@ -1,0 +1,95 @@
+---
+title: Check your data
+description: Find invalid values in RDF data with inference-engine, by hand or in CI.
+permalink: /guides/check-data/
+parent: Guides
+nav_order: 6
+grapharch:
+  subject: urn:inference-engine:docs:check-data
+---
+# Check your data
+
+While it infers facts, the command also finds values that cannot be right.
+
+`ages.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+ex:Fido ex:age "seven"^^xsd:integer .
+ex:Rex ex:age 4 .
+```
+
+The first line says that "seven" is a whole number. It is not; `7` would be.
+
+```sh
+inference-engine ages.ttl -o checked.nq
+```
+
+The command finishes as usual, and tells you:
+
+```text
+1 data quality findings; conflicting facts were not derived
+1 literals without a valid lexical form
+```
+
+## See which values are wrong
+
+The output has a report in a graph of its own. It uses SHACL, the standard for such reports,
+so other tools can read it. This SPARQL query lists the errors:
+
+```sparql
+PREFIX sh: <http://www.w3.org/ns/shacl#>
+SELECT ?thing ?value ?message WHERE {
+  GRAPH ?report {
+    ?error a sh:ValidationResult ;
+      sh:focusNode ?thing ;
+      sh:value ?value ;
+      sh:resultMessage ?message .
+  }
+}
+```
+
+It finds:
+
+```text
+<https://example.org/Fido> "seven"^^<http://www.w3.org/2001/XMLSchema#integer> "The lexical form is not valid for <http://www.w3.org/2001/XMLSchema#integer>."
+```
+
+To keep the report out of your data, write it to its own file:
+
+```sh
+inference-engine ages.ttl --metadata-output report.ttl -o facts.nq
+```
+
+## Stop on an error
+
+With `--strict` the command fails, with exit status 1, if it finds such an error:
+
+```sh
+inference-engine --strict ages.ttl -o checked.nq
+```
+
+That suits an automatic check. This GitHub Actions workflow refuses a change that adds a wrong
+value:
+
+```yaml
+name: Check data
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uvx inference-engine --strict data/*.ttl -o checked.nq
+```
+
+## What it checks
+
+- Values that do not fit their type, such as the 31st of February as a date.
+- Values outside the range that your schema gives a property.
+- Names that are said to be [equal](../equal-terms.md) and different at the same time.
+
+It does not check whether something is missing, or occurs too often. That is what SHACL shapes
+are for, and the command cannot run those yet.

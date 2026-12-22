@@ -1,4 +1,9 @@
-//! Runs every example of `docs/equal-terms.md`, so that the page says what happens.
+//! Runs the examples of the guides, so that each page says what happens.
+//!
+//! In a page, `sh` is a command that runs here, and what follows it has to be its result:
+//! `turtle` is the exact output, `text` is part of the messages or the rows of a query.
+//! `turtle` after a line such as "`pets.ttl`:" is a file. Blocks of `bash`, such as
+//! an installation, and programs in other languages are only shown.
 #![cfg(feature = "cli")]
 use oxigraph::{
     io::RdfFormat,
@@ -8,12 +13,16 @@ use oxigraph::{
 };
 use std::{
     collections::BTreeSet,
+    io::Write,
     path::Path,
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
 };
 
 const PREFIXES: &str = "@prefix ex: <https://example.org/> .\n\
-    @prefix owl: <http://www.w3.org/2002/07/owl#> .\n";
+    @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+    @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n";
+/// The languages of blocks that are only shown.
+const SHOWN: [&str; 4] = ["bash", "javascript", "python", "yaml"];
 
 /// A code block of the page, with the line of text before it.
 struct Example<'a> {
@@ -40,9 +49,10 @@ impl<'a> Example<'a> {
         }
         examples
     }
-    /// The file that the text says it is.
+    /// The file that the text says it is, as in "`pets.ttl`:" or "Save this as `pets.ttl`:".
     fn file(&self) -> Option<&str> {
-        self.before.strip_prefix('`')?.strip_suffix("`:")
+        let (_, name) = self.before.strip_suffix("`:")?.rsplit_once('`')?;
+        name.ends_with(".ttl").then_some(name)
     }
 }
 
@@ -50,6 +60,8 @@ impl<'a> Example<'a> {
 struct Reader {
     directory: tempfile::TempDir,
     output: Option<Output>,
+    /// The statements that the command wrote, to standard output or the file of `-o`.
+    written: (RdfFormat, Vec<u8>),
     rows: Option<BTreeSet<String>>,
 }
 impl Reader {
@@ -57,29 +69,52 @@ impl Reader {
         Self {
             directory: tempfile::tempdir().unwrap(),
             output: None,
+            written: (RdfFormat::NQuads, Vec::new()),
             rows: None,
         }
     }
     fn output(&self) -> &Output {
         self.output.as_ref().expect("a command comes first")
     }
-    fn run(&mut self, command: &str) {
-        let mut words = command.split_whitespace();
-        assert_eq!(words.next(), Some("inference-engine"));
-        let output = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
-            .args(words)
+    /// Run a line such as `cat a.ttl | inference-engine - b.ttl -o c.nq`.
+    fn run(&mut self, line: &str) {
+        let (piped, command) = match line.split_once(" | ") {
+            Some((source, command)) => {
+                let name = source.strip_prefix("cat ").expect("a pipe starts with cat");
+                (std::fs::read(self.directory.path().join(name)).unwrap(), command)
+            }
+            None => (Vec::new(), line),
+        };
+        let words: Vec<_> = command.split_whitespace().collect();
+        assert_eq!(words[0], "inference-engine");
+        let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
+            .args(&words[1..])
             .current_dir(&self.directory)
-            .output()
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
             .unwrap();
-        let fails = command.contains("--strict");
-        assert_eq!(output.status.success(), !fails, "{command} {output:?}");
+        child.stdin.take().unwrap().write_all(&piped).unwrap();
+        let output = child.wait_with_output().unwrap();
+        let fails = line.contains("--strict");
+        assert_eq!(output.status.success(), !fails, "{line} {output:?}");
+        self.written = match words.iter().position(|word| *word == "-o") {
+            Some(option) => {
+                let path = self.directory.path().join(words[option + 1]);
+                let format = path.extension().and_then(|extension| extension.to_str());
+                let format = RdfFormat::from_extension(format.unwrap()).unwrap();
+                (format, std::fs::read(path).unwrap())
+            }
+            None => (RdfFormat::NQuads, output.stdout.clone()),
+        };
         self.output = Some(output);
         self.rows = None;
     }
     fn query(&mut self, query: &str) {
         let store = Store::new().unwrap();
         store
-            .load_from_slice(RdfFormat::NQuads, &self.output().stdout)
+            .load_from_slice(self.written.0, &self.written.1)
             .unwrap();
         let results = SparqlEvaluator::new()
             .parse_query(query)
@@ -94,7 +129,7 @@ impl Reader {
         for solution in solutions {
             let solution = solution.unwrap();
             let values = solution.iter().map(|(_, term)| match term {
-                Term::Literal(value) if value.datatype().as_str().ends_with("#integer") => {
+                Term::Literal(value) if value.value().parse::<i64>().is_ok() => {
                     value.value().to_owned()
                 }
                 term => term.to_string(),
@@ -119,10 +154,7 @@ impl Reader {
     fn check_statements(&self, text: &str) {
         let text = format!("{PREFIXES}{text}");
         let expected = statements(RdfFormat::Turtle, text.as_bytes());
-        assert_eq!(
-            statements(RdfFormat::NQuads, &self.output().stdout),
-            expected
-        );
+        assert_eq!(statements(self.written.0, &self.written.1), expected);
     }
 }
 
@@ -135,9 +167,9 @@ fn statements(format: RdfFormat, text: &[u8]) -> BTreeSet<String> {
     statements
 }
 
-#[test]
-fn every_example_gives_what_the_page_says() {
-    let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/equal-terms.md");
+/// Follow a page from top to bottom. Returns the reader and the numbers of commands and checks.
+fn follow(name: &str) -> (Reader, usize, usize) {
+    let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs").join(name);
     let page = std::fs::read_to_string(page).unwrap().replace('\r', "");
     let mut reader = Reader::new();
     let (mut commands, mut checks) = (0, 0);
@@ -159,11 +191,62 @@ fn every_example_gives_what_the_page_says() {
                 reader.check_text(&example.text);
                 checks += 1;
             }
-            (language, _) => panic!("nothing checks a block of {language}"),
+            (language, None) if SHOWN.contains(&language) => {}
+            (language, _) => panic!("{name}: nothing checks a block of {language}"),
         }
     }
+    (reader, commands, checks)
+}
+
+#[test]
+fn equal_terms() {
+    let (reader, commands, checks) = follow("equal-terms.md");
     assert!(commands >= 9 && checks >= 9, "{commands} {checks}");
     // The last command has equality off.
     let output = String::from_utf8_lossy(&reader.output().stdout);
     assert!(!output.contains("<https://example.org/A_Smith> <https://example.org/worksFor>"));
+}
+
+#[test]
+fn get_started() {
+    let (reader, commands, checks) = follow("home/get-started.md");
+    assert_eq!((commands, checks), (2, 1));
+    // "It has many small facts", such as "every dog is a dog".
+    let output = String::from_utf8_lossy(&reader.written.1);
+    let dog = "<https://example.org/Dog>";
+    let subclass = "<http://www.w3.org/2000/01/rdf-schema#subClassOf>";
+    assert!(output.contains(&format!("{dog} {subclass} {dog} .")));
+}
+
+#[test]
+fn what_is_inference() {
+    let (_, commands, checks) = follow("guides/what-is-inference.md");
+    assert_eq!((commands, checks), (1, 1));
+}
+
+#[test]
+fn choose_rules() {
+    let (reader, commands, checks) = follow("guides/choose-rules.md");
+    assert_eq!((commands, checks), (4, 3));
+    assert!(reader.output().status.success());
+}
+
+#[test]
+fn files() {
+    let (_, commands, checks) = follow("guides/files.md");
+    assert_eq!((commands, checks), (5, 4));
+}
+
+#[test]
+fn check_data() {
+    let (_, commands, checks) = follow("guides/check-data.md");
+    assert_eq!((commands, checks), (3, 2));
+}
+
+#[test]
+fn share_output() {
+    let (reader, commands, checks) = follow("guides/share-output.md");
+    assert_eq!((commands, checks), (4, 1));
+    // `--record-paths` adds the full path.
+    assert!(String::from_utf8_lossy(&reader.written.1).contains("<file:///"));
 }
