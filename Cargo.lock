@@ -1672,7 +1672,7 @@ dependencies = [
 
 [[package]]
 name = "inference-engine"
-version = "0.1.34"
+version = "0.1.35"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1708,7 +1708,7 @@ dependencies = [
 
 [[package]]
 name = "inference-engine-node"
-version = "0.1.34"
+version = "0.1.35"
 dependencies = [
  "inference-engine",
  "napi",
@@ -1719,7 +1719,7 @@ dependencies = [
 
 [[package]]
 name = "inference-engine-python"
-version = "0.1.34"
+version = "0.1.35"
 dependencies = [
  "inference-engine",
  "pyo3",
