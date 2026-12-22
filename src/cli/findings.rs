@@ -53,6 +53,10 @@ impl Findings {
                 EqualityConflictReason::DifferentValues(_) => {
                     FindingKind::EqualLiteralsWithDifferentValues
                 }
+                EqualityConflictReason::FixedMeanings(_) => {
+                    FindingKind::EqualTermsWithFixedMeanings
+                }
+                EqualityConflictReason::TooManyTerms(_) => FindingKind::TooManyContradictingTerms,
             },
             statement: Some(conflict.statement),
             // The subjects of an inverse functional property are not its objects.

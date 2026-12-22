@@ -50,9 +50,8 @@ pub fn profiles() -> impl ExactSizeIterator<Item = &'static str> {
     Preset::ALL.iter().map(|preset| preset.name())
 }
 
-/// The rule sets that the command runs without `--rules`: every complete block
-/// that cannot grow quadratically. The output of `owl-equality` can, since it lists
-/// every fact for every equal term. List and consistency blocks join when they exist.
+/// The rule sets that the command runs without `--rules`: every complete block. List
+/// and consistency blocks join when they exist.
 pub const DEFAULT_RULE_SETS: [&str; 2] = ["rdfs", "owl-relational"];
 
 /// Every value that `--rules` accepts: `rdfs`, the RDFS closure, and each rule

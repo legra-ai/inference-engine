@@ -52,10 +52,22 @@ pub(super) enum Emit {
 /// How the output has terms that are equal.
 #[derive(Clone, Copy, Debug, ValueEnum, PartialEq)]
 pub(super) enum SameAs {
-    /// Every fact for each of them.
-    Expanded,
+    /// The input as it is, and every fact once, for one of them, with which others are
+    /// equal to it.
+    Linked,
     /// Each fact once, for one of them, and which others are equal to it.
     Compact,
+    /// Every fact for each of them.
+    Expanded,
+}
+impl SameAs {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Linked => "linked",
+            Self::Compact => "compact",
+            Self::Expanded => "expanded",
+        }
+    }
 }
 #[derive(Parser, Debug)]
 #[command(
@@ -69,9 +81,10 @@ Assertions stream during parsing; inference follows input EOF. Diagnostics use s
 Use --buffer-output to withhold data until parsing and inference succeed.
 --rules rdfs computes the finite RDFS closure and reports datatype errors;
 rdfs-subclass, rdfs-core, owl-relational and owl-equality run only their rules,
-without axioms or datatypes. owl-equality also reports terms that cannot be equal,
-and its output has every fact for every equal term. Rule sets combine: --rules rdfs,owl-relational and
---rules rdfs --rules owl-relational run the union of their rules. owl-relational
+without axioms or datatypes. owl-equality, for owl:sameAs and functional properties,
+also reports terms that cannot be equal; --same-as selects how equal terms are written.
+Rule sets combine: --rules rdfs,owl-relational and --rules rdfs --rules owl-relational
+run the union of their rules. owl-relational
 and owl-equality are not OWL 2 RL: list, cardinality, datatype and inconsistency
 rules are missing, so owl2-rl is refused."
 )]
@@ -82,8 +95,7 @@ pub(super) struct Args {
     /// What to infer: the RDFS closure, rdfs, and the rules of rdfs-subclass,
     /// rdfs-owl-common, rdfs-core, owl-relational or owl-equality. Separate with
     /// commas or repeat; the result is the union. Defaults to every complete
-    /// block that cannot grow quadratically: rdfs,owl-relational. Any --rules
-    /// replaces the default.
+    /// block but owl-equality: rdfs,owl-relational. Any --rules replaces the default.
     #[arg(
         long = "rules",
         value_name = "RULES",
@@ -150,17 +162,13 @@ pub(super) struct Args {
     /// Which completed facts to emit. Assertions win duplicates.
     #[arg(long, value_enum, default_value = "all")]
     pub emit: Emit,
-    /// How to write terms that --rules owl-equality finds equal. By default, "expanded",
-    /// each of them has every fact, and n equal terms have n x n owl:sameAs facts.
-    /// "compact" writes each fact once, for one of the terms, and one owl:sameAs fact
-    /// for each other term. It then writes nothing before inference ends.
-    #[arg(
-        long,
-        value_enum,
-        default_value = "expanded",
-        hide_possible_values = true
-    )]
-    pub same_as: SameAs,
+    /// How to write terms that --rules owl-equality finds equal. By default, "linked", the statements of the
+    /// input stay as they are, one of the equal terms has every fact, and an owl:sameAs
+    /// fact links each other term to it. "compact" writes the statements of the input
+    /// for that one term too, and so nothing before inference ends. "expanded" writes
+    /// every fact for each term: n equal terms have n x n owl:sameAs facts.
+    #[arg(long, value_enum, value_name = "FORM", hide_possible_values = true)]
+    pub same_as: Option<SameAs>,
     /// Stage output on disk; publish only after successful parsing and inference.
     /// File replacement is atomic; stdout writes cannot be rolled back.
     #[arg(long)]
@@ -221,6 +229,10 @@ impl Args {
             text: self.max_term_bytes.get(),
             value: self.max_term_bytes.min(MOST_INTERPRETED),
         }
+    }
+    /// How the output has equal terms.
+    pub fn same_as(&self) -> SameAs {
+        self.same_as.unwrap_or(SameAs::Linked)
     }
     /// The union of the rule sets.
     pub fn rules(&self) -> Rules {
@@ -307,8 +319,8 @@ impl Args {
                 "--strict requires --rules rdfs or owl-equality; other rules check nothing"
             );
         }
-        if self.same_as == SameAs::Compact && !self.rules().equality() {
-            anyhow::bail!("--same-as compact requires --rules owl-equality");
+        if self.same_as.is_some() && !self.rules().equality() {
+            anyhow::bail!("--same-as requires --rules owl-equality");
         }
         if self.inputs.iter().filter(|p| p.as_os_str() == "-").count() > 1 {
             anyhow::bail!("stdin can be read only once");

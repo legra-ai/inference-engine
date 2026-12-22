@@ -48,6 +48,8 @@ terms! {
         COMMON_VALUE = "CommonValue",
         STATED_DIFFERENT = "StatedDifferent",
         DIFFERENT_VALUES = "DifferentValues",
+        FIXED_MEANING = "FixedMeaning",
+        RESOLVABLE_CONTRADICTION = "ResolvableContradiction",
         CHECKABLE_LITERAL = "CheckableLiteral",
         NO_PERSONAL_DATA = "NoPersonalData",
     }

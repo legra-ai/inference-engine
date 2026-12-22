@@ -75,17 +75,40 @@ derive together was derived before.
 component itself, read the representative of each constant. If a step changes one of
 these, the next round reads every fact as new, since the rule now means something
 else. RDF, RDFS and datatype names, and `rdf:_n`, are looked for outside the
-rules as well, by the closure of ADR 0009. They always represent their class. If two
-of them follow to be equal, or one and a literal with a recognized datatype, the
-run ends with an error that names both, in tolerant mode too.
+rules as well, by the closure of ADR 0009. They always represent their class, so two
+of them, or one and a literal with a recognized datatype, cannot be equal. That is a
+contradiction like those below.
 
 **The choice of the representative** is internal and never shown: a name of RDF
 first, then a literal of a recognized datatype, a triple term, and otherwise the
 term with the smallest identifier. Identifiers follow the first occurrence in the
 input, so they do not depend on workers, memory or spilling, but they do depend on
-the order of the input. The compact output, which does show a choice, makes its own.
+the order of the input. The linked and compact outputs, which do show a choice, make
+their own.
 
-**Expanded output**, the default. Each row over representatives stands for the rows with every
+**Linked output**, the default. It is the input as it was written, together with the
+compact output below: all facts under one name of each class, and a link to that name
+from each other member. No row is written twice, so it has at most the rows of the
+compact output and those of the input that use another name. Assertions are written
+while they are read. The other rows of a graph come after its last round, as a later merge
+can change their name. `--emit asserted` is the input; `--emit inferred` is everything
+else, so a fact that the input states about another member is there under the
+chosen name. Graphs have their own classes, and so their own names. A term that nothing
+else equals has the rows it has without `owl-equality`, and none that it equals itself.
+
+**When nothing can be equal**, the linked form does not run any of this. The input is
+read before the first round. If the terms `owl:sameAs`, `owl:differentFrom`,
+`owl:FunctionalProperty` and `owl:InverseFunctionalProperty` do not occur in it, the
+run uses the plan without `owl-equality`. This is exact. Two terms only become equal
+through a row with the predicate `owl:sameAs`, or with a property of one of the last
+two types. A conclusion of a rule has only names that are in the rule or in its
+premises. The rules with one of these names in the conclusion are `eq-ref`, which
+makes a term equal to itself, and `eq-sym`, `eq-trans`, `prp-fp` and `prp-ifp`, whose
+premises have one of the names too. So no first row between two different terms can
+exist. Only the linked form does this: the others also say of terms that they equal
+themselves, or have to be chosen.
+
+**Expanded output** (`--same-as expanded`). Each row over representatives stands for the rows with every
 combination of members, which is what OWL 2 RL entails. They are not stored. After the
 last round each worker reads some rows, makes the combinations a batch at a time,
 sorts the batch, leaves out the rows of the input, and writes the others. Assertions are
@@ -127,8 +150,10 @@ what the rules read; if it was asserted, it stays in the output. The classes
 without a contradiction are not affected. In the others the pairs are taken one by
 one, in the order of the identifiers of their terms, so the result is the same with any
 number of workers. It can differ if the input comes in another order. This is
-done in memory for one class at a time; a contradicting class with more terms than fit ends the
-run with an error that asks for more memory.
+done in memory for one class at a time. If the terms of a contradicting class do not
+fit, none of them are made equal, and the run reports that once. Leaving out
+equalities is sound, but this one depends on `--max-memory`, which is why the message
+asks for more. With 1 MiB for the purpose 3,584 terms fit.
 
 If a difference only follows later, from terms that are equal already, then the finding
 is reported and the terms stay equal: facts that were derived from it cannot be
@@ -157,7 +182,8 @@ derives what follows without equality. `Reasoner::run` still applies the ten rul
 | Approach | Stored for a class of `n` | Output |
 | --- | --- | --- |
 | Rules | `n²` `owl:sameAs` plus `n` copies of each fact per position | the same facts |
-| Representatives, expanded output | `n` pairs, and each fact once | the same facts |
+| Representatives, linked output | `n` pairs, and each fact once | the input, each fact once, and `n` `owl:sameAs` |
+| Representatives, expanded output | as above | the same facts as the rules |
 | Representatives, compact output | as above | each fact once, and `n` `owl:sameAs` |
 
 With the rules, `n` values of a functional property took (release build):
@@ -265,15 +291,15 @@ needs a part not yet implemented is reported as unsupported, not as a failure.
 The command selects rules as blocks that combine by union (`--rules`), each
 declaring the blocks it needs. Without `--rules` it runs every block that is
 complete and cannot grow quadratically: `rdfs` and `owl-relational` today.
-`owl-equality` is not among them. Its reasoning no longer grows with the square of
-a class, but its expanded output does, as that is what is entailed. The list and
+With representatives and the linked output neither the reasoning nor the output of
+`owl-equality` grows with the square of a class, so it can join. The list and
 inconsistency blocks join when each is finished. `owl2-rl` stays refused until
 every block of tables 4 to 9 exists, and then names all of them.
 
 ## Slices, in order
 
 1. **Equality by representatives** (section 1) behind the block `owl-equality`:
-   built, with both outputs in the command and with proofs in the library. All agree
+   built, with three outputs in the command and with proofs in the library. All agree
    exactly with the flat rules and with a naive evaluation of them on generated
    graphs.
 2. **Inconsistency rules** (section 3) and the tolerant mode for them.
@@ -289,5 +315,5 @@ every block of tables 4 to 9 exists, and then names all of them.
 The flat blocks keep their names. For a graph without contradictions
 `owl-equality` has the output of its rules; slice 1 changes how, not what, it
 derives. Equality becomes code beside the rules, as datatypes are,
-which keeps the rule form free of special cases. The output option of section 1 is
-a new choice for users; the default keeps what OWL 2 RL entails.
+which keeps the rule form free of special cases. The default output leaves to its
+reader what the links say, so a query has to follow them.

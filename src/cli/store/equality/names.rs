@@ -1,4 +1,4 @@
-//! The one term of each class that a compact output shows.
+//! The one term of each class that a linked or compact output shows.
 use super::{
     super::{
         Env,

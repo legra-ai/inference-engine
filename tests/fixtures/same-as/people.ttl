@@ -1,0 +1,23 @@
+# Invented people, as several sites would describe them.
+@prefix foaf: <http://xmlns.com/foaf/0.1/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix hr: <https://hr.example.org/staff/> .
+@prefix wiki: <https://wiki.example.org/user/> .
+
+# One person, known by the mailbox and the home page.
+hr:17 a foaf:Person ; foaf:name "Anna Smith" ; foaf:mbox <mailto:anna@example.org> .
+wiki:asmith foaf:mbox <mailto:anna@example.org> ; foaf:homepage <https://anna.example.net/> .
+[] a foaf:Person ; foaf:name "A. Smith" ; foaf:homepage <https://anna.example.net/> ;
+    foaf:knows hr:23 .
+
+# Someone linked by hand, whose two ages do not agree.
+hr:23 a foaf:Person ; foaf:name "Ben Jones" ; foaf:age 41 .
+wiki:ben owl:sameAs hr:23 ; foaf:age 42 .
+
+# Two people who share the mailbox of their team, and who are known to be different.
+hr:31 a foaf:Person ; foaf:name "Carla Diaz" ; foaf:mbox <mailto:support@example.org> .
+hr:32 a foaf:Person ; foaf:name "Dev Patel" ; foaf:mbox <mailto:support@example.org> .
+hr:31 owl:differentFrom hr:32 .
+
+# Nobody says anything else about this one.
+hr:40 a foaf:Person ; foaf:name "Eve Moore" ; foaf:knows hr:17 .

@@ -24,6 +24,8 @@ impl FindingKind {
             Self::EmptyValueIntersection => constraint::COMMON_VALUE,
             Self::EqualButStatedDifferent => constraint::STATED_DIFFERENT,
             Self::EqualLiteralsWithDifferentValues => constraint::DIFFERENT_VALUES,
+            Self::EqualTermsWithFixedMeanings => constraint::FIXED_MEANING,
+            Self::TooManyContradictingTerms => constraint::RESOLVABLE_CONTRADICTION,
             Self::UncheckedLiteral => constraint::CHECKABLE_LITERAL,
         }
     }
@@ -62,6 +64,14 @@ impl FindingKind {
             Self::EqualLiteralsWithDifferentValues => {
                 "The statement makes two literals with different values equal.".to_owned()
             }
+            Self::EqualTermsWithFixedMeanings => {
+                "The statement makes two terms equal that each have a fixed meaning in RDF."
+                    .to_owned()
+            }
+            Self::TooManyContradictingTerms => "The statement is one of many that make terms \
+                 equal and contradict each other. They are too many to find out which with this \
+                 --max-memory, so none of these terms are made equal."
+                .to_owned(),
             Self::UncheckedLiteral => {
                 format!("The literal is too large to check against {names}.")
             }

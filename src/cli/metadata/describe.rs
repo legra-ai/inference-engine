@@ -7,7 +7,7 @@ use super::{
     vocab::{dcat, prov},
 };
 use crate::cli::{
-    args::{Args, Format},
+    args::{Args, Format, SameAs},
     output::Output,
     profile::Rules,
 };
@@ -46,6 +46,8 @@ pub(in crate::cli) struct Metadata {
     pub run: Run,
     selection: Selection,
     rules: Rules,
+    /// How the output has equal terms, if the run reasoned over equality.
+    same_as: Option<SameAs>,
     // bounded: one record for each of at most 1024 inputs.
     inputs: Vec<Input>,
     // bounded: one per earlier run in the input, at most `EarlierRuns::MAXIMUM`.
@@ -69,6 +71,7 @@ impl Metadata {
                 distribution: !args.no_distribution,
             },
             rules: args.rules(),
+            same_as: args.rules().equality().then(|| args.same_as()),
             inputs,
             earlier,
             personal: (!marking.marked).then(PersonalData::of_this_host),
@@ -121,8 +124,10 @@ impl Metadata {
         out.state(&run, prov::QUALIFIED_ASSOCIATION, association.clone())?;
         out.state(&association, rdf::TYPE, prov::ASSOCIATION)?;
         out.state(&association, prov::AGENT, agent)?;
-        for name in self.rules.every_name() {
-            let plan = format!("urn:inference-engine:rules:{name}");
+        let rules = self.rules.every_name().map(|name| format!("rules:{name}"));
+        let same_as = self.same_as.map(|form| format!("same-as:{}", form.name()));
+        for name in rules.chain(same_as) {
+            let plan = format!("urn:inference-engine:{name}");
             let plan = NamedNode::new(plan).map_err(io::Error::other)?;
             out.state(&association, prov::HAD_PLAN, plan.clone())?;
             out.state(&plan, rdf::TYPE, prov::PLAN)?;

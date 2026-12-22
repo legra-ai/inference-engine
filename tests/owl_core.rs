@@ -43,6 +43,13 @@ impl Profile {
     fn name(self) -> String {
         self.selection().to_string()
     }
+    /// The options of the command to write every fact for each term.
+    fn form(self) -> &'static [&'static str] {
+        match self {
+            Self::Core => &["--same-as", "expanded"],
+            Self::WithoutEquality => &[],
+        }
+    }
     fn reasoner(self, limits: inference_engine::reasoning::RunLimits) -> Reasoner {
         Reasoner::for_rules(&self.selection(), limits)
     }
@@ -303,6 +310,7 @@ fn the_command_gives_the_naive_closure() {
                         "--rules",
                         &profile.name(),
                     ])
+                    .args(profile.form())
                     .args(options)
                     .arg(&input)
                     .output()
@@ -358,6 +366,7 @@ fn the_command_agrees_with_nemo() {
                     "--rules",
                     &profile.name(),
                 ])
+                .args(profile.form())
                 .arg(&input)
                 .output()
                 .unwrap();
@@ -404,6 +413,7 @@ fn equality_explosion() {
                     "--rules",
                     &profile.name(),
                 ])
+                .args(profile.form())
                 .arg(&input)
                 .output()
                 .unwrap();
