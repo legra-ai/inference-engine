@@ -57,6 +57,11 @@ It finds:
 <https://example.org/Fido> "seven"^^<http://www.w3.org/2001/XMLSchema#integer> "The lexical form is not valid for <http://www.w3.org/2001/XMLSchema#integer>."
 ```
 
+Each error also has a kind, in `sh:sourceConstraintComponent`. The
+[Data Quality Ontology](https://github.com/EKGF/ekg-ontologies/blob/main/docs/data-quality.md)
+explains every kind, and SHACL itself defines the kind of this one. Other tools use the same
+names, so you can combine their reports.
+
 To keep the report out of your data, write it to its own file:
 
 ```sh

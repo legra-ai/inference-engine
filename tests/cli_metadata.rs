@@ -249,7 +249,7 @@ fn stdin_is_described_and_findings_are_a_shacl_report() {
         (
             "_:b".to_owned(),
             format!("\"300\"^^<{XSD}integer>"),
-            "<urn:inference-engine:constraint:ValueInDatatype>".to_owned(),
+            "<https://ekgf.org/ontology/data-quality#ValueOutsideDatatype>".to_owned(),
             Some("<urn:g>".to_owned()),
         ),
     ];
@@ -274,15 +274,15 @@ fn every_kind_of_finding_makes_a_well_formed_result() {
             let constraint = doc.object(result, &format!("{SH}sourceConstraintComponent"));
             let constraint = constraint.to_string();
             let name = constraint.trim_matches(['<', '>']);
-            name.rsplit([':', '#']).next().unwrap().to_owned()
+            name.rsplit('#').next().unwrap().to_owned()
         })
         .collect();
     let expected = [
-        "CommonValue",
         "DatatypeConstraintComponent",
-        "DatatypeInclusion",
-        "DatatypeIsNoValue",
-        "ValueInDatatype",
+        "DatatypeUsedAsValue",
+        "FalseDatatypeInclusion",
+        "NoCommonDatatypeValue",
+        "ValueOutsideDatatype",
     ];
     assert_eq!(constraints, expected.map(str::to_owned).into());
 }

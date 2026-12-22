@@ -164,24 +164,29 @@ more.
 | Finding ([ADR 0012](0012-datatype-errors.md)) | Focus node | Path | Value | Constraint component |
 | --- | --- | --- | --- | --- |
 | Ill-typed literal | subject of the triple | its predicate | the literal | `sh:DatatypeConstraintComponent` |
-| Literal outside a required datatype | subject of the triple, or the literal if no single triple shows it | its predicate | the literal | `urn:inference-engine:constraint:ValueInDatatype` |
-| Datatype as a value | the datatype | `rdf:type` | the other datatype | `urn:inference-engine:constraint:DatatypeIsNoValue` |
-| False datatype inclusion | the datatype | `rdfs:subClassOf` | the other datatype | `urn:inference-engine:constraint:DatatypeInclusion` |
-| No common value | the resource | `rdf:type` | none | `urn:inference-engine:constraint:CommonValue` |
-| Equal, but stated to be different ([ADR 0017](0017-owl2-rl-beyond-the-relational-core.md)) | subject of the statement that makes the terms equal | its predicate | its object, or the other subject for an inverse functional property | `urn:inference-engine:constraint:StatedDifferent` |
-| Equal literals with different values | subject of the statement that makes them equal | its predicate | its object, or the other subject for an inverse functional property | `urn:inference-engine:constraint:DifferentValues` |
-| Equal, but each with a fixed meaning in RDF | subject of the statement that makes the terms equal | its predicate | its object, or the other subject for an inverse functional property | `urn:inference-engine:constraint:FixedMeaning` |
-| A contradiction among more equal terms than fit in memory | subject of one of the statements that make them equal | its predicate | its object, or the other subject for an inverse functional property | `urn:inference-engine:constraint:ResolvableContradiction` |
-| Irreflexive property | the term | the property | the term | `urn:inference-engine:constraint:IrreflexiveProperty` |
-| Asymmetric property | subject of one of the two statements | the property | its object | `urn:inference-engine:constraint:AsymmetricProperty` |
-| Disjoint properties | subject of the statement | one of the properties | its object | `urn:inference-engine:constraint:DisjointProperties` |
-| Disjoint classes | the member | `rdf:type` | one of the classes | `urn:inference-engine:constraint:DisjointClasses` |
-| Class and complement | the member | `rdf:type` | one of the classes | `urn:inference-engine:constraint:ComplementClasses` |
-| Member of `owl:Nothing` | the member | `rdf:type` | `owl:Nothing` | `urn:inference-engine:constraint:NoMember` |
-| Denied statement | its subject | its predicate | its object | `urn:inference-engine:constraint:NegativeAssertion` |
-| Value where the maximum is 0 | subject of the statement | its predicate | its object | `urn:inference-engine:constraint:MaximumCardinality` |
-| Unchecked literal | subject of the triple | its predicate | the literal | `urn:inference-engine:constraint:CheckableLiteral` |
-| Personal data in the run's metadata | subject of the statement | its predicate | none | `urn:inference-engine:constraint:NoPersonalData` |
+| Literal outside a required datatype | subject of the triple, or the literal if no single triple shows it | its predicate | the literal | `ekg-data-quality:ValueOutsideDatatype` |
+| Datatype as a value | the datatype | `rdf:type` | the other datatype | `ekg-data-quality:DatatypeUsedAsValue` |
+| False datatype inclusion | the datatype | `rdfs:subClassOf` | the other datatype | `ekg-data-quality:FalseDatatypeInclusion` |
+| No common value | the resource | `rdf:type` | none | `ekg-data-quality:NoCommonDatatypeValue` |
+| Equal, but stated to be different ([ADR 0017](0017-owl2-rl-beyond-the-relational-core.md)) | subject of the statement that makes the terms equal | its predicate | its object, or the other subject for an inverse functional property | `ekg-data-quality:SameAndDifferent` |
+| Equal literals with different values | subject of the statement that makes them equal | its predicate | its object, or the other subject for an inverse functional property | `ekg-data-quality:EqualLiteralsWithDifferentValues` |
+| Equal, but each with a fixed meaning in RDF | subject of the statement that makes the terms equal | its predicate | its object, or the other subject for an inverse functional property | `ekg-data-quality:EqualTermsWithFixedMeanings` |
+| A contradiction among more equal terms than fit in memory | subject of one of the statements that make them equal | its predicate | its object, or the other subject for an inverse functional property | `ekg-data-quality:UnresolvedContradictions` |
+| Irreflexive property | the term | the property | the term | `ekg-data-quality:IrreflexivePropertyWithSelf` |
+| Asymmetric property | subject of one of the two statements | the property | its object | `ekg-data-quality:AsymmetricPropertyBothWays` |
+| Disjoint properties | subject of the statement | one of the properties | its object | `ekg-data-quality:DisjointPropertiesSharePair` |
+| Disjoint classes | the member | `rdf:type` | one of the classes | `ekg-data-quality:MemberOfDisjointClasses` |
+| Class and complement | the member | `rdf:type` | one of the classes | `ekg-data-quality:MemberOfClassAndComplement` |
+| Member of `owl:Nothing` | the member | `rdf:type` | `owl:Nothing` | `ekg-data-quality:MemberOfNothing` |
+| Denied statement | its subject | its predicate | its object | `ekg-data-quality:DeniedStatementHolds` |
+| Value where the maximum is 0 | subject of the statement | its predicate | its object | `ekg-data-quality:ValueWhereNoneAllowed` |
+| Unchecked literal | subject of the triple | its predicate | the literal | `ekg-data-quality:UncheckedLiteral` |
+| Personal data in the run's metadata | subject of the statement | its predicate | none | `ekg-data-quality:UndeclaredPersonalData` |
+
+The prefix `ekg-data-quality:` is `https://ekgf.org/ontology/data-quality#`, the
+[Data Quality Ontology](https://github.com/EKGF/ekg-ontologies/blob/main/docs/data-quality.md)
+of the EKGF. Reports of other tools use the same names. SHACL has a name for the first
+kind, so the ontology has none.
 
 For disjoint properties and classes, complements, denied statements and maximum
 cardinalities, `sh:sourceConstraint` is what the statement contradicts: the other property
@@ -207,7 +212,7 @@ data of four exact kinds:
 
 There is no guessing. Each statement with such a subject or object adds a result
 to the validation report: severity `sh:Warning`, constraint component
-`urn:inference-engine:constraint:NoPersonalData`, the statement's subject as focus
+`ekg-data-quality:UndeclaredPersonalData`, the statement's subject as focus
 node and its predicate as path, and a message that names the kind only. The
 result has no `sh:value`, so the report does not repeat the data. A report with
 such a result does not conform. The typical cause is `--record-paths=full`.

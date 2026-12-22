@@ -6,7 +6,7 @@ use path_support::{Doc, Repo, Run};
 use std::{fs, path::Path};
 
 const SH: &str = "http://www.w3.org/ns/shacl#";
-const CONSTRAINT: &str = "urn:inference-engine:constraint:NoPersonalData";
+const ISSUE: &str = "https://ekgf.org/ontology/data-quality#UndeclaredPersonalData";
 const TRIPLE: &str = "<urn:a> <urn:p> <urn:b> .\n";
 const MARK: &str = "<urn:ds> <https://ekgf.github.io/dprod/informationSensitivityClassification> <urn:internal> .\n";
 
@@ -15,7 +15,7 @@ fn warnings(doc: &Doc) -> Vec<String> {
     let results: Vec<_> = doc
         .quads
         .iter()
-        .filter(|q| q.object.to_string() == format!("<{CONSTRAINT}>"))
+        .filter(|q| q.object.to_string() == format!("<{ISSUE}>"))
         .map(|q| oxrdf::Term::from(q.subject.into_owned()))
         .collect();
     results

@@ -5,7 +5,7 @@ mod naive;
 mod owl_support;
 mod same_as_support;
 use consistency_support::{
-    CONSTRAINT, RULES, SHACL, canonical, contradictions, expected, findings, least_names,
+    ISSUE, RULES, SHACL, canonical, contradictions, expected, findings, least_names,
 };
 use same_as_support::{Names, Statements, found};
 use std::{
@@ -57,7 +57,7 @@ fn random_graphs_have_the_findings_that_plain_joins_find() {
             let output = run(&input, &report, &options);
             assert!(output.status.success(), "{output:?}");
             let text = std::fs::read_to_string(&report).unwrap();
-            let shacl = text.lines().filter(|line| line.contains(CONSTRAINT));
+            let shacl = text.lines().filter(|line| line.contains(ISSUE));
             reports.insert(shacl.count());
             let all: BTreeSet<_> = findings(&text, &mut names)
                 .into_iter()
@@ -233,7 +233,12 @@ fn each_graph_is_checked_by_itself() {
         errors(&output).contains("1 members of two disjoint classes"),
         "{output:?}"
     );
-    assert_eq!(report.matches("constraint:DisjointClasses").count(), 1);
+    assert_eq!(
+        report
+            .matches("data-quality#MemberOfDisjointClasses")
+            .count(),
+        1
+    );
     let (strict, _) = turtle(text, &["--rules", "owl-consistency", "--strict"]);
     assert!(errors(&strict).contains("urn:k"), "{strict:?}");
 }
@@ -294,7 +299,11 @@ fn many_disjoint_classes_and_properties_have_the_same_findings_in_any_run() {
                 format!("urn:c{b}"),
             ]
             .map(&mut name);
-            expected.insert(("DisjointClasses".to_owned(), [x, rdf_type, a], Some(b)));
+            expected.insert((
+                "MemberOfDisjointClasses".to_owned(),
+                [x, rdf_type, a],
+                Some(b),
+            ));
         }
     }
     for (x, y, p) in &pairs {
@@ -306,7 +315,7 @@ fn many_disjoint_classes_and_properties_have_the_same_findings_in_any_run() {
                 format!("urn:p{q}"),
             ];
             let [x, p, y, q] = terms.map(&mut name);
-            expected.insert(("DisjointProperties".to_owned(), [x, p, y], Some(q)));
+            expected.insert(("DisjointPropertiesSharePair".to_owned(), [x, p, y], Some(q)));
         }
     }
     let least = BTreeMap::new();
