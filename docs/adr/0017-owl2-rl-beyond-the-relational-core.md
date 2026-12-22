@@ -153,7 +153,8 @@ number of workers. It can differ if the input comes in another order. This is
 done in memory for one class at a time. If the terms of a contradicting class do not
 fit, none of them are made equal, and the run reports that once. Leaving out
 equalities is sound, but this one depends on `--max-memory`, which is why the message
-asks for more. With 1 MiB for the purpose 3,584 terms fit.
+asks for more. At least 57,344 terms fit, and
+458,752 in a container with 256 MiB.
 
 If a difference only follows later, from terms that are equal already, then the finding
 is reported and the terms stay equal: facts that were derived from it cannot be

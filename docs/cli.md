@@ -104,7 +104,8 @@ goes on without it. With `--strict` it stops with status 1.
 When statements contradict each other, those that come first in the input
 mostly win; the result does not depend on the number of workers. To choose, the command
 holds one set of contradicting terms in memory. If it does not fit, it makes none
-of these terms equal, and reports that once; more `--max-memory` avoids it.
+of these terms equal, and reports that once; more `--max-memory` avoids it. At least
+57,344 terms fit.
 [ADR 0017](adr/0017-owl2-rl-beyond-the-relational-core.md) has the details.
 
 ## The RDFS closure

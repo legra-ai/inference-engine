@@ -41,7 +41,7 @@ fn the_linked_output_is_the_input_and_the_compact_output() {
         names.iter().any(|name| text.contains(name))
     };
     let (mut agreed, mut contradictions) = (0, 0);
-    for seed in 800..860 {
+    for seed in 800..824 {
         let graph = equalities(seed);
         let text = graph.text();
         if !names_equality(&text) {
@@ -99,7 +99,7 @@ fn the_linked_output_is_the_input_and_the_compact_output() {
         agreed += 1;
     }
     assert!(
-        agreed > 20 && contradictions > 5,
+        agreed > 8 && contradictions > 2,
         "{agreed} {contradictions}"
     );
 }

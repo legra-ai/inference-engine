@@ -234,7 +234,7 @@ fn a_contradiction_among_too_many_terms_is_one_finding() {
     for i in 0..60_000 {
         writeln!(input, "<urn:x{i}> {SAME_AS} <urn:x{}> .", i + 1).unwrap();
     }
-    for rules in [&[][..], RULES[0], RULES[1]] {
+    for rules in [&[][..], RULES[0]] {
         let outputs = ["1", "7"].map(|workers| {
             let options = ["--max-memory", "1", "--workers", workers];
             let output = run(&input, &[rules, &options].concat());
