@@ -68,7 +68,7 @@ impl Join {
         let restated = rule
             .premises
             .iter()
-            .filter(|atom| atom.can_equal(&rule.head));
+            .filter(|atom| atom.is_restated_by(&rule.head));
         let source = |step: &Step| runs.of(step.premise, added).clone();
         Ok(Some(Self {
             rule: rule.clone(),

@@ -95,6 +95,7 @@ async fn an_abandoned_round_ends_its_tasks_and_returns_its_space() {
         let nothing = Reservations {
             hidden: Arc::new([]),
             review: None,
+            reports: false,
         };
         let mut round = Derivation::start(&env, &rules, &view, None, nothing)
             .await

@@ -2,7 +2,7 @@
 use super::{restated::Restatement, table::Table};
 use crate::{
     cli::id::Id,
-    reasoning::program::{Atom, Rule, Slot},
+    reasoning::program::{Atom, Relation, Rule, Slot},
 };
 use std::cmp::Reverse;
 
@@ -22,10 +22,11 @@ impl Atom<Id> {
             Slot::Variable(_) => None,
         })
     }
-    /// Whether some match can give both atoms the same row.
-    pub(super) fn can_equal(&self, other: &Self) -> bool {
-        let mut fields = self.constants().into_iter().zip(other.constants());
-        fields.all(|pair| !matches!(pair, (Some(a), Some(b)) if a != b))
+    /// Whether some match can derive this premise again. A contradiction derives nothing.
+    pub(super) fn is_restated_by(&self, head: &Self) -> bool {
+        let mut fields = self.constants().into_iter().zip(head.constants());
+        head.relation == Relation::Triple
+            && fields.all(|pair| !matches!(pair, (Some(a), Some(b)) if a != b))
     }
 }
 

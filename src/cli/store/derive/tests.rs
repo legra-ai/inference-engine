@@ -65,6 +65,7 @@ async fn round(
     let nothing = Reservations {
         hidden: Arc::new([]),
         review: None,
+        reports: false,
     };
     let round = Derivation::start(env, rules, view, earlier, nothing).await;
     let Event::Done(keys, examined) = round.unwrap().next().await.unwrap() else {

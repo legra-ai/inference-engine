@@ -60,7 +60,7 @@ pub const DEFAULT_RULE_SETS: [&str; 3] = ["rdfs", "owl-relational", "owl-equalit
 /// block of [`reasoning::RuleBlock`].
 pub fn rule_sets() -> impl ExactSizeIterator<Item = &'static str> {
     let blocks = reasoning::RuleBlock::ALL.map(reasoning::RuleBlock::name);
-    let mut all = [Preset::Rdfs.name(); 6];
+    let mut all = [Preset::Rdfs.name(); 7];
     all[1..].copy_from_slice(&blocks);
     all.into_iter()
 }

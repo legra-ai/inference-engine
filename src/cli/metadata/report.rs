@@ -26,6 +26,14 @@ impl FindingKind {
             Self::EqualLiteralsWithDifferentValues => constraint::DIFFERENT_VALUES,
             Self::EqualTermsWithFixedMeanings => constraint::FIXED_MEANING,
             Self::TooManyContradictingTerms => constraint::RESOLVABLE_CONTRADICTION,
+            Self::IrreflexiveProperty => constraint::IRREFLEXIVE_PROPERTY,
+            Self::AsymmetricProperty => constraint::ASYMMETRIC_PROPERTY,
+            Self::DisjointProperties => constraint::DISJOINT_PROPERTIES,
+            Self::DisjointClasses => constraint::DISJOINT_CLASSES,
+            Self::ComplementClasses => constraint::COMPLEMENT_CLASSES,
+            Self::MemberOfNothing => constraint::NO_MEMBER,
+            Self::NegativeAssertion => constraint::NEGATIVE_ASSERTION,
+            Self::MaximumCardinality => constraint::MAXIMUM_CARDINALITY,
             Self::UncheckedLiteral => constraint::CHECKABLE_LITERAL,
         }
     }
@@ -72,6 +80,14 @@ impl FindingKind {
                  equal and contradict each other. They are too many to find out which with this \
                  --max-memory, so none of these terms are made equal."
                 .to_owned(),
+            Self::IrreflexiveProperty => "The property is irreflexive, so it cannot relate a term to itself.".to_owned(),
+            Self::AsymmetricProperty => "The property is asymmetric, but the statement holds in both directions.".to_owned(),
+            Self::DisjointProperties => "The statement also holds with the property of the source constraint, which is disjoint with this one.".to_owned(),
+            Self::DisjointClasses => "The term is also in the class of the source constraint, which is disjoint with this one.".to_owned(),
+            Self::ComplementClasses => "The term is also in the class of the source constraint, which is the complement of this one.".to_owned(),
+            Self::MemberOfNothing => "No term can be in owl:Nothing.".to_owned(),
+            Self::NegativeAssertion => "The source constraint is a negative property assertion that denies the statement.".to_owned(),
+            Self::MaximumCardinality => "The term is in the class of the source constraint, whose members have no such value.".to_owned(),
             Self::UncheckedLiteral => {
                 format!("The literal is too large to check against {names}.")
             }
@@ -148,6 +164,7 @@ impl<'m> Report<'m> {
                 FindingKind::DatatypeAsValue | FindingKind::FalseDatatypeInclusion,
                 Some([_, _, object]),
             ) => Some(object),
+            (kind, Some([_, _, object])) if kind.is_kept() => Some(object),
             _ => Some(finding.member),
         };
         if let Some(value) = value {
@@ -159,6 +176,9 @@ impl<'m> Report<'m> {
             sh::SOURCE_CONSTRAINT_COMPONENT,
             finding.kind.constraint(),
         )?;
+        if let Some(contradicted) = finding.contradicted() {
+            out.state_text(&result, sh::SOURCE_CONSTRAINT, text(contradicted))?;
+        }
         let message = Literal::new_simple_literal(finding.kind.message(finding.datatypes));
         out.state(&result, sh::RESULT_MESSAGE, message)?;
         if let Some(graph) = finding.graph.name() {

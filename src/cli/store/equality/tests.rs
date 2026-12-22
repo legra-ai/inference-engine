@@ -52,6 +52,18 @@ async fn rows(pairs: &Pairs) -> Vec<[u64; 2]> {
     all
 }
 
+/// Which classes with a contradiction are too large is the same in every run with this
+/// budget, whatever else the run has in memory.
+#[tokio::test]
+async fn the_size_of_a_table_does_not_depend_on_what_is_held() {
+    let env = environment(4, Some(100 << 20));
+    let limit = Ranks::table_limit(&env);
+    env.budget.hold(1 << 40);
+    assert_eq!(Ranks::table_limit(&env), limit);
+    let one_worker = environment(1, Some(100 << 20));
+    assert_eq!(Ranks::table_limit(&one_worker), limit);
+}
+
 #[tokio::test]
 async fn classes_do_not_depend_on_how_many_terms_fit_in_a_table() {
     let env = environment(2, Some(1 << 20));

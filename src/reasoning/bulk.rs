@@ -22,6 +22,13 @@ pub struct RuleRound<'a, P: TripleSource> {
         expect(dead_code, reason = "only the command evaluates rounds")
     )]
     pub(crate) review: Option<Review<P::Term>>,
+    /// Whether the rules find contradictions. Each of their matches is then handed to
+    /// the caller with its premises, and none adds a tuple.
+    #[cfg_attr(
+        not(feature = "cli"),
+        expect(dead_code, reason = "only the command evaluates rounds")
+    )]
+    pub(crate) reports: bool,
 }
 
 /// Which derived tuples the caller decides about, one by one.
@@ -42,7 +49,8 @@ pub(crate) struct Review<T> {
 
 /// One event of a round in bulk.
 pub enum RoundStep<T> {
-    /// A tuple that the store did not add, for the caller to stage or refuse.
+    /// A tuple that the store did not add, for the caller to stage or refuse, or a
+    /// match of a rule that finds contradictions.
     Review(Inference<T>),
     /// Two terms that the store did not make equal, because they cannot be.
     Conflict(EqualityConflict<T>),

@@ -1,6 +1,6 @@
 //! The relations that rules read and conclude.
 use rdf_reasoning::{
-    RDF12_APPEARING_TERM_RELATION, RDF12_APPEARING_TRIPLE_RELATION,
+    OWL_ZERO_CARDINALITY_RELATION, RDF12_APPEARING_TERM_RELATION, RDF12_APPEARING_TRIPLE_RELATION,
     RDF12_LITERAL_DATATYPE_RELATION, TRIPLE_RELATION,
 };
 
@@ -15,8 +15,12 @@ pub(crate) enum Relation {
     AppearingTerm,
     /// Each triple of a graph and each triple term, at any depth.
     AppearingTriple,
+    /// The literals with the value 0, as maximum cardinalities.
+    ZeroCardinality,
     /// What a rule reports about the member of a class. It is never a fact.
     Diagnostic,
+    /// What an inconsistency rule says of facts that contradict each other.
+    Violation,
 }
 impl Relation {
     /// The relation with a name of the shared catalogue.
@@ -26,14 +30,18 @@ impl Relation {
             RDF12_LITERAL_DATATYPE_RELATION => Some(Self::LiteralDatatype),
             RDF12_APPEARING_TERM_RELATION => Some(Self::AppearingTerm),
             RDF12_APPEARING_TRIPLE_RELATION => Some(Self::AppearingTriple),
+            OWL_ZERO_CARDINALITY_RELATION => Some(Self::ZeroCardinality),
             _ => None,
         }
     }
-    pub const fn arity(self) -> usize {
+    /// Whether a row of the relation has this many positions.
+    pub const fn has_arity(self, arity: usize) -> bool {
         match self {
-            Self::Triple | Self::AppearingTriple => 3,
-            Self::LiteralDatatype => 2,
-            Self::AppearingTerm | Self::Diagnostic => 1,
+            Self::Triple | Self::AppearingTriple => arity == 3,
+            Self::LiteralDatatype => arity == 2,
+            Self::AppearingTerm | Self::ZeroCardinality | Self::Diagnostic => arity == 1,
+            // Each rule has its own; nothing stores such a row.
+            Self::Violation => true,
         }
     }
 }

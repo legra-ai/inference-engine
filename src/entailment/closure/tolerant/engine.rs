@@ -55,6 +55,8 @@ impl Rdfs12Closure {
     ///   ([`Rdfs12Finding::EmptyValueIntersection`]) keeps those typings and what the
     ///   rules derive from each. Of the datatypes that contain its possible values
     ///   it gets those that some consistent subset of its typings entails.
+    /// - Facts that match an inconsistency rule ([`Rdfs12Finding::OwlViolation`]), if the
+    ///   closure has [`RuleBlock::OwlConsistency`](crate::reasoning::RuleBlock::OwlConsistency), stay with all that follows from them.
     ///
     /// No order of rules or rows changes the result. `store` has the same contract
     /// as for [`Self::run`].
@@ -175,10 +177,11 @@ impl Rdfs12Closure {
             refuted: Arc::new([]),
         });
         let closure = loop {
-            let run = self
+            let mut finished = self
                 .reasoner
                 .extend(&mut guard, closed.as_ref(), &mut Reported)
                 .await?;
+            let run = finished.report;
             report.closure.add(|r| &mut r.inferred, run.inferred)?;
             report
                 .closure
@@ -192,6 +195,13 @@ impl Rdfs12Closure {
             let included =
                 Self::include(&mut guard, &closure, &catalogue, &terms, limits.inferred()).await?;
             if included == 0 {
+                self.reasoner
+                    .check(&mut guard, &mut finished, &mut Reported)
+                    .await?;
+                let examined = finished.report.matches - run.matches;
+                report
+                    .closure
+                    .add(|r| &mut r.structural.matches, examined)?;
                 break closure;
             }
             report.closure.add(|r| &mut r.inferred, included)?;

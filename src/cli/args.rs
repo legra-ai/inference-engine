@@ -316,7 +316,8 @@ impl Args {
         }
         if !self.rules().checks() && self.strict {
             anyhow::bail!(
-                "--strict requires --rules rdfs or owl-equality; other rules check nothing"
+                "--strict requires --rules rdfs, owl-equality or owl-consistency; \
+                 other rules check nothing"
             );
         }
         if self.same_as.is_some() && !self.rules().equality() {

@@ -5,9 +5,9 @@ use crate::{
         numeric::values::Recognition, rdf::SelectedReads, values::ValueCatalogue,
     },
     reasoning::{
-        EqualityConflict, EqualityConflicts, EqualityRound, Evidence, Inference, LiteralError,
-        LiteralRuleSelection, LiteralTermAccess, Rdf12LiteralValidator, ReasoningError,
-        ReasoningStore, Review, RoundStep, RuleRound,
+        Cardinality, EqualityConflict, EqualityConflicts, EqualityRound, Evidence, Inference,
+        LiteralError, LiteralRuleSelection, LiteralTermAccess, OwlViolation, OwlViolations,
+        Rdf12LiteralValidator, ReasoningError, ReasoningStore, Review, RoundStep, RuleRound,
     },
 };
 use rdf_reasoning::RdfMappedDatatypeSet;
@@ -295,7 +295,9 @@ where
             view: &round.view.graph,
             earlier: round.earlier.map(|earlier| &earlier.graph),
             hidden: self.refuted.clone(),
-            review: Some(self.rules.review()),
+            // No tuple comes from a rule that finds contradictions.
+            review: (!round.reports).then(|| self.rules.review()),
+            reports: round.reports,
         };
         self.store.begin_round(round).await
     }
@@ -313,12 +315,15 @@ where
     async fn next_step(&mut self) -> Result<RoundStep<S::Term>, S::Error> {
         self.store.next_step().await
     }
+    async fn cardinality(&mut self, literal: &S::Term) -> Result<Cardinality, S::Error> {
+        self.store.cardinality(literal).await
+    }
     fn is_cancelled(&self) -> bool {
         self.store.is_cancelled()
     }
 }
 
-/// Reports each equality that cannot be, and goes on without it.
+/// Reports each equality that cannot be, and goes on without it, and each violation.
 pub(super) struct Reported;
 impl<S, A, D> EqualityConflicts<Guard<'_, S, A, D>> for Reported
 where
@@ -332,6 +337,21 @@ where
         conflict: EqualityConflict<S::Term>,
     ) -> Result<(), ReasoningError<S::Error>> {
         let recorded = store.record(Rdfs12Finding::EqualityConflict(conflict));
+        recorded.await.map_err(ReasoningError::Storage)
+    }
+}
+impl<S, A, D> OwlViolations<Guard<'_, S, A, D>> for Reported
+where
+    S: ReasoningStore,
+    A: LiteralTermAccess<Term = S::Term, Error = S::Error>,
+    D: Rdfs12FindingSink<Term = S::Term, Error = S::Error>,
+{
+    async fn found(
+        &mut self,
+        store: &mut Guard<'_, S, A, D>,
+        violation: OwlViolation<S::Term>,
+    ) -> Result<(), ReasoningError<S::Error>> {
+        let recorded = store.record(Rdfs12Finding::OwlViolation(violation));
         recorded.await.map_err(ReasoningError::Storage)
     }
 }
