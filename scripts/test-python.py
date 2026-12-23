@@ -21,7 +21,8 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(engine.default_rule_sets(), ['rdfs', 'owl-relational', 'owl-equality', 'owl-consistency', 'owl-lists'])
         for name in ('rdfs', 'rdfs-core', 'owl-relational', 'owl-equality', 'owl-consistency', 'owl-lists'):
             self.assertIn(name, engine.rule_sets())
-        self.assertNotIn('owl2-rl', engine.rule_sets())
+        self.assertIn('owl2-rl', engine.rule_sets())
+        self.assertNotIn('owl-horst', engine.rule_sets())
 
     def test_native_cli_infers_from_an_installed_package(self):
         commands = {entry.name: entry.value for entry in distribution('inference-engine').entry_points if entry.group == 'console_scripts'}
@@ -93,9 +94,12 @@ class NativeTests(unittest.TestCase):
             result = subprocess.run([sys.executable, '-m', 'inference_engine', '--record-paths=partial', str(path)], capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
 
-    def test_full_unsupported_profile_fails(self):
+    def test_owl2_rl_has_a_name_and_an_unsupported_profile_fails(self):
+        profile = engine.compile_profile('owl2-rl')
+        self.assertEqual(profile['preset'], 'owl2-rl')
+        self.assertTrue(profile['exclusions'])
         with self.assertRaises(ValueError):
-            engine.compile_profile('owl2-rl')
+            engine.compile_profile('owl-horst')
 
 if __name__ == '__main__':
     unittest.main()

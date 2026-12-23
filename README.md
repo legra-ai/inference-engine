@@ -21,15 +21,16 @@ It is one command, for files and pipes, on macOS, Linux and Windows. It is also 
 
 ## Current status
 
-The command computes the finite [RDFS closure](docs/adr/0009-rdfs-closure.md), combines
-[equal terms](docs/equal-terms.md) (`owl:sameAs`) and runs the OWL 2 RL rules that need no
-lists. Full OWL 2 RL, your own rules and SHACL 1.2 follow.
+The command computes the finite [RDFS closure](docs/adr/0009-rdfs-closure.md) and runs all 78
+rules of [OWL 2 RL](docs/owl2-rl.md). It combines [equal terms](docs/equal-terms.md)
+(`owl:sameAs`) and reports contradictions. Your own rules and SHACL 1.2 follow.
 
 ## Reference
 
 - [Command line](docs/cli.md) — every option, format and limit.
 - [Current capabilities](docs/alpha-scope.md) — what works today and what does not.
 - [Rule sets](docs/rdfs-subclass.md) — exactly what each set of rules runs.
+- [OWL 2 RL](docs/owl2-rl.md) — its 78 rules, what is claimed and the W3C test results.
 - [Conformance and testing](docs/conformance.md) — the test results and their limits.
 - [Rust library](docs/library.md) — storage adapters and the lower-level interfaces.
 - [Publication](docs/publication.md) — how releases are made.

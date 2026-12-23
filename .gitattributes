@@ -12,3 +12,6 @@ tests/fixtures/rdf11-semantics/** -text
 
 # Preserve the SPARQL 1.2 RL fixture, license and provenance bytes on Windows too.
 tests/fixtures/sparql12-rl/** -text
+
+# Portions of W3C documents, unmodified and hash-pinned.
+tests/fixtures/owl2-rl/** -text

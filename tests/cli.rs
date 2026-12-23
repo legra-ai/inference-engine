@@ -194,11 +194,9 @@ fn unsupported_profiles_formats_and_limits_fail_without_publishing_data() {
         assert!(!o.status.success(), "{option:?}");
         assert!(o.stdout.is_empty());
     }
-    for name in ["owl2-rl", "owl-horst"] {
-        let o = run(&["--rules", name, input.to_str().unwrap()]);
-        assert!(!o.status.success());
-        assert!(o.stdout.is_empty());
-    }
+    let o = run(&["--rules", "owl-horst", input.to_str().unwrap()]);
+    assert!(!o.status.success());
+    assert!(o.stdout.is_empty());
     let datatype = [
         "--rules",
         "rdfs-core",
@@ -344,7 +342,7 @@ fn every_rule_set_that_the_library_names_is_one_of_the_command() {
         );
         names += 1;
     }
-    assert_eq!(names, 8);
+    assert_eq!(names, 9);
     fs::remove_dir_all(p).unwrap();
 }
 #[test]
@@ -394,13 +392,7 @@ fn rule_sets_combine_by_union() {
     assert!(!owl.iter().any(|l| l.contains("rdf-schema#Resource")));
     assert!(owl.len() < union.len());
     assert!(!facts(&["--rules", "rdfs"]).iter().any(|l| l == symmetric));
-    for refused in [
-        "owl2-rl",
-        "owl-horst",
-        "rdfs,owl2-rl",
-        "none",
-        "my-rules.dl",
-    ] {
+    for refused in ["owl-horst", "rdfs,owl-horst", "none", "my-rules.dl"] {
         let o = run(&["--rules", refused, input]);
         assert!(!o.status.success(), "{refused}");
         assert!(o.stdout.is_empty());

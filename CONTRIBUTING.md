@@ -66,7 +66,8 @@ The package publication pipeline remains separate.
 
 Document measured capabilities and exclusions. Full RDFS 1.2 entailment is in
 development; finite authored fixtures do not establish complete conformance.
-OWL-RL, general Datalog and SHACL 1.2 reasoning follow the RDFS work.
+[OWL 2 RL](docs/owl2-rl.md) says exactly what is claimed for its rules. General Datalog and
+SHACL 1.2 reasoning follow.
 
 Cargo controls the version shared by Rust, Python and npm. All three
 registries publish from the tested revision through the existing main workflow.
@@ -77,7 +78,7 @@ See [Publication](docs/publication.md) for artifact retention and recovery.
 The engine consumes shared numeric clause definitions from `rdf-reasoning` and
 strict lexical/value operations directly from `xsd-datatypes`.
 OWL real/rational membership remains policy in that crate. Updating the library
-does not enable additional datatype maps or OWL execution in the engine.
+does not enable additional datatype maps or rules in the engine.
 
 `CompiledProfile::program` now uses the Datalog IR with explicit aggregate
 bindings, computation, mode and grouping. Consumers constructing aggregate

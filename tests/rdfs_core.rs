@@ -149,5 +149,5 @@ fn selects_only_supported_execution_contracts() {
         Preset::RdfsSubclass.rules()
     );
     assert!("rdfs".parse::<ExecutionProfile>().is_err());
-    assert!("owl2-rl".parse::<ExecutionProfile>().is_err());
+    assert!("owl-horst".parse::<ExecutionProfile>().is_err());
 }

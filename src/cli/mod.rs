@@ -3,6 +3,7 @@ mod allocator;
 mod args;
 mod base;
 mod check;
+mod choice;
 mod closure;
 mod codec_io;
 mod combined;

@@ -1,0 +1,22 @@
+W3C test cases of OWL 2, for the engine's tests of OWL 2 RL
+===========================================================
+
+Copyright © 2009 World Wide Web Consortium.
+https://www.w3.org/copyright/document-license-2023/
+
+Copyright © 2023 W3C®. This software or document includes material copied from or derived
+from "OWL 2 Web Ontology Language, approved test cases",
+https://www.w3.org/2009/11/owl-test/approved/all.rdf
+
+Status: the original has no status section. The server gives its date as 18 November 2009.
+
+cases/ has portions of the original: the premise, conclusion, non-conclusion and imported
+ontology of each approved case that has profile RL and the RDF-based semantics. Each file has
+the exact text of one property of the original. Do not change them. provenance.json has the
+SHA-256 of the original and of each file, and the authors of each case.
+
+converted/ has works derived from three of these cases, which the original has only in the
+Functional-Style Syntax. They are the same axioms in Turtle, as the OWL 2 mapping to RDF
+graphs writes them, and were written for this project.
+
+The files in this folder are distributed under the W3C Document License, see LICENSE.

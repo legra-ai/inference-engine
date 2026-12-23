@@ -27,10 +27,9 @@ impl LiteralDatatypes {
             RdfMappedDatatype::Default(Rdf12Datatype::String) => {
                 Self::value(lexical, maximum_bytes, RdfSelectedValue::interpret_string)
             }
-            // Text in a language is in no other datatype.
-            RdfMappedDatatype::Default(_) => {
+            RdfMappedDatatype::Default(own) => {
                 return Self {
-                    datatypes: [datatype].into_iter().collect(),
+                    datatypes: Self::of_text(own),
                     certain: true,
                 };
             }
@@ -48,11 +47,20 @@ impl LiteralDatatypes {
             },
             // Any text without forbidden characters is a string, whatever its length.
             None if datatype == RdfMappedDatatype::Default(Rdf12Datatype::String) => Self {
-                datatypes: [datatype].into_iter().collect(),
+                datatypes: Self::of_text(Rdf12Datatype::String),
                 certain: false,
             },
             None => Self::NONE,
         }
+    }
+    /// The datatypes that contain every value of a mandatory one.
+    fn of_text(own: Rdf12Datatype) -> RdfMappedDatatypeSet {
+        let plain = RdfSelectedDatatype::PlainLiteral;
+        let plain = (!plain.is_disjoint_from_default(own)).then_some(plain);
+        [RdfMappedDatatype::Default(own)]
+            .into_iter()
+            .chain(plain.map(RdfMappedDatatype::Selected))
+            .collect()
     }
     const NONE: Self = Self {
         datatypes: RdfMappedDatatypeSet::EMPTY,

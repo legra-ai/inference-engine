@@ -36,8 +36,16 @@ pub struct Reasoner {
 
 impl Reasoner {
     /// Select an exact supported profile and explicit resource limits.
+    ///
+    /// Of [`ExecutionProfile::Owl2Rl`] this has the rules only. Without its axioms and
+    /// datatypes the run is not OWL 2 RL, so [`Self::profile`] does not name it. The closure
+    /// [`Rdfs12Closure::with_profile`](crate::entailment::Rdfs12Closure::with_profile) has
+    /// all of it.
     #[must_use]
     pub fn new(profile: ExecutionProfile, limits: RunLimits) -> Self {
+        if profile == ExecutionProfile::Owl2Rl {
+            return Self::for_rules(&profile.selection(), limits);
+        }
         Self {
             program: Arc::new(profile.into()),
             others: None,
@@ -85,7 +93,7 @@ impl Reasoner {
     pub fn program(&self) -> &RuleProgram {
         &self.program
     }
-    /// The named profile, unless the program is one of the caller.
+    /// The named profile, if this executor does all of it.
     #[must_use]
     pub const fn profile(&self) -> Option<ExecutionProfile> {
         self.profile

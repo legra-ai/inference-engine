@@ -3,7 +3,8 @@ use super::{
 };
 use datalog_structural_model::{Rule, Term};
 use rdf_reasoning::{
-    Rdf12AxiomId, Rdf12ContainerProperty, Rdf12ExistentialAxiomId, TRIPLE_RELATION,
+    OwlRlAxiomId, Rdf12AxiomId, Rdf12ContainerProperty, Rdf12ExistentialAxiomId,
+    RdfMappedDatatypeSet, TRIPLE_RELATION,
 };
 use std::num::NonZeroU64;
 
@@ -159,6 +160,31 @@ impl Rdf12AxiomSeeder {
         for rule in id.class_definitions() {
             self.seed_rule(store, &rule, AxiomFamily::Selected(id))
                 .await?;
+        }
+        Self::check_cancelled(store)
+    }
+
+    /// Stage one finite family of facts that OWL 2 RL states. A datatype is declared only if
+    /// it is in the map, or if it is `rdfs:Literal`, which no map has.
+    ///
+    /// # Errors
+    /// As for [`Self::seed_family`].
+    pub async fn seed_owl<S: ReasoningStore>(
+        &mut self,
+        store: &mut S,
+        family: OwlRlAxiomId,
+        map: RdfMappedDatatypeSet,
+    ) -> Result<(), ReasoningError<S::Error>> {
+        const LITERAL: &str = "http://www.w3.org/2000/01/rdf-schema#Literal";
+        // bounded: each family has at most 32 ground definitions.
+        for rule in family.definitions() {
+            let declared = rule.head.as_atom().and_then(|head| head.terms.first());
+            let is_known = matches!(declared, Some(Term::Constant(iri))
+                if iri.as_str() == LITERAL || map.iter().any(|id| id.iri() == iri.as_str()));
+            if family != OwlRlAxiomId::DtType1 || is_known {
+                self.seed_rule(store, &rule, AxiomFamily::Owl2Rl(family))
+                    .await?;
+            }
         }
         Self::check_cancelled(store)
     }

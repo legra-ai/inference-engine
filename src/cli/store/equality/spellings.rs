@@ -8,7 +8,9 @@ use super::{
     values::Values,
 };
 use crate::cli::id::{Id, TermClass};
-use rdf_reasoning::{Rdf12Datatype, RdfMappedDatatype, RdfMappedDatatypeSet, RdfValueSpace};
+use rdf_reasoning::{
+    Rdf12Datatype, RdfMappedDatatype, RdfMappedDatatypeSet, RdfSelectedDatatype, RdfValueSpace,
+};
 use sort_governor::{ColumnRun, ColumnSession};
 use std::{io, ops::Bound, sync::Arc};
 
@@ -79,17 +81,22 @@ impl Spellings {
         }
         let is_text = |datatype: RdfMappedDatatype| match datatype {
             RdfMappedDatatype::Default(datatype) => datatype == Rdf12Datatype::String,
-            RdfMappedDatatype::Selected(datatype) => {
-                datatype.value_space() == RdfValueSpace::String
-            }
+            RdfMappedDatatype::Selected(datatype) => matches!(
+                datatype.value_space(),
+                RdfValueSpace::String | RdfValueSpace::PlainLiteral
+            ),
         };
         // Text is its own value, and has another spelling only with another datatype. The
-        // parsers write each language tag in one way.
+        // parsers write each language tag in one way. A literal of `rdf:PlainLiteral` has
+        // the tag in its text, so it is another spelling of this and of itself.
+        let plain = RdfMappedDatatype::Selected(RdfSelectedDatatype::PlainLiteral);
+        let has_plain = found.contains(plain);
         let texts = found.iter().filter(|datatype| is_text(*datatype)).count();
         Ok(found
             .iter()
             .filter(|datatype| match datatype {
-                datatype if is_text(*datatype) => texts > 1,
+                datatype if is_text(*datatype) => texts > 1 || *datatype == plain,
+                RdfMappedDatatype::Default(Rdf12Datatype::LangString) => has_plain,
                 RdfMappedDatatype::Default(_) => false,
                 RdfMappedDatatype::Selected(_) => true,
             })

@@ -38,8 +38,8 @@ detection and SHACL. It does not claim complete RDFS entailment. Existing
 RDF/RDFS clauses, including subproperty inheritance, domain and range. Its exact
 rule selection and exclusions come from `rdf-reasoning::Preset::RdfsCore`.
 Neither structural selection includes axioms or full datatype/triple-term
-semantics. `ExecutionProfile` rejects `rdfs`, `owl2-rl` and unknown selectors
-instead of weakening them.
+semantics. `ExecutionProfile` rejects `rdfs` and unknown selectors instead of weakening them.
+`ExecutionProfile::Owl2Rl` is described [below](#the-profile-owl2-rl).
 
 ## The flat OWL 2 RL clauses
 
@@ -82,8 +82,14 @@ that implements `ReasoningStore::begin_pairs` can do better, as that of the comm
 `RuleBlock::read_terms` the same for one block without those it needs. No rule of the
 selection is about another OWL term, such as `owl:hasSelf`.
 
-None of these blocks is OWL 2 RL, because not all rules for datatypes are there. The names `owl2-rl` and
-`owl-horst` are refused.
+### The profile `owl2-rl`
+
+OWL 2 RL has facts and datatypes as well as rules, so a `Reasoner` alone never is OWL 2 RL.
+`ExecutionProfile::Owl2Rl` gives it all rules, and its `profile()` is `None`.
+`Rdfs12Closure::with_profile` adds the rest: the facts of `prp-ap`, `cls-thing`,
+`cls-nothing1` and `dt-type1`, the 32 datatypes, and with them `dt-type2` and `dt-not-type`.
+`Rdfs12Closure::profile` tells whether a closure has all of it. [OWL 2 RL](owl2-rl.md) lists the
+78 rules. `owl-horst` is refused.
 
 Literals with the same value are equal by the clause `dt-eq` of the standard. Its premises
 are values and no triples, so the store compares them: with `owl-equality`, a run asks

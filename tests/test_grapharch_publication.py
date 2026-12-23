@@ -30,6 +30,7 @@ GUIDES = {
     "install/": "install",
     "cli/": "cli",
     "equal-terms/": "equal-terms",
+    "owl2-rl/": "owl2-rl",
     "alpha-scope/": "alpha-scope",
     "conformance/": "conformance",
     "rdfs-inherited/": "rdfs-inherited",
@@ -106,7 +107,7 @@ class GraphArchPublicationTests(unittest.TestCase):
 
     def test_each_page_is_linked_from_the_page_above_it(self) -> None:
         above = {
-            "guides/": ("equal-terms/", "cli/", *(
+            "guides/": ("equal-terms/", "owl2-rl/", "cli/", *(
                 route for route in GUIDES if route.startswith("guides/") and route != "guides/"
             )),
             "library/": (
@@ -115,7 +116,7 @@ class GraphArchPublicationTests(unittest.TestCase):
             ),
             "readme/": (
                 "get-started/", "guides/", "library/", "install/", "cli/", "alpha-scope/",
-                "rdfs-subclass/", "conformance/", "publication/",
+                "rdfs-subclass/", "conformance/", "publication/", "owl2-rl/",
             ),
         }
         for parent, routes in above.items():

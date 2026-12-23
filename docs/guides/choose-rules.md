@@ -22,7 +22,8 @@ ready. Choose when you want a shorter result.
 | `owl-lists` | Use class definitions with "and", "or" or "one of", such as "a parent is a father or a mother", and chains of relations, such as "the parent of a parent is a grandparent". | Your ontology has such definitions. |
 | `owl-consistency` | Report facts that contradict each other, such as a cat that is also a dog. It adds no facts. | You want to [check your data](check-data.md). |
 
-The default is all five. There are also [smaller sets](../cli.md#select-rules).
+The default is all five. Together they are the W3C standard OWL 2 RL, so `--rules owl2-rl` is
+short for them. [OWL 2 RL](../owl2-rl.md) lists its 78 rules. There are also [smaller sets](../cli.md#select-rules).
 
 ## Compare them
 
@@ -90,6 +91,4 @@ inference-engine pets.ttl --rules owl-relational,owl-equality --no-metadata
 
 ## Not there yet
 
-OWL 2 RL is not complete: some rules for datatypes are missing. The names `owl2-rl` and
-`owl-horst` give an error until they do what they promise. Rules of your own and SHACL come
-later. [Current capabilities](../alpha-scope.md) has the details.
+Rules of your own and SHACL come later. [Current capabilities](../alpha-scope.md) has the details.

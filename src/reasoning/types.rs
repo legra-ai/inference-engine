@@ -1,79 +1,14 @@
 use super::{LiteralOccurrence, ProgramError, RuleReference, TermOccurrence};
 use rdf_reasoning::{
-    Exclusion, OwlDatatypeRuleId, Preset, Rdf12AxiomId, Rdf12ExistentialAxiomId,
-    Rdf12LiteralRuleId, Rdf12OccurrenceRuleId, Rdf12PropositionRuleId, RdfMappedDatatype,
-    RdfSelectedDatatype, RuleId,
+    OwlDatatypeRuleId, OwlRlAxiomId, Rdf12AxiomId, Rdf12ExistentialAxiomId, Rdf12LiteralRuleId,
+    Rdf12OccurrenceRuleId, Rdf12PropositionRuleId, RdfMappedDatatype, RdfSelectedDatatype,
 };
 use serde::{Deserialize, Serialize};
 use std::{
     error::Error,
     fmt,
     num::{NonZeroU32, NonZeroU64},
-    str::FromStr,
 };
-
-/// Precisely supported executable profile; distinct from compile-only presets.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub enum ExecutionProfile {
-    /// Only subclass transitivity and inherited membership, no axioms or other rules.
-    #[serde(rename = "rdfs-subclass")]
-    RdfsSubclass,
-    /// Fourteen shared RDF/RDFS rules, without axioms or datatype processing.
-    #[serde(rename = "rdfs-core")]
-    RdfsCore,
-}
-
-impl ExecutionProfile {
-    /// Stable profile name; no profile is full RDFS or OWL 2 RL.
-    pub const fn name(self) -> &'static str {
-        self.preset().name()
-    }
-    /// Profile definition revision, independent of package implementation version.
-    pub const fn revision(self) -> u32 {
-        1
-    }
-    /// Shared semantic selection, independent of this executor's implementation.
-    pub const fn preset(self) -> Preset {
-        match self {
-            Self::RdfsSubclass => Preset::RdfsSubclass,
-            Self::RdfsCore => Preset::RdfsCore,
-        }
-    }
-    /// Exact rule identities from the shared catalogue, in execution order.
-    pub const fn rules(self) -> &'static [RuleId] {
-        self.preset().rules()
-    }
-    /// Obligations deliberately excluded by the shared semantic selection.
-    pub const fn exclusions(self) -> &'static [Exclusion] {
-        self.preset().exclusions()
-    }
-}
-
-impl FromStr for ExecutionProfile {
-    type Err = ProfileError;
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
-            "rdfs-subclass" => Ok(Self::RdfsSubclass),
-            "rdfs-core" => Ok(Self::RdfsCore),
-            _ => Err(ProfileError(value.to_owned())),
-        }
-    }
-}
-
-/// Requested profile is not executable; no weaker profile was substituted.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct ProfileError(String);
-impl ProfileError {
-    pub(super) fn new(name: &str) -> Self {
-        Self(name.to_owned())
-    }
-}
-impl fmt::Display for ProfileError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "unsupported executable profile: {}", self.0)
-    }
-}
-impl Error for ProfileError {}
 
 /// Explicit finite work/output limits; reaching a limit fails the attempt.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -142,6 +77,8 @@ pub enum AxiomFamily {
     Rdf12Existential(Rdf12ExistentialAxiomId),
     /// Explicitly selected shared optional datatype class declarations.
     Selected(RdfSelectedDatatype),
+    /// A finite family of facts that OWL 2 RL states.
+    Owl2Rl(OwlRlAxiomId),
 }
 
 /// Exact derivation authority, distinguishing premises from ground axioms.

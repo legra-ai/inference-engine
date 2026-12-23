@@ -22,8 +22,8 @@ pub(in crate::entailment) enum Unvalued {
 }
 
 /// The datatype iff-condition over source literals: each recognized literal is
-/// typed by every selected datatype, and by `xsd:string`, whose value space
-/// contains its value. A literal's own datatype is one of them.
+/// typed by every selected datatype, and by `xsd:string` or `rdf:langString`, whose
+/// value space contains its value. A literal's own datatype is one of them.
 pub(in crate::entailment) struct MembershipTyper<'a> {
     pub reads: &'a mut SelectedReads,
     pub traversal: OccurrenceLimits,
@@ -113,7 +113,7 @@ impl MembershipTyper<'_> {
         Ok(staging.inferred())
     }
 
-    // bounded: at most the selectable catalogue plus `xsd:string`.
+    // bounded: at most the selectable catalogue plus one mandatory datatype.
     fn members(&self, value: &RdfSelectedValue) -> Vec<RdfMappedDatatype> {
         let mut members: Vec<_> = self
             .reads
@@ -123,10 +123,12 @@ impl MembershipTyper<'_> {
             .map(RdfMappedDatatype::Selected)
             .filter(|datatype| value.is_member_of_mapped(*datatype))
             .collect();
-        let string = RdfMappedDatatype::Default(Rdf12Datatype::String);
-        if value.is_member_of_mapped(string) {
-            members.push(string);
-        }
+        let mandatory = Rdf12Datatype::ALL.iter().copied();
+        members.extend(
+            mandatory
+                .map(RdfMappedDatatype::Default)
+                .filter(|datatype| value.is_member_of_mapped(*datatype)),
+        );
         members
     }
 

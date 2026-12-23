@@ -1,7 +1,11 @@
 //! The axioms of a closure.
 use super::{Rdfs12Closure, Rdfs12ClosureError, Rdfs12ClosureReport};
-use crate::reasoning::{
-    ContainerVocabulary, Rdf12AxiomSeeder, Rdf12ContainerAccess, Rdf12WitnessStore, ReasoningError,
+use crate::{
+    entailment::Rdf12SelectedMap,
+    reasoning::{
+        ContainerVocabulary, Rdf12AxiomSeeder, Rdf12ContainerAccess, Rdf12WitnessStore,
+        ReasoningError,
+    },
 };
 use rdf_reasoning::{
     Rdf12AxiomId, Rdf12ContainerProperty, Rdf12ExistentialAxiomId, RdfDatatypeIntersection,
@@ -86,6 +90,10 @@ impl Rdfs12Closure {
         }
         for datatype in self.selected.iter().flat_map(|map| map.selection().rules()) {
             seeds.seed_selected(store, datatype).await?;
+        }
+        let (map, _) = Rdf12SelectedMap::value_map(self.selected);
+        for family in self.rules.axioms() {
+            seeds.seed_owl(store, family, map).await?;
         }
         let first =
             Rdf12ContainerProperty::try_new("http://www.w3.org/1999/02/22-rdf-syntax-ns#_1")

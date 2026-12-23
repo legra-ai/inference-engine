@@ -262,7 +262,7 @@ impl Handle {
         let ranks = self.0.ranks.get_or_try_init(async || {
             // bounded: the names of RDF, RDFS and the mapped datatypes.
             let mut fixed = Vec::new();
-            for name in Ranks::names() {
+            for name in Ranks::names(self.0.lexicon.identity().map) {
                 fixed.push(self.resolve_iri(&name).await?);
             }
             Ok::<_, io::Error>(Arc::new(Ranks::new(

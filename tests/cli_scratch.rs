@@ -150,6 +150,7 @@ fn a_graph_that_starts_from_the_axioms_has_the_complete_closure() {
             XSD.to_owned(),
             format!("{RDF}JSON"),
             format!("{RDF}XMLLiteral"),
+            format!("{RDF}PlainLiteral"),
         ];
         let mut lines = input.lines().filter(|line| graph(line) == graph(row));
         let mut iris = row.split(['<', '>']);
