@@ -75,6 +75,9 @@ One of the 32 datatypes is `rdf:PlainLiteral`: all text, with or without a langu
 new in RDF 1.2) is not in it either. Such a value has three parts, the text, the language and
 the direction, and `rdf:PlainLiteral` was defined with two.
 
+All text is in this datatype, so saying it about each text would only make the output longer.
+The command says it if your data uses the name `rdf:PlainLiteral`, or with `--include-axioms`.
+
 ## All rules
 
 The last column has the [rule set](cli.md#select-rules) with the rule. The rules that only

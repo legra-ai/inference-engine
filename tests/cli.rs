@@ -342,7 +342,7 @@ fn every_rule_set_that_the_library_names_is_one_of_the_command() {
         );
         names += 1;
     }
-    assert_eq!(names, 8);
+    assert_eq!(names, 9);
     fs::remove_dir_all(p).unwrap();
 }
 #[test]

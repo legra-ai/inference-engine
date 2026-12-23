@@ -39,7 +39,11 @@ fn names(rules: &RuleSelection) -> BTreeSet<String> {
             "rdfs11" => "scm-sco".to_owned(),
             name if name.starts_with("rdf") => return None,
             // Some rules are several clauses here, such as `eq-ref-subject`.
-            name => name.splitn(3, '-').take(2).collect::<Vec<_>>().join("-"),
+            name => {
+                let is_part = |rule: &&str| name.starts_with(&format!("{rule}-"));
+                let rule = RULES.split_whitespace().find(is_part);
+                rule.unwrap_or(name).to_owned()
+            }
         })
     });
     let axioms = rules.axioms().map(|axiom| {

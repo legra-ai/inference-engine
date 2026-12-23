@@ -147,10 +147,18 @@ fn the_default_leaves_out_only_what_holds_in_every_graph() {
             &format!("{RDF}JSON"),
             &format!("{RDF}XML"),
             &format!("{RDF}HTML"),
+            &format!("{RDF}PlainLiteral"),
         ]
         .iter()
         .any(|base| subject.starts_with(&format!("<{base}")));
         let graph = format!(" <urn:g{graph}");
+        // All text is in this one, so a graph that has text but not the name does not get it.
+        let plain = format!("<{RDF}PlainLiteral>");
+        let (subject, datatype) = if triple.ends_with(&plain) {
+            (plain.as_str(), true)
+        } else {
+            (subject, datatype)
+        };
         datatype
             && !input
                 .lines()
