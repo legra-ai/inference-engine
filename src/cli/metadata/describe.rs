@@ -4,7 +4,7 @@ use super::{
     name::{Namespace, RunId},
     personal::{DatasetMarking, PersonalData, Sighting, Sightings},
     timestamp::Timestamp,
-    vocab::{dcat, prov},
+    vocab::{dcat, dqv, prov},
 };
 use crate::cli::{
     args::{Args, Format, SameAs},
@@ -101,7 +101,7 @@ impl Metadata {
         // Files with equal contents are one resource, described once.
         let mut described = HashSet::new();
         for input in &self.inputs {
-            if !described.insert(input.digest().0) {
+            if !described.insert(input.iri()) {
                 continue;
             }
             if self.selection.distribution {
@@ -152,9 +152,44 @@ impl Metadata {
         out.state(&output, prov::WAS_GENERATED_BY, self.run.id.iri())?;
         let mut derived = HashSet::new();
         for input in &self.inputs {
-            if derived.insert(input.digest().0) {
+            if derived.insert(input.iri()) {
                 out.state(&output, prov::WAS_DERIVED_FROM, input.iri())?;
             }
+        }
+        Ok(())
+    }
+    /// Link the data that the report is about to this graph, the quality
+    /// metadata: the input if there is one, or else a dataset of all inputs, which
+    /// `check` has too, and the facts if the run wrote them.
+    pub fn link_quality(&self, out: &mut Statements<'_, '_>) -> io::Result<()> {
+        let graph = self.run.graph();
+        out.state(&graph, rdf::TYPE, dqv::QUALITY_METADATA)?;
+        // bounded: one IRI for each of at most 1024 inputs.
+        let mut inputs: Vec<NamedNode> = Vec::new();
+        for input in &self.inputs {
+            let iri = input.iri();
+            if !inputs.contains(&iri) {
+                inputs.push(iri);
+            }
+        }
+        let data = match inputs.as_slice() {
+            [input] => input.clone(),
+            _ => {
+                let combined = self.run.id.child("input");
+                out.state(&combined, rdf::TYPE, dcat::DATASET)?;
+                for input in inputs {
+                    out.state(&combined, dcat::HAS_DISTRIBUTION, input)?;
+                }
+                combined
+            }
+        };
+        out.state(&data, dqv::HAS_QUALITY_METADATA, graph.clone())?;
+        if self.facts {
+            let output = self.run.id.child("output");
+            if !self.selection.provenance {
+                out.state(&output, rdf::TYPE, dcat::DATASET)?;
+            }
+            out.state(&output, dqv::HAS_QUALITY_METADATA, graph)?;
         }
         Ok(())
     }
