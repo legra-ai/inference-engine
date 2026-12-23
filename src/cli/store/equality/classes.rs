@@ -5,7 +5,7 @@ use super::{
     forest::IdMap,
     renames::{Lookup, Table},
 };
-use crate::cli::id::Id;
+use crate::{cli::id::Id, reasoning::EqualityVocabulary};
 use sort_governor::ColumnSession;
 use std::{io, sync::Arc};
 
@@ -19,9 +19,11 @@ pub(in crate::cli::store) struct Classes {
     pub asserted: Arc<[Keys]>,
     /// Whether some equalities of the input are not among the rows, because they cannot be.
     pub contradicted: bool,
-    /// Properties with the names that they made equal, for a notice. `None` until there
+    /// Each cause with the names that it made equal, for a notice. `None` until there
     /// are some.
     caused: Option<ColumnSession<[u64; 2], 2, Env>>,
+    /// The names that the rules read, once some names were made equal.
+    pub(super) vocabulary: Option<EqualityVocabulary<Id>>,
 }
 impl Classes {
     pub fn new(asserted: Vec<Keys>) -> Self {
@@ -30,6 +32,7 @@ impl Classes {
             asserted: asserted.into(),
             contradicted: false,
             caused: None,
+            vocabulary: None,
         }
     }
     pub async fn representative(&self, term: Id) -> io::Result<Id> {
@@ -61,7 +64,7 @@ impl Classes {
             caused.push_run(names);
         }
     }
-    /// Each property that made names equal, with those names.
+    /// Each cause of equal names, with those names.
     pub async fn take_caused(&mut self) -> io::Result<Option<Pairs>> {
         match self.caused.take() {
             Some(caused) => Ok(Some(caused.finish().await?)),

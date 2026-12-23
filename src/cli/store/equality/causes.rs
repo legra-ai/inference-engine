@@ -1,10 +1,16 @@
 //! Which names are equal because of a property, and not because the facts say so.
-use super::{super::Env, Edges, Pairs, Ranks, components::Components, renames::Lookup};
+use super::{
+    super::Env,
+    EdgeRow, Edges, Pairs, Ranks,
+    cause::{Cause, CauseKind},
+    components::Components,
+    renames::Lookup,
+};
 use crate::cli::id::{Id, TermClass};
 use sort_governor::{ColumnRun, ColumnSession};
 use std::{io, sync::Arc};
 
-/// Two terms and the predicate of a fact that makes them equal.
+/// Two terms and the [`Cause`] that makes them equal, or `owl:sameAs`.
 type Link = [u64; 3];
 type Links = ColumnRun<Link, 3, Env>;
 
@@ -14,15 +20,16 @@ struct Split {
     /// Each with the names of its terms in their place.
     others: Links,
 }
-/// Finds the terms that functional and inverse functional properties make equal.
+/// Finds the terms that properties, restrictions and keys make equal.
 pub(super) struct Causes<'a> {
     pub env: &'a Arc<Env>,
     pub ranks: &'a Ranks,
     pub limit: usize,
     pub same_as: u64,
+    pub has_key: u64,
 }
 impl Causes<'_> {
-    /// Each such property of one step with every name that it makes equal to another.
+    /// Each cause of one step with every name that it makes equal to another.
     ///
     /// `renames` are those of the step, without equalities that cannot be. Two terms
     /// that are equal by the facts `owl:sameAs` alone are not equal because of a
@@ -50,6 +57,13 @@ impl Causes<'_> {
         }
         Ok(names.finish().await?)
     }
+    fn cause(&self, [_, _, p, o, _]: &EdgeRow) -> u64 {
+        if *p == self.has_key {
+            Cause::new(CauseKind::Key, Id::from_number(*o)).number()
+        } else {
+            *p
+        }
+    }
     /// The edges without those between two literals, which are no names, unless a fact
     /// states them.
     async fn links(&self, edges: &Edges) -> io::Result<Links> {
@@ -57,7 +71,7 @@ impl Causes<'_> {
         let mut links = self.env.sort();
         let mut rows = edges.cursor();
         while let Some(rows) = rows.next().await? {
-            let rows = rows.iter().map(|[a, b, p, ..]| [*a, *b, *p]);
+            let rows = rows.iter().map(|edge| [edge[0], edge[1], self.cause(edge)]);
             let rows =
                 rows.filter(|[a, b, p]| *p == self.same_as || !(is_literal(*a) && is_literal(*b)));
             // bounded: one block of rows.

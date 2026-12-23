@@ -5,6 +5,7 @@
 //! such a term about its representative as well. All of this is done with the rules of
 //! the shared catalogue, so each fact has an ordinary proof.
 mod error;
+mod limits;
 mod links;
 mod members;
 mod merging;

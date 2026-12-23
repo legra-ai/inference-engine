@@ -10,6 +10,7 @@ use rdf_reasoning::RuleId;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
+    num::NonZeroUsize,
     path::Path,
     process::{Command, Output},
 };
@@ -76,6 +77,14 @@ pub const LITERALS: [(&str, Option<&str>); 10] = [
     ("\"b\"^^<urn:dt>", None),
 ];
 
+/// Literals that are the number 1.
+pub const ONES: [&str; 4] = [
+    LITERALS[0].0,
+    LITERALS[1].0,
+    LITERALS[2].0,
+    "\"1\"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger>",
+];
+
 /// Statements in the syntax of N-Triples.
 #[derive(Clone, Default)]
 pub struct Statements(pub BTreeSet<[String; 3]>);
@@ -137,6 +146,37 @@ impl Generator {
     pub fn class(&mut self) -> String {
         format!("urn:c{}", self.numbers.below((self.names / 3).max(2)))
     }
+    /// A class of which a member has at most one value of some kind, or is told from
+    /// others by its values.
+    pub fn at_most_one(&mut self, graph: &mut Statements) {
+        let class = self.class();
+        if self.numbers.below(2) == 0 {
+            let length = 1 + self.numbers.below(2);
+            let number = graph.0.len();
+            let cell = |i: u64| match i {
+                i if i == length => "rdf:nil".to_owned(),
+                i => format!("urn:key{number}-{i}"),
+            };
+            graph.add(&class, "owl:hasKey", &cell(0));
+            for i in 0..length {
+                graph.add(&cell(i), "rdf:first", &self.property());
+                graph.add(&cell(i), "rdf:rest", &cell(i + 1));
+            }
+            return;
+        }
+        let maximum = LITERALS[self.numbers.below(4) as usize].0;
+        graph.add(&class, "owl:onProperty", &self.property());
+        if self.numbers.below(2) == 0 {
+            graph.add(&class, "owl:maxCardinality", maximum);
+        } else {
+            graph.add(&class, "owl:maxQualifiedCardinality", maximum);
+            let of = match self.numbers.below(2) {
+                0 => "owl:Thing".to_owned(),
+                _ => self.class(),
+            };
+            graph.add(&class, "owl:onClass", &of);
+        }
+    }
     pub fn pick<'a>(&mut self, from: &[&'a str]) -> &'a str {
         from[self.numbers.below(from.len() as u64) as usize]
     }
@@ -148,8 +188,25 @@ pub fn program(rules: &RuleSelection, keep: impl Fn(RuleId) -> bool) -> Program 
         rules: rules.map(|rule| rule.definition()).collect(),
     }
 }
+/// Every rule of a selection, with those for keys of one and two properties.
+pub fn all_rules(rules: &RuleSelection) -> Program {
+    let mut program = program(rules, |_| true);
+    let lists = rules.list_rules().flat_map(|rule| {
+        let lengths = (1..=2).filter_map(NonZeroUsize::new);
+        lengths.flat_map(move |length| rule.rules(length).unwrap())
+    });
+    program.rules.extend(lists);
+    let singles = rules.cardinality_rules().map(|rule| rule.definition());
+    program.rules.extend(singles);
+    program
+}
+/// The plain evaluation of a program.
+pub fn naive<'a>(program: &'a Program, names: &mut Names) -> Naive<'a> {
+    let ones = ONES.map(|literal| names.of(literal));
+    Naive::new(program, |iri| names.iri(iri)).with_ones(ones.into())
+}
 pub fn close(program: &Program, names: &mut Names, facts: &BTreeSet<Triple>) -> BTreeSet<Triple> {
-    Naive::new(program, |iri| names.iri(iri)).close(facts)
+    naive(program, names).close(facts)
 }
 
 /// The rules of [`blocks`], and every fact for each term.
@@ -206,7 +263,9 @@ pub fn equalities(seed: u64) -> Statements {
     let mut graph = Statements::default();
     while graph.0.len() < size {
         let (x, p, c) = (g.resource(), g.property(), g.class());
-        match g.numbers.below(20) {
+        match g.numbers.below(24) {
+            20 | 21 => g.at_most_one(&mut graph),
+            22 | 23 => graph.add(&x, "rdf:type", &c),
             0..3 => graph.add(&x, "owl:sameAs", &g.object()),
             3 => graph.add(&p, "owl:sameAs", &g.property()),
             4 => graph.add(&c, "owl:sameAs", &g.class()),

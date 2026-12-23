@@ -3,7 +3,7 @@
 use super::{
     naive::{Naive, Triple},
     owl_support::Numbers,
-    same_as_support::{Generator, Names, Statements, close, contradicts, program},
+    same_as_support::{Generator, Names, Statements, all_rules, close, contradicts},
 };
 use rdf_reasoning::OwlContradictionRuleId as Rule;
 use std::collections::{BTreeMap, BTreeSet};
@@ -75,15 +75,24 @@ pub fn canonical((kind, statement, other): Finding, names: &BTreeMap<u64, u64>) 
         _ => (kind, [s, p, o], other),
     }
 }
-/// The least member of the class of each term.
+/// The least member of the class of each term. An output has the fact that a name equals a
+/// literal in one direction only, as RDF has no literals as subjects.
 pub fn least_names(names: &mut Names, closure: &BTreeSet<Triple>) -> BTreeMap<u64, u64> {
     let same_as = names.of(&Statements::expand("owl:sameAs"));
     let mut least = BTreeMap::new();
-    for [s, _, o] in closure.iter().filter(|[_, p, _]| *p == same_as) {
-        let name = least.entry(*s).or_insert(*o);
-        *name = (*name).min(*o);
+    loop {
+        let mut changed = false;
+        for [s, _, o] in closure.iter().filter(|[_, p, _]| *p == same_as) {
+            let known = [s, o].map(|term| least.get(term).copied().unwrap_or(*term));
+            let name = known[0].min(known[1]);
+            for term in [s, o] {
+                changed |= least.insert(*term, name) != Some(name);
+            }
+        }
+        if !changed {
+            return least;
+        }
     }
-    least
 }
 
 const ZEROS: [&str; 4] = [
@@ -161,7 +170,7 @@ pub fn contradictions(seed: u64) -> Statements {
 /// terms contradict each other.
 pub fn expected(graph: &Statements, names: &mut Names) -> Option<BTreeSet<Finding>> {
     let blocks = RULES.split(',').map(|name| name.parse().unwrap());
-    let mut rules = program(&blocks.collect(), |_| true);
+    let mut rules = all_rules(&blocks.collect());
     let facts = graph.facts(names);
     let closure = close(&rules, names, &facts);
     if contradicts(names, &closure) {

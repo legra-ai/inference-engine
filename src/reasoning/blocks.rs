@@ -1,6 +1,6 @@
 //! Rule blocks: named sets of shared clauses that combine by union.
 use super::ProfileError;
-use rdf_reasoning::{OwlContradictionRuleId, OwlListRuleId, Preset, RuleId};
+use rdf_reasoning::{OwlCardinalityRuleId, OwlContradictionRuleId, OwlListRuleId, Preset, RuleId};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fmt, str::FromStr};
 
@@ -23,8 +23,8 @@ pub enum RuleBlock {
     /// The thirty-six OWL 2 RL clauses without lists or `owl:sameAs`.
     #[serde(rename = "owl-relational")]
     OwlRelational,
-    /// The ten `owl:sameAs` clauses: `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`,
-    /// `prp-fp`, `prp-ifp`.
+    /// The rules that make terms equal: `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`,
+    /// `prp-fp`, `prp-ifp`, `prp-key`, `cls-maxc2`, `cls-maxqc3` and `cls-maxqc4`.
     #[serde(rename = "owl-equality")]
     OwlEquality,
     /// The OWL 2 RL rules that conclude `false` and need no list: `eq-diff1`,
@@ -174,12 +174,20 @@ impl RuleSelection {
         let all = OwlContradictionRuleId::ALL.iter().copied();
         all.filter(|_| self.contains(RuleBlock::OwlConsistency))
     }
+    /// Each rule of the selection that makes two values equal as a restriction allows at
+    /// most one, once.
+    pub fn cardinality_rules(&self) -> impl Iterator<Item = OwlCardinalityRuleId> + '_ {
+        let all = OwlCardinalityRuleId::ALL.iter().copied();
+        all.filter(|_| self.contains(RuleBlock::OwlEquality))
+    }
     /// Each rule of the selection that reads a list, once.
     pub fn list_rules(&self) -> impl Iterator<Item = OwlListRuleId> + '_ {
         use OwlListRuleId::{ClsInt1, ClsInt2, ClsOo, ClsUni, PrpSpo2, ScmInt, ScmUni};
         let all = [PrpSpo2, ClsInt1, ClsInt2, ClsUni, ClsOo, ScmInt, ScmUni];
         let selected = self.contains(RuleBlock::OwlLists);
-        all.into_iter().filter(move |_| selected)
+        let lists = all.into_iter().filter(move |_| selected);
+        let keys = self.contains(RuleBlock::OwlEquality);
+        lists.chain(keys.then_some(OwlListRuleId::PrpKey))
     }
     /// What the selection is, and what it is not, in one sentence.
     #[must_use]

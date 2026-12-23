@@ -71,7 +71,7 @@ fn random_graphs_agree_with_nemo() {
     for seed in 2000..2012 {
         std::fs::write(&input, with_lists(seed, 40, false).n_triples()).unwrap();
         let mut names = Names::default();
-        let expected = found(nemo.close(&program, &input).as_bytes(), &mut names);
+        let expected = found(nemo.close(&program, &input, &[]).as_bytes(), &mut names);
         let output = command(&input, &["--rules", rules]);
         assert_eq!(found(&output.stdout, &mut names), expected, "seed {seed}");
     }

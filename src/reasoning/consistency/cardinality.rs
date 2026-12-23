@@ -9,6 +9,8 @@ use rdf_reasoning::{RdfSelectedDatatype, XsdDatatype};
 pub enum Cardinality {
     /// The number 0.
     Zero,
+    /// The number 1.
+    One,
     /// Another number, or a term that is none.
     Other,
     /// The store cannot tell.
@@ -18,10 +20,17 @@ impl Cardinality {
     /// The value of a literal with this lexical form and datatype.
     #[must_use]
     pub fn of(lexical: &str, datatype: RdfSelectedDatatype) -> Self {
-        let zero = RdfSelectedDatatype::Xsd(XsdDatatype::NonNegativeInteger).interpret("0");
-        match (datatype.interpret(lexical), zero) {
-            (Ok(value), Ok(zero)) if value == zero => Self::Zero,
-            _ => Self::Other,
+        let Ok(value) = datatype.interpret(lexical) else {
+            return Self::Other;
+        };
+        let count = RdfSelectedDatatype::Xsd(XsdDatatype::NonNegativeInteger);
+        let is = |number| count.interpret(number).is_ok_and(|number| number == value);
+        if is("0") {
+            Self::Zero
+        } else if is("1") {
+            Self::One
+        } else {
+            Self::Other
         }
     }
 }
@@ -31,7 +40,7 @@ mod tests {
     use super::{Cardinality, RdfSelectedDatatype, XsdDatatype as D};
 
     #[test]
-    fn zero_is_a_value_and_not_a_spelling() {
+    fn numbers_are_values_and_not_spellings() {
         for (lexical, datatype) in [
             ("0", D::NonNegativeInteger),
             ("00", D::NonNegativeInteger),
@@ -47,8 +56,12 @@ mod tests {
                 "{lexical:?}"
             );
         }
+        for (lexical, datatype) in [("1", D::NonNegativeInteger), ("+01", D::Integer)] {
+            let datatype = RdfSelectedDatatype::Xsd(datatype);
+            assert_eq!(Cardinality::of(lexical, datatype), Cardinality::One);
+        }
         for (lexical, datatype) in [
-            ("1", D::NonNegativeInteger),
+            ("2", D::NonNegativeInteger),
             ("", D::NonNegativeInteger),
             ("zero", D::Integer),
             // In RDF a lexical form with spaces is not valid.

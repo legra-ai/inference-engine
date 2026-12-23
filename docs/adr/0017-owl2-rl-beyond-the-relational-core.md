@@ -21,7 +21,7 @@ They are not OWL 2 RL. Four parts of the rule set of the OWL 2 profiles specific
    derive, for a class of `n` equal terms, `n²` `owl:sameAs` facts and repeat every
    fact about one member `n` times in each position. The tests
    (`tests/owl_core.rs`, `equality_explosion`, added with the blocks) measure this.
-2. **Rules driven by `rdf:List`**, of which section 2 has the first seven: `prp-spo2` (property chains),
+2. **Rules driven by `rdf:List`**, of which section 2 has the first seven, and section 1 `prp-key`: `prp-spo2` (property chains),
    `cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`, `scm-int`, `scm-uni`, `prp-key`,
    `prp-adp`, `cax-adc`, `eq-diff2`, `eq-diff3`. Their premise count depends on the
    list length.
@@ -29,7 +29,7 @@ They are not OWL 2 RL. Four parts of the rule set of the OWL 2 profiles specific
    `prp-npa*`, `cls-nothing2`, `cls-com`, `cls-maxc1`, `cls-maxqc1/2`, `cax-dw`,
    `dt-not-type`): their head is `false`.
    The rules for a maximum cardinality of 1, `cls-maxc2` and `cls-maxqc3/4`, need no
-   list either. They make terms equal and are still missing.
+   list either. They make terms equal, so section 1 has them.
 4. **Datatypes** (`dt-type*`, `dt-eq`, `dt-diff`): these stay dedicated code
    beside the rules, as for RDFS (ADR 0006, 0008).
 
@@ -52,7 +52,8 @@ added since the last round make equal:
 2. Pairs of equal terms are collected in a sorted run: one for each added
    `owl:sameAs` row, and for each term with several values of a functional or
    inverse functional property a pair of the smallest value and each other one
-   (`prp-fp`, `prp-ifp`). These are never more pairs than rows. A property that is
+   (`prp-fp`, `prp-ifp`). Restrictions to one value and keys do the same, as described
+   below. These are never more pairs than rows. A property that is
    newly declared, or whose declaration has new terms, is read as a whole; for
    others only the terms with a new value are.
 3. The pairs are joined to classes with a union-find of a limited size. Pairs that
@@ -67,6 +68,26 @@ added since the last round make equal:
 
 The step repeats until no more terms are equal, because changed rows can hold
 further equalities.
+
+**Restrictions to one value** (`cls-maxc2`, `cls-maxqc3`, `cls-maxqc4`). For each
+restriction whose maximum is a literal with the value 1, in whatever way it is written, the
+values of each member are sorted by property, class of the value and member. Each further
+value is paired with the smallest. Before that, values of a qualified restriction are
+sorted by class, and those that are not in it are left out by reading the members of the
+classes once.
+
+**Keys** (`prp-key`). The members of the class are one group at first. Each property of the
+key divides the groups by its values, and groups of one are left out. The members that
+share a group after the last property are paired with the smallest. Every step is a sort, so
+no pairs of members are compared. A member without a value for one of the properties is
+equal to none, and neither the rule nor this asks that members have names, as `owl:hasKey`
+in the direct semantics does. A key without properties makes nothing equal: the rule table
+has no such rule, and read literally it would make all members one. A malformed list, or
+one with more than 32 properties, is reported as in section 2 and not used.
+
+Both are found again from all facts if a fact about their class, one of their properties or
+the class of the values was added, or anything that states restrictions or keys. Others are
+skipped.
 
 **Semi-naive evaluation stays right** because a changed row is a new row in a new
 run. A rule reads it as added, so each join that the change makes possible is
@@ -100,13 +121,14 @@ else equals has the rows it has without `owl-equality`, and none that it equals 
 
 **When nothing can be equal**, the default does not run any of this. The input is
 read before the first round. If the terms `owl:sameAs`, `owl:differentFrom`,
-`owl:FunctionalProperty` and `owl:InverseFunctionalProperty` do not occur in it, the
+`owl:FunctionalProperty`, `owl:InverseFunctionalProperty`, `owl:maxCardinality`,
+`owl:maxQualifiedCardinality` and `owl:hasKey` do not occur in it, the
 run uses the plan without `owl-equality`. This is exact. Two terms only become equal
-through a row with the predicate `owl:sameAs`, or with a property of one of the last
-two types. A conclusion of a rule has only names that are in the rule or in its
+through a row with the predicate `owl:sameAs`, with a property of one of the two
+types, or with one of the last three as the predicate of a restriction or key. A conclusion of a rule has only names that are in the rule or in its
 premises. The rules with one of these names in the conclusion are `eq-ref`, which
-makes a term equal to itself, and `eq-sym`, `eq-trans`, `prp-fp` and `prp-ifp`, whose
-premises have one of the names too. So no first row between two different terms can
+makes a term equal to itself, and `eq-sym`, `eq-trans`, `prp-fp`, `prp-ifp`, `cls-maxc2`,
+`cls-maxqc3`, `cls-maxqc4` and `prp-key`, whose premises have one of the names too. So no first row between two different terms can
 exist. Only the linked form does this: the others also say of terms that they equal
 themselves, or have to be chosen.
 
@@ -315,7 +337,7 @@ Most of the time of the first two is the join of the facts for each list, one ru
 the other. Many lists with a common member read its instances again for each.
 
 **Keys and cardinality 1.** `prp-key`, `cls-maxc2` and `cls-maxqc3/4` make terms equal, so
-they belong to section 1. `cls-maxc1` and `cls-maxqc1/2` (cardinality 0) are inconsistency
+the block `owl-equality` has them (section 1). `cls-maxc1` and `cls-maxqc1/2` (cardinality 0) are inconsistency
 rules.
 
 ### 3. Inconsistency rules and the tolerant mode
@@ -432,8 +454,8 @@ every block of tables 4 to 9 exists, and then names all of them.
 2. **Inconsistency rules** (section 3) behind the block `owl-consistency`, with the
    tolerant mode for them: built.
 3. **List-driven rules** (section 2) behind the block `owl-lists`: chains, intersections,
-   unions and enumerations are built. Keys and cardinality 1, which make terms equal, and
-   the four inconsistency rules that read a list are not.
+   unions and enumerations are built. Keys and cardinality 1, which make terms equal, are
+   built in the block `owl-equality`. The four inconsistency rules that read a list are not.
 4. **The W3C OWL 2 RL RDF-based tests** pinned in the harness, and the name
    `owl2-rl` only when every part of tables 4 to 9 is present, datatypes included.
 5. **Worst-case optimal joins for cyclic rules** (above), before user Datalog.

@@ -4,8 +4,8 @@ mod naive;
 mod owl_support;
 mod same_as_support;
 use same_as_support::{
-    EXPANDED, Names, OPTIONS, Statements, blocks, classes, close, command, equalities, found,
-    program, shuffled,
+    EXPANDED, Names, OPTIONS, Statements, all_rules, blocks, classes, close, command, equalities,
+    found, shuffled,
 };
 use std::{collections::BTreeSet, path::Path, process::Output};
 
@@ -18,7 +18,7 @@ fn compact(input: &Path, options: &[&str]) -> Output {
 #[test]
 fn the_compact_output_says_the_same_and_does_not_depend_on_the_order() {
     let directory = tempfile::tempdir().unwrap();
-    let program = program(&blocks(), |_| true);
+    let program = all_rules(&blocks());
     let (mut agreed, mut smaller) = (0, 0);
     for seed in 700..740 {
         let graph = equalities(seed);

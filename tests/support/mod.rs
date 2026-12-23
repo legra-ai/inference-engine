@@ -99,6 +99,9 @@ pub struct Store {
     pub snapshot_calls: u64,
     /// The literals with the value 0, if the store knows the values of literals.
     pub zeros: Option<BTreeSet<u64>>,
+    /// The terms that are the number 1.
+    // bounded: the terms of one test graph.
+    pub ones: BTreeSet<u64>,
     /// What should have been a list.
     // bounded: the facts of one capped test graph.
     pub malformed: Vec<(Triple, MalformedList)>,
@@ -177,6 +180,7 @@ impl ReasoningStore for Store {
     }
     async fn cardinality(&mut self, literal: &u64) -> io::Result<Cardinality> {
         Ok(match &self.zeros {
+            _ if self.ones.contains(literal) => Cardinality::One,
             None => Cardinality::Unknown,
             Some(zeros) if zeros.contains(literal) => Cardinality::Zero,
             Some(_) => Cardinality::Other,

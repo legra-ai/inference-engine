@@ -44,11 +44,13 @@ async fn random_graphs_have_the_facts_and_proofs_of_the_plain_rules() {
             for hide_additions in [false, true] {
                 let mut store = store(&graph);
                 store.hide_additions = hide_additions;
+                let one = store.iri("urn:one");
+                store.ones = [one].into();
                 let naive = Naive::new(&program, |iri| store.iri(iri));
-                let expected = naive.close(&store.asserted);
-                if expected.len() > 350 {
+                let naive = naive.with_ones([one].into());
+                let Some(expected) = naive.close_within(&store.asserted, 350) else {
                     continue;
-                }
+                };
                 close(blocks, &mut store).await;
                 assert_eq!(all(&store), expected, "seed {seed}, equal {equal}");
                 assert!(store.malformed.is_empty(), "seed {seed}");

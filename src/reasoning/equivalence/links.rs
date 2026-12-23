@@ -2,7 +2,7 @@
 use super::{RepresentativeError, RepresentativeStore};
 use crate::reasoning::{
     EqualityConflict, EqualityConflictReason, EqualityVocabulary, Evidence, Inference, Premises,
-    ReasoningError, Staging,
+    ReasoningError, RuleReference, Staging,
 };
 use rdf_reasoning::RuleId;
 
@@ -29,7 +29,7 @@ impl<S: RepresentativeStore> Links<'_, S> {
     /// State what a rule of the catalogue concludes from known facts.
     pub async fn conclude(
         &mut self,
-        rule: RuleId,
+        rule: impl Into<RuleReference>,
         premises: Vec<[S::Term; 3]>,
         triple: [S::Term; 3],
     ) -> Result<(), Failure<S>> {

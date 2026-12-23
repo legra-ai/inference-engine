@@ -4,8 +4,8 @@ mod naive;
 mod owl_support;
 mod same_as_support;
 use same_as_support::{
-    EXPANDED, Names, OPTIONS, Statements, blocks, classes, close, command, equalities, found,
-    program, shuffled,
+    EXPANDED, Names, OPTIONS, Statements, all_rules, blocks, classes, close, command, equalities,
+    found, shuffled,
 };
 use std::{
     collections::BTreeSet,
@@ -34,7 +34,7 @@ fn lines(output: &Output) -> BTreeSet<String> {
 #[test]
 fn the_linked_output_is_the_input_and_the_compact_output() {
     let directory = tempfile::tempdir().unwrap();
-    let program = program(&blocks(), |_| true);
+    let program = all_rules(&blocks());
     let names_equality = |text: &str| {
         let names = ["#sameAs", "#differentFrom", "FunctionalProperty"];
         names.iter().any(|name| text.contains(name))

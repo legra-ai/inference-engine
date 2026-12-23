@@ -33,7 +33,8 @@ pub fn with_lists(seed: u64, statements: usize, equal: bool) -> Graph {
             ("owl:intersectionOf", "c", "r"),
             ("owl:unionOf", "c", "c"),
             ("owl:oneOf", "c", "x"),
-        ][numbers.below(5) as usize];
+            ("owl:hasKey", "c", "p"),
+        ][numbers.below(if equal { 6 } else { 5 }) as usize];
         let length = numbers.below(LONGEST as u64 + 1);
         let names = |numbers: &mut Numbers, kind| format!("urn:{kind}{}", numbers.below(4));
         let members: Vec<_> = (0..length).map(|_| names(&mut numbers, member)).collect();
@@ -57,6 +58,16 @@ pub fn with_lists(seed: u64, statements: usize, equal: bool) -> Graph {
             _ => graph.add(&subject, property, &head),
         }
     }
+    if equal {
+        let kinds = ["owl:maxCardinality", "owl:maxQualifiedCardinality"];
+        graph.add("urn:c1", kinds[numbers.below(2) as usize], "urn:one");
+        graph.add("urn:c1", "owl:onProperty", "urn:p1");
+        graph.add(
+            "urn:c1",
+            "owl:onClass",
+            ["owl:Thing", "urn:c2"][numbers.below(2) as usize],
+        );
+    }
     graph
 }
 /// The rules of a selection as the recommendation has them, for each length.
@@ -66,7 +77,8 @@ pub fn program(selection: &RuleSelection) -> Program {
         let lengths = (1..=LONGEST).filter_map(NonZeroUsize::new);
         lengths.flat_map(move |length| rule.rules(length).unwrap())
     });
+    let singles = selection.cardinality_rules().map(|rule| rule.definition());
     Program {
-        rules: flat.chain(lists).collect(),
+        rules: flat.chain(lists).chain(singles).collect(),
     }
 }

@@ -8,12 +8,14 @@ impl Nemo {
     pub fn installed() -> Option<Self> {
         std::env::var_os("IE_NEMO").map(Self)
     }
-    /// What follows from the triples of a file, as N-Triples.
+    /// What follows from the triples of a file, as N-Triples. An atom with one term holds
+    /// for `ones`, terms in the same syntax.
     #[allow(dead_code, reason = "each test uses some of this")]
-    pub fn close(&self, program: &Program, input: &Path) -> String {
+    pub fn close(&self, program: &Program, input: &Path, ones: &[String]) -> String {
         let directory = tempfile::tempdir().unwrap();
         let rules = directory.path().join("rules.rls");
-        std::fs::write(&rules, Self::text(program, input)).unwrap();
+        let ones: String = ones.iter().map(|one| format!("zero({one}) .\n")).collect();
+        std::fs::write(&rules, Self::text(program, input) + &ones).unwrap();
         let results = directory.path().join("results");
         let status = Command::new(&self.0)
             .args(["--overwrite-results", "--export-dir"])

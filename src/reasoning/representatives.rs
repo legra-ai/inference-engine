@@ -2,10 +2,11 @@
 use super::{
     EqualityConflicts, EqualityRound, Limit, Reasoner, ReasoningError, ReasoningStore, RoundStep,
     RuleProgram, RunLimits, RunReport, Staging,
-    engine::{Closed, Round},
+    engine::Closed,
     equality::EqualityVocabulary,
     lists::ListRules,
     program::{ResolvedProgram, Rule},
+    round::Round,
 };
 
 /// Applies the rules of a program to a common fixpoint with equality.

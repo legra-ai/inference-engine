@@ -6,9 +6,12 @@
 mod instance;
 mod kept;
 mod reader;
+mod rules;
 mod state;
 use instance::{Axiom, Instances};
 use kept::Kept;
+pub(crate) use reader::ListReader;
 pub use reader::MalformedList;
 use reader::Reader;
-pub(super) use state::{ListRules, Lists};
+pub(super) use rules::ListRules;
+pub(super) use state::Lists;

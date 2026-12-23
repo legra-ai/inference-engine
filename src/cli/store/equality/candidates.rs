@@ -1,22 +1,24 @@
 //! Pairs of terms that the facts of a graph make equal.
 use super::{
     super::{
-        Env,
+        Env, Handle,
         key::{Key, KeyRange, Order},
         run::{Copied, KeyCursor, Run},
         tasks::Tasks,
     },
     EdgeRow, Edges,
+    keys::Keys,
+    single::Singles,
 };
 use crate::{cli::id::Id, reasoning::EqualityVocabulary};
 use sort_governor::ColumnSession;
 use std::{io, sync::Arc};
 
-type EdgeSession = ColumnSession<EdgeRow, 5, Env>;
+pub(super) type EdgeSession = ColumnSession<EdgeRow, 5, Env>;
 
 /// Finds equal terms in the facts that were added.
 pub(super) struct Candidates {
-    pub env: Arc<Env>,
+    pub handle: Handle,
     pub vocabulary: EqualityVocabulary<Id>,
     pub all: Vec<Arc<Run>>,
     pub added: Vec<Arc<Run>>,
@@ -32,13 +34,17 @@ impl Candidates {
     /// Terms of declarations that are read together.
     const PROPERTIES: usize = 1024;
 
+    pub fn env(&self) -> &Arc<Env> {
+        &self.handle.0.env
+    }
     /// A pair for each fact `owl:sameAs`, and for each further value of a functional or
-    /// inverse functional property one with the smallest value. So there are at most
+    /// inverse functional property one with the smallest value. The same for the values
+    /// that a restriction allows one of, and for members with the same key. So there are at most
     /// as many pairs as facts, and those that matter have something new.
     ///
     /// The answer is `true` if a property gave one of them.
     pub async fn find(self: &Arc<Self>) -> io::Result<(Edges, bool)> {
-        let sort = ColumnSession::with_storage(self.env.budget.plan(), self.env.clone());
+        let sort = ColumnSession::with_storage(self.env().budget.plan(), self.env().clone());
         let mut edges: EdgeSession = sort.distinct();
         self.stated(&mut edges).await?;
         let kinds = [
@@ -49,7 +55,9 @@ impl Candidates {
         for (class, order) in kinds {
             caused |= self.values_of(class, order, &mut edges).await?;
         }
-        let edges = edges.with_workers(self.env.budget.workers());
+        caused |= Singles::new(self).find(&mut edges).await?;
+        caused |= Keys::new(self).find(&mut edges).await?;
+        let edges = edges.with_workers(self.env().budget.workers());
         Ok((edges.finish().await?, caused))
     }
     async fn stated(&self, edges: &mut EdgeSession) -> io::Result<()> {
@@ -91,7 +99,7 @@ impl Candidates {
                     let unique = Unique { property, order };
                     self.clone().search(unique, new, empty.fork())
                 };
-                let workers = self.env.budget.workers();
+                let workers = self.env().budget.workers();
                 let mut tasks = Tasks::new(workers, found.into_iter(), search);
                 while let Some((part, found)) = tasks.next().await? {
                     caused |= found;
@@ -113,7 +121,7 @@ impl Candidates {
         if drivers.iter().any(|run| run.keys.estimate(range) > 0) {
             let mut groups = Groups::open(&self, unique).await?;
             for driver in drivers {
-                caused |= groups.drive(&self.env, driver, &mut edges).await?;
+                caused |= groups.drive(self.env(), driver, &mut edges).await?;
             }
         }
         edges.flush().await?;
@@ -132,7 +140,7 @@ impl Groups {
         let range = KeyRange::prefix(&[unique.property]);
         let mut values = Vec::with_capacity(candidates.all.len());
         for run in &candidates.all {
-            let keys = run.ordered(&candidates.env, unique.copied()).await?;
+            let keys = run.ordered(candidates.env(), unique.copied()).await?;
             values.push(keys.range(range));
         }
         Ok(Self {
