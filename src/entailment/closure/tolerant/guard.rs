@@ -7,8 +7,8 @@ use crate::{
     reasoning::{
         Cardinality, EqualityConflict, EqualityConflicts, EqualityRound, Evidence, Inference,
         LiteralError, LiteralRuleSelection, LiteralTermAccess, MalformedList, OwlViolation,
-        OwlViolations, Rdf12LiteralValidator, ReasoningError, ReasoningStore, Review, RoundStep,
-        RuleRound,
+        OwlViolations, PairRound, Rdf12LiteralValidator, ReasoningError, ReasoningStore, Review,
+        RoundStep, RuleRound,
     },
 };
 use rdf_reasoning::RdfMappedDatatypeSet;
@@ -312,6 +312,18 @@ where
             review: Some(self.rules.review()),
         };
         self.store.begin_equality(round).await
+    }
+    async fn begin_pairs(
+        &mut self,
+        round: PairRound<'_, Self::Snapshot>,
+    ) -> Result<bool, S::Error> {
+        let round = PairRound {
+            view: &round.view.graph,
+            names: round.names,
+            rules: round.rules,
+            hidden: self.refuted.clone(),
+        };
+        self.store.begin_pairs(round).await
     }
     async fn next_step(&mut self) -> Result<RoundStep<S::Term>, S::Error> {
         self.store.next_step().await

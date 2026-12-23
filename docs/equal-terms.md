@@ -268,7 +268,8 @@ the output of `--emit inferred`, as above. If the names are not the same thing:
 - use another property for a value that several things can share, such as an office mailbox;
 - leave out the statement that the property is functional or inverse functional, the
   restriction to one value, or the key;
-- state `owl:differentFrom` between two names, which then stay apart, and are reported as a
+- state `owl:differentFrom` between two names, or list all names that differ from each other in
+  an `owl:AllDifferent`. They then stay apart, and are reported as a
   [contradiction](#contradictions);
 - or keep all names apart with `--rules rdfs,owl-relational,owl-consistency`, which is the
   default without `owl-equality`.
@@ -301,7 +302,7 @@ names then become one thing. Two different numbers or dates cannot, and are repo
 
 Some terms cannot be equal:
 
-- terms that `owl:differentFrom` keeps apart;
+- terms that `owl:differentFrom` or an `owl:AllDifferent` keeps apart;
 - two literals with different values, such as 41 and 42;
 - two names that RDF itself defines, such as `xsd:integer` and `xsd:string`.
 

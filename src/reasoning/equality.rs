@@ -1,5 +1,7 @@
 //! What a store needs to keep one representative for each class of equal terms.
-use super::{ReasoningError, ReasoningStore, TripleSource, bulk::Review};
+use super::{
+    PairNames, ReasoningError, ReasoningStore, TripleSource, bulk::Review, lists::ListNames,
+};
 use serde::{Deserialize, Serialize};
 
 const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
@@ -79,9 +81,12 @@ pub(crate) struct EqualityVocabulary<T> {
     pub functional: T,
     pub inverse_functional: T,
     pub single: SingleNames<T>,
+    /// The names of lists of different terms, if the run respects these.
+    pub pairs: Option<PairNames<T>>,
 }
 impl<T: Clone> EqualityVocabulary<T> {
-    pub async fn resolve<S>(store: &mut S) -> Result<Self, ReasoningError<S::Error>>
+    /// `apart` is whether the members of an `owl:AllDifferent` stay apart.
+    pub async fn resolve<S>(store: &mut S, apart: bool) -> Result<Self, ReasoningError<S::Error>>
     where
         S: ReasoningStore<Term = T>,
     {
@@ -96,7 +101,21 @@ impl<T: Clone> EqualityVocabulary<T> {
             functional: term(OWL, "FunctionalProperty").await?,
             inverse_functional: term(OWL, "InverseFunctionalProperty").await?,
             single: SingleNames::resolve(store).await?,
+            pairs: match apart {
+                true => Some(PairNames::resolve(store).await?),
+                false => None,
+            },
         })
+    }
+    /// What the triples of the list of a key are called.
+    pub fn of_lists(&self) -> ListNames<T> {
+        let term = |name| self.single[name].clone();
+        ListNames {
+            first: term(SingleName::First),
+            rest: term(SingleName::Rest),
+            nil: term(SingleName::Nil),
+            same_as: self.same_as.clone(),
+        }
     }
 }
 
@@ -133,7 +152,8 @@ pub struct EqualityConflict<T> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum EqualityConflictReason<T> {
-    /// They are stated to be different (`eq-diff1`).
+    /// They are stated to be different (`eq-diff1`), or are members of one
+    /// `owl:AllDifferent` (`eq-diff2`, `eq-diff3`).
     DeclaredDifferent([T; 2]),
     /// They are literals with different values.
     DifferentValues([T; 2]),

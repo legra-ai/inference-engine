@@ -92,7 +92,7 @@ impl Graph {
                 added,
             });
             let (edges, caused) = candidates.find().await?;
-            let found = self.classify(&view, &vocabulary, &edges).await?;
+            let found = self.classify(&view, &candidates, &edges).await?;
             matches += edges.rows() + found.renames.rows();
             let blocked = found.blocked(&env, vocabulary.same_as).await?;
             self.relation.remove(&env, &blocked).await?;
@@ -180,6 +180,15 @@ impl Graph {
                 }
                 single
             },
+            pairs: match vocabulary.pairs {
+                Some(mut pairs) => {
+                    for name in &mut pairs.0 {
+                        *name = self.representative(*name).await?;
+                    }
+                    Some(pairs)
+                }
+                None => None,
+            },
         })
     }
     /// The terms that some runs state to be different from themselves.
@@ -206,9 +215,10 @@ impl Graph {
     async fn classify(
         &self,
         view: &View,
-        vocabulary: &EqualityVocabulary<Id>,
+        facts: &Candidates,
         edges: &Edges,
     ) -> io::Result<Repaired> {
+        let vocabulary = &facts.vocabulary;
         let shared = &self.handle.0;
         let env = &shared.env;
         if edges.is_empty() {
@@ -228,6 +238,7 @@ impl Graph {
             lexicon: &shared.lexicon,
             different_from: vocabulary.different_from.number(),
             view,
+            facts,
             renames: &renames,
         };
         let violations = check.run().await?;
@@ -242,7 +253,7 @@ impl Graph {
             limit,
             same_as: vocabulary.same_as.number(),
         };
-        let mut repaired = repair.run(&contradicting, &violations.enemies).await?;
+        let mut repaired = repair.run(&contradicting, &violations).await?;
         let mut all = env.sort();
         all.push_run(violations.sound(env, &renames).await?);
         all.push_run(repaired.renames);

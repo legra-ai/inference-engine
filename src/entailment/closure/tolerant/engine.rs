@@ -120,7 +120,7 @@ impl Rdfs12Closure {
             axioms,
             unvalued: datatypes,
         };
-        self.repair(store, given, access, sink, &mut report).await?;
+        Box::pin(self.repair(store, given, access, sink, &mut report)).await?;
         Ok(report)
     }
 

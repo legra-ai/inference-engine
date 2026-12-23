@@ -1,5 +1,5 @@
 //! Applies the inconsistency rules to the result of the other rules.
-use super::{Cardinality, OwlViolation, OwlViolations};
+use super::{Cardinality, OwlPairRule, OwlViolation, OwlViolations, PairNames};
 use crate::reasoning::{
     Evidence, Limit, Premises, ReasoningError, ReasoningStore, RoundStep, RuleProgram, RuleRound,
     RunLimits,
@@ -17,29 +17,38 @@ type StoreError<S> = ReasoningError<<S as ReasoningStore>::Error>;
 pub(in crate::reasoning) struct Checks {
     // bounded: the inconsistency rules of the shared catalogue.
     rules: Arc<[(OwlContradictionRuleId, RuleProgram)]>,
+    /// Those about the members of a list.
+    // bounded: `OwlPairRule::ALL`.
+    pairs: Arc<[OwlPairRule]>,
 }
 /// What the rules are applied to, and what that has cost.
-struct Audit<'a, S: ReasoningStore, V> {
-    store: &'a mut S,
-    view: &'a S::Snapshot,
-    violations: &'a mut V,
+pub(super) struct Audit<'a, S: ReasoningStore, V> {
+    pub store: &'a mut S,
+    pub view: &'a S::Snapshot,
+    pub violations: &'a mut V,
     limits: RunLimits,
     /// Examined rows, together with those of the run before.
     examined: &'a mut u64,
 }
 
 impl Checks {
-    pub fn new(rules: impl Iterator<Item = OwlContradictionRuleId>) -> Self {
+    pub fn new(
+        rules: impl Iterator<Item = OwlContradictionRuleId>,
+        pairs: impl Iterator<Item = OwlPairRule>,
+    ) -> Self {
         let compiled = rules.map(|rule| (rule, RuleProgram::contradiction(rule)));
         Self {
             rules: compiled.collect(),
+            pairs: pairs.collect(),
         }
     }
     /// The rule, with the fact that it blames as its head.
     fn blaming<T: Clone>(id: OwlContradictionRuleId, mut rule: Rule<T>) -> Rule<T> {
         rule.head = Atom {
             relation: Relation::Violation,
-            slots: rule.premises[OwlViolation::<T>::position(id)].slots.clone(),
+            slots: rule.premises[OwlViolation::<T>::position(id.into())]
+                .slots
+                .clone(),
         };
         rule
     }
@@ -53,6 +62,7 @@ impl Checks {
         for (_, program) in self.rules.iter() {
             constants.extend(program.resolve(store).await?.constants());
         }
+        constants.extend(PairNames::resolve(store).await?.0);
         Ok(constants)
     }
     /// The same rules without the one that a store with representatives of equal terms
@@ -99,7 +109,7 @@ impl Checks {
         for rule in counting {
             audit.apply_to_zeros(&rule).await?;
         }
-        Ok(())
+        audit.apply_to_pairs(&self.pairs).await
     }
 }
 impl<S: ReasoningStore, V: OwlViolations<S>> Audit<'_, S, V> {
@@ -116,7 +126,7 @@ impl<S: ReasoningStore, V: OwlViolations<S>> Audit<'_, S, V> {
             self.apply(&rules).await?;
         }
     }
-    fn count(&mut self, rows: u64) -> Result<(), StoreError<S>> {
+    pub fn count(&mut self, rows: u64) -> Result<(), StoreError<S>> {
         *self.examined = self.examined.saturating_add(rows);
         if *self.examined > self.limits.matches.get() {
             return Err(ReasoningError::LimitExceeded(Limit::Matches));
@@ -154,6 +164,11 @@ impl<S: ReasoningStore, V: OwlViolations<S>> Audit<'_, S, V> {
         if !begun.map_err(ReasoningError::Storage)? {
             return Ok(false);
         }
+        self.drain().await?;
+        Ok(true)
+    }
+    /// Report what the store finds until it is done.
+    pub async fn drain(&mut self) -> Result<(), StoreError<S>> {
         loop {
             match self
                 .store
@@ -172,8 +187,7 @@ impl<S: ReasoningStore, V: OwlViolations<S>> Audit<'_, S, V> {
                     unreachable!("the rules of a round make no terms equal")
                 }
                 RoundStep::Done { matches } => {
-                    self.count(matches)?;
-                    return Ok(true);
+                    return self.count(matches);
                 }
             }
         }

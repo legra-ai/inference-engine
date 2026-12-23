@@ -1,5 +1,5 @@
 //! Rule blocks: named sets of shared clauses that combine by union.
-use super::ProfileError;
+use super::{OwlPairRule, ProfileError};
 use rdf_reasoning::{OwlCardinalityRuleId, OwlContradictionRuleId, OwlListRuleId, Preset, RuleId};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fmt, str::FromStr};
@@ -27,10 +27,11 @@ pub enum RuleBlock {
     /// `prp-fp`, `prp-ifp`, `prp-key`, `cls-maxc2`, `cls-maxqc3` and `cls-maxqc4`.
     #[serde(rename = "owl-equality")]
     OwlEquality,
-    /// The OWL 2 RL rules that conclude `false` and need no list: `eq-diff1`,
-    /// `prp-irp`, `prp-asyp`, `prp-pdw`, `prp-npa1`, `prp-npa2`, `cls-nothing2`,
-    /// `cls-com`, `cls-maxc1`, `cls-maxqc1`, `cls-maxqc2` and `cax-dw`. They derive no
-    /// fact. They find contradictions among the facts and what other blocks derive.
+    /// The OWL 2 RL rules that conclude `false`: `eq-diff1`, `eq-diff2`, `eq-diff3`,
+    /// `prp-irp`, `prp-asyp`, `prp-pdw`, `prp-adp`, `prp-npa1`, `prp-npa2`,
+    /// `cls-nothing2`, `cls-com`, `cls-maxc1`, `cls-maxqc1`, `cls-maxqc2`, `cax-dw` and
+    /// `cax-adc`, all but the one about datatypes. They derive no fact. They find
+    /// contradictions among the facts and what other blocks derive.
     #[serde(rename = "owl-consistency")]
     OwlConsistency,
     /// The seven OWL 2 RL rules that read a list and conclude a fact other than
@@ -169,9 +170,14 @@ impl RuleSelection {
         let all = Preset::RdfsOwl2RlRelationalCore.rules().iter().copied();
         all.filter(|rule| self.0.contains(&RuleBlock::of(*rule)))
     }
-    /// Each rule of the selection that finds contradictions, once.
+    /// Each rule of the selection that finds contradictions and needs no list, once.
     pub fn checks(&self) -> impl Iterator<Item = OwlContradictionRuleId> + '_ {
         let all = OwlContradictionRuleId::ALL.iter().copied();
+        all.filter(|_| self.contains(RuleBlock::OwlConsistency))
+    }
+    /// Each rule of the selection that finds contradictions between members of a list, once.
+    pub fn pair_checks(&self) -> impl Iterator<Item = OwlPairRule> + '_ {
+        let all = OwlPairRule::ALL.into_iter();
         all.filter(|_| self.contains(RuleBlock::OwlConsistency))
     }
     /// Each rule of the selection that makes two values equal as a restriction allows at
@@ -180,7 +186,7 @@ impl RuleSelection {
         let all = OwlCardinalityRuleId::ALL.iter().copied();
         all.filter(|_| self.contains(RuleBlock::OwlEquality))
     }
-    /// Each rule of the selection that reads a list, once.
+    /// Each rule of the selection that reads a list and concludes facts, once.
     pub fn list_rules(&self) -> impl Iterator<Item = OwlListRuleId> + '_ {
         use OwlListRuleId::{ClsInt1, ClsInt2, ClsOo, ClsUni, PrpSpo2, ScmInt, ScmUni};
         let all = [PrpSpo2, ClsInt1, ClsInt2, ClsUni, ClsOo, ScmInt, ScmUni];

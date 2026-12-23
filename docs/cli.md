@@ -48,7 +48,7 @@ default features to omit the command's parsing and storage dependencies.
 | `owl-relational` | The thirty-six OWL 2 RL clauses without lists or `owl:sameAs`: inverse, symmetric and transitive properties, equivalent classes and properties, `owl:hasValue`, `owl:someValuesFrom`, `owl:allValuesFrom` and the `scm-*` schema rules. Needs `rdfs-owl-common`. |
 | `owl-equality` | `owl:sameAs`, by itself and from functional and inverse functional properties, restrictions to at most one value and keys: what `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`, `prp-fp`, `prp-ifp`, `cls-maxc2`, `cls-maxqc3`, `cls-maxqc4` and `prp-key` derive, with a check for terms that cannot be equal (`eq-diff1`). |
 | `owl-lists` | Seven OWL 2 RL rules about lists: property chains, intersections, unions and `owl:oneOf` (`prp-spo2`, `cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`, `scm-int`, `scm-uni`). Needs `rdfs-owl-common`. Not in the default. |
-| `owl-consistency` | The twelve OWL 2 RL rules that conclude `false` and need no list. It derives nothing and reports facts that contradict each other: `eq-diff1`, `prp-irp`, `prp-asyp`, `prp-pdw`, `prp-npa1`, `prp-npa2`, `cls-nothing2`, `cls-com`, `cls-maxc1`, `cls-maxqc1`, `cls-maxqc2`, `cax-dw`. |
+| `owl-consistency` | The sixteen OWL 2 RL rules that conclude `false`, all but the one about datatypes, which `rdfs` has. It derives nothing and reports facts that contradict each other: `eq-diff1`, `eq-diff2`, `eq-diff3`, `prp-irp`, `prp-asyp`, `prp-pdw`, `prp-adp`, `prp-npa1`, `prp-npa2`, `cls-nothing2`, `cls-com`, `cls-maxc1`, `cls-maxqc1`, `cls-maxqc2`, `cax-dw`, `cax-adc`. |
 
 Except for `rdfs`, the blocks run only their rules, without axioms or datatypes.
 Only `rdfs`, `owl-equality` and `owl-consistency` check anything.
@@ -69,10 +69,11 @@ A list is only used if it is well formed: each cell has one `rdf:first` and one 
 and the last rest is `rdf:nil`. `owl-lists` derives nothing from others. The run ends with
 a notice on stderr that has their number and the first three. `--quiet` leaves the notice
 out, and `--strict` makes it an error. A property chain or a key can have 32 properties;
-a longer one is in the notice too. Keys (`owl:hasKey`) are lists that `owl-equality` reads.
+a longer one is in the notice too. Keys (`owl:hasKey`) are lists that `owl-equality` reads,
+and `owl:AllDifferent`, `owl:AllDisjointClasses` and `owl:AllDisjointProperties` have lists
+that `owl-consistency` reads.
 
-None of these blocks is OWL 2 RL. Missing are `owl:AllDifferent`,
-`owl:AllDisjoint…` and datatypes. The names
+None of these blocks is OWL 2 RL. Missing are the rules for datatypes. The names
 `owl2-rl` and `owl-horst` are refused; `owl2-rl` will name all OWL 2 RL blocks once they exist.
 A file of one's own Datalog rules (`--rules my-rules.dl`) is planned; today such a
 value is refused. SHACL execution is not available through this command yet. See [Current capabilities](alpha-scope.md) and
@@ -99,13 +100,13 @@ status 1.
 | --- | --- | --- |
 | A term is related to itself by an `owl:IrreflexiveProperty`. | `IrreflexivePropertyWithSelf` | `prp-irp` |
 | A statement holds in both directions with an `owl:AsymmetricProperty`. | `AsymmetricPropertyBothWays` | `prp-asyp` |
-| A statement also holds with a property that is `owl:propertyDisjointWith` its own. | `DisjointPropertiesSharePair` | `prp-pdw` |
-| A term is in two classes that are `owl:disjointWith` each other. | `MemberOfDisjointClasses` | `cax-dw` |
+| A statement also holds with a property that is `owl:propertyDisjointWith` its own, or in one `owl:AllDisjointProperties` with it. | `DisjointPropertiesSharePair` | `prp-pdw`, `prp-adp` |
+| A term is in two classes that are `owl:disjointWith` each other, or in one `owl:AllDisjointClasses`. | `MemberOfDisjointClasses` | `cax-dw`, `cax-adc` |
 | A term is in a class and in its `owl:complementOf`. | `MemberOfClassAndComplement` | `cls-com` |
 | A term is in `owl:Nothing`. | `MemberOfNothing` | `cls-nothing2` |
 | A statement is denied by an `owl:NegativePropertyAssertion`. | `DeniedStatementHolds` | `prp-npa1`, `prp-npa2` |
 | A term has a value where `owl:maxCardinality` or `owl:maxQualifiedCardinality` is 0. | `ValueWhereNoneAllowed` | `cls-maxc1`, `cls-maxqc1`, `cls-maxqc2` |
-| Two terms are equal and stated to be different, if the run has no `owl-equality`, which finds this itself. | `SameAndDifferent` | `eq-diff1` |
+| Two terms are equal and stated to be different, by `owl:differentFrom` or in one `owl:AllDifferent`. With `owl-equality` they are not made equal. | `SameAndDifferent` | `eq-diff1`, `eq-diff2`, `eq-diff3` |
 
 The names are terms of the EKGF
 [Data Quality Ontology](https://github.com/EKGF/ekg-ontologies/blob/main/docs/data-quality.md),
@@ -114,11 +115,13 @@ for example. The report has them as `sh:sourceConstraintComponent`.
 
 The number 0 can have any spelling and any datatype derived from `xsd:decimal`. Equal
 terms are checked as one, so a contradiction about them is one finding, under the name
-that stands for them. OWL 2 RL has five more rules of this kind. `rdfs` applies
-`dt-not-type`, for literals outside a datatype. `eq-diff2`, `eq-diff3`, `prp-adp` and
-`cax-adc`, for `owl:AllDifferent`, `owl:AllDisjointProperties` and
-`owl:AllDisjointClasses`, read lists, which no block does yet. A report without findings
-is therefore no proof that the data is consistent.
+that stands for them. A term that is in several classes of one `owl:AllDisjointClasses` is
+one finding for each of them but the last, together with the next one of the list. The same
+goes for the properties of an `owl:AllDisjointProperties`. The only other rule of OWL 2 RL of
+this kind is `dt-not-type`, for literals outside a datatype, which `rdfs` applies.
+
+A report without findings is no proof that the data is consistent. The rules of OWL 2 RL that
+derive facts are not all here yet, and what they would derive can contradict something.
 
 ## Check data without writing facts
 

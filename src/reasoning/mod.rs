@@ -39,8 +39,10 @@ pub use conflict::{
     DatatypeConflictSink, NumericDatatypeConflict, NumericDatatypeConflictChecker,
     NumericDatatypeConflictSink, Rdf12DatatypeConflictChecker,
 };
-pub(crate) use consistency::OwlViolations;
-pub use consistency::{Cardinality, OwlViolation, OwlViolationSink};
+pub use consistency::{
+    Cardinality, OwlInconsistencyRule, OwlPairRule, OwlViolation, OwlViolationSink, PairRound,
+};
+pub(crate) use consistency::{OwlViolations, PairLists, PairName, PairNames};
 pub use context::{
     Rdfs12Context, Rdfs12ContextConfig, Rdfs12ContextError, Rdfs12ContextOutcome,
     Rdfs12TargetConfig, Rdfs12TargetReport,
@@ -257,8 +259,23 @@ pub trait ReasoningStore: Send {
         let _ = round;
         async { Ok(false) }
     }
-    /// The next event of what [`Self::begin_round`] or [`Self::begin_equality`]
-    /// accepted.
+    /// Begin to compare the members of lists such as those of `owl:AllDisjointClasses`, if
+    /// this store can do that in bulk.
+    ///
+    /// The store reports each list that is malformed as [`Self::malformed_list`] does.
+    /// After `true`, the executor calls [`Self::next_step`] until the store is done, and
+    /// every pair of facts that contradict each other comes as a [`RoundStep::Review`].
+    /// The default, `false`, leaves this to the executor. That compares every member with
+    /// the others in time with the square of their number.
+    fn begin_pairs(
+        &mut self,
+        round: PairRound<'_, Self::Snapshot>,
+    ) -> impl Future<Output = Result<bool, Self::Error>> + Send {
+        let _ = round;
+        async { Ok(false) }
+    }
+    /// The next event of what [`Self::begin_round`], [`Self::begin_equality`] or
+    /// [`Self::begin_pairs`] accepted.
     fn next_step(
         &mut self,
     ) -> impl Future<Output = Result<RoundStep<Self::Term>, Self::Error>> + Send {

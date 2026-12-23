@@ -165,7 +165,7 @@ impl Taken {
 }
 
 impl Graph {
-    fn env(&self) -> &Arc<super::Env> {
+    pub(super) fn env(&self) -> &Arc<super::Env> {
         &self.handle.0.env
     }
     /// Take in new inferred rows, which no run has. Returns how many there are.

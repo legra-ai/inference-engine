@@ -11,7 +11,7 @@ use crate::{
         combined::{Combined, CombinedBy, CombinedNames},
         id::Id,
     },
-    reasoning::{ListReader, ReasoningError, TripleCursor, TripleSource},
+    reasoning::{ListReader, TripleCursor, TripleSource},
 };
 use sort_governor::ColumnSession;
 use std::{io, sync::Arc};
@@ -65,13 +65,10 @@ impl Graph {
             let row = [cause.number(), graph, count];
             combined.properties.extend(&[row]).await?;
         }
-        let mut lists = ListReader::new(&facts, &vocabulary);
+        let mut lists = ListReader::new(&facts, vocabulary.of_lists());
         for [number, names] in keys.first {
             let list = Cause::from_number(number).term();
-            let properties = lists.properties(&list).await.map_err(|error| match error {
-                ReasoningError::Storage(error) => error,
-                error => io::Error::other(error),
-            })?;
+            let properties = lists.properties(&list).await?;
             let mut texts = Vec::new();
             for property in properties.unwrap_or_default() {
                 texts.push(self.handle.text(property).await?);

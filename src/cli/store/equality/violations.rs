@@ -2,15 +2,17 @@
 use super::{
     super::{Env, key::KeyRange, lexicon::Lexicon, relation::View},
     Edges, Pairs, Ranks,
+    candidates::Candidates,
+    exclusive::Exclusive,
     renames::Lookup,
     values::Values,
 };
 use sort_governor::{ColumnRun, ColumnSession};
 use std::{io, sync::Arc};
 
-/// The representative of a class, and two of its terms that are stated to be
-/// different, in both directions.
-pub(super) type EnemyRow = [u64; 3];
+/// The representative of a class, and why one of its terms is different from another one.
+/// These are the two terms, in both directions, or a list of different terms and the term.
+pub(super) type ClassRow = [u64; 3];
 /// An edge after the representative of its class.
 pub(super) type ClassEdgeRow = [u64; 6];
 pub(super) type Set = ColumnRun<[u64; 1], 1, Env>;
@@ -19,7 +21,9 @@ pub(super) type Set = ColumnRun<[u64; 1], 1, Env>;
 pub(super) struct Violations {
     /// The representatives of the classes with a contradiction.
     pub classes: Set,
-    pub enemies: ColumnRun<EnemyRow, 3, Env>,
+    pub enemies: ColumnRun<ClassRow, 3, Env>,
+    /// Terms that are in one list of different terms with another one of their class.
+    pub listed: ColumnRun<ClassRow, 3, Env>,
 }
 pub(super) struct Check<'a> {
     pub env: &'a Arc<Env>,
@@ -27,23 +31,32 @@ pub(super) struct Check<'a> {
     pub lexicon: &'a Lexicon,
     pub different_from: u64,
     pub view: &'a View,
+    pub facts: &'a Candidates,
     pub renames: &'a Pairs,
 }
 impl Check<'_> {
     pub async fn run(&self) -> io::Result<Violations> {
         let enemies = self.enemies().await?;
         let mut classes: ColumnSession<[u64; 1], 1, Env> = self.env.sort();
-        let mut rows = enemies.cursor();
-        while let Some(rows) = rows.next().await? {
-            // bounded: one block of rows.
-            let rows: Vec<_> = rows.iter().map(|[class, ..]| [*class]).collect();
-            classes.extend(&rows).await?;
+        let exclusive = Exclusive {
+            facts: self.facts,
+            renames: self.renames,
+        };
+        let listed = exclusive.members().await?;
+        for rows in [&enemies, &listed] {
+            let mut rows = rows.cursor();
+            while let Some(rows) = rows.next().await? {
+                // bounded: one block of rows.
+                let rows: Vec<_> = rows.iter().map(|[class, ..]| [*class]).collect();
+                classes.extend(&rows).await?;
+            }
         }
         self.fixed_meanings(&mut classes).await?;
         self.different_values(&mut classes).await?;
         Ok(Violations {
             classes: classes.finish().await?,
             enemies,
+            listed,
         })
     }
     /// The classes with two terms of which RDF fixes the meaning, or one and a literal.
@@ -87,8 +100,8 @@ impl Check<'_> {
         Ok(())
     }
     /// The terms of a class that are stated to be different.
-    async fn enemies(&self) -> io::Result<ColumnRun<EnemyRow, 3, Env>> {
-        let mut found: ColumnSession<EnemyRow, 3, Env> = self.env.sort_few();
+    async fn enemies(&self) -> io::Result<ColumnRun<ClassRow, 3, Env>> {
+        let mut found: ColumnSession<ClassRow, 3, Env> = self.env.sort_few();
         if self.renames.is_empty() {
             return Ok(found.finish().await?);
         }
@@ -97,7 +110,7 @@ impl Check<'_> {
             return Ok(found.finish().await?);
         }
         let mut names = Lookup::new(self.renames);
-        let mut by_second: ColumnSession<EnemyRow, 3, Env> = self.env.sort();
+        let mut by_second: ColumnSession<ClassRow, 3, Env> = self.env.sort();
         let mut rows = by_first.cursor();
         while let Some(rows) = rows.next().await? {
             for [first, second] in rows {

@@ -64,8 +64,8 @@ makes a rule for each. A proof has the fact that names the list as its first pre
 does not repeat the cells. `ReasoningStore::malformed_list` hears of each list that is not
 well formed; by default the run goes on without it.
 
-`RuleBlock::OwlConsistency` (`owl-consistency`) holds the twelve inconsistency rules
-without a list. They derive nothing. `Reasoner::run` applies them once to the finished
+`RuleBlock::OwlConsistency` (`owl-consistency`) holds the sixteen inconsistency rules
+of OWL 2 RL that are not about datatypes. They derive nothing. `Reasoner::run` applies them once to the finished
 result and ends with `ReasoningError::Inconsistent` at the first match;
 `Reasoner::run_with_violations` hands every match to an `OwlViolationSink` instead, as an
 `OwlViolation` with its rule and its facts. The rules for a maximum cardinality of 0, and
@@ -73,8 +73,12 @@ those of `owl-equality` for a maximum of 1, need to know which literals have tha
 a store for them implements `ReasoningStore::cardinality`. A store that cannot tell gives
 `ReasoningError::UnknownCardinality`, and never an answer without the check.
 
-None of these blocks is OWL 2 RL. Missing are the rules for
-`owl:AllDifferent` and `owl:AllDisjoint…`, and datatypes. The names `owl2-rl` and
+Four of these rules are about each pair of members of a list, such as that of an
+`owl:AllDisjointClasses`. `OwlInconsistencyRule` tells them from the others. The library
+compares each member with the ones after it, in time with the square of their number. A store
+that implements `ReasoningStore::begin_pairs` can do better, as that of the command does.
+
+None of these blocks is OWL 2 RL. Missing are the rules for datatypes. The names `owl2-rl` and
 `owl-horst` are refused.
 
 The library evaluates `owl:sameAs` as plain rules for every store that does not

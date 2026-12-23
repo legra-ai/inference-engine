@@ -6,7 +6,8 @@ mod owl_support;
 mod support;
 use datalog_structural_model::{Atom, Literal, Program, Term};
 use inference_engine::reasoning::{
-    OwlViolation, OwlViolationSink, Reasoner, ReasoningError, RuleBlock, RuleSelection,
+    OwlInconsistencyRule, OwlViolation, OwlViolationSink, Reasoner, ReasoningError, RuleBlock,
+    RuleSelection,
 };
 use naive::{Naive, Triple};
 use owl_support::{Graph, Numbers};
@@ -60,12 +61,13 @@ fn premises(rule: OwlContradictionRuleId, store: &mut Store) -> Vec<Triple> {
 }
 
 #[test]
-fn the_block_has_the_rules_that_need_no_list_and_derives_nothing() {
+fn the_block_has_every_rule_but_that_for_datatypes_and_derives_nothing() {
     let selection: RuleSelection = [RuleBlock::OwlConsistency].into_iter().collect();
     assert_eq!(selection.rules().count(), 0);
     let checks: Vec<_> = selection.checks().collect();
     assert_eq!(checks, OwlContradictionRuleId::ALL);
     assert_eq!(checks.len(), 12);
+    assert_eq!(selection.pair_checks().count(), 4);
     assert!(selection.summary().contains("not OWL 2 RL"));
     let others = RuleBlock::ALL
         .into_iter()
@@ -82,7 +84,7 @@ async fn each_rule_needs_all_of_its_premises_and_reports_them() {
         store.asserted.extend(facts.iter().copied());
         let reasoner = reasoner([]);
         let violations = found(&reasoner, &mut store).await;
-        let expected = violations.iter().find(|v| v.rule == rule);
+        let expected = violations.iter().find(|v| v.rule == rule.into());
         let violation = expected.unwrap_or_else(|| panic!("{rule:?} finds nothing"));
         assert_eq!(violation.premises.as_slice(), facts, "{rule:?}");
         assert!(facts.contains(violation.statement()));
@@ -97,7 +99,7 @@ async fn each_rule_needs_all_of_its_premises_and_reports_them() {
                 .asserted
                 .extend(facts.iter().filter(|fact| *fact != missing));
             let violations = found(&reasoner, &mut store).await;
-            assert!(violations.iter().all(|v| v.rule != rule), "{rule:?}");
+            assert!(violations.iter().all(|v| v.rule != rule.into()), "{rule:?}");
         }
         if zeros.is_some_and(|zeros| !zeros.is_empty()) {
             let mut store = Store::default();
@@ -197,12 +199,12 @@ async fn random_graphs_have_the_violations_that_plain_joins_find() {
             expected.extend(
                 matches
                     .into_iter()
-                    .map(|premises| (*rule as usize, premises)),
+                    .map(|premises| (OwlInconsistencyRule::from(*rule), premises)),
             );
         }
         let violations = found(&reasoner, &mut store).await;
         for violation in &violations {
-            rules_seen.insert(violation.rule as usize);
+            rules_seen.insert(violation.rule);
             for premise in violation.premises.as_slice() {
                 assert!(closure.contains(premise), "seed {seed}: {violation:?}");
             }
@@ -211,7 +213,7 @@ async fn random_graphs_have_the_violations_that_plain_joins_find() {
         assert!(all == closure, "seed {seed}");
         let mut violations: Vec<_> = violations
             .into_iter()
-            .map(|v| (v.rule as usize, v.premises.as_slice().to_vec()))
+            .map(|v| (v.rule, v.premises.as_slice().to_vec()))
             .collect();
         violations.sort();
         expected.sort();
@@ -277,7 +279,9 @@ async fn nemo_finds_the_same_violations() {
                     atoms.iter().map(fact).collect()
                 })
                 .collect();
-            let own = violations.iter().filter(|violation| violation.rule == rule);
+            let own = violations
+                .iter()
+                .filter(|violation| violation.rule == rule.into());
             let own: BTreeSet<_> = own.map(|v| v.premises.as_slice().to_vec()).collect();
             assert_eq!(own, expected, "seed {seed} {rule:?}");
             agreed += own.len();

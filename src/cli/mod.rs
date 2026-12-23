@@ -116,7 +116,12 @@ impl Plan {
             }
         })
     }
-    async fn run(&mut self, mut store: source::Store) -> anyhow::Result<()> {
+    /// One graph. The future of a whole run is large, and without a box each caller has
+    /// room for it on its stack.
+    async fn run(&mut self, store: source::Store) -> anyhow::Result<()> {
+        Box::pin(self.close(store)).await
+    }
+    async fn close(&mut self, mut store: source::Store) -> anyhow::Result<()> {
         match self {
             Self::Rules {
                 reasoner, strict, ..
@@ -141,7 +146,7 @@ impl Plan {
                 store.graph.complete().await?;
                 Ok(())
             }
-            Self::Closure(closures) => closures.run(store).await,
+            Self::Closure(closures) => Box::pin(closures.run(store)).await,
         }
     }
     fn print_notes(&self) {
