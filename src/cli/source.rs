@@ -1,12 +1,14 @@
 //! One graph of the scratch store, as the reasoner reads and extends it.
 use super::{
     id::{Id, TermClass},
-    store::{AsView, Base, Derivation, Equated, Graph, Handle, PatternCursor, Typing, View},
+    store::{
+        AsView, Base, Derivation, Equated, Graph, Handle, PatternCursor, Shared, Typing, View,
+    },
     work::Work,
 };
 use crate::reasoning::{
-    Cardinality, EqualityRound, Inference, LiteralTyping, MalformedList, ReasoningStore, Roots,
-    RoundStep, RuleRound, TripleCursor, TripleSource,
+    Cardinality, EqualityRound, Inference, LiteralTyping, MalformedList, PairRound, ReasoningStore,
+    Roots, RoundStep, RuleRound, TripleCursor, TripleSource,
 };
 use std::{
     hash::{BuildHasher, BuildHasherDefault, DefaultHasher},
@@ -25,6 +27,8 @@ pub(super) struct Store {
     derivation: Option<Derivation>,
     /// The step in which it makes terms equal.
     equated: Option<Equated>,
+    /// What members of lists have in common, though they must not.
+    shared: Option<Shared>,
 }
 impl Store {
     pub fn new(storage: Handle, graph: Graph, work: Arc<Work>) -> Self {
@@ -36,6 +40,7 @@ impl Store {
             novel: 0,
             derivation: None,
             equated: None,
+            shared: None,
         }
     }
     fn at(&self, view: View) -> Snapshot {
@@ -194,11 +199,15 @@ impl ReasoningStore for Store {
         if !self.storage.has_equality() {
             return Ok(false);
         }
-        let mut equated = self.graph.equate(&round).await?;
+        let mut equated = Box::pin(self.graph.equate(&round)).await?;
         self.novel += std::mem::take(&mut equated.novel);
         // Triples with other terms are gone.
         self.stored = StoredTriples::new();
         self.equated = Some(equated);
+        Ok(true)
+    }
+    async fn begin_pairs(&mut self, round: PairRound<'_, Snapshot>) -> io::Result<bool> {
+        self.shared = Some(Box::pin(self.graph.compare_members(&round)).await?);
         Ok(true)
     }
     async fn cardinality(&mut self, literal: &Id) -> io::Result<Cardinality> {
@@ -217,6 +226,14 @@ impl ReasoningStore for Store {
             let step = equated.next().await?;
             if let RoundStep::Done { matches } = step {
                 self.equated = None;
+                self.work.steps(matches)?;
+            }
+            return Ok(step);
+        }
+        if let Some(shared) = &mut self.shared {
+            let step = shared.next().await?;
+            if let RoundStep::Done { matches } = step {
+                self.shared = None;
                 self.work.steps(matches)?;
             }
             return Ok(step);

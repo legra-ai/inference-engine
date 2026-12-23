@@ -1,8 +1,5 @@
 //! Reads the members of a list.
-use crate::reasoning::{
-    EqualityVocabulary, Limit, ReasoningError, ReasoningStore, SingleName, TripleCursor,
-    TripleSource,
-};
+use crate::reasoning::{Limit, ReasoningError, ReasoningStore, TripleCursor, TripleSource};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -36,14 +33,14 @@ pub(super) const PROPERTIES: usize = 32;
 
 /// What the triples of a list are called.
 #[derive(Clone, Eq, PartialEq)]
-pub(super) struct Reader<T> {
+pub(crate) struct ListNames<T> {
     pub first: T,
     pub rest: T,
     pub nil: T,
     pub same_as: T,
 }
 /// A place in a list.
-pub(super) struct Walk<T> {
+pub(crate) struct Walk<T> {
     next: T,
     /// By Brent's method a list that comes back to a cell reaches this one again.
     mark: T,
@@ -57,6 +54,14 @@ impl<T: Clone + Eq> Walk<T> {
             mark: head.clone(),
             length: 0,
             next_mark: 1,
+        }
+    }
+    /// Another walk from this place on.
+    fn again(&self) -> Self {
+        Self {
+            next: self.next.clone(),
+            mark: self.mark.clone(),
+            ..*self
         }
     }
     /// The number of members so far.
@@ -122,7 +127,7 @@ impl<P: TripleSource> Reading<'_, P> {
     }
 }
 
-impl<T: Clone + Eq + Send + Sync> Reader<T> {
+impl<T: Clone + Eq + Send + Sync> ListNames<T> {
     /// Values of one cell that are compared with each other.
     const VALUES: usize = 64;
 
@@ -143,7 +148,7 @@ impl<T: Clone + Eq + Send + Sync> Reader<T> {
         })
     }
     /// The next member, or `None` after the last one.
-    pub async fn next<P>(
+    pub(super) async fn next<P>(
         &self,
         reading: &mut Reading<'_, P>,
         walk: &mut Walk<T>,
@@ -220,52 +225,115 @@ impl<T: Clone + Eq + Send + Sync> Reader<T> {
     }
 }
 
-/// Reads the properties of keys from a view.
+/// The members of a list that was read to its end once.
+pub(crate) struct ListedMembers<T> {
+    /// The first ones.
+    // bounded: FEW members.
+    few: std::vec::IntoIter<T>,
+    /// Where the others are.
+    others: Walk<T>,
+    length: usize,
+}
+impl<T> ListedMembers<T> {
+    pub const fn length(&self) -> usize {
+        self.length
+    }
+}
+
+/// Reads lists from a view.
 pub(crate) struct ListReader<'a, P: TripleSource> {
-    reader: Reader<P::Term>,
+    names: ListNames<P::Term>,
     view: &'a P,
     examined: u64,
     cells: [Option<P::Cursor>; 2],
 }
 impl<'a, P: TripleSource> ListReader<'a, P> {
-    pub fn new(view: &'a P, names: &EqualityVocabulary<P::Term>) -> Self {
-        let term = |name| names.single[name].clone();
+    /// Members that are kept while the end of a list is looked for. The others are read
+    /// again.
+    const FEW: usize = 1024;
+
+    pub const fn new(view: &'a P, names: ListNames<P::Term>) -> Self {
         Self {
-            reader: Reader {
-                first: term(SingleName::First),
-                rest: term(SingleName::Rest),
-                nil: term(SingleName::Nil),
-                same_as: names.same_as.clone(),
-            },
+            names,
             view,
             examined: 0,
             cells: [None, None],
         }
     }
-    /// The members of a list. `None` if it is malformed or too long.
-    pub async fn properties(
+    /// Rows that were read.
+    pub const fn examined(&self) -> u64 {
+        self.examined
+    }
+    async fn step(
         &mut self,
-        head: &P::Term,
-    ) -> Result<Option<Vec<P::Term>>, ReasoningError<P::Error>> {
+        walk: &mut Walk<P::Term>,
+    ) -> Result<Result<Option<P::Term>, MalformedList>, ReasoningError<P::Error>> {
         let mut reading = Reading {
             view: self.view,
             examined: &mut self.examined,
             limit: u64::MAX,
             cells: self.cells.each_mut().map(Option::take),
         };
+        let read = self.names.next(&mut reading, walk).await;
+        self.cells = reading.cells;
+        match read {
+            Ok(member) => Ok(Ok(member)),
+            Err(Failure::Malformed(reason)) => Ok(Err(reason)),
+            Err(Failure::Run(error)) => Err(error),
+        }
+    }
+    /// The members of a list, or why it is none.
+    pub async fn members(
+        &mut self,
+        head: &P::Term,
+    ) -> Result<Result<ListedMembers<P::Term>, MalformedList>, ReasoningError<P::Error>> {
+        let mut walk = Walk::new(head);
+        // bounded: FEW members.
+        let mut few = Vec::new();
+        let mut others = None;
+        loop {
+            if few.len() == Self::FEW && others.is_none() {
+                others = Some(walk.again());
+            }
+            match self.step(&mut walk).await? {
+                Err(reason) => return Ok(Err(reason)),
+                Ok(None) => break,
+                Ok(Some(member)) if others.is_none() => few.push(member),
+                Ok(Some(_)) => {}
+            }
+        }
+        Ok(Ok(ListedMembers {
+            few: few.into_iter(),
+            length: walk.length(),
+            others: others.unwrap_or(walk),
+        }))
+    }
+    /// The next member of a list.
+    pub async fn next(
+        &mut self,
+        members: &mut ListedMembers<P::Term>,
+    ) -> Result<Option<P::Term>, ReasoningError<P::Error>> {
+        if let Some(member) = members.few.next() {
+            return Ok(Some(member));
+        }
+        let member = self.step(&mut members.others).await?;
+        Ok(member.unwrap_or_else(|_| unreachable!("the view of the list does not change")))
+    }
+    /// The properties of a key. `None` if the list is malformed or too long.
+    pub async fn properties(
+        &mut self,
+        head: &P::Term,
+    ) -> Result<Option<Vec<P::Term>>, ReasoningError<P::Error>> {
         let mut walk = Walk::new(head);
         // bounded: PROPERTIES members.
         let mut properties = Vec::new();
-        let read = loop {
-            match self.reader.next(&mut reading, &mut walk).await {
-                Ok(None) => break Ok(Some(properties)),
-                Ok(Some(_)) if properties.len() == PROPERTIES => break Ok(None),
+        loop {
+            match self.step(&mut walk).await? {
+                Ok(None) => return Ok(Some(properties)),
+                Ok(Some(_)) if properties.len() == PROPERTIES => return Ok(None),
                 Ok(Some(property)) => properties.push(property),
-                Err(Failure::Malformed(_)) => break Ok(None),
-                Err(Failure::Run(error)) => break Err(error),
+                Err(_) => return Ok(None),
             }
-        };
-        self.cells = reading.cells;
-        read
+        }
     }
 }

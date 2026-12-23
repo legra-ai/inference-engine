@@ -94,10 +94,10 @@ also reports terms that cannot be equal; --same-as selects how equal terms are w
 owl-consistency derives nothing and reports facts that contradict each other, such as a
 member of two disjoint classes; --strict ends the run with an error instead.
 owl-lists, for property chains, intersections, unions and enumerations, is not in the
-default; it tells about malformed lists on stderr.
+default. Malformed lists are not used; stderr tells about them.
 Rule sets combine: --rules rdfs,owl-relational and --rules rdfs --rules owl-relational
-run the union of their rules. The owl- blocks are not OWL 2 RL: rules for
-members that all differ and for datatypes are missing, so owl2-rl is refused."
+run the union of their rules. The owl- blocks are not OWL 2 RL: the rules
+for datatypes are missing, so owl2-rl is refused."
 )]
 pub(super) struct Args {
     /// RDF files; no files means stdin. Use - once to mix stdin with files.

@@ -18,6 +18,8 @@ pub(super) struct Representatives<'a, C> {
     limits: RunLimits,
     program: &'a RuleProgram,
     lists: Option<&'a ListRules>,
+    /// Whether the members of an `owl:AllDifferent` stay apart.
+    apart: bool,
     conflicts: &'a mut C,
 }
 /// What the constants of the rules and of equality are at the moment.
@@ -30,13 +32,14 @@ impl<T: Clone + Eq> Constants<T> {
     async fn resolve<S>(
         store: &mut S,
         program: &RuleProgram,
+        apart: bool,
     ) -> Result<Self, ReasoningError<S::Error>>
     where
         S: ReasoningStore<Term = T>,
     {
         Ok(Self {
             program: program.resolve(store).await?,
-            vocabulary: EqualityVocabulary::resolve(store).await?,
+            vocabulary: EqualityVocabulary::resolve(store, apart).await?,
         })
     }
     /// The rules, which are positive and so in one stratum.
@@ -50,12 +53,14 @@ impl<'a, C> Representatives<'a, C> {
         limits: RunLimits,
         program: &'a RuleProgram,
         lists: Option<&'a ListRules>,
+        apart: bool,
         conflicts: &'a mut C,
     ) -> Self {
         Self {
             limits,
             program,
             lists,
+            apart,
             conflicts,
         }
     }
@@ -69,7 +74,7 @@ impl<'a, C> Representatives<'a, C> {
         S: ReasoningStore,
         C: EqualityConflicts<S>,
     {
-        let mut constants = Constants::resolve(store, self.program).await?;
+        let mut constants = Constants::resolve(store, self.program, self.apart).await?;
         let mut report = RunReport::default();
         let mut staging = Staging::new(self.limits.inferred);
         let mut previous: Option<S::Snapshot> = None;
@@ -88,7 +93,7 @@ impl<'a, C> Representatives<'a, C> {
             if !self.equate(store, round, &mut staging, &mut report).await? {
                 return Ok(None);
             }
-            let now = Constants::resolve(store, self.program).await?;
+            let now = Constants::resolve(store, self.program, self.apart).await?;
             if now != constants {
                 // A rule now also means facts that it has read, and so has equality.
                 constants = now;

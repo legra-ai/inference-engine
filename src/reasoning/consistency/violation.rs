@@ -1,32 +1,63 @@
 //! What contradicts what.
+use super::OwlPairRule;
 use crate::reasoning::{Premises, ReasoningError, ReasoningStore, RuleReference};
 use rdf_reasoning::OwlContradictionRuleId as Id;
 use serde::{Deserialize, Serialize};
 use std::error::Error;
+
+/// A rule of OWL 2 RL that finds a contradiction.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+pub enum OwlInconsistencyRule {
+    /// Its premises are the same for every graph.
+    Fixed(Id),
+    /// It is about each pair of members of a list.
+    Pair(OwlPairRule),
+}
+use OwlInconsistencyRule::{Fixed, Pair};
+impl From<Id> for OwlInconsistencyRule {
+    fn from(rule: Id) -> Self {
+        Fixed(rule)
+    }
+}
+impl From<OwlPairRule> for OwlInconsistencyRule {
+    fn from(rule: OwlPairRule) -> Self {
+        Pair(rule)
+    }
+}
 
 /// Facts that cannot all be true, by one inconsistency rule of OWL 2 RL.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OwlViolation<T> {
     /// The rule that all of the facts match.
-    pub rule: Id,
+    pub rule: OwlInconsistencyRule,
     /// The facts, in the order of the premises of the rule. Each is asserted or derived.
+    /// For a rule about a list they are that something is of a class and has the list, and
+    /// then what two of the members have in common, or that they are equal. The triples of
+    /// the list itself are not repeated.
     pub premises: Premises<T>,
 }
 impl<T> OwlViolation<T> {
     /// What a match of an inconsistency rule says.
     pub(super) fn matched(rule: RuleReference, premises: Premises<T>) -> Self {
-        let RuleReference::Contradiction(rule) = rule else {
-            unreachable!("only inconsistency rules are applied to find violations");
+        let rule = match rule {
+            RuleReference::Contradiction(rule) => Some(Fixed(rule)),
+            RuleReference::List(clause) => OwlPairRule::of(clause).map(Pair),
+            _ => None,
         };
-        Self { rule, premises }
+        let only = "only inconsistency rules are applied to find violations";
+        Self {
+            rule: rule.unwrap_or_else(|| unreachable!("{only}")),
+            premises,
+        }
     }
     /// Which premise of a rule is the fact about individuals that should not be there.
-    pub(super) const fn position(rule: Id) -> usize {
+    pub(super) const fn position(rule: OwlInconsistencyRule) -> usize {
         match rule {
-            Id::EqDiff1 | Id::ClsNothing2 => 0,
-            Id::PrpIrp | Id::PrpAsyp | Id::PrpPdw | Id::CaxDw | Id::ClsCom => 1,
-            Id::PrpNpa1 | Id::PrpNpa2 | Id::ClsMaxc1 | Id::ClsMaxqc1 | Id::ClsMaxqc2 => 3,
+            Fixed(Id::EqDiff1 | Id::ClsNothing2) => 0,
+            Fixed(Id::PrpIrp | Id::PrpAsyp | Id::PrpPdw | Id::CaxDw | Id::ClsCom) => 1,
+            Pair(_) => 2,
+            Fixed(Id::PrpNpa1 | Id::PrpNpa2 | Id::ClsMaxc1 | Id::ClsMaxqc1 | Id::ClsMaxqc2) => 3,
         }
     }
     /// The fact about individuals that the other facts contradict.
@@ -41,11 +72,14 @@ impl<T> OwlViolation<T> {
     pub fn contradicted(&self) -> Option<&T> {
         let premises = self.premises.as_slice();
         match self.rule {
-            Id::EqDiff1 | Id::PrpIrp | Id::PrpAsyp | Id::ClsNothing2 => None,
-            Id::PrpPdw | Id::CaxDw | Id::ClsCom => Some(&premises[0][2]),
-            Id::PrpNpa1 | Id::PrpNpa2 | Id::ClsMaxc1 | Id::ClsMaxqc1 | Id::ClsMaxqc2 => {
+            Fixed(Id::EqDiff1 | Id::PrpIrp | Id::PrpAsyp | Id::ClsNothing2)
+            | Pair(OwlPairRule::EqDiff2 | OwlPairRule::EqDiff3) => None,
+            Fixed(Id::PrpPdw | Id::CaxDw | Id::ClsCom) => Some(&premises[0][2]),
+            Fixed(Id::PrpNpa1 | Id::PrpNpa2 | Id::ClsMaxc1 | Id::ClsMaxqc1 | Id::ClsMaxqc2) => {
                 Some(&premises[0][0])
             }
+            Pair(OwlPairRule::PrpAdp) => Some(&premises[3][1]),
+            Pair(OwlPairRule::CaxAdc) => Some(&premises[3][2]),
         }
     }
 }

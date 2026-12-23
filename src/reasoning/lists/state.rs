@@ -1,6 +1,6 @@
 //! The rules about lists during one run.
 use super::{
-    Axiom, Instances, Kept, MalformedList, Reader,
+    Axiom, Instances, Kept, ListNames, MalformedList,
     reader::{Failure, PROPERTIES, Reading, Walk},
     rules::Property,
 };
@@ -16,7 +16,7 @@ pub(in crate::reasoning) struct Lists<T> {
     // bounded: one per property that has a list as its value.
     properties: Vec<Property<T>>,
     /// The names in the lists, once these were read.
-    reader: Option<Reader<T>>,
+    reader: Option<ListNames<T>>,
     instances: Instances<T>,
     /// Lists that give rules with premises about other facts than the lists.
     short: Kept<T>,
@@ -130,7 +130,7 @@ impl<T: Clone + Eq + Send + Sync> Lists<T> {
     where
         S: ReasoningStore<Term = T>,
     {
-        let reader = Some(Reader::resolve(store).await?);
+        let reader = Some(ListNames::resolve(store).await?);
         let mut renamed = reader != self.reader;
         self.reader = reader;
         for property in &mut self.properties {
@@ -218,7 +218,7 @@ impl<T: Clone + Eq + Send + Sync> Lists<T> {
         let property = self.properties[place].term.as_ref();
         reading.rows([None, property, None]).await
     }
-    fn reader(&self) -> &Reader<T> {
+    fn reader(&self) -> &ListNames<T> {
         let reader = self.reader.as_ref();
         reader.unwrap_or_else(|| unreachable!("the names are looked up before a list is read"))
     }

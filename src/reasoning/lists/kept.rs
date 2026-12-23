@@ -6,7 +6,7 @@ use std::ops::Range;
 
 /// Lists, and the clause that each of them is for. A rule takes much more memory than a
 /// list, so rules are made for some lists at a time.
-pub(super) struct Kept<T> {
+pub(in crate::reasoning) struct Kept<T> {
     // bounded: one per member at most.
     lists: Vec<Listed<T>>,
     // bounded: `Kept::MEMBERS`.
@@ -59,7 +59,7 @@ impl<T: Clone + Eq> Kept<T> {
     }
     /// The rules for the lists from `next` on, as many as belong in one batch. Moves
     /// `next` to the list after them. Nothing after the last list.
-    pub async fn rules<S>(
+    pub(super) async fn rules<S>(
         &self,
         store: &mut S,
         instances: &mut Instances<T>,

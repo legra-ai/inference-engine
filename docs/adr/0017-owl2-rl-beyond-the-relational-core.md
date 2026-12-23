@@ -21,7 +21,8 @@ They are not OWL 2 RL. Four parts of the rule set of the OWL 2 profiles specific
    derive, for a class of `n` equal terms, `n²` `owl:sameAs` facts and repeat every
    fact about one member `n` times in each position. The tests
    (`tests/owl_core.rs`, `equality_explosion`, added with the blocks) measure this.
-2. **Rules driven by `rdf:List`**, of which section 2 has the first seven, and section 1 `prp-key`: `prp-spo2` (property chains),
+2. **Rules driven by `rdf:List`**. Section 2 has the seven that derive other facts than
+   equalities, section 1 `prp-key`, and section 3 the four that conclude `false`: `prp-spo2` (property chains),
    `cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`, `scm-int`, `scm-uni`, `prp-key`,
    `prp-adp`, `cax-adc`, `eq-diff2`, `eq-diff3`. Their premise count depends on the
    list length.
@@ -164,7 +165,8 @@ the facts that the input has in the same words. An equality of the input that ca
 be is written as it was.
 
 **Equalities that cannot be.** Two terms are not made equal if a fact states that
-members of their classes are different (`eq-diff1`), or if both classes have a
+members of their classes are different (`eq-diff1`), if both classes have a member of
+one `owl:AllDifferent` (`eq-diff2`, `eq-diff3`), or if both have a
 literal of a recognized datatype and these are not known to have the same value.
 Values are compared as XSD defines them, across datatypes: `"1"^^xsd:integer`,
 `"01"^^xsd:integer` and `"1.0"^^xsd:decimal` can be equal, `"1"^^xsd:double` cannot be
@@ -348,15 +350,15 @@ rules.
 
 ### 3. Inconsistency rules and the tolerant mode
 
-Seventeen rules of OWL 2 RL conclude `false`. The block `owl-consistency` has the twelve
-that need neither a list nor the value spaces of datatypes:
+Seventeen rules of OWL 2 RL conclude `false`. The block `owl-consistency` has the sixteen
+that do not need the value spaces of datatypes:
 
 | Rules | Where |
 | --- | --- |
-| `prp-irp`, `prp-asyp`, `prp-pdw`, `prp-npa1`, `prp-npa2`, `cls-nothing2`, `cls-com`, `cls-maxc1`, `cls-maxqc1`, `cls-maxqc2`, `cax-dw` | `owl-consistency` |
+| `prp-irp`, `prp-asyp`, `prp-pdw`, `prp-npa1`, `prp-npa2`, `cls-nothing2`, `cls-com`, `cls-maxc1`, `cls-maxqc1`, `cls-maxqc2`, `cax-dw`, `prp-adp`, `cax-adc` | `owl-consistency` |
 | `eq-diff1` | `owl-equality`, while it makes terms equal. Without representatives, `owl-consistency` |
+| `eq-diff2`, `eq-diff3` | `owl-consistency`. With `owl-equality` as well, that keeps such terms apart |
 | `dt-not-type` | `rdfs`, as the finding `LiteralOutsideDatatype` of [ADR 0012](0012-datatype-errors.md) |
-| `eq-diff2`, `eq-diff3`, `prp-adp`, `cax-adc` | missing: they read a list and compare its members in pairs |
 
 The shared catalogue defines the rules. Their heads are relations of their own, so a match
 cannot become a fact.
@@ -412,6 +414,43 @@ Without the plan of the last paragraph the last run took 94 seconds. Peak memory
 less than the runs do.
 
 
+**Members of lists.** `eq-diff2`, `eq-diff3`, `prp-adp` and `cax-adc` hold for each pair of
+members of a list. A list of `n` classes has `n²/2` pairs, and a thing in `k` of them is in
+`k²/2`. The store makes none of these pairs (`src/cli/store/pairs`). It sorts the facts about
+the members of all lists by the list, by what they are about, and by the place of the member.
+Two members that share something are then next to each other. So the time grows with the
+facts about the members of each list, and the sort spills as any other does.
+
+A thing in `k` members of one list is `k − 1` findings: for each member but the last, together
+with the next one of the list. Each is a match of the rule, and nothing with a match is
+without a finding. The other pairs follow from these.
+
+A class that is twice in one list is disjoint with itself, so all its members are
+findings. The same goes for two equal classes. It is what the rule says.
+
+A list that is malformed is not used, and the notice of section 2 tells about it. One without
+the type that the rule asks for is nothing.
+
+**Different terms and equality.** With both blocks, the members of one `owl:AllDifferent`
+stay apart as if `owl:differentFrom` were stated for each pair. A class of equal terms
+remembers the lists that its members are in, and no two classes with the same list become
+one. That is a row for each member and none for a pair. Without `owl-consistency` such a
+list has no meaning, as the rules of `owl-equality` do not have it.
+
+Processor seconds of a whole run on 16 cores, median of three, on a busy machine:
+
+| Data | Without these rules | With them |
+| --- | --- | --- |
+| 1M members of 100,000 classes, in 20,000 lists of 5 | 4.1 | 5.9 |
+| 900,000 members of 100 classes in one list | 2.1 | 2.3 |
+| 1M statements with 30 properties in one list | 1.8 | 2.0 |
+| 100,000 names in one `owl:AllDifferent` | 1.0 | 4.7 |
+| 200,000 members of 1,000 classes, each class in 100 lists | 1.0 | 9.2 |
+| 1M triples without such lists | 4.9 | 5.0 |
+
+The fourth reads one long list cell by cell, a few times. The fifth has 20 million facts
+about a member of a list.
+
 ### 4. Negation, term creation and ordering for SHACL and SPARQL rules
 
 The program form reserves these places (ADR 0016):
@@ -461,7 +500,7 @@ every block of tables 4 to 9 exists, and then names all of them.
    tolerant mode for them: built.
 3. **List-driven rules** (section 2) behind the block `owl-lists`: chains, intersections,
    unions and enumerations are built. Keys and cardinality 1, which make terms equal, are
-   built in the block `owl-equality`. The four inconsistency rules that read a list are not.
+   built in the block `owl-equality`, and the four that conclude `false` in `owl-consistency`.
 4. **The W3C OWL 2 RL RDF-based tests** pinned in the harness, and the name
    `owl2-rl` only when every part of tables 4 to 9 is present, datatypes included.
 5. **Worst-case optimal joins for cyclic rules** (above), before user Datalog.

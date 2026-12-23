@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     cli::id::Id,
-    reasoning::{ListReader, ReasoningError, SingleName, TripleCursor, TripleSource},
+    reasoning::{ListReader, SingleName, TripleCursor, TripleSource},
 };
 use sort_governor::{ColumnRun, ColumnSession};
 use std::io;
@@ -58,7 +58,7 @@ impl<'a> Keys<'a> {
         let names = &facts.vocabulary.single;
         let schema = [SingleName::HasKey, SingleName::First, SingleName::Rest];
         let new = schema.iter().any(|name| facts.may_add(&[names[*name]]));
-        let mut lists = ListReader::new(facts, &facts.vocabulary);
+        let mut lists = ListReader::new(facts, facts.vocabulary.of_lists());
         let pattern = [None, Some(names[SingleName::HasKey]), None];
         let mut axioms = facts.scan(pattern).await?;
         let mut found = false;
@@ -87,10 +87,7 @@ impl<'a> Keys<'a> {
         lists: &mut ListReader<'_, Candidates>,
         head: &Id,
     ) -> io::Result<Option<Vec<Id>>> {
-        lists.properties(head).await.map_err(|error| match error {
-            ReasoningError::Storage(error) => error,
-            error => io::Error::other(error),
-        })
+        Ok(lists.properties(head).await?)
     }
     fn may_have_changed(&self, key: &KeyAxiom) -> bool {
         let rdf_type = self.facts.vocabulary.rdf_type;

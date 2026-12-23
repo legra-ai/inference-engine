@@ -2,7 +2,7 @@
 use super::Handle;
 use crate::{
     cli::{id::Id, printer::Printer},
-    reasoning::MalformedList,
+    reasoning::{MalformedList, ReasoningError},
 };
 use std::{collections::BTreeSet, fmt, io};
 
@@ -48,6 +48,16 @@ impl fmt::Display for UnusedLists {
         Ok(())
     }
 }
+/// Reading a list fails as any other reading does.
+impl From<ReasoningError<Self>> for io::Error {
+    fn from(error: ReasoningError<Self>) -> Self {
+        match error {
+            ReasoningError::Storage(error) => error,
+            error => Self::other(error),
+        }
+    }
+}
+
 impl Handle {
     /// Remember a list that the rules cannot use. An error in a strict run.
     pub async fn leave_out_list(

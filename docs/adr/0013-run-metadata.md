@@ -195,14 +195,14 @@ the output is then typed `dcat:Dataset` by the link itself. With
 | Datatype as a value | the datatype | `rdf:type` | the other datatype | `ekg-data-quality:DatatypeUsedAsValue` |
 | False datatype inclusion | the datatype | `rdfs:subClassOf` | the other datatype | `ekg-data-quality:FalseDatatypeInclusion` |
 | No common value | the resource | `rdf:type` | none | `ekg-data-quality:NoCommonDatatypeValue` |
-| Equal, but stated to be different ([ADR 0017](0017-owl2-rl-beyond-the-relational-core.md)) | subject of the statement that makes the terms equal | its predicate | its object, or the other subject for an inverse functional property | `ekg-data-quality:SameAndDifferent` |
+| Equal, but stated to be different, in pairs or in a list ([ADR 0017](0017-owl2-rl-beyond-the-relational-core.md)) | subject of the statement that makes the terms equal | its predicate | its object, or the other subject for an inverse functional property | `ekg-data-quality:SameAndDifferent` |
 | Equal literals with different values | subject of the statement that makes them equal | its predicate | its object, or the other subject for an inverse functional property | `ekg-data-quality:EqualLiteralsWithDifferentValues` |
 | Equal, but each with a fixed meaning in RDF | subject of the statement that makes the terms equal | its predicate | its object, or the other subject for an inverse functional property | `ekg-data-quality:EqualTermsWithFixedMeanings` |
 | A contradiction among more equal terms than fit in memory | subject of one of the statements that make them equal | its predicate | its object, or the other subject for an inverse functional property | `ekg-data-quality:UnresolvedContradictions` |
 | Irreflexive property | the term | the property | the term | `ekg-data-quality:IrreflexivePropertyWithSelf` |
 | Asymmetric property | subject of one of the two statements | the property | its object | `ekg-data-quality:AsymmetricPropertyBothWays` |
-| Disjoint properties | subject of the statement | one of the properties | its object | `ekg-data-quality:DisjointPropertiesSharePair` |
-| Disjoint classes | the member | `rdf:type` | one of the classes | `ekg-data-quality:MemberOfDisjointClasses` |
+| Disjoint properties, in pairs or in a list | subject of the statement | one of the properties | its object | `ekg-data-quality:DisjointPropertiesSharePair` |
+| Disjoint classes, in pairs or in a list | the member | `rdf:type` | one of the classes | `ekg-data-quality:MemberOfDisjointClasses` |
 | Class and complement | the member | `rdf:type` | one of the classes | `ekg-data-quality:MemberOfClassAndComplement` |
 | Member of `owl:Nothing` | the member | `rdf:type` | `owl:Nothing` | `ekg-data-quality:MemberOfNothing` |
 | Denied statement | its subject | its predicate | its object | `ekg-data-quality:DeniedStatementHolds` |

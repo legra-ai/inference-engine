@@ -1,7 +1,7 @@
 //! What the checks of datatypes, of equality and of consistency found, in terms of
 //! scratch storage.
 use super::id::{GraphId, Id, TermClass};
-use crate::reasoning::OwlViolation;
+use crate::reasoning::{OwlInconsistencyRule, OwlPairRule, OwlViolation};
 use rdf_reasoning::{OwlContradictionRuleId, RdfMappedDatatypeSet};
 
 /// The kinds of finding, in the order in which they are listed.
@@ -12,7 +12,8 @@ pub(super) enum FindingKind {
     DatatypeAsValue,
     FalseDatatypeInclusion,
     EmptyValueIntersection,
-    /// Two terms are equal, and stated to be different.
+    /// Two terms are equal, and stated to be different: directly, or in a list of terms
+    /// that all are.
     EqualButStatedDifferent,
     EqualLiteralsWithDifferentValues,
     /// Two terms are equal, and RDF gives each a meaning of its own.
@@ -23,9 +24,9 @@ pub(super) enum FindingKind {
     IrreflexiveProperty,
     /// A statement with an asymmetric property holds in both directions.
     AsymmetricProperty,
-    /// A statement holds with two disjoint properties.
+    /// A statement holds with two disjoint properties, stated in pairs or in a list.
     DisjointProperties,
-    /// A term is in two disjoint classes.
+    /// A term is in two disjoint classes, stated in pairs or in a list.
     DisjointClasses,
     /// A term is in a class and in its complement.
     ComplementClasses,
@@ -153,33 +154,36 @@ impl Finding {
     /// matches are the same finding.
     pub fn of_violation(graph: GraphId, violation: &OwlViolation<Id>) -> Self {
         use OwlContradictionRuleId as R;
+        use OwlInconsistencyRule::{Fixed, Pair};
         let statement = *violation.statement();
         let [s, p, o] = statement;
         let member = violation.contradicted().copied().unwrap_or(o);
         let (kind, statement, member) = match violation.rule {
-            // Without representatives this is an ordinary rule.
-            R::EqDiff1 => (FindingKind::EqualButStatedDifferent, statement, member),
-            R::PrpIrp => (FindingKind::IrreflexiveProperty, statement, member),
-            R::PrpAsyp => {
+            // Without representatives the first one is an ordinary rule.
+            Fixed(R::EqDiff1) | Pair(OwlPairRule::EqDiff2 | OwlPairRule::EqDiff3) => {
+                (FindingKind::EqualButStatedDifferent, statement, member)
+            }
+            Fixed(R::PrpIrp) => (FindingKind::IrreflexiveProperty, statement, member),
+            Fixed(R::PrpAsyp) => {
                 let statement = statement.min([o, p, s]);
                 (FindingKind::AsymmetricProperty, statement, statement[2])
             }
-            R::PrpPdw => {
+            Fixed(R::PrpPdw) | Pair(OwlPairRule::PrpAdp) => {
                 let [p, member] = [p.min(member), p.max(member)];
                 (FindingKind::DisjointProperties, [s, p, o], member)
             }
-            R::CaxDw | R::ClsCom => {
+            Fixed(R::CaxDw | R::ClsCom) | Pair(OwlPairRule::CaxAdc) => {
                 let [o, member] = [o.min(member), o.max(member)];
-                let kind = if violation.rule == R::CaxDw {
-                    FindingKind::DisjointClasses
-                } else {
+                let kind = if violation.rule == Fixed(R::ClsCom) {
                     FindingKind::ComplementClasses
+                } else {
+                    FindingKind::DisjointClasses
                 };
                 (kind, [s, p, o], member)
             }
-            R::ClsNothing2 => (FindingKind::MemberOfNothing, statement, member),
-            R::PrpNpa1 | R::PrpNpa2 => (FindingKind::NegativeAssertion, statement, member),
-            R::ClsMaxc1 | R::ClsMaxqc1 | R::ClsMaxqc2 => {
+            Fixed(R::ClsNothing2) => (FindingKind::MemberOfNothing, statement, member),
+            Fixed(R::PrpNpa1 | R::PrpNpa2) => (FindingKind::NegativeAssertion, statement, member),
+            Fixed(R::ClsMaxc1 | R::ClsMaxqc1 | R::ClsMaxqc2) => {
                 (FindingKind::MaximumCardinality, statement, member)
             }
         };

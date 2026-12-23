@@ -5,6 +5,7 @@ mod naive;
 mod owl_support;
 mod same_as_support;
 use consistency_support::{ISSUE, SHACL, contradictions};
+use same_as_support::Statements;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
@@ -86,6 +87,25 @@ const VALUES: &str = r#"<urn:a> <urn:p> "abc"^^<http://www.w3.org/2001/XMLSchema
 <urn:x> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2001/XMLSchema#string> .
 "#;
 
+/// Lists of which no two members may have something in common.
+fn lists() -> String {
+    let mut graph = Statements::default();
+    for (kind, member, list) in [
+        ("owl:AllDisjointClasses", "urn:c", "urn:classes"),
+        ("owl:AllDisjointProperties", "urn:p", "urn:properties"),
+        ("owl:AllDifferent", "urn:x", "urn:names"),
+    ] {
+        graph.add(list, "rdf:type", kind);
+        graph.add(list, "owl:members", &format!("{list}0"));
+        for n in 0..3 {
+            let rest = [format!("{list}{}", n + 1), "rdf:nil".to_owned()];
+            graph.add(&format!("{list}{n}"), "rdf:first", &format!("{member}{n}"));
+            graph.add(&format!("{list}{n}"), "rdf:rest", &rest[n / 2]);
+        }
+    }
+    graph.text()
+}
+
 #[test]
 fn a_check_finds_what_a_normal_run_finds() {
     let directory = tempfile::tempdir().unwrap();
@@ -98,6 +118,7 @@ fn a_check_finds_what_a_normal_run_finds() {
     for seed in 0..12 {
         let mut graph = contradictions(seed).text();
         graph.push_str(VALUES);
+        graph.push_str(&lists());
         write(&graph);
         for rules in RULES {
             for limits in [&[][..], &["--max-memory", "1", "--workers", "2"]] {

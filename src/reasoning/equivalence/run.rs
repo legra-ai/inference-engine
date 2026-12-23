@@ -32,6 +32,7 @@ impl<T: Clone + Eq> Names<T> {
             functional,
             inverse_functional,
             single,
+            pairs: _,
         } = vocabulary.clone();
         let mut constants = vec![
             rdf_type,
@@ -87,7 +88,8 @@ impl Reasoner {
         if let Some(lists) = &self.lists {
             checked.extend(lists.constants(store).await?);
         }
-        let vocabulary = EqualityVocabulary::resolve(store).await?;
+        // Its names are among those of the checks.
+        let vocabulary = EqualityVocabulary::resolve(store, false).await?;
         let names = Names::new(program, vocabulary, checked);
         let mut staging = Staging::new(self.limits.inferred());
         let mut report = RunReport::default();
@@ -200,7 +202,7 @@ impl Reasoner {
         store: &mut S,
         fact: &[S::Term; 3],
     ) -> Result<bool, Failure<S>> {
-        let vocabulary = EqualityVocabulary::resolve(store).await?;
+        let vocabulary = EqualityVocabulary::resolve(store, false).await?;
         let mut staging = Staging::new(self.limits.inferred());
         let mut links = Links {
             store,

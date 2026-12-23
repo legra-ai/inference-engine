@@ -2,7 +2,7 @@
 //!
 //! Each step takes the facts that were added since the last one. They make pairs of
 //! terms equal ([`candidates`], [`single`], [`keys`]). The pairs form classes ([`components`]), without
-//! those that cannot be ([`violations`], [`repair`]). Then every fact about another
+//! those that cannot be ([`violations`], [`exclusive`], [`repair`]). Then every fact about another
 //! member becomes the same fact about the representative ([`rewrite`]). At the end the
 //! output lists the facts of every member ([`expand`]). [`causes`] tells which names are
 //! equal because of a property, restriction or key, for a notice ([`combined`]).
@@ -16,6 +16,7 @@ mod causes;
 mod classes;
 mod combined;
 mod components;
+mod exclusive;
 mod expand;
 mod facts;
 mod forest;

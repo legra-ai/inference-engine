@@ -62,7 +62,7 @@ impl Reasoner {
                 .then(|| SingleRules::new(selection.cardinality_rules())),
             checks: selection
                 .contains(RuleBlock::OwlConsistency)
-                .then(|| Checks::new(selection.checks())),
+                .then(|| Checks::new(selection.checks(), selection.pair_checks())),
             ..Self::for_program(Arc::new(selection.into()), limits)
         }
     }
@@ -165,16 +165,9 @@ impl Reasoner {
         };
         let view = store.snapshot().await.map_err(ReasoningError::Storage)?;
         let examined = &mut closed.report.matches;
-        checks
-            .run(
-                store,
-                &view,
-                closed.merged,
-                self.limits,
-                examined,
-                violations,
-            )
-            .await
+        let merged = closed.merged;
+        let checked = checks.run(store, &view, merged, self.limits, examined, violations);
+        Box::pin(checked).await
     }
 
     /// Like [`Self::run`], for a store in which `closed`, an earlier snapshot, was
@@ -190,8 +183,14 @@ impl Reasoner {
         Self::check_cancelled(store)?;
         if let Some(others) = &self.others {
             let lists = self.lists.as_ref().and_then(ListRules::without_keys);
-            let run = Representatives::new(self.limits, others, lists.as_ref(), conflicts);
-            if let Some(closed) = run.extend(store, closed).await? {
+            let run = Representatives::new(
+                self.limits,
+                others,
+                lists.as_ref(),
+                self.checks.is_some(),
+                conflicts,
+            );
+            if let Some(closed) = Box::pin(run.extend(store, closed)).await? {
                 return Ok(closed);
             }
         }

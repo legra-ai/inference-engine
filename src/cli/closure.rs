@@ -17,8 +17,8 @@ use crate::{
     },
     reasoning::{
         Cardinality, EqualityRound, Inference, LiteralTyping, LiteralTypingLimits, MalformedList,
-        OccurrenceLimits, Rdf12WitnessStore, ReasoningStore, RoundStep, RuleRound, RuleSelection,
-        RunLimits, SourceLiteralLimits,
+        OccurrenceLimits, PairRound, Rdf12WitnessStore, ReasoningStore, RoundStep, RuleRound,
+        RuleSelection, RunLimits, SourceLiteralLimits,
     },
 };
 use rdf_reasoning::{Rdf12ExistentialAxiomId, RdfMappedDatatypeSet, RdfSelectedDatatype};
@@ -123,7 +123,7 @@ impl Closures {
             blanks: BTreeMap::new(),
             empty,
         };
-        let mut store = self.close(store, mentions).await?;
+        let mut store = Box::pin(self.close(store, mentions)).await?;
         store.store.graph.complete().await?;
         Ok(())
     }
@@ -167,8 +167,7 @@ impl Closures {
         let closure = self.under(mentions);
         let report = if self.strict {
             let mut printer = Printer::new(storage, graph);
-            let outcome = closure
-                .run(&mut store, &terms, &mut printer)
+            let outcome = Box::pin(closure.run(&mut store, &terms, &mut printer))
                 .await
                 .map_err(ClosureFailure)?;
             let Rdfs12ClosureOutcome::Closed(report) = outcome else {
@@ -182,8 +181,7 @@ impl Closures {
             report
         } else {
             let mut findings = Findings { storage, graph };
-            let report = closure
-                .run_tolerant(&mut store, &terms, &mut findings)
+            let report = Box::pin(closure.run_tolerant(&mut store, &terms, &mut findings))
                 .await
                 .map_err(ClosureFailure)?;
             report.closure
@@ -267,6 +265,9 @@ impl ReasoningStore for ClosureStore {
         round: EqualityRound<'_, Self::Snapshot>,
     ) -> io::Result<bool> {
         self.store.begin_equality(round).await
+    }
+    async fn begin_pairs(&mut self, round: PairRound<'_, Self::Snapshot>) -> io::Result<bool> {
+        self.store.begin_pairs(round).await
     }
     async fn next_step(&mut self) -> io::Result<RoundStep<Id>> {
         self.store.next_step().await
