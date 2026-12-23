@@ -93,8 +93,8 @@ came into the class of the values. Members and values are both read in ascending
 this takes one pass over the property.
 
 The notice of names that were combined shows a key by its properties, and a restriction by
-the property that it is about. Neither shows a value. A shared value is the same term:
-`1` and `01` do not match until `dt-eq` is a rule.
+the property that it is about. Neither shows a value. A shared value can be
+written in several ways, such as `1` and `01` ([ADR 0021](0021-equal-literal-values.md)).
 
 **Semi-naive evaluation stays right** because a changed row is a new row in a new
 run. A rule reads it as added, so each join that the change makes possible is

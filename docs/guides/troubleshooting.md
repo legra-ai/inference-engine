@@ -27,6 +27,9 @@ inference-engine data.ttl --rules owl-relational --emit inferred --no-metadata
   file with the schema as well as the file with the data.
 - **Are the names the same?** `http://example.org/Dog` and `https://example.org/Dog` are different
   names, and so are `Dog` and `dog`.
+- **Are the values the same?** The numbers `7` and `7.0` match, but the number `7` and the text
+  `"7"` do not. See [values that are written in several
+  ways](../equal-terms.md#values-that-are-written-in-several-ways).
 - **Are they in the same graph?** Facts in one [named graph](files.md#named-graphs) have no
   effect in another.
 - **Do you need a rule that is not there yet?** See [what is ready](../alpha-scope.md).
