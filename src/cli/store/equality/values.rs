@@ -91,23 +91,20 @@ struct Digits<'a> {
     fraction: &'a str,
 }
 impl<'a> Digits<'a> {
-    fn of(lexical: &'a str) -> Self {
-        let lexical = lexical.trim_matches([' ', '\t', '\r', '\n']);
+    /// The digits of a term in N-Triples syntax. A valid number has no escapes and no
+    /// white space.
+    fn of_term(text: &'a str) -> Option<Self> {
+        let (lexical, _) = text.strip_prefix('"')?.split_once('"')?;
         let number = lexical.trim_start_matches(['+', '-']);
         let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
         let whole = whole.trim_start_matches('0');
         let fraction = fraction.trim_end_matches('0');
         let is_zero = whole.is_empty() && fraction.is_empty();
-        Self {
+        Some(Self {
             negative: lexical.starts_with('-') && !is_zero,
             whole,
             fraction,
-        }
-    }
-    /// The digits of a literal in N-Triples syntax that has no escapes.
-    fn of_term(text: &'a str) -> Option<Self> {
-        let (lexical, _) = text.strip_prefix('"')?.split_once('"')?;
-        (!lexical.contains('\\')).then(|| Self::of(lexical))
+        })
     }
 }
 
@@ -138,11 +135,8 @@ impl Values {
             return Ok(None);
         };
         if self.identity.has_digits(datatype) {
-            let text = self.reader.get(id).await?;
-            match Digits::of_term(text) {
-                Some(digits) => digits.hash(&mut hasher),
-                None => Digits::of(Self::literal(text)?.value()).hash(&mut hasher),
-            }
+            let digits = Digits::of_term(self.reader.get(id).await?);
+            digits.ok_or_else(Self::malformed)?.hash(&mut hasher);
         } else {
             let Some(value) = self.read(literal).await? else {
                 return Ok(None);
@@ -159,8 +153,11 @@ impl Values {
     fn literal(text: &str) -> io::Result<Literal> {
         match Term::from_str(text).map_err(io::Error::other)? {
             Term::Literal(literal) => Ok(literal),
-            _ => Err(io::Error::other("scratch literal is malformed")),
+            _ => Err(Self::malformed()),
         }
+    }
+    fn malformed() -> io::Error {
+        io::Error::other("scratch literal is malformed")
     }
     /// `None` if the literal is ill-typed, too long to interpret, or of a datatype that is
     /// not recognized.

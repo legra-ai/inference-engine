@@ -126,8 +126,7 @@ async fn numbers_are_found_however_they_are_written() {
         ],
         vec![
             xsd("integer", "-10"),
-            xsd("integer", " -010 "),
-            xsd("integer", "\n-10\t"),
+            xsd("integer", "-010"),
             xsd("decimal", "-10.0"),
             xsd("decimal", "-0010."),
         ],
@@ -138,8 +137,9 @@ async fn numbers_are_found_however_they_are_written() {
         ],
         vec![xsd("integer", "10"), xsd("byte", "+10")],
     ];
-    // These are alone.
+    // These are alone, also a number with white space, which is not valid in RDF.
     let alone = [
+        xsd("integer", " 10"),
         xsd("integer", "1"),
         xsd("integer", "100"),
         xsd("decimal", ".01"),
