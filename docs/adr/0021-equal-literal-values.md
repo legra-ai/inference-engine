@@ -41,15 +41,28 @@ where data from several sources is combined.
 With the block `owl-equality`, literals with the same value are one term for every rule.
 They are a class of equal terms like any other, with one representative.
 
-**What the same value is.** The value identity of XSD 1.1 and RDF 1.2, as
-`rdf_reasoning::RdfSelectedValue` has it. Nothing is compared here that it does not
-compare. In particular:
+**What the same number is** depends on the numeric identity policy, which
+`--numeric-identity` selects:
 
-- Numbers are equal across `xsd:decimal` and the types derived from it. `xsd:float` and
-  `xsd:double` have value spaces of their own, so `"1"^^xsd:double` equals neither
-  `"1"^^xsd:integer` nor `"1"^^xsd:float`.
+| Policy | Option | Numbers that are equal |
+| --- | --- | --- |
+| `XsdStrict` | `xsd-strict` | Those with the same value and the same written datatype: `"01"` and `"1"` as `xsd:integer`, but not `1` as `xsd:int` and as `xsd:integer` |
+| `XsdValueSpaces`, the default | `xsd-value-spaces` | Those with the same value in XSD 1.1. `xsd:decimal`, the types derived from it and `owl:rational` share one value space; `xsd:float` and `xsd:double` have their own |
+| `ExactNumber` | `exact-number` | Those with the same exact value, whatever their datatype: `1` as `xsd:integer`, `xsd:float` and `xsd:double`. `0.1` as `xsd:decimal`, `xsd:float` and `xsd:double` are still three numbers, since the last two are rounded |
+
+`0.0` and `-0.0` of `xsd:double` are one number for `ExactNumber` only.
+
+Legra has the same three policies. Both take them from one type, `NumericIdentityPolicy` in
+the shared crate `rdf-reasoning`, so that the names, the meaning and the tests cannot drift
+apart. The default can differ: Legra has `ExactNumber`. Here it is `XsdValueSpaces`, as this
+is what `dt-eq` says. OWL 2 RL does not entail that `1` as `xsd:integer` and as `xsd:double`
+are the same, so with another policy the run is not OWL 2 RL, and the run metadata names the
+policy. The check that two literals cannot be equal uses the policy too.
+
+**Other values** do not depend on the policy. They have the value identity of XSD 1.1 and
+RDF 1.2, as `rdf_reasoning::RdfSelectedValue` has it:
+
 - `12:00:00Z` and `13:00:00+01:00` are the same moment, but not the same value.
-- `0.0` and `-0.0` are different values of `xsd:double`.
 - An ill-typed literal, one that was too large to look at, and one with a datatype that is
   not in the map, have no known value. Each equals only itself.
 
@@ -110,6 +123,8 @@ names says why, as it does today, and does not show the value.
 - **Write every spelling by default.** Closest to the rule table. It repeats facts that
   every reader who knows the datatype already has.
 - **An option that turns this off.** Not planned. `--rules` without `owl-equality` does so.
+- **`ExactNumber` as the default**, as in Legra. It finds more in data that mixes integers
+  with doubles. It also combines names for a reason that the standard does not give.
 
 ## Tests
 
@@ -119,8 +134,10 @@ names says why, as it does today, and does not show the value.
   rules with `dt-eq` as given facts, with 1 and 5 workers and with `--max-memory 1`.
 - `linked` and `compact` have no two inferred facts that differ only in a spelling, and
   `expanded` follows from each of them.
-- Pairs that must stay apart: `1` as integer and as double, two moments in different time
-  zones, signed zeros, ill-typed literals, and unknown datatypes.
+- A table of pairs of numbers with the answer of each policy, in the shared crate. Legra and
+  this engine both run it.
+- Pairs that must stay apart under every policy: two moments in different time zones,
+  ill-typed literals, and unknown datatypes.
 - Two different values with the same hash stay apart, with a hash that is made to collide.
 - Proofs in the library name `dt-eq`.
 
