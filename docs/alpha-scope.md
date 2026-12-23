@@ -32,17 +32,17 @@ through the Rust storage-adapter API (`reasoning::RuleBlock`,
 | `rdfs-subclass` | Subclass chains and inherited class membership: `rdfs9`, `rdfs11`. |
 | `rdfs-owl-common` | The RDFS rules that OWL 2 RL repeats: domain, range, subproperty and subclass (`prp-dom`, `prp-rng`, `prp-spo1`, `scm-spo`, `cax-sco`, `scm-sco`). Needs `rdfs-subclass`. |
 | `rdfs-core` | The fourteen shared RDF/RDFS structural clauses. Needs `rdfs-owl-common`. |
-| `owl-relational` | The thirty-six OWL 2 RL clauses without lists or `owl:sameAs`: inverse, symmetric and transitive properties, equivalent classes and properties, `owl:hasValue`, `owl:someValuesFrom`, `owl:allValuesFrom` and the `scm-*` schema rules. Needs `rdfs-owl-common`. |
+| `owl-relational` | The thirty-six OWL 2 RL clauses without lists or `owl:sameAs`: inverse, symmetric and transitive properties, equivalent classes and properties, `owl:hasValue`, `owl:someValuesFrom`, `owl:allValuesFrom` and the `scm-*` schema rules. With `rdfs` it also has the facts that OWL 2 RL states (`prp-ap`, `cls-thing`, `cls-nothing1`, `dt-type1`) and the datatype `rdf:PlainLiteral`. Needs `rdfs-owl-common`. |
 | `owl-equality` | `owl:sameAs`, by itself and from functional and inverse functional properties, restrictions to at most one value and keys: what `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`, `prp-fp`, `prp-ifp`, `cls-maxc2`, `cls-maxqc3`, `cls-maxqc4` and `prp-key` derive, with a check for terms that cannot be equal (`eq-diff1`). Literals with the same value, such as `1` and `01`, are equal as well (`dt-eq`). |
 | `owl-lists` | Seven OWL 2 RL rules about lists: property chains, intersections, unions and `owl:oneOf` (`prp-spo2`, `cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`, `scm-int`, `scm-uni`). Needs `rdfs-owl-common`. |
 | `owl-consistency` | The sixteen OWL 2 RL rules that conclude `false`, all but the one about datatypes, which `rdfs` has. It derives nothing and reports facts that contradict each other: `eq-diff1`, `eq-diff2`, `eq-diff3`, `prp-irp`, `prp-asyp`, `prp-pdw`, `prp-adp`, `prp-npa1`, `prp-npa2`, `cls-nothing2`, `cls-com`, `cls-maxc1`, `cls-maxqc1`, `cls-maxqc2`, `cax-dw`, `cax-adc`. |
 
-Without `--rules` the command runs `rdfs,owl-relational,owl-equality,owl-consistency,owl-lists`;
-see [Equal terms](equal-terms.md) for what `owl-equality` does to the output. See the
+Without `--rules` the command runs `rdfs,owl-relational,owl-equality,owl-consistency,owl-lists`.
+These are all 78 rules of OWL 2 RL, and `owl2-rl` is a name for them.
+[OWL 2 RL](owl2-rl.md) has each rule, what exactly is claimed and the W3C test results. See [Equal terms](equal-terms.md) for what `owl-equality` does to the output, the
 [command line](cli.md) for how blocks combine, and
-[RDF/RDFS profiles](rdfs-subclass.md) for examples and the exact execution
-contract of the rule blocks, which are restricted selections. None is OWL 2 RL:
-not all rules for datatypes are there, and `owl2-rl` and `owl-horst` are refused.
+[Rule sets](rdfs-subclass.md) for the exact execution contract of each block. A single block is
+a restricted selection. `owl-horst` is refused.
 [ADR 0009](adr/0009-rdfs-closure.md) states what the `rdfs` closure contains and
 the conditions under which it is complete.
 
@@ -119,8 +119,9 @@ console.log(compileProfile('rdfs-core').exclusions);
 ```
 
 Other named profiles currently support compilation and inspection. Unknown or
-unsupported selectors fail explicitly. For example, `owl2-rl` does not silently
-select a smaller rule set. A missing native module is an error; no Python or
+unsupported selectors fail explicitly. For example, `owl-horst` does not silently
+select a smaller rule set. The program of `owl2-rl` has no rules for lists and datatypes, which
+need more than flat rules, and its exclusions name them. The command and the library run them. A missing native module is an error; no Python or
 JavaScript replacement evaluator runs instead.
 
 Python requires 3.11 or later; Node.js requires 22 or later. Published native
@@ -147,7 +148,7 @@ run them yet.
 
 ## What comes next
 
-The development order is **RDFS 1.2, then OWL-RL, general Datalog and SHACL 1.2
+RDFS 1.2 and OWL 2 RL are there. The next steps are **general Datalog and SHACL 1.2
 reasoning**. Completing RDFS includes broader consistency checking, sufficient
 construction of terms needed by a query, and an integrated procedure for deciding
 entailment beyond the current source fragment.

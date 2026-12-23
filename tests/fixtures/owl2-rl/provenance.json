@@ -1,0 +1,817 @@
+{
+  "source": "https://www.w3.org/2009/11/owl-test/approved/all.rdf",
+  "source_sha256": "6236dab71c2264903131042808e79e4aa41afab528f7cf6e633d2e3926b89b04",
+  "cases": [
+    {
+      "name": "DisjointClasses-001",
+      "authors": [
+        "Mike Smith"
+      ],
+      "folder": "DisjointClasses-001",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "DisjointClasses-002",
+      "authors": [
+        "Mike Smith"
+      ],
+      "folder": "DisjointClasses-002",
+      "checks": [
+        "inconsistent"
+      ]
+    },
+    {
+      "name": "DisjointClasses-003",
+      "authors": [
+        "Mike Smith"
+      ],
+      "folder": "DisjointClasses-003",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "FS2RDF-different-individuals-2-ar",
+      "authors": [
+        "Alan Ruttenberg"
+      ],
+      "folder": "FS2RDF-different-individuals-2-ar",
+      "checks": [
+        "consistent"
+      ]
+    },
+    {
+      "name": "FS2RDF-different-individuals-3-ar",
+      "authors": [
+        "Alan Ruttenberg"
+      ],
+      "folder": "FS2RDF-different-individuals-3-ar",
+      "checks": [
+        "consistent"
+      ]
+    },
+    {
+      "name": "FS2RDF-no-builtin-prefixes-ar",
+      "authors": [
+        "Alan Ruttenberg"
+      ],
+      "folder": "FS2RDF-no-builtin-prefixes-ar",
+      "checks": [
+        "consistent"
+      ]
+    },
+    {
+      "name": "FS2RDF-same-individual-2-ar",
+      "authors": [
+        "Alan Ruttenberg"
+      ],
+      "folder": "FS2RDF-same-individual-2-ar",
+      "checks": [
+        "consistent"
+      ]
+    },
+    {
+      "name": "New-Feature-AnnotationAnnotations-001",
+      "authors": [
+        "Mike Smith"
+      ],
+      "folder": "New-Feature-AnnotationAnnotations-001",
+      "checks": [
+        "consistent"
+      ]
+    },
+    {
+      "name": "New-Feature-AsymmetricProperty-001",
+      "authors": [
+        "Mike Smith"
+      ],
+      "folder": "New-Feature-AsymmetricProperty-001",
+      "checks": [
+        "inconsistent"
+      ]
+    },
+    {
+      "name": "New-Feature-AxiomAnnotations-001",
+      "authors": [
+        "Mike Smith"
+      ],
+      "folder": "New-Feature-AxiomAnnotations-001",
+      "checks": [
+        "consistent"
+      ]
+    },
+    {
+      "name": "New-Feature-DisjointDataProperties-001",
+      "authors": [
+        "Mike Smith"
+      ],
+      "folder": "New-Feature-DisjointDataProperties-001",
+      "checks": [
+        "inconsistent"
+      ]
+    },
+    {
+      "name": "New-Feature-DisjointDataProperties-002",
+      "authors": [
+        "Mike Smith"
+      ],
+      "folder": "New-Feature-DisjointDataProperties-002",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "New-Feature-DisjointObjectProperties-001",
+      "authors": [
+        "Mike Smith"
+      ],
+      "folder": "New-Feature-DisjointObjectProperties-001",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "New-Feature-DisjointObjectProperties-002",
+      "authors": [
+        "Mike Smith"
+      ],
+      "folder": "New-Feature-DisjointObjectProperties-002",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "New-Feature-IrreflexiveProperty-001",
+      "authors": [
+        "Mike Smith"
+      ],
+      "folder": "New-Feature-IrreflexiveProperty-001",
+      "checks": [
+        "inconsistent"
+      ]
+    },
+    {
+      "name": "New-Feature-Keys-003",
+      "authors": [
+        "Mike Smith"
+      ],
+      "folder": "New-Feature-Keys-003",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "New-Feature-Keys-004",
+      "authors": [
+        "Mike Smith"
+      ],
+      "folder": "New-Feature-Keys-004",
+      "checks": [
+        "consistent",
+        "entails-not"
+      ]
+    },
+    {
+      "name": "New-Feature-Keys-005",
+      "authors": [
+        "Mike Smith"
+      ],
+      "folder": "New-Feature-Keys-005",
+      "checks": [
+        "consistent"
+      ]
+    },
+    {
+      "name": "New-Feature-Keys-006",
+      "authors": [
+        "Mike Smith"
+      ],
+      "folder": "New-Feature-Keys-006",
+      "checks": [
+        "inconsistent"
+      ]
+    },
+    {
+      "name": "New-Feature-NegativeDataPropertyAssertion-001",
+      "authors": [
+        "Mike Smith"
+      ],
+      "folder": "New-Feature-NegativeDataPropertyAssertion-001",
+      "checks": [
+        "inconsistent"
+      ]
+    },
+    {
+      "name": "New-Feature-NegativeObjectPropertyAssertion-001",
+      "authors": [
+        "Mike Smith"
+      ],
+      "folder": "New-Feature-NegativeObjectPropertyAssertion-001",
+      "checks": [
+        "inconsistent"
+      ]
+    },
+    {
+      "name": "New-Feature-ObjectPropertyChain-001",
+      "authors": [
+        "Mike Smith"
+      ],
+      "folder": "New-Feature-ObjectPropertyChain-001",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "New-Feature-ObjectPropertyChain-BJP-003",
+      "authors": [
+        "Bijan Parsia"
+      ],
+      "folder": "New-Feature-ObjectPropertyChain-BJP-003",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "New-Feature-ObjectPropertyChain-BJP-004",
+      "authors": [
+        "Bijan Parsia"
+      ],
+      "folder": "New-Feature-ObjectPropertyChain-BJP-004",
+      "checks": [
+        "consistent",
+        "entails-not"
+      ]
+    },
+    {
+      "name": "New-Feature-ObjectQCR-002",
+      "authors": [
+        "Mike Smith"
+      ],
+      "folder": "New-Feature-ObjectQCR-002",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "New-Feature-ReflexiveProperty-001",
+      "authors": [
+        "Mike Smith"
+      ],
+      "folder": "New-Feature-ReflexiveProperty-001",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "Plus and Minus Zero are Distinct",
+      "authors": [
+        "Birte Glimm"
+      ],
+      "folder": "Plus-and-Minus-Zero-are-Distinct",
+      "checks": [
+        "inconsistent"
+      ]
+    },
+    {
+      "name": "WebOnt-AnnotationProperty-003",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-AnnotationProperty-003",
+      "checks": [
+        "consistent"
+      ]
+    },
+    {
+      "name": "WebOnt-AnnotationProperty-004",
+      "authors": [
+        "Sean Bechhofer"
+      ],
+      "folder": "WebOnt-AnnotationProperty-004",
+      "checks": [
+        "consistent"
+      ]
+    },
+    {
+      "name": "WebOnt-I4.6-004",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-I4.6-004",
+      "checks": [
+        "consistent",
+        "entails-not"
+      ]
+    },
+    {
+      "name": "WebOnt-I5.26-001",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-I5.26-001",
+      "checks": [
+        "consistent"
+      ]
+    },
+    {
+      "name": "WebOnt-I5.26-002",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-I5.26-002",
+      "checks": [
+        "consistent"
+      ]
+    },
+    {
+      "name": "WebOnt-I5.26-005",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-I5.26-005",
+      "checks": [
+        "consistent"
+      ]
+    },
+    {
+      "name": "WebOnt-I5.26-010",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-I5.26-010",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "WebOnt-I5.5-005",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-I5.5-005",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "WebOnt-I5.8-006",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-I5.8-006",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "WebOnt-I5.8-007",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-I5.8-007",
+      "checks": [
+        "consistent",
+        "entails-not"
+      ]
+    },
+    {
+      "name": "WebOnt-I5.8-008",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-I5.8-008",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "WebOnt-I5.8-009",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-I5.8-009",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "WebOnt-I5.8-011",
+      "authors": [
+        "Jos De Roo"
+      ],
+      "folder": "WebOnt-I5.8-011",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "WebOnt-Nothing-001",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-Nothing-001",
+      "checks": [
+        "inconsistent"
+      ]
+    },
+    {
+      "name": "WebOnt-backwardCompatibleWith-002",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-backwardCompatibleWith-002",
+      "checks": [
+        "consistent"
+      ]
+    },
+    {
+      "name": "WebOnt-description-logic-101",
+      "authors": [
+        "Sean Bechhofer"
+      ],
+      "folder": "WebOnt-description-logic-101",
+      "checks": [
+        "inconsistent"
+      ]
+    },
+    {
+      "name": "WebOnt-description-logic-103",
+      "authors": [
+        "Sean Bechhofer"
+      ],
+      "folder": "WebOnt-description-logic-103",
+      "checks": [
+        "inconsistent"
+      ]
+    },
+    {
+      "name": "WebOnt-description-logic-104",
+      "authors": [
+        "Sean Bechhofer"
+      ],
+      "folder": "WebOnt-description-logic-104",
+      "checks": [
+        "inconsistent"
+      ]
+    },
+    {
+      "name": "WebOnt-differentFrom-001",
+      "authors": [
+        "Jos De Roo"
+      ],
+      "folder": "WebOnt-differentFrom-001",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "WebOnt-disjointWith-003",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-disjointWith-003",
+      "checks": [
+        "consistent"
+      ]
+    },
+    {
+      "name": "WebOnt-disjointWith-004",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-disjointWith-004",
+      "checks": [
+        "consistent"
+      ]
+    },
+    {
+      "name": "WebOnt-disjointWith-005",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-disjointWith-005",
+      "checks": [
+        "consistent"
+      ]
+    },
+    {
+      "name": "WebOnt-disjointWith-006",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-disjointWith-006",
+      "checks": [
+        "consistent"
+      ]
+    },
+    {
+      "name": "WebOnt-disjointWith-007",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-disjointWith-007",
+      "checks": [
+        "consistent"
+      ]
+    },
+    {
+      "name": "WebOnt-disjointWith-008",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-disjointWith-008",
+      "checks": [
+        "consistent"
+      ]
+    },
+    {
+      "name": "WebOnt-disjointWith-009",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-disjointWith-009",
+      "checks": [
+        "consistent"
+      ]
+    },
+    {
+      "name": "WebOnt-equivalentClass-002",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-equivalentClass-002",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "WebOnt-equivalentClass-003",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-equivalentClass-003",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "WebOnt-equivalentProperty-002",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-equivalentProperty-002",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "WebOnt-equivalentProperty-003",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-equivalentProperty-003",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "WebOnt-imports-011",
+      "authors": [
+        "Jeff Heflin"
+      ],
+      "folder": "WebOnt-imports-011",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "WebOnt-miscellaneous-303",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-miscellaneous-303",
+      "checks": [
+        "consistent"
+      ]
+    },
+    {
+      "name": "WebOnt-sameAs-001",
+      "authors": [
+        "Jeremy J. Carroll"
+      ],
+      "folder": "WebOnt-sameAs-001",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "chain2trans1",
+      "authors": [
+        "Bijan Parsia"
+      ],
+      "folder": "chain2trans1",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "functionality-clash",
+      "authors": [
+        "Birte Glimm"
+      ],
+      "folder": "functionality-clash",
+      "checks": [
+        "inconsistent"
+      ]
+    },
+    {
+      "name": "owl2-rl-anonymous-individual",
+      "authors": [
+        "Zhe Wu"
+      ],
+      "folder": "owl2-rl-anonymous-individual",
+      "checks": [
+        "consistent"
+      ]
+    },
+    {
+      "name": "owl2-rl-rules-fp-differentFrom",
+      "authors": [
+        "Zhe Wu"
+      ],
+      "folder": "owl2-rl-rules-fp-differentFrom",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "owl2-rl-rules-ifp-differentFrom",
+      "authors": [
+        "Zhe Wu"
+      ],
+      "folder": "owl2-rl-rules-ifp-differentFrom",
+      "checks": [
+        "consistent",
+        "entails"
+      ]
+    },
+    {
+      "name": "owl2-rl-valid-oneof",
+      "authors": [
+        "Zhe Wu"
+      ],
+      "folder": "owl2-rl-valid-oneof",
+      "checks": [
+        "consistent"
+      ]
+    },
+    {
+      "name": "owl2-rl-valid-rightside-allvaluesfrom",
+      "authors": [
+        "Zhe Wu"
+      ],
+      "folder": "owl2-rl-valid-rightside-allvaluesfrom",
+      "checks": [
+        "consistent"
+      ]
+    },
+    {
+      "name": "string-integer-clash",
+      "authors": [
+        "Birte Glimm"
+      ],
+      "folder": "string-integer-clash",
+      "checks": [
+        "inconsistent"
+      ]
+    }
+  ],
+  "sha256": {
+    "cases/DisjointClasses-001/conclusion.rdf": "fe99d37e3a03addf418f88feec31b7de387e3766c84a3bd95f32a4f9b2f42d7c",
+    "cases/DisjointClasses-001/premise.rdf": "797c4cd3e1cba772bdd89a27e78fb721226a9ffe5bd3a0061534cb3dfad69f23",
+    "cases/DisjointClasses-002/premise.rdf": "cc1e08d5cee3ba2afdc4e3f1722a499a92349cb5478522890d79eaa8185b08e2",
+    "cases/DisjointClasses-003/conclusion.rdf": "48bc3ebaae6f9329618bfa89763c7b486d64213d22bfda1e526a8fd1e7f6b454",
+    "cases/DisjointClasses-003/premise.rdf": "15bdb98744708bdf5ce3fb76261a3527a12ac31d589411fde6c7eb5f377565f5",
+    "cases/FS2RDF-different-individuals-2-ar/premise.rdf": "c0361ba868e5dbd49bd6f0f84f9e1558d44f9555c7ef6a86800bb1bb8cd73fe2",
+    "cases/FS2RDF-different-individuals-3-ar/premise.rdf": "bf802ca8ce6059f4bcb8c5bc4fa10256efab42617df70bf3d61301688c61de35",
+    "cases/FS2RDF-no-builtin-prefixes-ar/premise.rdf": "3fd389364ebd8a44f97b0d8c772cbb38bd1a19499099c5df6bb9c24a0ed643ba",
+    "cases/FS2RDF-same-individual-2-ar/premise.rdf": "f5e8edbb354f7493d9129b146268f67f0047885d75e3057a82b864346403ed13",
+    "cases/New-Feature-AnnotationAnnotations-001/premise.rdf": "e0e79e02087694a3304dc7fe9cdd361799292a2766f01fa583f6eec7e799a038",
+    "cases/New-Feature-AsymmetricProperty-001/premise.rdf": "39a613cb3705b16af1221a984ef9cc84fd032481edbdd2a70cb1cbecd7641ff4",
+    "cases/New-Feature-AxiomAnnotations-001/premise.rdf": "cfdc87901965539247d9f97539e3f85c9d3b3331c395a3d7b24e7feca004229f",
+    "cases/New-Feature-DisjointDataProperties-001/premise.rdf": "71076e483e93b3e65330285821ad86e1cba1af8c729196d6e653c50a6994b563",
+    "cases/New-Feature-DisjointDataProperties-002/conclusion.rdf": "6d0836607f85b339f79f8cd979540b6a1d94f9ebdc542f88a0a9c2df5caff51a",
+    "cases/New-Feature-DisjointDataProperties-002/premise.rdf": "9c755dd58d0e979ed45218d729437948ae8112f8decba9191d64016ee546f920",
+    "cases/New-Feature-DisjointObjectProperties-001/conclusion.rdf": "d04685a64aa7aae5eabaee16760164e91327c15dd46b90720a058233d8fde99c",
+    "cases/New-Feature-DisjointObjectProperties-001/premise.rdf": "7751a6c6eddc0a77eff1010fac5d86b26ed51ad5bce4fa93813325d1c5aa545c",
+    "cases/New-Feature-DisjointObjectProperties-002/conclusion.rdf": "f2489040fd1454e96c646853fe68153d493cc331d5a48945eaf462122f744e29",
+    "cases/New-Feature-DisjointObjectProperties-002/premise.rdf": "376a0172e2a3d67b56ef71fe471adaeb43ebe3b0701e767bb5e01c7cc434f1e0",
+    "cases/New-Feature-IrreflexiveProperty-001/premise.rdf": "97803743e151e485ce384968c28f4b5f12b066f7d18a250000150de0af3429e1",
+    "cases/New-Feature-Keys-003/conclusion.rdf": "8a41ad9645d7f628ba191ff8b73372b8c97aa5dae54802b35c94aadda14b8629",
+    "cases/New-Feature-Keys-003/premise.rdf": "e112d669f4e95fe9ff862490a9d07a64c05fa4a7c1efa27826ed545f54271090",
+    "cases/New-Feature-Keys-004/nonconclusion.rdf": "4ad528e4353d37070e34da4dbcdfcf63bed9775388491c322b4d585cf4cf9ff2",
+    "cases/New-Feature-Keys-004/premise.rdf": "e112d669f4e95fe9ff862490a9d07a64c05fa4a7c1efa27826ed545f54271090",
+    "cases/New-Feature-Keys-005/premise.rdf": "6ffbd3054710b1c83b2443078005183824ea4f810ec4b5e22a69c4c6840d34b1",
+    "cases/New-Feature-Keys-006/premise.rdf": "df158ef1815bedf50bf2b2cad08515c188f26f267ab278bc9b2a196e579145b3",
+    "cases/New-Feature-NegativeDataPropertyAssertion-001/premise.rdf": "0d8eb7164910fe17e31f065f228cbd8874367416323e127c541827b19b10be6c",
+    "cases/New-Feature-NegativeObjectPropertyAssertion-001/premise.rdf": "2b07ec2e4b32a40acc1d029d79cd0148c84673ec868cae37b835d4460a5a114b",
+    "cases/New-Feature-ObjectPropertyChain-001/conclusion.rdf": "6da61eb4e9b22351ce80f64c3346e83f2d5a8c4d522b21dd67927609b6c9ce31",
+    "cases/New-Feature-ObjectPropertyChain-001/premise.rdf": "9e1824e924f814f28c88aa722318fbae349ee6ef0df517d31cada0f243a2ad02",
+    "cases/New-Feature-ObjectPropertyChain-BJP-003/conclusion.rdf": "58b407a6b8df240f2944fe3fc8e696a5f017b37d53538a79166b50b566730031",
+    "cases/New-Feature-ObjectPropertyChain-BJP-003/premise.rdf": "7b716f5c9c43bdefe6a650a52ffddd059e69e586847e2617bb7db54f273e6316",
+    "cases/New-Feature-ObjectPropertyChain-BJP-004/nonconclusion.rdf": "b4503a0bb75802af202ea3ef171b462afdbab7d81065de58f2a70ab096366aa6",
+    "cases/New-Feature-ObjectPropertyChain-BJP-004/premise.rdf": "91843f4d3b36e34ee1bc4d21e1ce447aaae7f85493296d1a24aaff611e188455",
+    "cases/New-Feature-ObjectQCR-002/conclusion.rdf": "5154dc134c04573017813b44ead7225f3a7ef81aeb7f2709755b8e6a9df31f07",
+    "cases/New-Feature-ObjectQCR-002/premise.rdf": "24a18aaaea34cb8132933e18a1934ab20bae2d183bf4be4476b9bf3f811b274f",
+    "cases/New-Feature-ReflexiveProperty-001/conclusion.rdf": "7d1b1e61fc213daa9bc5c1e09fcabed2fcd1df2791b15b67583fc4056c0033de",
+    "cases/New-Feature-ReflexiveProperty-001/premise.rdf": "5b25a77032d9d6fa93f28be791524a283f2492134b77956c25e30c424002f8a6",
+    "cases/Plus-and-Minus-Zero-are-Distinct/premise.fs": "1327f51cdd0f780807f131b575c65517aa1af73bc3b14af6ca805a49bb4fd86d",
+    "cases/WebOnt-AnnotationProperty-003/premise.rdf": "4bd73c2b33e486b89e120d108b4ddb02fff9e4d7a36ed56cf6153d92647b1dab",
+    "cases/WebOnt-AnnotationProperty-004/premise.rdf": "f2fdd832c37424f21a09986b1d047a9864241c6feee50506c2dee39f0aed1d64",
+    "cases/WebOnt-I4.6-004/nonconclusion.rdf": "3c7a5a0971947078cf8640e407cecf6ccf37ce370bc7180d501787a48b26ba73",
+    "cases/WebOnt-I4.6-004/premise.rdf": "2f2d7e56ae02f755e85ec4d80c64995db04c4d096de5d9a5bb35993953bf1d86",
+    "cases/WebOnt-I5.26-001/premise.rdf": "79f783eee2fccc9b66ac19af2cb1846893fd373d79e34cac72df38d78607594d",
+    "cases/WebOnt-I5.26-002/premise.rdf": "56ba97ba353557563835a7c454b94d985a7f91535010b7faaebe8d46e8ed5a02",
+    "cases/WebOnt-I5.26-005/premise.rdf": "dc365f1fbef0b57c01260703e3d379aa3964464d9a707a6feab4a057f4ba87d7",
+    "cases/WebOnt-I5.26-010/conclusion.rdf": "fbfd37fe10c5a3eb745a9dba1cb9318da5e83845f571e14dd5ec050e24c74e94",
+    "cases/WebOnt-I5.26-010/premise.rdf": "052ea93b5dcc5c7875404bb14562588912efe144158b8d536b95bd582e4bef2e",
+    "cases/WebOnt-I5.5-005/conclusion.rdf": "1df88f6da39f318e52bfbdf7315997057bc886e18afc011b50ebd7cf41682559",
+    "cases/WebOnt-I5.5-005/premise.rdf": "3a9e52b2c4338f41a7e41c30ee67f125d4df24425d72641f9018f6675c304944",
+    "cases/WebOnt-I5.8-006/conclusion.rdf": "d75afdb43adeee4221a193564f56e134d41ee9a62cd953f041f4780132ecca29",
+    "cases/WebOnt-I5.8-006/premise.rdf": "08b49ba9567cd39d4b902be696d5ac91be74c6e0429b7d2b6a1ebed0df5ca8b0",
+    "cases/WebOnt-I5.8-007/nonconclusion.rdf": "acd7477f3b1cdbcd65c150868804bad84da9b5edd1250d7f67987af6693c8a07",
+    "cases/WebOnt-I5.8-007/premise.rdf": "35ea73be93f228698438b10d59e18195e2a766f8594c1036173db7ce102cbf01",
+    "cases/WebOnt-I5.8-008/conclusion.rdf": "016448e4d9605a0f0565944cb2dfaa6975b69b268c0a4f9842280dbe87d1a2dc",
+    "cases/WebOnt-I5.8-008/premise.rdf": "681868ff28758bf59e8fae21f0e55440b9b7714fc0b98e1fe13faf7760e8c2bd",
+    "cases/WebOnt-I5.8-009/conclusion.rdf": "c5f9efc171bc10445b467049257b743b489503fa53d7ef4421081b4fe06e11ca",
+    "cases/WebOnt-I5.8-009/premise.rdf": "6ce39d7d2bc3e1ce9c9fa869a81f215042c796996dfab3601ea1215153743aee",
+    "cases/WebOnt-I5.8-011/conclusion.rdf": "4d11aa4686e774593f00ade85c21d624c8bb192ebd3403ee6a89bd77a9a8e9ab",
+    "cases/WebOnt-I5.8-011/premise.rdf": "48a6ca912656be64d42c05d43b9208bd11be91d42913eeb1c4feaaf214394280",
+    "cases/WebOnt-Nothing-001/premise.rdf": "1fc56e4db4e8e149047d622f172e9676a721d9f1c73311d2dc0e8e087febb40d",
+    "cases/WebOnt-backwardCompatibleWith-002/premise.rdf": "544d0b0dc87af9b8d30c02be15ddef83f910a361618c5a3defb93c439e45965c",
+    "cases/WebOnt-description-logic-101/premise.rdf": "8de6957f3e31f34c0ce59a868ab37b34818a6c67a800f786ab590664000158d1",
+    "cases/WebOnt-description-logic-103/premise.rdf": "1310592534bd7643e9336ba370be49f99bc533a979f4d81b0b8d0d12f758bb40",
+    "cases/WebOnt-description-logic-104/premise.rdf": "6ca8f918ec5461d8df1a3a010cf140ddf956d6719ac8feaf416c6c05a5e03a66",
+    "cases/WebOnt-differentFrom-001/conclusion.rdf": "8cb1530fc04612732095abb21eadae3e214fdd870bd018829e32acfaa8633844",
+    "cases/WebOnt-differentFrom-001/premise.rdf": "a57b9024633a12a1fc294ba4d710b8938faebf6f9733093a4d2b70c4aeb0212b",
+    "cases/WebOnt-disjointWith-003/premise.rdf": "6d82ad0098c7ea635bf919c449bde7fb87aa9f2a9e909efb4fbcfb12d4ee89af",
+    "cases/WebOnt-disjointWith-004/premise.rdf": "d76a05ce65429183ca3260c91dd1830a01857ef2ea127670156dd3dedf5e7786",
+    "cases/WebOnt-disjointWith-005/premise.rdf": "58bbc01f724b6e229f4b4bc0b842f6eb448d3d269068db8f33e5af7f968d7ac4",
+    "cases/WebOnt-disjointWith-006/premise.rdf": "827430c84174674dcd408582cda508003d1700a2c192f3fc7495f5d7e0344476",
+    "cases/WebOnt-disjointWith-007/premise.rdf": "0bfe177929f7df5bf38bbf180cfd046a3ff40b66f3adda53d90a4266bd2c517a",
+    "cases/WebOnt-disjointWith-008/premise.rdf": "79af0a0fe7dbf0686817f427517f788a7d9835bc2b78326c854269f19995237c",
+    "cases/WebOnt-disjointWith-009/premise.rdf": "e7119f440b41b51ba1130a5c8d683999070ca70e6b225e135659013ccd66b54c",
+    "cases/WebOnt-equivalentClass-002/conclusion.rdf": "5867b3bf4d42f414a779d42c062dd638c9fb05cf20c70a9f81f51bc5aeb910b1",
+    "cases/WebOnt-equivalentClass-002/premise.rdf": "9903f09854efad678ecc164b40076e4f3bea3c771be6720c0ae0b4042d4f103a",
+    "cases/WebOnt-equivalentClass-003/conclusion.rdf": "24f68ac9b082cf88abb2454a4f4438d645a86edb1641d06d0b1cc9e20127b865",
+    "cases/WebOnt-equivalentClass-003/premise.rdf": "6f5edaedeaf20380df810ab985b4fa7c185522800ca3bf3614d335b00358acd1",
+    "cases/WebOnt-equivalentProperty-002/conclusion.rdf": "b0d039d3f0cc08961905a01722d057bc9267338d1962fc923fa561a6988152be",
+    "cases/WebOnt-equivalentProperty-002/premise.rdf": "34d7cd8237945d8017bd819908b006f2f83b37e2ac21cd769572567fde6eb357",
+    "cases/WebOnt-equivalentProperty-003/conclusion.rdf": "3e89751537d1967870a91909c246eb4e47e20de281e6df69669943d6d326c80f",
+    "cases/WebOnt-equivalentProperty-003/premise.rdf": "bf67f67dbdbbdf0f20bc41d10c6f4367842dc18aea1facf9a8c40e2ec2897a3a",
+    "cases/WebOnt-imports-011/conclusion.rdf": "4d4d8c619dadf18c31f3068c0a5910f25d3963de12f7bef459d7fb569d429acf",
+    "cases/WebOnt-imports-011/import.rdf": "83b850568baa483ca9f03e7d0d10706b8399063b1bd96123d01cda9cbd318c9d",
+    "cases/WebOnt-imports-011/premise.rdf": "c20b3e9a6f2afcb10c8a2edc11e74f899ba38ad35cc1f987f439a2b78c22819c",
+    "cases/WebOnt-miscellaneous-303/premise.rdf": "d89c76c660545fde054e4ffe8044e9cf99f4c55b28b6cc1aee79bcd8498d2fc9",
+    "cases/WebOnt-sameAs-001/conclusion.rdf": "65667b7a81674e198240ba73e8c37253373208ca5c59250d709e0a4915f5b253",
+    "cases/WebOnt-sameAs-001/premise.rdf": "8a8f64b1c449c508d43e40a93492954aa21973cf6209dd8e284093e9df02a0d9",
+    "cases/chain2trans1/conclusion.rdf": "ee5d81f408d0cb931030b49268fe6c0a23aeadb6bf003f42dd329ca6bb38ebb5",
+    "cases/chain2trans1/premise.rdf": "e31db5cbfabe13d4360acba8f134b38df398b383fdcd233ab19534346dbdebab",
+    "cases/functionality-clash/premise.fs": "59c87b3226bb5b549e111ed7d097fc9738886b3d483fead1322cbdf656ffa40a",
+    "cases/owl2-rl-anonymous-individual/premise.rdf": "6bfe04ac80dbfbf78d7f84de291f6f28ff71489aab163b6d853d9818fd9c4557",
+    "cases/owl2-rl-rules-fp-differentFrom/conclusion.rdf": "828c70e701a45fcf93bcfa98edfa4a9a0d8fb1e0a5f6fef358a425f694813332",
+    "cases/owl2-rl-rules-fp-differentFrom/premise.rdf": "8c3b492b551f6bd0f6e9848e26b8384223fa72bb7103061a6602fe89149db302",
+    "cases/owl2-rl-rules-ifp-differentFrom/conclusion.rdf": "192e5eb2ca47dc72cfafad7ec204ff30217c61fa496e4416e012808b640563d7",
+    "cases/owl2-rl-rules-ifp-differentFrom/premise.rdf": "b52efe7b699158ff6d4becc2c78fe962ce8ed539d62a2fe7273244f372089d6f",
+    "cases/owl2-rl-valid-oneof/premise.rdf": "e58e917d847b663d136f3f2e56b4d2e6df886900d0051e52a0bf8bb360a0feb3",
+    "cases/owl2-rl-valid-rightside-allvaluesfrom/premise.rdf": "0c0009ce14bd320c480f2b0ea2e8795886f75814e9e6e49ca292a83ed3d7abaf",
+    "cases/string-integer-clash/premise.fs": "cfc49a56c3b62ec30ffd414b6b43b854c0ba4e70f5b56901d163adea1eb5fae9"
+  }
+}

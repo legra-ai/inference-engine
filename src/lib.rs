@@ -52,7 +52,8 @@ pub fn profiles() -> impl ExactSizeIterator<Item = &'static str> {
     Preset::ALL.iter().map(|preset| preset.name())
 }
 
-/// The rule sets that the command runs without `--rules`: every complete block.
+/// The rule sets that the command runs without `--rules`: every one that OWL 2 RL has.
+/// `owl2-rl` is a name for them all.
 pub const DEFAULT_RULE_SETS: [&str; 5] = [
     "rdfs",
     "owl-relational",
@@ -61,12 +62,13 @@ pub const DEFAULT_RULE_SETS: [&str; 5] = [
     "owl-lists",
 ];
 
-/// Every value that `--rules` accepts: `rdfs`, the RDFS closure, and each rule
-/// block of [`reasoning::RuleBlock`].
+/// Every value that `--rules` accepts: `rdfs`, the RDFS closure, `owl2-rl`, and each
+/// rule block of [`reasoning::RuleBlock`].
 pub fn rule_sets() -> impl ExactSizeIterator<Item = &'static str> {
     const BLOCKS: usize = reasoning::RuleBlock::ALL.len();
-    let mut all = [Preset::Rdfs.name(); BLOCKS + 1];
-    all[1..].copy_from_slice(&reasoning::RuleBlock::ALL.map(reasoning::RuleBlock::name));
+    let mut all = [Preset::Rdfs.name(); BLOCKS + 2];
+    all[1] = Preset::Owl2Rl.name();
+    all[2..].copy_from_slice(&reasoning::RuleBlock::ALL.map(reasoning::RuleBlock::name));
     all.into_iter()
 }
 

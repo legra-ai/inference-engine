@@ -54,19 +54,20 @@ impl Identity {
 #[derive(Eq, Hash, PartialEq)]
 pub(super) enum Value {
     Datatype(RdfValueIdentity),
-    /// Text in a language, whose tag has no case.
-    Text(String, String, Option<BaseDirection>),
+    /// Text in a language, whose tag has no case, with a base direction.
+    Directed(String, String, BaseDirection),
 }
 impl Value {
     fn of(literal: &Literal, policy: NumericIdentityPolicy) -> Option<Self> {
         let lexical = literal.value();
         if let Some(language) = literal.language() {
-            let language = language.to_ascii_lowercase();
-            return Some(Self::Text(
-                lexical.to_owned(),
-                language,
-                literal.direction(),
-            ));
+            if let Some(direction) = literal.direction() {
+                let language = language.to_ascii_lowercase();
+                return Some(Self::Directed(lexical.to_owned(), language, direction));
+            }
+            let value = RdfSelectedValue::interpret_language_string(lexical, language).ok()?;
+            let datatype = RdfSelectedDatatype::PlainLiteral;
+            return Some(Self::Datatype(value.into_identity(datatype, policy)));
         }
         let (datatype, value) = match Mentions::datatype(literal.datatype().as_str())? {
             RdfMappedDatatype::Default(Rdf12Datatype::String) => (

@@ -7,14 +7,14 @@ grapharch:
 ---
 # ADR 0017: OWL 2 RL beyond the relational core
 
-Status: Accepted for sections 1 and 3, which the command and the library implement, and
-for section 2, of which some rules are built. The other sections are proposed.
+Status: Accepted for sections 1 to 3, which the command and the library implement: all rules of
+OWL 2 RL are built. The other sections are proposed.
 
 ## Context
 
 The blocks `rdfs-core`, `owl-relational` and `owl-equality` run the sixty positive flat clauses of
 the shared catalogue through the one rule form of [ADR 0016](0016-one-rule-program-form.md).
-They are not OWL 2 RL. Four parts of the rule set of the OWL 2 profiles specification
+By themselves they are not OWL 2 RL. Four parts of the rule set of the OWL 2 profiles specification
 (tables 4 to 9) are not among them:
 
 1. **Equality as rules is quadratic**, which section 1 solves. `eq-ref`, `eq-sym`, `eq-trans` and `eq-rep-*`
@@ -485,16 +485,10 @@ The program form reserves these places (ADR 0016):
 
 ## W3C tests
 
-The OWL 2 test cases (`owl2-test`, the approved cases of the OWL 2 test-case
-repository) marked `profile: RL` and `semantics: RDF-Based`, positive and negative
-entailment and consistency. Of these, the `rdfbased-sem-*` cases of the OWL 2
-RDF-Based Semantics test suite cover each rule table: `rdfbased-sem-eqdis-*`
-(equality and difference), `rdfbased-sem-prop-*` (property characteristics),
-`rdfbased-sem-class-*` and `rdfbased-sem-restrict-*` (classes and restrictions),
-`rdfbased-sem-key-*`, `rdfbased-sem-chain-*`, `rdfbased-sem-bool-*`,
-`rdfbased-sem-enum-*`, `rdfbased-sem-npa-*` and `rdfbased-sem-ndis-*`. They would be
-pinned by revision as the RDF 1.2 tests are, and counted per table; a case that
-needs a part not yet implemented is reported as unsupported, not as a failure.
+The approved OWL 2 test cases of the W3C with profile RL and the RDF-based semantics are pinned
+in the tests: 68 cases with 98 checks of consistency, inconsistency and entailment.
+[ADR 0022](0022-the-name-owl2-rl.md) has how they are stored and what a failure means, and
+[OWL 2 RL](../owl2-rl.md#w3c-test-cases) has the results.
 
 ## Rule blocks and the default
 
@@ -505,8 +499,9 @@ complete and cannot grow quadratically: `rdfs`, `owl-relational`, `owl-equality`
 the reasoning nor the output of `owl-equality` grows with the square of a class.
 `owl-consistency` adds no fact and withholds none, so only the report and the time of a run
 change. `owl-lists` takes hardly any time on data without lists. A property chain can
-derive many facts, as a transitive property in `owl-relational` can. `owl2-rl` stays refused
-until every block of tables 4 to 9 exists, and then names all of them.
+derive many facts, as a transitive property in `owl-relational` can. `owl2-rl`
+is a name for these five, which have every rule of tables 4 to 9.
+[ADR 0022](0022-the-name-owl2-rl.md) says when a run may have that name.
 
 ## Slices, in order
 
@@ -519,8 +514,9 @@ until every block of tables 4 to 9 exists, and then names all of them.
 3. **List-driven rules** (section 2) behind the block `owl-lists`: chains, intersections,
    unions and enumerations are built. Keys and cardinality 1, which make terms equal, are
    built in the block `owl-equality`, and the four that conclude `false` in `owl-consistency`.
-4. **The W3C OWL 2 RL RDF-based tests** pinned in the harness, and the name
-   `owl2-rl` only when every part of tables 4 to 9 is present, datatypes included.
+4. **The W3C OWL 2 RL RDF-based tests** pinned in the tests, and the name `owl2-rl` now that
+   every part of tables 4 to 9 is present, datatypes included: built, see
+   [ADR 0022](0022-the-name-owl2-rl.md).
 5. **Worst-case optimal joins for cyclic rules** (above), before user Datalog.
 6. **Stratified negation and term creation**, then SHACL 1.2 rules and SPARQL rules
    translated to the form.

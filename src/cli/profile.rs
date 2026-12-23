@@ -1,14 +1,18 @@
 //! What the command executes: rule blocks, with or without the complete RDFS closure.
 use super::datatypes::Mentions;
 use crate::reasoning::{LiteralRuleSelection, ProfileError, RuleBlock, RuleSelection};
-use rdf_reasoning::{Preset, RdfMappedDatatype, RdfMappedDatatypeSet, RdfSelectedDatatype};
+use rdf_reasoning::{
+    NumericIdentityPolicy, Preset, RdfMappedDatatype, RdfMappedDatatypeSet, RdfSelectedDatatype,
+};
 use std::{collections::BTreeSet, fmt, str::FromStr};
 
-/// One value of `--rules`: the RDFS closure, or a block of rules.
+/// One value of `--rules`: the RDFS closure, OWL 2 RL, or a block of rules.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum RuleSet {
     /// The finite RDFS closure under a datatype map, with the rules of `rdfs-core`.
     Rdfs,
+    /// The closure with every block of OWL 2 RL.
+    Owl2Rl,
     /// The rules of one block and of the blocks it needs.
     Block(RuleBlock),
 }
@@ -16,6 +20,7 @@ impl RuleSet {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Rdfs => Preset::Rdfs.name(),
+            Self::Owl2Rl => Preset::Owl2Rl.name(),
             Self::Block(block) => block.name(),
         }
     }
@@ -23,8 +28,23 @@ impl RuleSet {
     fn selection(self) -> RuleSelection {
         match self {
             Self::Rdfs => RuleSelection::default().with(RuleBlock::RdfsCore),
+            Self::Owl2Rl => RuleSelection::owl2_rl(),
             Self::Block(block) => RuleSelection::default().with(block),
         }
+    }
+    /// Whether this set computes the RDFS closure.
+    fn closure(self) -> bool {
+        matches!(self, Self::Rdfs | Self::Owl2Rl)
+    }
+    /// Whether this set has everything that the other has.
+    fn covers(self, other: Self) -> bool {
+        (self.closure() || !other.closure()) && self.selection().includes(&other.selection())
+    }
+    /// The rule sets that are OWL 2 RL together.
+    fn parts() -> impl Iterator<Item = Self> {
+        crate::DEFAULT_RULE_SETS
+            .into_iter()
+            .map(|name| name.parse().expect("every default rule set has a name"))
     }
 }
 impl FromStr for RuleSet {
@@ -32,6 +52,9 @@ impl FromStr for RuleSet {
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         if value == Preset::Rdfs.name() {
             return Ok(Self::Rdfs);
+        }
+        if value == Preset::Owl2Rl.name() {
+            return Ok(Self::Owl2Rl);
         }
         if value.ends_with(".dl") || value.contains('/') {
             return Err(RuleSetError::File(value.to_owned()));
@@ -59,17 +82,52 @@ impl fmt::Display for RuleSetError {
 }
 impl std::error::Error for RuleSetError {}
 
+/// Whether literals mean what OWL 2 RL says, as far as arguments decide it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum LiteralMeaning {
+    Standard,
+    /// Other numbers than in the standard are the same.
+    OtherNumbers,
+    /// A datatype of the standard is not interpreted.
+    FewerDatatypes,
+}
+impl LiteralMeaning {
+    pub fn new(policy: NumericIdentityPolicy, ignored: &[IgnoredDatatype]) -> Self {
+        let mut standard = LiteralRuleSelection::owl2_rl().rules();
+        if policy != NumericIdentityPolicy::XsdValueSpaces {
+            Self::OtherNumbers
+        } else if standard.any(|datatype| ignored.iter().any(|i| i.covers(datatype))) {
+            Self::FewerDatatypes
+        } else {
+            Self::Standard
+        }
+    }
+}
+
 /// The union of every `--rules` value: each rule once, whatever the order, and a
 /// set already covered by another changes nothing.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct Rules {
     closure: bool,
     selection: RuleSelection,
+    meaning: LiteralMeaning,
     // bounded: one per rule set, of which there are few.
     requested: BTreeSet<RuleSet>,
 }
 impl Rules {
-    pub fn new(sets: &[RuleSet]) -> Self {
+    /// `owl2-rl` is the name of a standard. A run that does not follow it, because other
+    /// arguments change what literals mean, has the names of its parts.
+    pub fn new(sets: &[RuleSet], meaning: LiteralMeaning) -> Self {
+        // bounded: one per rule set, of which there are few.
+        let sets: Vec<RuleSet> = sets
+            .iter()
+            .flat_map(|set| match set {
+                RuleSet::Owl2Rl if meaning != LiteralMeaning::Standard => {
+                    RuleSet::parts().collect()
+                }
+                set => vec![*set],
+            })
+            .collect();
         let selection = sets
             .iter()
             .map(|set| set.selection())
@@ -77,18 +135,12 @@ impl Rules {
                 one.blocks().fold(all, RuleSelection::with)
             });
         // A set is named only if no other one covers it.
-        let covered = |set: &RuleSet| {
-            sets.iter().any(|other| {
-                other != set && {
-                    let other = other.selection();
-                    set.selection().blocks().all(|block| other.contains(block))
-                }
-            })
-        };
+        let covered = |set: &RuleSet| sets.iter().any(|other| other != set && other.covers(*set));
         let requested = sets.iter().copied().filter(|set| !covered(set)).collect();
         Self {
-            closure: sets.contains(&RuleSet::Rdfs),
+            closure: sets.iter().any(|set| set.closure()),
             selection,
+            meaning,
             requested,
         }
     }
@@ -114,10 +166,39 @@ impl Rules {
         let names: Vec<_> = self.requested.iter().map(|set| set.name()).collect();
         names.join(",")
     }
-    /// Every selected rule set: `rdfs` if requested, then every block.
+    /// What the run is of OWL 2 RL, in one sentence, if it has any of its blocks.
+    pub fn standard(&self) -> Option<&'static str> {
+        let owl = [
+            RuleBlock::OwlRelational,
+            RuleBlock::OwlEquality,
+            RuleBlock::OwlConsistency,
+            RuleBlock::OwlLists,
+        ];
+        if !owl.into_iter().any(|block| self.selection.contains(block)) {
+            return None;
+        }
+        if !self.closure || !self.selection.includes(&RuleSelection::owl2_rl()) {
+            return Some("selected OWL 2 RL clauses, not OWL 2 RL");
+        }
+        Some(match self.meaning {
+            LiteralMeaning::Standard => "all rules of OWL 2 RL",
+            LiteralMeaning::OtherNumbers => {
+                "all rules of OWL 2 RL, but not OWL 2 RL: --numeric-identity compares numbers \
+                 in another way"
+            }
+            LiteralMeaning::FewerDatatypes => {
+                "all rules of OWL 2 RL, but not OWL 2 RL: --ignore-datatype leaves out some of \
+                 its datatypes"
+            }
+        })
+    }
+    /// Every selected rule set: `owl2-rl` and `rdfs` if requested, then every block.
     pub fn every_name(&self) -> impl Iterator<Item = &'static str> + '_ {
+        let owl = self.requested.contains(&RuleSet::Owl2Rl);
+        let owl = owl.then_some(Preset::Owl2Rl.name());
         let rdfs = self.closure.then_some(Preset::Rdfs.name());
-        rdfs.into_iter()
+        owl.into_iter()
+            .chain(rdfs)
             .chain(self.selection.blocks().map(RuleBlock::name))
     }
 }

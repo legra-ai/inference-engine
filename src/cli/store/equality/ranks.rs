@@ -1,7 +1,7 @@
 //! Which term of a class represents it.
 use super::{super::Env, values::Identity};
 use crate::cli::id::{Id, TermClass};
-use rdf_reasoning::{Rdf12Datatype, RdfSelectedDatatype};
+use rdf_reasoning::{Rdf12Datatype, RdfMappedDatatype, RdfMappedDatatypeSet, RdfSelectedDatatype};
 use std::collections::HashSet;
 
 /// Terms for which code outside the rules looks, by the identifier that it has for
@@ -66,11 +66,19 @@ const RDFS_NAMES: [&str; 16] = [
     "subPropertyOf",
 ];
 impl Ranks {
-    /// The IRIs of the terms with a fixed meaning.
-    pub fn names() -> impl Iterator<Item = String> {
+    /// The IRIs of the terms with a fixed meaning, of which some datatypes are recognized.
+    pub fn names(map: RdfMappedDatatypeSet) -> impl Iterator<Item = String> {
         let name = |space: &'static str| move |name| format!("{space}{name}");
         let datatypes = Rdf12Datatype::ALL.iter().map(|datatype| datatype.iri());
-        let selected = RdfSelectedDatatype::ALL.iter().map(|d| d.iri());
+        // `rdf:PlainLiteral` is a name of OWL 2 RL and not of RDF, so other runs do not
+        // know it.
+        let selected = RdfSelectedDatatype::ALL
+            .into_iter()
+            .filter(move |datatype| {
+                *datatype != RdfSelectedDatatype::PlainLiteral
+                    || map.contains(RdfMappedDatatype::Selected(*datatype))
+            });
+        let selected = selected.map(|datatype| datatype.iri());
         let datatypes = datatypes.chain(selected).map(str::to_owned);
         let names = RDF_NAMES.into_iter().map(name(RDF));
         names

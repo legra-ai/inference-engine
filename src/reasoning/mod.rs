@@ -20,6 +20,7 @@ mod literal_typing;
 mod numeric_source;
 mod occurrence;
 mod occurrence_typing;
+mod profile;
 pub(crate) mod program;
 mod proposition;
 mod read_terms;
@@ -80,6 +81,7 @@ pub use occurrence::{
     TermPosition,
 };
 pub use occurrence_typing::{OccurrenceTypingError, OccurrenceTypingReport, Rdf12OccurrenceTyper};
+pub use profile::{ExecutionProfile, ProfileError};
 pub use program::{ProgramError, RuleProgram, RuleReference};
 pub use proposition::{PropositionLimits, PropositionReport, Rdf12PropositionConstructor};
 pub use seeding::Rdf12AxiomSeeder;
@@ -96,8 +98,7 @@ pub use target::{
     TargetConstructionReport,
 };
 pub use types::{
-    AxiomFamily, Evidence, ExecutionProfile, Inference, Limit, Premises, ProfileError,
-    ReasoningError, RunLimits, RunReport,
+    AxiomFamily, Evidence, Inference, Limit, Premises, ReasoningError, RunLimits, RunReport,
 };
 
 use std::{error::Error, future::Future};

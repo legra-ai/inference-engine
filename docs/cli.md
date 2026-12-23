@@ -41,17 +41,18 @@ default features to omit the command's parsing and storage dependencies.
 
 | Rules | Execution |
 | --- | --- |
+| `owl2-rl` | [OWL 2 RL](owl2-rl.md), all 78 rules: short for `rdfs,owl-relational,owl-equality,owl-consistency,owl-lists`. The default is the same set. |
 | `rdfs` | The finite RDFS closure: axioms, the `rdfs-core` clauses, datatypes and container properties, with checks for datatype errors. |
 | `rdfs-subclass` | Subclass chains and inherited class membership: `rdfs9`, `rdfs11`. |
 | `rdfs-owl-common` | The RDFS rules that OWL 2 RL repeats: domain, range, subproperty and subclass (`prp-dom`, `prp-rng`, `prp-spo1`, `scm-spo`, `cax-sco`, `scm-sco`). Needs `rdfs-subclass`. |
 | `rdfs-core` | The fourteen shared RDF/RDFS structural clauses. Needs `rdfs-owl-common`. |
-| `owl-relational` | The thirty-six OWL 2 RL clauses without lists or `owl:sameAs`: inverse, symmetric and transitive properties, equivalent classes and properties, `owl:hasValue`, `owl:someValuesFrom`, `owl:allValuesFrom` and the `scm-*` schema rules. Needs `rdfs-owl-common`. |
+| `owl-relational` | The thirty-six OWL 2 RL clauses without lists or `owl:sameAs`: inverse, symmetric and transitive properties, equivalent classes and properties, `owl:hasValue`, `owl:someValuesFrom`, `owl:allValuesFrom` and the `scm-*` schema rules. With `rdfs` it also has the facts that OWL 2 RL states (`prp-ap`, `cls-thing`, `cls-nothing1`, `dt-type1`) and the datatype `rdf:PlainLiteral`. Needs `rdfs-owl-common`. |
 | `owl-equality` | `owl:sameAs`, by itself and from functional and inverse functional properties, restrictions to at most one value and keys: what `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`, `prp-fp`, `prp-ifp`, `cls-maxc2`, `cls-maxqc3`, `cls-maxqc4` and `prp-key` derive, with a check for terms that cannot be equal (`eq-diff1`). Literals with the same value are equal as well (`dt-eq`). |
 | `owl-lists` | Seven OWL 2 RL rules about lists: property chains, intersections, unions and `owl:oneOf` (`prp-spo2`, `cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`, `scm-int`, `scm-uni`). Needs `rdfs-owl-common`. |
 | `owl-consistency` | The sixteen OWL 2 RL rules that conclude `false`, all but the one about datatypes, which `rdfs` has. It derives nothing and reports facts that contradict each other: `eq-diff1`, `eq-diff2`, `eq-diff3`, `prp-irp`, `prp-asyp`, `prp-pdw`, `prp-adp`, `prp-npa1`, `prp-npa2`, `cls-nothing2`, `cls-com`, `cls-maxc1`, `cls-maxqc1`, `cls-maxqc2`, `cax-dw`, `cax-adc`. |
 
-Except for `rdfs`, the blocks run only their rules, without axioms or datatypes.
-Only `rdfs`, `owl-equality` and `owl-consistency` check anything.
+Except for `owl2-rl` and `rdfs`, the blocks run only their rules, without axioms or datatypes.
+Of these, only `owl-equality` and `owl-consistency` check anything.
 
 Rule sets combine. `--rules rdfs,owl-relational` and `--rules rdfs --rules
 owl-relational` run the same union of rules, in any order; a set that another
@@ -61,8 +62,8 @@ subclass, but no RDFS axioms, `rdfs:Resource` typing, container membership or
 RDFS datatype rules. The run metadata names every selected block.
 
 Without `--rules` the command runs every block that is complete and cannot grow
-quadratically: today `rdfs,owl-relational,owl-equality,owl-consistency,owl-lists`.
-Any `--rules` replaces this default.
+quadratically: today `rdfs,owl-relational,owl-equality,owl-consistency,owl-lists`, which is
+OWL 2 RL. Any `--rules` replaces this default.
 
 A list is only used if it is well formed: each cell has one `rdf:first` and one `rdf:rest`,
 and the last rest is `rdf:nil`. `owl-lists` derives nothing from others. The run ends with
@@ -72,8 +73,10 @@ a longer one is in the notice too. Keys (`owl:hasKey`) are lists that `owl-equal
 and `owl:AllDifferent`, `owl:AllDisjointClasses` and `owl:AllDisjointProperties` have lists
 that `owl-consistency` reads.
 
-None of these blocks is OWL 2 RL, because not all rules for datatypes are there. The names
-`owl2-rl` and `owl-horst` are refused; `owl2-rl` will name all OWL 2 RL blocks once they exist.
+One line on stderr says what a run with an `owl-` block is: `all rules of OWL 2 RL`, or only
+selected ones. A run with all rules is still not OWL 2 RL if `--numeric-identity` or
+`--ignore-datatype` change what its values mean. The line says so, and the metadata then has
+the names of the five blocks and not `owl2-rl`. The name `owl-horst` is refused.
 A file of one's own Datalog rules (`--rules my-rules.dl`) is planned; today such a
 value is refused. SHACL execution is not available through this command yet. See [Current capabilities](alpha-scope.md) and
 [Rule sets](rdfs-subclass.md).
@@ -119,8 +122,9 @@ one finding for each of them but the last, together with the next one of the lis
 goes for the properties of an `owl:AllDisjointProperties`. The only other rule of OWL 2 RL of
 this kind is `dt-not-type`, for literals outside a datatype, which `rdfs` applies.
 
-A report without findings is no proof that the data is consistent. The rules of OWL 2 RL that
-derive facts are not all here yet, and what they would derive can contradict something.
+A report without findings is no proof that the data is consistent. OWL 2 RL has rules for
+a part of what OWL can say, and what follows by other means can contradict something. See
+[what is claimed](owl2-rl.md#what-is-claimed).
 
 ## Check data without writing facts
 

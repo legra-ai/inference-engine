@@ -1,46 +1,20 @@
+pub(super) use super::choice::{Emit, SameAs};
 use super::{
     base::BaseIri,
     check::Purpose,
     format::Format,
     metadata::{DistributionName, PathRecording},
-    profile::{IgnoredDatatype, RuleSet, Rules},
+    profile::{IgnoredDatatype, LiteralMeaning, RuleSet, Rules},
 };
-use clap::{Parser, ValueEnum};
-use rdf_reasoning::{NumericIdentityPolicy, RdfMappedDatatypeSet};
+use crate::reasoning::RuleBlock;
+use clap::Parser;
+use rdf_reasoning::{NumericIdentityPolicy, RdfMappedDatatypeSet, RdfSelectedDatatype};
 use std::{
     num::{NonZeroU32, NonZeroU64, NonZeroUsize},
     path::{Path, PathBuf},
 };
 use xsd_datatypes::XSD_NUMERIC_INTERPRETATION_MAX_BYTES;
-#[derive(Clone, Copy, Debug, ValueEnum, PartialEq)]
-pub(super) enum Emit {
-    All,
-    Asserted,
-    Inferred,
-    /// For a check.
-    #[value(skip)]
-    Nothing,
-}
-/// How the output has terms that are equal.
-#[derive(Clone, Copy, Debug, ValueEnum, PartialEq)]
-pub(super) enum SameAs {
-    /// The input as it is, and every fact once, for one of them, with which others are
-    /// equal to it.
-    Linked,
-    /// Each fact once, for one of them, and which others are equal to it.
-    Compact,
-    /// Every fact for each of them.
-    Expanded,
-}
-impl SameAs {
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Linked => "linked",
-            Self::Compact => "compact",
-            Self::Expanded => "expanded",
-        }
-    }
-}
+
 #[derive(Parser, Debug)]
 #[command(
     name = "inference-engine",
@@ -66,19 +40,18 @@ member of two disjoint classes; --strict ends the run with an error instead.
 owl-lists is for property chains, intersections, unions and enumerations. Malformed lists
 are not used; stderr tells about them.
 Rule sets combine: --rules rdfs,owl-relational and --rules rdfs --rules owl-relational
-run the union of their rules. The owl- blocks are not OWL 2 RL: not all rules
-for datatypes are there, so owl2-rl is refused."
+run the union of their rules. rdfs with the four owl- blocks is OWL 2 RL, all 78 rules,
+and owl2-rl is a name for it."
 )]
 pub(super) struct Args {
     /// RDF files; no files means stdin. Use - once to mix stdin with files.
     #[arg(num_args=0.., default_value = "-")]
     pub inputs: Vec<PathBuf>,
-    /// What to infer: the RDFS closure, rdfs, and the rules of rdfs-subclass,
+    /// What to infer: owl2-rl, the RDFS closure, rdfs, or the rules of rdfs-subclass,
     /// rdfs-owl-common, rdfs-core, owl-relational, owl-equality, owl-lists or
-    /// owl-consistency.
-    /// Separate with commas or repeat; the result is the union. Defaults to every
-    /// complete block: rdfs,owl-relational,owl-equality,owl-consistency,owl-lists. Any
-    /// --rules replaces the default.
+    /// owl-consistency. Separate with commas or repeat; the result is the union. The
+    /// default, rdfs,owl-relational,owl-equality,owl-consistency,owl-lists, is owl2-rl.
+    /// Any --rules replaces it.
     #[arg(
         long = "rules",
         value_name = "RULES",
@@ -244,11 +217,21 @@ impl Args {
     }
     /// The datatypes whose literals have a value.
     pub fn recognized_datatypes(&self) -> RdfMappedDatatypeSet {
-        IgnoredDatatype::recognized(&self.ignored_datatypes)
+        IgnoredDatatype::recognized(&self.uninterpreted())
+    }
+    /// The datatypes that the map leaves out: `rdf:PlainLiteral` too, unless there are rules
+    /// of OWL 2 RL that have it.
+    // bounded: one per command-line argument, and one more.
+    pub fn uninterpreted(&self) -> Vec<IgnoredDatatype> {
+        let plain = IgnoredDatatype::One(RdfSelectedDatatype::PlainLiteral);
+        let is_known = self.rules().selection().contains(RuleBlock::OwlRelational);
+        let ignored = self.ignored_datatypes.iter().copied();
+        ignored.chain((!is_known).then_some(plain)).collect()
     }
     /// The union of the rule sets.
     pub fn rules(&self) -> Rules {
-        Rules::new(&self.rule_sets)
+        let meaning = LiteralMeaning::new(self.numeric_identity(), &self.ignored_datatypes);
+        Rules::new(&self.rule_sets, meaning)
     }
     /// Whether the run reports the quality of the data; only `rdfs` and equality
     /// check it.

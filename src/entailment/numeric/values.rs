@@ -1,6 +1,6 @@
 use crate::reasoning::{LiteralReader, LiteralRuleSelection};
-use rdf_reasoning::{RdfSelectedValue, RdfSelectedValueError};
-use rdf_structural_model::ModelError;
+use rdf_reasoning::{RdfSelectedDatatype, RdfSelectedValue, RdfSelectedValueError};
+use rdf_structural_model::{LiteralFacets, ModelError};
 use std::{error::Error, fmt};
 use xsd_datatypes::XSD_NUMERIC_INTERPRETATION_MAX_BYTES;
 
@@ -11,9 +11,26 @@ const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 pub(crate) enum Recognition {
     /// Only literals declaring an explicitly selected datatype.
     Selected,
-    /// Also mandatory `xsd:string` literals when a selected string-derived
-    /// datatype shares their value space, so equal strings compare equal.
+    /// Also literals of a mandatory datatype that shares values with a selected one, so
+    /// that equal values compare equal: `xsd:string` with the datatypes derived from it,
+    /// and `xsd:string` and `rdf:langString` with `rdf:PlainLiteral`.
     Comparable,
+}
+/// How the value of a literal follows from its text.
+enum Reading {
+    Datatype(RdfSelectedDatatype),
+    String,
+    /// Text in the language with this tag.
+    Language(Box<str>),
+}
+impl Reading {
+    fn value(&self, text: &str) -> Result<RdfSelectedValue, RdfSelectedValueError> {
+        match self {
+            Self::Datatype(datatype) => datatype.interpret(text),
+            Self::String => RdfSelectedValue::interpret_string(text),
+            Self::Language(tag) => RdfSelectedValue::interpret_language_string(text, tag),
+        }
+    }
 }
 
 /// A native value operation failed; it supplies no entailment or inconsistency verdict.
@@ -133,20 +150,28 @@ pub(crate) async fn inspect<R: LiteralReader>(
         return Err(ValueError::Configuration);
     }
     work.reader(reader).await?;
-    let rule = {
+    let reading = {
         let metadata = reader.metadata();
         metadata.validate_standard().map_err(ValueError::Metadata)?;
         // The caller's explicit selection is the only recognition gate.
         let iri = metadata.datatype().as_str();
         match selected.find_rule(iri) {
-            Some(rule) => Some(rule),
+            Some(rule) => Reading::Datatype(rule),
             None if recognition == Recognition::Comparable
                 && iri == XSD_STRING
                 && selected.shares_string_space() =>
             {
-                None
+                Reading::String
             }
-            None => return Ok(None),
+            None => match metadata.facets() {
+                LiteralFacets::Language(tag)
+                    if recognition == Recognition::Comparable
+                        && selected.contains(RdfSelectedDatatype::PlainLiteral) =>
+                {
+                    Reading::Language(tag.as_str().into())
+                }
+                _ => return Ok(None),
+            },
         }
     };
     // bounded: one configured lexical form, at most the shared 1 MiB limit.
@@ -178,11 +203,7 @@ pub(crate) async fn inspect<R: LiteralReader>(
     }
     let text = std::str::from_utf8(&lexical).map_err(|_| ValueError::Utf8)?;
     work.reader(reader).await?;
-    let value = match rule {
-        Some(rule) => rule.interpret(text),
-        None => RdfSelectedValue::interpret_string(text),
-    }
-    .map_err(value_error)?;
+    let value = reading.value(text).map_err(value_error)?;
     if reader.is_cancelled() {
         return Err(ValueError::Cancelled);
     }

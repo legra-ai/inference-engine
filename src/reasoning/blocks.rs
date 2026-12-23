@@ -1,6 +1,8 @@
 //! Rule blocks: named sets of shared clauses that combine by union.
 use super::{OwlPairRule, ProfileError};
-use rdf_reasoning::{OwlCardinalityRuleId, OwlContradictionRuleId, OwlListRuleId, Preset, RuleId};
+use rdf_reasoning::{
+    OwlCardinalityRuleId, OwlContradictionRuleId, OwlListRuleId, OwlRlAxiomId, Preset, RuleId,
+};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fmt, str::FromStr};
 
@@ -20,7 +22,9 @@ pub enum RuleBlock {
     /// The fourteen RDF/RDFS rules, without axioms or datatype processing.
     #[serde(rename = "rdfs-core")]
     RdfsCore,
-    /// The thirty-six OWL 2 RL clauses without lists or `owl:sameAs`.
+    /// The thirty-six OWL 2 RL clauses without lists or `owl:sameAs`. A closure with axioms
+    /// also has the facts that OWL 2 RL states: `prp-ap`, `cls-thing`, `cls-nothing1` and
+    /// `dt-type1`.
     #[serde(rename = "owl-relational")]
     OwlRelational,
     /// The rules that make terms equal: `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`,
@@ -121,6 +125,27 @@ pub struct RuleSelection(
     BTreeSet<RuleBlock>,
 );
 impl RuleSelection {
+    /// The rules of OWL 2 RL together with those of RDFS.
+    ///
+    /// Rules are not all of OWL 2 RL. It also has facts and datatypes, which a closure adds:
+    /// [`Rdfs12Closure`](crate::entailment::Rdfs12Closure).
+    #[must_use]
+    pub fn owl2_rl() -> Self {
+        [
+            RuleBlock::RdfsCore,
+            RuleBlock::OwlRelational,
+            RuleBlock::OwlEquality,
+            RuleBlock::OwlConsistency,
+            RuleBlock::OwlLists,
+        ]
+        .into_iter()
+        .collect()
+    }
+    /// Whether every block of the other selection is in this one.
+    #[must_use]
+    pub fn includes(&self, other: &Self) -> bool {
+        self.0.is_superset(&other.0)
+    }
     /// A block without those that it needs, to ask about its own rules. Not for a run.
     pub(super) fn only(block: RuleBlock) -> Self {
         Self(BTreeSet::from([block]))
@@ -174,6 +199,11 @@ impl RuleSelection {
         let all = Preset::RdfsOwl2RlRelationalCore.rules().iter().copied();
         all.filter(|rule| self.0.contains(&RuleBlock::of(*rule)))
     }
+    /// The facts that OWL 2 RL states, which a closure with these rules has as axioms.
+    pub fn axioms(&self) -> impl Iterator<Item = OwlRlAxiomId> + '_ {
+        let all = OwlRlAxiomId::ALL.iter().copied();
+        all.filter(|_| self.contains(RuleBlock::OwlRelational))
+    }
     /// Each rule of the selection that finds contradictions and needs no list, once.
     pub fn checks(&self) -> impl Iterator<Item = OwlContradictionRuleId> + '_ {
         let all = OwlContradictionRuleId::ALL.iter().copied();
@@ -199,7 +229,7 @@ impl RuleSelection {
         let keys = self.contains(RuleBlock::OwlEquality);
         lists.chain(keys.then_some(OwlListRuleId::PrpKey))
     }
-    /// What the selection is, and what it is not, in one sentence.
+    /// What a run of these rules alone is, and what it is not, in one sentence.
     #[must_use]
     pub fn summary(&self) -> &'static str {
         let owl = [
@@ -209,6 +239,9 @@ impl RuleSelection {
             RuleBlock::OwlConsistency,
         ];
         if owl.into_iter().any(|block| self.contains(block)) {
+            if self.includes(&Self::owl2_rl()) {
+                return "all OWL 2 RL clauses but those about datatypes, not OWL 2 RL";
+            }
             "selected OWL 2 RL clauses, not OWL 2 RL"
         } else {
             "restricted profile, not full RDFS"

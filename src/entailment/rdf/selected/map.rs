@@ -39,6 +39,13 @@ impl Rdf12SelectedMap {
         }
     }
 
+    /// Also select these datatypes, with the same budgets.
+    #[must_use]
+    pub(in crate::entailment) fn with(mut self, datatypes: LiteralRuleSelection) -> Self {
+        self.selected = self.selected.union(datatypes);
+        self
+    }
+
     /// The mapped datatypes with the value-model bounds of an optional selection.
     pub(in crate::entailment) fn value_map(
         selected: Option<Self>,

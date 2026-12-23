@@ -27,10 +27,14 @@ test('complete RDFS closure through the profile and the native CLI', () => {
 test('rule sets and the default', () => {
   assert.deepEqual(engine.defaultRuleSets(), ['rdfs', 'owl-relational', 'owl-equality', 'owl-consistency', 'owl-lists']);
   for (const name of ['rdfs', 'rdfs-core', 'owl-relational', 'owl-equality', 'owl-consistency', 'owl-lists']) assert.ok(engine.ruleSets().includes(name));
-  assert.ok(!engine.ruleSets().includes('owl2-rl'));
+  assert.ok(engine.ruleSets().includes('owl2-rl'));
+  assert.ok(!engine.ruleSets().includes('owl-horst'));
 });
-test('unsupported full profile fails', () => {
-  assert.throws(() => engine.compileProfile('owl2-rl'));
+test('OWL 2 RL has a name, and an unsupported profile fails', () => {
+  const profile = engine.compileProfile('owl2-rl');
+  assert.equal(profile.preset, 'owl2-rl');
+  assert.ok(profile.exclusions.length > 0);
+  assert.throws(() => engine.compileProfile('owl-horst'));
 });
 
 test('installed native CLI infers RDF through its bin entry', () => {

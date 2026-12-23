@@ -20,6 +20,7 @@ New here? [Get started](../home/get-started.md) takes five minutes.
 
 - [Add facts to your files](files.md) — several files, formats, pipes, only the new facts.
 - [Work with equal terms](../equal-terms.md) — combine what is known under different names.
+- [OWL 2 RL](../owl2-rl.md) — the W3C standard behind the rules, all 78 of them, and its test cases.
 - [Check your data](check-data.md) — find values that cannot be right, by hand or in CI.
 - [Use it from Python or Node.js](python-and-node.md) — call it and load the result.
 - [Run it with little memory](small-machines.md) — containers, shared machines, large files.

@@ -9,10 +9,10 @@ use crate::{
         values::{Isolation, ValueCatalogue, ValueClassifier, ValueResources},
     },
     reasoning::{
-        ExecutionProfile, FirstConflict, LiteralRole, LiteralTermAccess, OwlViolation,
-        OwlViolations, Rdf12ContainerAccess, Rdf12LiteralPreflight, Rdf12SourceDiagnostic,
-        Rdf12SourceDiagnosticSink, Rdf12WitnessStore, Reasoner, ReasoningError, ReasoningStore,
-        RuleBlock, RuleSelection,
+        ExecutionProfile, FirstConflict, LiteralRole, LiteralRuleSelection, LiteralTermAccess,
+        OwlViolation, OwlViolations, Rdf12ContainerAccess, Rdf12LiteralPreflight,
+        Rdf12SourceDiagnostic, Rdf12SourceDiagnosticSink, Rdf12WitnessStore, Reasoner,
+        ReasoningError, ReasoningStore, RuleBlock, RuleSelection,
     },
 };
 use rdf_reasoning::Rdf12ExistentialAxiomId;
@@ -48,6 +48,8 @@ use rdf_reasoning::Rdf12ExistentialAxiomId;
 #[derive(Clone)]
 pub struct Rdfs12Closure {
     pub(super) config: Rdfs12ClosureConfig,
+    /// The blocks that `reasoner` applies.
+    pub(super) rules: RuleSelection,
     pub(super) reasoner: Reasoner,
     pub(super) selected: Option<Rdf12SelectedMap>,
 }
@@ -58,6 +60,7 @@ impl Rdfs12Closure {
     pub fn new(config: Rdfs12ClosureConfig) -> Self {
         Self {
             config,
+            rules: ExecutionProfile::RdfsCore.selection(),
             reasoner: Reasoner::new(ExecutionProfile::RdfsCore, config.structural),
             selected: None,
         }
@@ -65,7 +68,8 @@ impl Rdfs12Closure {
 
     /// Apply further rule blocks together with the RDFS rules, to a common
     /// fixpoint with the rest of the closure. The blocks already in `rdfs-core`
-    /// change nothing.
+    /// change nothing. [`RuleBlock::OwlRelational`] adds the facts that OWL 2 RL
+    /// states to the axioms.
     #[must_use]
     pub fn with_rules(mut self, rules: &RuleSelection) -> Self {
         let all = rules.blocks().fold(
@@ -73,7 +77,36 @@ impl Rdfs12Closure {
             RuleSelection::with,
         );
         self.reasoner = Reasoner::for_rules(&all, self.config.structural);
+        self.rules = all;
         self
+    }
+
+    /// Apply a named profile together with the RDFS rules, under a map with its datatypes
+    /// and those of `map`.
+    ///
+    /// [`ExecutionProfile::Owl2Rl`] is every rule of tables 4 to 9 of the
+    /// [standard](https://www.w3.org/TR/owl2-profiles/#Reasoning_in_OWL_2_RL_and_RDF_Graphs_using_Rules).
+    /// Of these, the store answers which literals have equal values
+    /// ([`ReasoningStore::next_equal_values`]), and `dt-diff` is never written: that two
+    /// values differ is used only to find contradictions.
+    #[must_use]
+    pub fn with_profile(self, profile: ExecutionProfile, map: Rdf12SelectedMap) -> Self {
+        let datatypes = match profile {
+            ExecutionProfile::Owl2Rl => LiteralRuleSelection::owl2_rl(),
+            ExecutionProfile::RdfsSubclass | ExecutionProfile::RdfsCore => {
+                LiteralRuleSelection::default()
+            }
+        };
+        self.with_rules(&profile.selection())
+            .with_selected(map.with(datatypes))
+    }
+    /// [`ExecutionProfile::Owl2Rl`], if the closure has all its rules and datatypes.
+    #[must_use]
+    pub fn profile(&self) -> Option<ExecutionProfile> {
+        let datatypes = self.selected.map(|map| map.selection()).unwrap_or_default();
+        let is_complete = self.rules.includes(&RuleSelection::owl2_rl())
+            && datatypes.includes(LiteralRuleSelection::owl2_rl());
+        is_complete.then_some(ExecutionProfile::Owl2Rl)
     }
 
     /// Extend the datatype map. Of the map's value-model bounds only the

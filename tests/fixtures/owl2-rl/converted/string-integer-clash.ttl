@@ -1,0 +1,10 @@
+# Derived from the W3C test case "string-integer-clash" in the Functional-Style Syntax. See NOTICE.txt.
+@prefix : <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+[] a owl:Ontology .
+:a a owl:NamedIndividual .
+:hasAge a owl:DatatypeProperty ; rdfs:range xsd:integer .
+:a a [ a owl:Restriction ; owl:onProperty :hasAge ; owl:hasValue "aString"^^xsd:string ] .

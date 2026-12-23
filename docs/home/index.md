@@ -141,4 +141,4 @@ Call it from a script and load the result into your own program.
 
 ## What works today
 
-RDFS, equal names (`owl:sameAs`) and the OWL 2 RL rules for relations between classes and properties. The rest of OWL 2 RL, your own rules and SHACL are being built. [See what is ready and what is not](../alpha-scope.md).
+RDFS and [all 78 rules of OWL 2 RL](../owl2-rl.md), with equal names (`owl:sameAs`) and checks for contradictions. Your own rules and SHACL are being built. [See what is ready and what is not](../alpha-scope.md).

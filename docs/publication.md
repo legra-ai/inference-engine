@@ -10,7 +10,8 @@ grapharch:
 The engine provides checked profile inspection and the shared Rust command for
 RDF files through standalone executables, Python and npm. The `rdfs-subclass`
 and `rdfs-core` execution profiles are explicitly restricted; `rdfs` is the finite
-closure of [ADR 0009](adr/0009-rdfs-closure.md).
+closure of [ADR 0009](adr/0009-rdfs-closure.md), and `owl2-rl` adds every rule of
+[OWL 2 RL](owl2-rl.md).
 Publish only tested packages and describe the supported profiles accurately.
 
 ## Version authority

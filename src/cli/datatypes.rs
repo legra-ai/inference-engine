@@ -58,11 +58,18 @@ impl Mentions {
     /// These datatypes and every other that they have consequences for: those that
     /// contain the common values of some of them.
     ///
-    /// A graph entails nothing about its own terms with any further datatype.
+    /// A graph entails nothing about its own terms with any further datatype, except that
+    /// members of `xsd:string` are members of `rdf:PlainLiteral` too. That is left out if
+    /// the graph does not have this name: no rule of OWL 2 RL states it, and every
+    /// graph with a string would get it.
     pub fn consequential(self) -> Self {
         // Common values lie in some region, and in every datatype of these around it.
         // The tightest such intersection has the most consequences.
-        let regions = RdfMappedDatatypeSet::with_defaults(RdfSelectedDatatype::ALL).regions();
+        let plain = RdfSelectedDatatype::PlainLiteral;
+        let is_named = self.0.contains(RdfMappedDatatype::Selected(plain));
+        let known = RdfSelectedDatatype::ALL.into_iter();
+        let known = known.filter(|datatype| *datatype != plain || is_named);
+        let regions = RdfMappedDatatypeSet::with_defaults(known).regions();
         let entailed = regions
             .iter()
             .map(|region| region.profile().intersection(self.0))
@@ -113,6 +120,13 @@ mod tests {
             Mentions(iris.filter_map(|iri| Mentions::datatype(&iri)).collect())
         };
         assert_eq!(set(&["string"]).consequential(), set(&["string"]));
+        let plain = Mentions::of_iri(&format!("{RDF}PlainLiteral"));
+        assert_eq!(plain.consequential(), plain);
+        let both = set(&["token"]).with(plain).consequential();
+        assert_eq!(
+            both,
+            set(&["token", "normalizedString", "string"]).with(plain)
+        );
         let long = set(&["long", "integer", "decimal"]);
         assert_eq!(set(&["long"]).consequential(), long);
         // Only zero is in both.

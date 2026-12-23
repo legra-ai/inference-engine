@@ -34,8 +34,10 @@ use xsd_datatypes::XSD_NUMERIC_INTERPRETATION_MAX_BYTES;
 pub(super) struct Closures {
     closure: Rdfs12Closure,
     /// Which datatypes to leave out, and the limits of reading the others.
-    // bounded: one per command-line argument.
+    // bounded: one per command-line argument, and one more.
     ignored: Vec<IgnoredDatatype>,
+    /// What the run is of OWL 2 RL.
+    standard: Option<&'static str>,
     include_axioms: bool,
     steps: NonZeroU64,
     values: NumericValueLimits,
@@ -64,7 +66,8 @@ impl Closures {
         };
         Ok(Self {
             closure: Rdfs12Closure::new(config).with_rules(rules),
-            ignored: args.ignored_datatypes.clone(),
+            ignored: args.uninterpreted(),
+            standard: args.rules().standard(),
             include_axioms: args.include_axioms,
             steps,
             values: NumericValueLimits::new(
@@ -192,6 +195,9 @@ impl Closures {
     }
 
     pub fn print_notes(&self) {
+        if let Some(standard) = self.standard {
+            eprintln!("{standard}");
+        }
         eprintln!(
             "finite RDFS closure; not materialized: axioms of each rdf:_n absent from its graph, \
              triple terms as rdfs:Proposition (rdfs14)"
