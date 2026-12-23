@@ -130,6 +130,8 @@ jobs:
           sudo apt-get update || exit 1
           sudo apt-get install -y clang libclang-dev || exit 1
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Check the library without the command
+        run: cargo clippy --locked --no-default-features --lib --tests -- -D warnings
       - name: Test the disk-backed Oxigraph decision path
         run: cargo test --locked --features oxigraph-disk-tests --test schema_free_ground_disk --test ordinary_schema_disk --test ordinary_consistency_disk --test graph_analysis_disk --test rdfs_closure_disk
       - run: cargo test --locked --doc

@@ -40,10 +40,12 @@ impl Profile {
         self.selection().rules().collect()
     }
     /// The value of `--rules`.
+    #[cfg(feature = "cli")]
     fn name(self) -> String {
         self.selection().to_string()
     }
     /// The options of the command to write every fact for each term.
+    #[cfg(feature = "cli")]
     fn form(self) -> &'static [&'static str] {
         match self {
             Self::Core => &["--same-as", "expanded"],

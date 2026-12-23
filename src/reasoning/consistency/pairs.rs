@@ -28,6 +28,7 @@ impl OwlPairRule {
     /// All of them.
     pub const ALL: [Self; 4] = [Self::EqDiff2, Self::EqDiff3, Self::PrpAdp, Self::CaxAdc];
     /// The rules about terms that are not equal.
+    #[cfg(feature = "cli")]
     pub(crate) const DIFFERENT: [Self; 2] = [Self::EqDiff2, Self::EqDiff3];
 
     /// The clause of the shared catalogue.
