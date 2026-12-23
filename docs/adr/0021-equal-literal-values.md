@@ -57,7 +57,11 @@ compare. In particular:
 before the first round. The literals of recognized datatypes are sorted by a stable hash of
 their value, and those with the same hash are compared by value. A hash only brings
 candidates together; it never decides. This is one more source of pairs for the existing
-step, and needs no new kind of evidence: `dt-eq` is the rule that a proof names.
+step.
+
+**Proofs.** `dt-eq` has no premise that is a triple, only two literals and their values, so
+it is no clause of the shared catalogue today. `rdf-reasoning` gets an identity for it, and
+the library gets a kind of evidence that names the two literals. This comes first.
 
 **Only if a rule can tell.** Equal values change a result only where a rule meets one
 literal twice: a variable that is the object of two premises, or an object that the data
