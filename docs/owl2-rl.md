@@ -58,8 +58,8 @@ The output leaves some things out, to keep it readable:
   contradictions.
 - RDF does not allow a literal as the subject of a statement, so a fact such as "`5` is an
   integer" is used but not written.
-- If the data has a contradiction, it is reported, and the facts that would only spread it are
-  left out.
+- If a rule would make a wrong statement, such as "1 is the same as 2" or "`5` is a text", this
+  is reported as a finding and the statement is not written. Other facts stay.
 - A list that is not well formed, or a property chain or key with more than 32 properties, is
   not used, and a notice says so.
 
