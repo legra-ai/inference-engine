@@ -72,7 +72,7 @@ fn each_graph_is_closed_separately_with_terms_inside_triple_terms() {
         rows.iter()
             .all(|row| row.ends_with("<urn:g> .") || row.ends_with("<urn:h> ."))
     );
-    assert!(text(&output.stderr).contains("generalized tuples"));
+    assert!(text(&output.stderr).contains("because RDF does not allow"));
 }
 
 #[test]

@@ -4,7 +4,7 @@ default-members = ["."]
 resolver = "3"
 
 [workspace.package]
-version = "0.1.41"
+version = "0.1.43"
 edition = "2024"
 rust-version = "1.99.1"
 license = "MIT OR Apache-2.0"
@@ -41,7 +41,7 @@ tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "sync", "
 url = { version = "2.5", optional = true }
 uuid = { version = "1", features = ["v7", "v8"], optional = true }
 datalog-structural-model = "3.2.43"
-rdf-reasoning = "2.23.23"
+rdf-reasoning = "2.23.25"
 rdf-structural-model = "0.7.31"
 serde = { version = "1", features = ["derive"] }
 shacl-structural-model = "6.5.23"

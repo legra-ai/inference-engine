@@ -1,0 +1,212 @@
+//! Reads the members of a list.
+use crate::reasoning::{Limit, ReasoningError, ReasoningStore, TripleCursor, TripleSource};
+use serde::{Deserialize, Serialize};
+use std::fmt;
+
+/// Why something that a rule expects to be a list is none.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Hash, Serialize, Deserialize)]
+pub enum MalformedList {
+    /// A cell has no `rdf:first`, or no `rdf:rest` and is not `rdf:nil`.
+    Incomplete,
+    /// A cell has several of them that are not known to be equal.
+    Ambiguous,
+    /// The list comes back to one of its cells.
+    Cyclic,
+    /// It is a chain of more than 32 properties, which this engine does not follow.
+    TooLong,
+}
+impl fmt::Display for MalformedList {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Incomplete => "an item or the rest of the list is missing",
+            Self::Ambiguous => "an item has several values, or several items follow it",
+            Self::Cyclic => "the list comes back to one of its own items",
+            Self::TooLong => "a chain of more than 32 properties is not supported",
+        })
+    }
+}
+
+/// What the triples of a list are called.
+#[derive(Clone, Eq, PartialEq)]
+pub(super) struct Reader<T> {
+    pub first: T,
+    pub rest: T,
+    pub nil: T,
+    pub same_as: T,
+}
+/// A place in a list.
+pub(super) struct Walk<T> {
+    next: T,
+    /// By Brent's method a list that comes back to a cell reaches this one again.
+    mark: T,
+    length: usize,
+    next_mark: usize,
+}
+impl<T: Clone + Eq> Walk<T> {
+    pub fn new(head: &T) -> Self {
+        Self {
+            next: head.clone(),
+            mark: head.clone(),
+            length: 0,
+            next_mark: 1,
+        }
+    }
+    /// The number of members so far.
+    pub const fn length(&self) -> usize {
+        self.length
+    }
+    /// Go on to the next cell. `false` if the list is a cycle.
+    fn advance(&mut self, rest: T) -> bool {
+        self.length += 1;
+        let progress = rest != self.mark;
+        if self.length == self.next_mark {
+            self.mark = rest.clone();
+            self.next_mark *= 2;
+        }
+        self.next = rest;
+        progress
+    }
+}
+/// What went wrong with one list, or with the run.
+pub(super) enum Failure<E> {
+    Malformed(MalformedList),
+    Run(ReasoningError<E>),
+}
+impl<E> From<ReasoningError<E>> for Failure<E> {
+    fn from(error: ReasoningError<E>) -> Self {
+        Self::Run(error)
+    }
+}
+
+/// One view, and what reading it has cost.
+pub(super) struct Reading<'a, P: TripleSource> {
+    pub view: &'a P,
+    pub examined: &'a mut u64,
+    pub limit: u64,
+    /// The cursors that read the member and the rest of the cell before.
+    pub cells: [Option<P::Cursor>; 2],
+}
+impl<P: TripleSource> Reading<'_, P> {
+    pub fn examine(&mut self) -> Result<(), ReasoningError<P::Error>> {
+        if *self.examined >= self.limit {
+            return Err(ReasoningError::LimitExceeded(Limit::Matches));
+        }
+        *self.examined += 1;
+        Ok(())
+    }
+    pub async fn rows(
+        &mut self,
+        pattern: [Option<&P::Term>; 3],
+    ) -> Result<P::Cursor, ReasoningError<P::Error>> {
+        let rows = self.view.scan(pattern.map(|term| term.cloned())).await;
+        rows.map_err(ReasoningError::Storage)
+    }
+    pub async fn next(
+        &mut self,
+        rows: &mut P::Cursor,
+    ) -> Result<Option<[P::Term; 3]>, ReasoningError<P::Error>> {
+        let row = rows.next().await.map_err(ReasoningError::Storage)?;
+        if row.is_some() {
+            self.examine()?;
+            crate::cooperative::checkpoint(*self.examined).await;
+        }
+        Ok(row)
+    }
+}
+
+impl<T: Clone + Eq + Send + Sync> Reader<T> {
+    /// Values of one cell that are compared with each other.
+    const VALUES: usize = 64;
+
+    pub async fn resolve<S>(store: &mut S) -> Result<Self, ReasoningError<S::Error>>
+    where
+        S: ReasoningStore<Term = T>,
+    {
+        const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+        let mut term = async |iri: String| {
+            let term = store.resolve_iri(&iri).await;
+            term.map_err(ReasoningError::Storage)
+        };
+        Ok(Self {
+            first: term(format!("{RDF}first")).await?,
+            rest: term(format!("{RDF}rest")).await?,
+            nil: term(format!("{RDF}nil")).await?,
+            same_as: term("http://www.w3.org/2002/07/owl#sameAs".to_owned()).await?,
+        })
+    }
+    /// The next member, or `None` after the last one.
+    pub async fn next<P>(
+        &self,
+        reading: &mut Reading<'_, P>,
+        walk: &mut Walk<T>,
+    ) -> Result<Option<T>, Failure<P::Error>>
+    where
+        P: TripleSource<Term = T>,
+    {
+        if walk.next == self.nil {
+            return Ok(None);
+        }
+        let member = self.value(reading, &walk.next, 0).await?;
+        let rest = self.value(reading, &walk.next, 1).await?;
+        if !walk.advance(rest) {
+            return Err(Failure::Malformed(MalformedList::Cyclic));
+        }
+        Ok(Some(member))
+    }
+    /// The member of a cell, or with `part` 1 the cell after it. Of several values that are equal, it is the
+    /// one that all others are stated to equal: a representative, if there is one.
+    async fn value<P>(
+        &self,
+        reading: &mut Reading<'_, P>,
+        cell: &T,
+        part: usize,
+    ) -> Result<T, Failure<P::Error>>
+    where
+        P: TripleSource<Term = T>,
+    {
+        let property = [&self.first, &self.rest][part];
+        let pattern = [Some(cell.clone()), Some(property.clone()), None];
+        let mut rows = match reading.cells[part].take() {
+            Some(previous) => reading.view.scan_again(previous, pattern).await,
+            None => reading.view.scan(pattern).await,
+        }
+        .map_err(ReasoningError::Storage)?;
+        // bounded: VALUES terms.
+        let mut values = Vec::new();
+        while let Some([_, _, value]) = reading.next(&mut rows).await? {
+            if values.len() == Self::VALUES {
+                return Err(Failure::Malformed(MalformedList::Ambiguous));
+            }
+            values.push(value);
+        }
+        reading.cells[part] = Some(rows);
+        if values.len() < 2 {
+            let missing = Failure::Malformed(MalformedList::Incomplete);
+            return values.pop().ok_or(missing);
+        }
+        for value in &values {
+            if self.represents(reading, value, &values).await? {
+                return Ok(value.clone());
+            }
+        }
+        Err(Failure::Malformed(MalformedList::Ambiguous))
+    }
+    async fn represents<P>(
+        &self,
+        reading: &mut Reading<'_, P>,
+        value: &T,
+        values: &[T],
+    ) -> Result<bool, ReasoningError<P::Error>>
+    where
+        P: TripleSource<Term = T>,
+    {
+        for other in values.iter().filter(|other| *other != value) {
+            let fact = [Some(other), Some(&self.same_as), Some(value)];
+            let mut rows = reading.rows(fact).await?;
+            if reading.next(&mut rows).await?.is_none() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}

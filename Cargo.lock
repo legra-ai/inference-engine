@@ -1637,7 +1637,7 @@ dependencies = [
 
 [[package]]
 name = "inference-engine"
-version = "0.1.41"
+version = "0.1.43"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1673,7 +1673,7 @@ dependencies = [
 
 [[package]]
 name = "inference-engine-node"
-version = "0.1.41"
+version = "0.1.43"
 dependencies = [
  "inference-engine",
  "napi",
@@ -1684,7 +1684,7 @@ dependencies = [
 
 [[package]]
 name = "inference-engine-python"
-version = "0.1.41"
+version = "0.1.43"
 dependencies = [
  "inference-engine",
  "pyo3",
@@ -2442,9 +2442,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-reasoning"
-version = "2.23.23"
+version = "2.23.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "76b94672ed6c319510a96de75c2a520cc564a2bc37222992bf0fda3798bc6023"
+checksum = "25e5f49bd3701d251a5c0c970ec84ad9a86fbb2cf2c0a8be6db833d02eae66b2"
 dependencies = [
  "datalog-structural-model",
  "iri-rfc3987",

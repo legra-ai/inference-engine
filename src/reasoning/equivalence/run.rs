@@ -8,6 +8,7 @@ use crate::reasoning::{
     EqualityVocabulary, Limit, Reasoner, ReasoningError, RunReport, Staging,
     consistency::FirstViolation,
     engine::{Closed, Round},
+    lists::ListRules,
     program::ResolvedProgram,
 };
 
@@ -19,7 +20,7 @@ struct Names<T> {
     constants: Vec<T>,
 }
 impl<T: Clone + Eq> Names<T> {
-    /// `checked` are the names in rules that only find contradictions.
+    /// `checked` are the names in rules that are not in the program.
     fn new(
         program: ResolvedProgram<T>,
         vocabulary: EqualityVocabulary<T>,
@@ -79,15 +80,19 @@ impl Reasoner {
         };
         Self::check_cancelled(store)?;
         let program = program.resolve(store).await?;
-        let checked = match &self.checks {
+        let mut checked = match &self.checks {
             Some(checks) => checks.constants(store).await?,
             None => Vec::new(),
         };
+        if let Some(lists) = &self.lists {
+            checked.extend(lists.constants(store).await?);
+        }
         let vocabulary = EqualityVocabulary::resolve(store).await?;
         let names = Names::new(program, vocabulary, checked);
         let mut staging = Staging::new(self.limits.inferred());
         let mut report = RunReport::default();
         let mut previous: Option<S::Snapshot> = None;
+        let mut lists = self.lists.as_ref().map(ListRules::start);
         loop {
             Self::check_cancelled(store)?;
             if report.rounds == self.limits.rounds.get() {
@@ -108,11 +113,17 @@ impl Reasoner {
                     .derive(store, rules, self.limits, &mut staging, &mut report)
                     .await?;
             }
+            if let Some(lists) = &mut lists {
+                lists
+                    .derive(store, &round, self.limits, &mut staging, &mut report)
+                    .await?;
+            }
             Self::check_cancelled(store)?;
             if staging.inferred() == report.inferred {
                 let mut closed = Closed {
                     report,
                     merged: true,
+                    malformed: lists.is_some_and(|lists| lists.is_malformed()),
                 };
                 self.check(store, &mut closed, &mut FirstViolation).await?;
                 return Ok(closed.report);

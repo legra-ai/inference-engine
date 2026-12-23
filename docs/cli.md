@@ -47,6 +47,7 @@ default features to omit the command's parsing and storage dependencies.
 | `rdfs-core` | The fourteen shared RDF/RDFS structural clauses. Needs `rdfs-owl-common`. |
 | `owl-relational` | The thirty-six OWL 2 RL clauses without lists or `owl:sameAs`: inverse, symmetric and transitive properties, equivalent classes and properties, `owl:hasValue`, `owl:someValuesFrom`, `owl:allValuesFrom` and the `scm-*` schema rules. Needs `rdfs-owl-common`. |
 | `owl-equality` | `owl:sameAs`, by itself and from functional and inverse functional properties: what `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`, `prp-fp` and `prp-ifp` derive, with a check for terms that cannot be equal (`eq-diff1`). |
+| `owl-lists` | Seven OWL 2 RL rules about lists: property chains, intersections, unions and `owl:oneOf` (`prp-spo2`, `cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`, `scm-int`, `scm-uni`). Needs `rdfs-owl-common`. Not in the default. |
 | `owl-consistency` | The twelve OWL 2 RL rules that conclude `false` and need no list. It derives nothing and reports facts that contradict each other: `eq-diff1`, `prp-irp`, `prp-asyp`, `prp-pdw`, `prp-npa1`, `prp-npa2`, `cls-nothing2`, `cls-com`, `cls-maxc1`, `cls-maxqc1`, `cls-maxqc2`, `cax-dw`. |
 
 Except for `rdfs`, the blocks run only their rules, without axioms or datatypes.
@@ -61,12 +62,18 @@ RDFS datatype rules. The run metadata names every selected block.
 
 Without `--rules` the command runs every block that is complete and cannot grow
 quadratically: today `rdfs,owl-relational,owl-equality,owl-consistency`. Any `--rules`
-replaces this default. Blocks for lists join the default when they exist.
+replaces this default. `owl-lists` is not in it, as it does not have all rules about lists
+yet and can take a while on an ontology with many thousands of lists.
 
-None of these blocks is OWL 2 RL. Missing are the rules over `rdf:List`
-(property chains, intersections, unions, keys, `owl:oneOf`, `owl:AllDisjoint…`),
-cardinalities other than a maximum of 0, and datatypes. The names `owl2-rl` and
-`owl-horst` are refused; `owl2-rl` will name all OWL 2 RL blocks once they exist.
+A list is only used if it is well formed: each cell has one `rdf:first` and one `rdf:rest`,
+and the last rest is `rdf:nil`. `owl-lists` derives nothing from others. The run ends with
+a notice on stderr that has their number and the first three. `--quiet` leaves the notice
+out, and `--strict` makes it an error. A property chain can have 32 properties; a longer one
+is in the notice too.
+
+None of these blocks is OWL 2 RL. Missing are keys, `owl:AllDifferent`,
+`owl:AllDisjoint…`, cardinalities other than a maximum of 0, and datatypes. The names
+`owl2-rl` and `owl-horst` are refused; `owl2-rl` will name all OWL 2 RL blocks once they exist.
 A file of one's own Datalog rules (`--rules my-rules.dl`) is planned; today such a
 value is refused. SHACL execution is not available through this command yet. See [Current capabilities](alpha-scope.md) and
 [Rule sets](rdfs-subclass.md).
@@ -331,6 +338,12 @@ After the facts, the command writes what it knows about the run itself:
 In N-Quads and TriG the metadata is in a named graph of its own. N-Triples and
 Turtle cannot name a graph, so there it is merged with the facts.
 
+With a report, the graph is a `dqv:QualityMetadata`, and the data it is about
+points to it with `dqv:hasQualityMetadata`: the input when there is one, or else
+a `dcat:Dataset` whose `dcat:distribution`s are the inputs. `check` states the
+same. A run that writes facts also links its output dataset. The graph IRI is the
+same when `--metadata-output` writes it to another file.
+
 | Option | Effect |
 | --- | --- |
 | `--no-quality` | Leave out the validation report. |
@@ -338,6 +351,7 @@ Turtle cannot name a graph, so there it is merged with the facts.
 | `--no-distribution` | Leave out the descriptions of the inputs. |
 | `--no-metadata` | Write facts only. |
 | `--metadata-output <FILE>` | Write the metadata to this file and only facts to the output. Its extension selects the format. |
+| `--distribution <PATH>=<IRI>` | Give the input at `PATH`, as given among the inputs or `-` for stdin, this absolute IRI instead of the UUIDv8 of its checksum. Repeatable. The path is not in the output. |
 | `--record-paths[=full\|hash]` | Record the local path of each input file: `full`, the default of the bare option, as a `file:` IRI; `hash` as the SHA-256 of the path. No effect with `--no-distribution` or on stdin. |
 
 ### Local paths and Git
@@ -367,6 +381,7 @@ commit. With `--record-paths=full` and no `--base` they resolve against the
 file's absolute path.
 
 ```sh
+inference-engine --distribution data.ttl=https://data.example/2026/data data.ttl
 inference-engine data.ttl                      # no local path
 inference-engine --record-paths data.ttl       # prov:atLocation <file:///…/data.ttl>
 inference-engine --record-paths=hash data.ttl  # prov:atLocation <urn:uuid:…>
@@ -388,8 +403,8 @@ Some rules can derive tuples outside standard RDF syntax. For example,
 `rdfs-core` and `rdfs` can give a literal a type, producing a tuple with a literal subject.
 Such tuples are retained during inference because later rules may need them.
 
-The CLI always emits their standard-RDF projection and reports how many
-generalized tuples were omitted. This affects serialization only; it does not
+The output has no such tuples, since it is RDF, and stderr says how many conclusions were
+left out, unless `--quiet` is given. This affects serialization only; it does not
 discard premises while rules are running. There is no need for an `--rdf-only`
 switch. This output is RDF, rather than a serialization of every internal tuple.
 

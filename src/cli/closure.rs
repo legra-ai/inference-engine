@@ -16,7 +16,7 @@ use crate::{
         Rdfs12ClosureConfig, Rdfs12ClosureError, Rdfs12ClosureOutcome, ValueModelLimits,
     },
     reasoning::{
-        Cardinality, EqualityRound, Inference, LiteralTyping, LiteralTypingLimits,
+        Cardinality, EqualityRound, Inference, LiteralTyping, LiteralTypingLimits, MalformedList,
         OccurrenceLimits, Rdf12WitnessStore, ReasoningStore, RoundStep, RuleRound, RuleSelection,
         RunLimits, SourceLiteralLimits,
     },
@@ -279,6 +279,13 @@ impl ReasoningStore for ClosureStore {
     }
     async fn cardinality(&mut self, literal: &Id) -> io::Result<Cardinality> {
         self.store.cardinality(literal).await
+    }
+    async fn malformed_list(
+        &mut self,
+        statement: [Id; 3],
+        reason: MalformedList,
+    ) -> io::Result<()> {
+        self.store.malformed_list(statement, reason).await
     }
     fn is_cancelled(&self) -> bool {
         self.store.is_cancelled()

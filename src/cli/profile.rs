@@ -65,7 +65,7 @@ impl std::error::Error for RuleSetError {}
 pub(super) struct Rules {
     closure: bool,
     selection: RuleSelection,
-    // bounded: one per rule set, at most seven.
+    // bounded: one per rule set, of which there are few.
     requested: BTreeSet<RuleSet>,
 }
 impl Rules {

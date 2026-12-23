@@ -1,8 +1,8 @@
 //! Capped, test-only graph adapter; never used by production execution.
 
 use inference_engine::reasoning::{
-    Cardinality, Inference, Rdf12TripleTermStore, Rdf12WitnessStore, ReasoningStore, RunLimits,
-    TripleCursor, TripleSource,
+    Cardinality, Inference, MalformedList, Rdf12TripleTermStore, Rdf12WitnessStore, ReasoningStore,
+    RunLimits, TripleCursor, TripleSource,
 };
 use rdf_reasoning::Rdf12ExistentialAxiomId;
 use std::{
@@ -99,7 +99,12 @@ pub struct Store {
     pub snapshot_calls: u64,
     /// The literals with the value 0, if the store knows the values of literals.
     pub zeros: Option<BTreeSet<u64>>,
-    iris: BTreeMap<String, u64>,
+    /// What should have been a list.
+    // bounded: the facts of one capped test graph.
+    pub malformed: Vec<(Triple, MalformedList)>,
+    /// The IRIs that a test may use beyond 256.
+    pub more_iris: usize,
+    pub iris: BTreeMap<String, u64>,
 }
 
 impl Store {
@@ -112,7 +117,10 @@ impl Store {
         if let Some(value) = self.iris.get(iri) {
             return *value;
         }
-        assert!(self.iris.len() < 256, "bounded test vocabulary exhausted");
+        assert!(
+            self.iris.len() < 256 + self.more_iris,
+            "bounded test vocabulary exhausted"
+        );
         let value = 1000 + self.iris.len() as u64;
         self.iris.insert(iri.to_owned(), value);
         value
@@ -173,6 +181,10 @@ impl ReasoningStore for Store {
             Some(zeros) if zeros.contains(literal) => Cardinality::Zero,
             Some(_) => Cardinality::Other,
         })
+    }
+    async fn malformed_list(&mut self, fact: Triple, reason: MalformedList) -> io::Result<()> {
+        self.malformed.push((fact, reason));
+        Ok(())
     }
     fn is_cancelled(&self) -> bool {
         self.cancelled

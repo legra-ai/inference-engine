@@ -1,7 +1,7 @@
 use super::{
     base::BaseIri,
     check::Purpose,
-    metadata::PathRecording,
+    metadata::{DistributionName, PathRecording},
     profile::{IgnoredDatatype, RuleSet, Rules},
 };
 use clap::{Parser, ValueEnum};
@@ -92,16 +92,20 @@ without axioms or datatypes. owl-equality, for owl:sameAs and functional propert
 also reports terms that cannot be equal; --same-as selects how equal terms are written.
 owl-consistency derives nothing and reports facts that contradict each other, such as a
 member of two disjoint classes; --strict ends the run with an error instead.
+owl-lists, for property chains, intersections, unions and enumerations, is not in the
+default; it tells about malformed lists on stderr.
 Rule sets combine: --rules rdfs,owl-relational and --rules rdfs --rules owl-relational
-run the union of their rules. The owl- blocks are not OWL 2 RL: rules for lists and
-datatypes are missing, and for cardinalities except a maximum of 0, so owl2-rl is refused."
+run the union of their rules. The owl- blocks are not OWL 2 RL: rules for keys,
+members that all differ and datatypes are missing, and for cardinalities except a maximum
+of 0, so owl2-rl is refused."
 )]
 pub(super) struct Args {
     /// RDF files; no files means stdin. Use - once to mix stdin with files.
     #[arg(num_args=0.., default_value = "-")]
     pub inputs: Vec<PathBuf>,
     /// What to infer: the RDFS closure, rdfs, and the rules of rdfs-subclass,
-    /// rdfs-owl-common, rdfs-core, owl-relational, owl-equality or owl-consistency.
+    /// rdfs-owl-common, rdfs-core, owl-relational, owl-equality, owl-lists or
+    /// owl-consistency.
     /// Separate with commas or repeat; the result is the union. Defaults to every
     /// complete block: rdfs,owl-relational,owl-equality,owl-consistency. Any --rules
     /// replaces the default.
@@ -144,6 +148,15 @@ pub(super) struct Args {
     /// Leave out the description of each input: name, size, checksum.
     #[arg(long)]
     pub no_distribution: bool,
+    /// Give an input an IRI of your own instead of the one from its checksum, as
+    /// <PATH>=<IRI>, with the path as given among the inputs and - for stdin. Repeat
+    /// for more inputs. The path is not in the output.
+    #[arg(
+        long = "distribution",
+        value_name = "PATH=IRI",
+        allow_hyphen_values = true
+    )]
+    pub distributions: Vec<DistributionName>,
     /// Record the local path of each input file: "full" as a file: IRI, which is
     /// also the base of its relative IRIs, or "hash" as its SHA-256, which only
     /// hides it from casual readers. Without it no path is in the output.
@@ -311,6 +324,32 @@ impl Args {
         };
         Ok(place(a)? == place(b)?)
     }
+    /// The IRI that the user gave the input at `path`, if any.
+    pub fn distribution(&self, path: &Path) -> Option<&DistributionName> {
+        self.distributions.iter().find(|name| name.names(path))
+    }
+    /// Each `--distribution` names one input, and each input has at most one.
+    fn validate_distributions(&self) -> anyhow::Result<()> {
+        for name in &self.distributions {
+            if !self.inputs.iter().any(|input| name.names(input)) {
+                anyhow::bail!(
+                    "--distribution {name} names no input; give the path as among the inputs"
+                );
+            }
+        }
+        for input in &self.inputs {
+            if self
+                .distributions
+                .iter()
+                .filter(|name| name.names(input))
+                .count()
+                > 1
+            {
+                anyhow::bail!("--distribution is given twice for {}", input.display());
+            }
+        }
+        Ok(())
+    }
     pub fn validate(&self) -> anyhow::Result<()> {
         let destination = self.facts();
         if self.output_format.is_none()
@@ -340,6 +379,7 @@ impl Args {
         if self.inputs.iter().filter(|p| p.as_os_str() == "-").count() > 1 {
             anyhow::bail!("stdin can be read only once");
         }
+        self.validate_distributions()?;
         if let Some(path) = destination {
             self.validate_destination(path)?;
         }

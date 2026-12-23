@@ -44,6 +44,8 @@ pub(in crate::cli) struct Input {
     bytes: u64,
     format: Format,
     file: Option<SourceFile>,
+    /// The IRI that the user gave it, instead of the one from its checksum.
+    named: Option<NamedNode>,
 }
 impl Input {
     /// Describe what was read from a file, or from stdin or a pipe.
@@ -51,6 +53,7 @@ impl Input {
         mut file: Option<SourceFile>,
         format: Format,
         read: Fingerprint,
+        named: Option<NamedNode>,
     ) -> io::Result<Self> {
         if let Some(file) = &mut file {
             file.finish(read.blob)?;
@@ -60,12 +63,14 @@ impl Input {
             bytes: read.bytes,
             format,
             file,
+            named,
         })
     }
-    pub fn digest(&self) -> ContentDigest {
-        self.digest
-    }
+    /// The user's IRI, or else the UUIDv8 of its checksum.
     pub fn iri(&self) -> NamedNode {
+        if let Some(named) = &self.named {
+            return named.clone();
+        }
         Namespace::shared().iri(&format!("source/{}", self.digest))
     }
     /// State what this input is and where it came from.

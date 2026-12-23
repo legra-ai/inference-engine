@@ -6,8 +6,9 @@ use crate::{
     },
     reasoning::{
         Cardinality, EqualityConflict, EqualityConflicts, EqualityRound, Evidence, Inference,
-        LiteralError, LiteralRuleSelection, LiteralTermAccess, OwlViolation, OwlViolations,
-        Rdf12LiteralValidator, ReasoningError, ReasoningStore, Review, RoundStep, RuleRound,
+        LiteralError, LiteralRuleSelection, LiteralTermAccess, MalformedList, OwlViolation,
+        OwlViolations, Rdf12LiteralValidator, ReasoningError, ReasoningStore, Review, RoundStep,
+        RuleRound,
     },
 };
 use rdf_reasoning::RdfMappedDatatypeSet;
@@ -317,6 +318,13 @@ where
     }
     async fn cardinality(&mut self, literal: &S::Term) -> Result<Cardinality, S::Error> {
         self.store.cardinality(literal).await
+    }
+    async fn malformed_list(
+        &mut self,
+        statement: [S::Term; 3],
+        reason: MalformedList,
+    ) -> Result<(), S::Error> {
+        self.store.malformed_list(statement, reason).await
     }
     fn is_cancelled(&self) -> bool {
         self.store.is_cancelled()

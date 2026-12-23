@@ -20,6 +20,7 @@ fn rule(variables: usize, premises: &[[Slot<u64>; 3]]) -> Rule<u64> {
         slots: slots.to_vec(),
     };
     Rule {
+        given: Vec::new(),
         id: RuleReference::Program(RuleIndex::new(0)),
         head: atom(&premises[0]),
         premises: premises.iter().map(atom).collect(),
