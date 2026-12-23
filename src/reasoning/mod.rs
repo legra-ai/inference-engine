@@ -296,12 +296,10 @@ pub trait ReasoningStore: Send {
     /// The block `owl-equality` takes such literals as one term, by the clause `dt-eq`. The
     /// executor asks for them once, at the start of a run, until there are none left. All
     /// literals with one value have to be connected by these pairs, so `n` of them take at
-    /// least `n - 1` pairs. Only the store decides what the same value is; the shared
-    /// [`NumericIdentityPolicy`] has the choices for numbers. The default is `None`: each
+    /// least `n - 1` pairs. Only the store decides what the same value is; the shared type
+    /// `rdf_reasoning::NumericIdentityPolicy` has the choices for numbers. The default is `None`: each
     /// literal is then only equal to itself. A store with [`Self::begin_equality`] is not
     /// asked, and has to do this there.
-    ///
-    /// [`NumericIdentityPolicy`]: rdf_reasoning::NumericIdentityPolicy
     fn next_equal_values(
         &mut self,
     ) -> impl Future<Output = Result<Option<[Self::Term; 2]>, Self::Error>> + Send {

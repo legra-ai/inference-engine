@@ -173,7 +173,7 @@ themselves.
 | 1.1 million statements in which no rule can tell | 2.91 s | 2.91 s |
 | 1 million statements with a key, whose values each have one spelling | 3.63 s | 3.74 s |
 
-The goals were no difference for the first two, and at most 5% for the last, which takes 3%
+The goals were no difference for the first two, and at most 5% for the last, which takes 3 to 4%
 more. Interpreting every number to hash its value took 8%. The digits are enough for that, as
 section 1 says. So canonical forms need no treatment of their own. Input that does have values
 with several spellings takes longer, as more names become equal: 19% if that combines 1% of
