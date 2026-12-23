@@ -78,6 +78,10 @@ Four of these rules are about each pair of members of a list, such as that of an
 compares each member with the ones after it, in time with the square of their number. A store
 that implements `ReasoningStore::begin_pairs` can do better, as that of the command does.
 
+`RuleSelection::read_terms` tells which IRIs the rules of a selection read, and
+`RuleBlock::read_terms` the same for one block without those it needs. No rule of the
+selection is about another OWL term, such as `owl:hasSelf`.
+
 None of these blocks is OWL 2 RL. Missing are the rules for datatypes. The names `owl2-rl` and
 `owl-horst` are refused.
 

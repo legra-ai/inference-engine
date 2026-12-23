@@ -11,6 +11,7 @@ mod state;
 use instance::{Axiom, Instances};
 pub(super) use kept::Kept;
 pub use reader::MalformedList;
+pub(super) use reader::SAME_AS;
 pub(crate) use reader::{ListNames, ListReader, ListedMembers};
 pub(super) use rules::ListRules;
 pub(super) use state::Lists;
