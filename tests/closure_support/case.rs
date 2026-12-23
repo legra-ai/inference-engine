@@ -32,6 +32,7 @@ impl Case {
         let iri = match name.split_once(':') {
             Some(("rdf", local)) => format!("{RDF}{local}"),
             Some(("rdfs", local)) => format!("{RDFS}{local}"),
+            Some(("owl", local)) => format!("http://www.w3.org/2002/07/owl#{local}"),
             Some(("xsd", local)) => format!("{XSD}{local}"),
             _ => format!("urn:rc:{name}"),
         };

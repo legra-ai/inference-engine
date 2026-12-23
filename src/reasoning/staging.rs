@@ -1,4 +1,4 @@
-use super::{Inference, Limit, ReasoningError, ReasoningStore};
+use super::{Inference, Limit, ReasoningError, ReasoningStore, RoundStep, RunLimits, RunReport};
 use std::num::NonZeroU64;
 
 /// Counts the new tuples of one phase against its output cap.
@@ -44,6 +44,29 @@ impl Staging {
     ) -> Result<(), ReasoningError<S::Error>> {
         let novel = store.settle().await;
         self.count(novel.map_err(ReasoningError::Storage)?)
+    }
+    /// Take the results of rules that the store evaluates by itself, until it is done.
+    pub async fn finish_round<S: ReasoningStore>(
+        &mut self,
+        store: &mut S,
+        limits: RunLimits,
+        report: &mut RunReport,
+    ) -> Result<(), ReasoningError<S::Error>> {
+        loop {
+            match store.next_step().await.map_err(ReasoningError::Storage)? {
+                RoundStep::Review(inference) => self.stage(store, inference).await?,
+                RoundStep::Conflict(_) => {
+                    unreachable!("the rules of a round make no terms equal")
+                }
+                RoundStep::Done { matches } => {
+                    report.matches = report.matches.saturating_add(matches);
+                    if report.matches > limits.matches.get() {
+                        return Err(ReasoningError::LimitExceeded(Limit::Matches));
+                    }
+                    return Ok(());
+                }
+            }
+        }
     }
     fn count<E>(&mut self, novel: u64) -> Result<(), ReasoningError<E>> {
         self.inferred += novel;

@@ -155,6 +155,31 @@ async fn recursion_and_three_premises_match_a_plain_evaluation() {
     }
 }
 
+/// Rows in several runs, and keys to look up that are before, between and after them.
+#[tokio::test]
+async fn keys_without_rows_do_not_hide_those_that_have_some() {
+    let follow = [rule(atom(0, 3, 2), vec![atom(0, 1, 1), atom(1, 2, 2)])];
+    for (workers, memory) in [(1, None), (3, Some(1))] {
+        let env = env(workers, memory);
+        let mut relation = Relation::default();
+        // Each asks for another key, and most have no rows.
+        let asked: Vec<_> = (0..6000).map(|n| [20_000 + n, 1, 1000 + n]).collect();
+        add(&env, &mut relation, &asked).await;
+        let mut expected = BTreeSet::new();
+        for run in 0..4 {
+            let keys = (900..7100).filter(|key| key % 1709 < 3 || (key / 200) % 5 == run);
+            let rows: Vec<_> = keys.map(|key| [key, 2, 40_000 + run]).collect();
+            add(&env, &mut relation, &rows).await;
+            let known = rows.iter().filter(|row| (1000..7000).contains(&row[0]));
+            expected.extend(known.map(|row| [row[0] + 19_000, 3, row[2]]));
+        }
+        let (keys, _) = round(&env, &follow, &relation.view(), None).await;
+        let mut found = Relation::default();
+        found.push(&env, keys).await.unwrap();
+        assert_eq!(rows(&mut found).await, expected);
+    }
+}
+
 /// `x 1 c, c 9 d → x 1 d`: property 1 gives the class, and 9 is an equivalence.
 fn equivalence() -> Rule<Id> {
     rule(atom(0, 1, 2), vec![atom(1, 9, 2), atom(0, 1, 1)])

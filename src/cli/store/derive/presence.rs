@@ -1,8 +1,11 @@
 //! The runs of a round, and which of them have rows for a premise.
-use super::super::{
-    key::KeyRange,
-    relation::View,
-    run::{Keys, Run},
+use super::{
+    super::{
+        key::KeyRange,
+        relation::View,
+        run::{Keys, Run},
+    },
+    lookup::Cursors,
 };
 use std::{collections::HashMap, io, sync::Arc};
 
@@ -26,6 +29,7 @@ pub(super) struct Runs {
     /// About how many rows of these ages are in a range: zero only if there is none.
     // bounded: three for each premise of the finite rules.
     known: HashMap<(Age, [u128; 2]), u64>,
+    cursors: Cursors,
 }
 impl Runs {
     pub fn new(view: &View, earlier: Option<&View>) -> Self {
@@ -36,6 +40,7 @@ impl Runs {
                 .map_or_else(|| view.runs(), |earlier| view.added(earlier))
                 .into(),
             known: HashMap::new(),
+            cursors: Cursors::default(),
         }
     }
     /// Whether every rule has read some rows before.
@@ -78,8 +83,8 @@ impl Runs {
             Some(rows) => *rows,
             None => {
                 let mut rows = 0;
-                for run in self.aged(age).iter() {
-                    rows += Self::rows_of(&run.keys, range).await?;
+                for run in self.aged(age).clone().iter() {
+                    rows += self.rows_of(&run.keys, range).await?;
                 }
                 self.known.insert(asked, rows);
                 rows
@@ -88,11 +93,15 @@ impl Runs {
         Ok((rows > 0).then_some(rows))
     }
     /// The estimate counts whole blocks, also for a range between two rows of one.
-    async fn rows_of(keys: &Keys, range: KeyRange) -> io::Result<u64> {
+    async fn rows_of(&mut self, keys: &Keys, range: KeyRange) -> io::Result<u64> {
         let estimate = keys.estimate(range);
-        if estimate == 0 || keys.range(range).fill().await?.is_none() {
+        if estimate == 0 {
             return Ok(0);
         }
-        Ok(estimate)
+        let mut rows = self.cursors.take(keys);
+        rows.restart(range);
+        let is_empty = rows.fill().await?.is_none();
+        self.cursors.give(keys.clone(), rows);
+        Ok(if is_empty { 0 } else { estimate })
     }
 }

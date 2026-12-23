@@ -5,9 +5,12 @@ use super::{
     rules::Property,
 };
 use crate::reasoning::{
-    ReasoningError, ReasoningStore, RunLimits, RunReport, Staging, TripleCursor, TripleSource,
-    join::Matches, program::Rule, round::Round,
+    ListRound, ReasoningError, ReasoningStore, RunLimits, RunReport, Staging, TripleCursor,
+    TripleSource, join::Matches, program::Rule, round::Round,
 };
+use std::sync::Arc;
+
+const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 
 type StoreError<S> = ReasoningError<<S as ReasoningStore>::Error>;
 
@@ -74,22 +77,58 @@ impl<T: Clone + Eq + Send + Sync> Lists<T> {
         }
         let earlier = round.earlier.filter(|_| !read);
         // The other rules of this round have added facts, which must not be added again.
-        for (lists, earlier) in [(&self.short, earlier), (&self.long, None)] {
-            let mut next = 0;
+        for (lists, by_rule) in [(&self.short, earlier), (&self.long, None)] {
+            if lists.is_empty() {
+                continue;
+            }
+            let left = Self::in_bulk(store, lists, earlier, limits, staging, report).await?;
+            let mut places = left.into_iter();
             loop {
-                let rules = lists.rules(store, &mut self.instances, &mut next).await?;
+                let rules = lists.rules(store, &mut self.instances, &mut places).await?;
                 if rules.is_empty() {
                     break;
                 }
                 let view = store.snapshot().await.map_err(ReasoningError::Storage)?;
                 let round = Round {
                     view: &view,
-                    earlier,
+                    earlier: by_rule,
                 };
                 round.derive(store, &rules, limits, staging, report).await?;
             }
         }
         Ok(())
+    }
+    /// Let the store evaluate the lists that it can. The answer has the places of the
+    /// others, for which rules are needed.
+    async fn in_bulk<S>(
+        store: &mut S,
+        lists: &Kept<T>,
+        earlier: Option<&S::Snapshot>,
+        limits: RunLimits,
+        staging: &mut Staging,
+        report: &mut RunReport,
+    ) -> Result<Vec<usize>, StoreError<S>>
+    where
+        S: ReasoningStore<Term = T>,
+    {
+        let view = store.snapshot().await.map_err(ReasoningError::Storage)?;
+        let rdf_type = store.resolve_iri(RDF_TYPE).await;
+        let bulk = ListRound {
+            lists,
+            rdf_type: rdf_type.map_err(ReasoningError::Storage)?,
+            view: &view,
+            earlier,
+            hidden: Arc::new([]),
+            review: None,
+        };
+        let left = store.begin_lists(bulk).await;
+        let Some(left) = left.map_err(ReasoningError::Storage)? else {
+            // bounded: one per list that is kept.
+            return Ok((0..lists.len()).collect());
+        };
+        staging.finish_round(store, limits, report).await?;
+        staging.settle(store).await?;
+        Ok(left)
     }
     /// Read the lists again if one of them can have changed, and state what they say by
     /// themselves. The answer is whether they were read: what the other rules say then
@@ -123,7 +162,11 @@ impl<T: Clone + Eq + Send + Sync> Lists<T> {
     where
         S: ReasoningStore<Term = T>,
     {
-        self.short.rules(store, &mut self.instances, next).await
+        let mut places = *next..self.short.len();
+        let rules = self.short.rules(store, &mut self.instances, &mut places);
+        let rules = rules.await?;
+        *next = places.start;
+        Ok(rules)
     }
     /// Look up the names. The answer is whether one is another term than before.
     async fn resolve<S>(&mut self, store: &mut S) -> Result<bool, StoreError<S>>

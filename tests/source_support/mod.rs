@@ -5,10 +5,11 @@ mod support;
 use inference_engine::{
     entailment::{EntailmentTerms, IriTermAccess},
     reasoning::{
-        DatatypeConflictLimits, Inference, LiteralReader, LiteralTermAccess, LiteralTypingLimits,
-        OccurrenceLimits, PropositionLimits, Rdf12ContainerAccess, Rdf12SourceDiagnostic,
-        Rdf12SourceDiagnosticSink, Rdf12TripleTermStore, Rdf12WitnessStore, Rdfs12ContextConfig,
-        Rdfs12SourceConfig, Rdfs12TargetConfig, ReasoningStore, RunLimits, SourceLiteralLimits,
+        DatatypeConflictLimits, EqualityRound, Inference, ListRound, LiteralReader,
+        LiteralTermAccess, LiteralTypingLimits, OccurrenceLimits, PairRound, PropositionLimits,
+        Rdf12ContainerAccess, Rdf12SourceDiagnostic, Rdf12SourceDiagnosticSink,
+        Rdf12TripleTermStore, Rdf12WitnessStore, Rdfs12ContextConfig, Rdfs12SourceConfig,
+        Rdfs12TargetConfig, ReasoningStore, RuleRound, RunLimits, SourceLiteralLimits,
         ValueCaseStore,
     },
 };
@@ -58,6 +59,9 @@ impl Dictionary {
 }
 pub struct Store {
     pub inner: support::Store,
+    /// What the executor asked this store to do in bulk. It never does.
+    // bounded: the `begin_` methods of a store.
+    pub asked: BTreeSet<&'static str>,
     dictionary: Arc<Mutex<Dictionary>>,
 }
 pub struct Access(Arc<Mutex<Dictionary>>);
@@ -76,6 +80,7 @@ impl Fixture {
         Self {
             store: Store {
                 inner,
+                asked: BTreeSet::new(),
                 dictionary: dictionary.clone(),
             },
             access: Access(dictionary),
@@ -148,6 +153,25 @@ impl ReasoningStore for Store {
     }
     async fn insert_inferred(&mut self, value: Inference<u64>) -> io::Result<bool> {
         self.inner.insert_inferred(value).await
+    }
+    async fn begin_round(&mut self, _: RuleRound<'_, Self::Snapshot>) -> io::Result<bool> {
+        self.asked.insert("round");
+        Ok(false)
+    }
+    async fn begin_equality(&mut self, _: EqualityRound<'_, Self::Snapshot>) -> io::Result<bool> {
+        self.asked.insert("equality");
+        Ok(false)
+    }
+    async fn begin_pairs(&mut self, _: PairRound<'_, Self::Snapshot>) -> io::Result<bool> {
+        self.asked.insert("pairs");
+        Ok(false)
+    }
+    async fn begin_lists(
+        &mut self,
+        _: ListRound<'_, Self::Snapshot>,
+    ) -> io::Result<Option<Vec<usize>>> {
+        self.asked.insert("lists");
+        Ok(None)
     }
     fn is_cancelled(&self) -> bool {
         self.inner.is_cancelled()

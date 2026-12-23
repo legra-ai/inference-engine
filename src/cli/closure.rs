@@ -16,9 +16,9 @@ use crate::{
         Rdfs12ClosureConfig, Rdfs12ClosureError, Rdfs12ClosureOutcome, ValueModelLimits,
     },
     reasoning::{
-        Cardinality, EqualityRound, Inference, LiteralTyping, LiteralTypingLimits, MalformedList,
-        OccurrenceLimits, PairRound, Rdf12WitnessStore, ReasoningStore, RoundStep, RuleRound,
-        RuleSelection, RunLimits, SourceLiteralLimits,
+        Cardinality, EqualityRound, Inference, ListRound, LiteralTyping, LiteralTypingLimits,
+        MalformedList, OccurrenceLimits, PairRound, Rdf12WitnessStore, ReasoningStore, RoundStep,
+        RuleRound, RuleSelection, RunLimits, SourceLiteralLimits,
     },
 };
 use rdf_reasoning::{Rdf12ExistentialAxiomId, RdfMappedDatatypeSet, RdfSelectedDatatype};
@@ -269,6 +269,12 @@ impl ReasoningStore for ClosureStore {
     async fn begin_pairs(&mut self, round: PairRound<'_, Self::Snapshot>) -> io::Result<bool> {
         self.store.begin_pairs(round).await
     }
+    async fn begin_lists(
+        &mut self,
+        round: ListRound<'_, Self::Snapshot>,
+    ) -> io::Result<Option<Vec<usize>>> {
+        self.store.begin_lists(round).await
+    }
     async fn next_step(&mut self) -> io::Result<RoundStep<Id>> {
         self.store.next_step().await
     }
@@ -317,3 +323,6 @@ impl Rdf12WitnessStore for ClosureStore {
         self.store.start_from(&empty.base).await.map(Some)
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -70,6 +70,26 @@ pub fn with_lists(seed: u64, statements: usize, equal: bool) -> Graph {
     }
     graph
 }
+/// An ontology of [`with_lists`] and several more intersections with classes in common.
+/// The members of some are classes that others define.
+pub fn with_intersections(seed: u64, statements: usize, equal: bool) -> Graph {
+    const CLASSES: u64 = 7;
+    let mut graph = with_lists(seed, statements, equal);
+    let mut numbers = Numbers(seed ^ 0x7272);
+    for number in 0..6 + numbers.below(6) {
+        let length = 1 + numbers.below(LONGEST as u64);
+        let class = |_| format!("urn:k{}", numbers.below(CLASSES));
+        let members: Vec<_> = (0..length).map(class).collect();
+        let head = list(&mut graph, &format!("urn:m{number}"), &members);
+        let class = format!("urn:k{}", numbers.below(CLASSES));
+        graph.add(&class, "owl:intersectionOf", &head);
+    }
+    for _ in 0..10 {
+        let class = format!("urn:k{}", numbers.below(CLASSES));
+        graph.add(&format!("urn:x{}", numbers.below(4)), "rdf:type", &class);
+    }
+    graph
+}
 /// The rules of a selection as the recommendation has them, for each length.
 pub fn program(selection: &RuleSelection) -> Program {
     let flat = selection.rules().map(|rule| rule.definition());
