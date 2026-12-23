@@ -254,8 +254,8 @@ fn plain_literals_equal_the_text_that_they_write() {
 #[test]
 fn the_documentation_has_every_rule_and_its_rule_set() {
     let page = include_str!("../docs/owl2-rl.md");
-    let (_, rules) = page.split_once("\n## All rules\n").unwrap();
-    let (rules, _) = rules.split_once("\n## W3C test cases\n").unwrap();
+    let (_, rules) = page.split_once("## All rules").unwrap();
+    let (rules, _) = rules.split_once("## W3C test cases").unwrap();
     let mut documented = BTreeMap::new();
     for row in rules.lines().filter(|line| line.starts_with("| `")) {
         let cells: Vec<_> = row.trim_matches('|').split('|').map(str::trim).collect();

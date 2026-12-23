@@ -100,7 +100,7 @@ fn the_cases_have_the_known_results() {
 #[test]
 fn the_documentation_names_every_entailment_that_is_not_derived() {
     let page = include_str!("../docs/owl2-rl.md");
-    let (_, section) = page.split_once("\n## W3C test cases\n").unwrap();
+    let (_, section) = page.split_once("## W3C test cases").unwrap();
     let (_, section) = section.split_once("| Case |").unwrap();
     let rows = section.lines().filter(|line| line.starts_with("| `"));
     let named: BTreeSet<_> = rows.map(|line| line.split('`').nth(1).unwrap()).collect();
