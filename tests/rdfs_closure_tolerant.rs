@@ -11,7 +11,7 @@ use inference_engine::{
         NumericValueLimits, Rdf12SelectedMap, Rdfs12Closure, Rdfs12ClosureError,
         Rdfs12Finding as F, Rdfs12TolerantReport, ValueModelLimits,
     },
-    reasoning::LiteralRuleSelection,
+    reasoning::{LiteralRuleSelection, RuleBlock, RuleSelection},
 };
 use rdf_reasoning::{
     Rdf12Datatype, RdfMappedDatatype as M, RdfSelectedDatatype as N, XsdDatatype as Xd,
@@ -325,4 +325,34 @@ async fn asserted_generalized_tuples_are_refused() {
         .await
         .unwrap_err();
     assert!(matches!(error, Rdfs12ClosureError::GeneralizedSource { triple } if triple == typing));
+}
+
+/// The guard around a store has to pass on every request to do something in bulk. If it does
+/// not, results are the same and take much longer, so nothing else would show it.
+#[tokio::test]
+async fn a_store_is_asked_for_everything_that_it_can_do_in_bulk() {
+    let mut c = Case::new(&[]);
+    c.assert(&[
+        "C owl:intersectionOf cell",
+        "cell rdf:first D",
+        "cell rdf:rest rdf:nil",
+        "x rdf:type D",
+    ]);
+    let rules: RuleSelection = [
+        RuleBlock::RdfsCore,
+        RuleBlock::OwlRelational,
+        RuleBlock::OwlEquality,
+        RuleBlock::OwlConsistency,
+        RuleBlock::OwlLists,
+    ]
+    .into_iter()
+    .collect();
+    let closure = closure(c.selected).with_rules(&rules);
+    let mut findings = Findings::default();
+    let report = closure.run_tolerant(&mut c.f.store, &c.f.access, &mut findings);
+    report.await.unwrap();
+    let all = ["equality", "lists", "pairs", "round"];
+    assert_eq!(c.f.store.asked, BTreeSet::from(all));
+    let member = ["x", "rdf:type", "C"].map(|name| c.iri(name));
+    assert!(stored(&mut c).await.contains(&member));
 }

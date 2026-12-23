@@ -6,9 +6,9 @@ use crate::{
     },
     reasoning::{
         Cardinality, EqualityConflict, EqualityConflicts, EqualityRound, Evidence, Inference,
-        LiteralError, LiteralRuleSelection, LiteralTermAccess, MalformedList, OwlViolation,
-        OwlViolations, PairRound, Rdf12LiteralValidator, ReasoningError, ReasoningStore, Review,
-        RoundStep, RuleRound,
+        ListRound, LiteralError, LiteralRuleSelection, LiteralTermAccess, MalformedList,
+        OwlViolation, OwlViolations, PairRound, Rdf12LiteralValidator, ReasoningError,
+        ReasoningStore, Review, RoundStep, RuleRound,
     },
 };
 use rdf_reasoning::RdfMappedDatatypeSet;
@@ -324,6 +324,20 @@ where
             hidden: self.refuted.clone(),
         };
         self.store.begin_pairs(round).await
+    }
+    async fn begin_lists(
+        &mut self,
+        round: ListRound<'_, Self::Snapshot>,
+    ) -> Result<Option<Vec<usize>>, S::Error> {
+        let round = ListRound {
+            lists: round.lists,
+            rdf_type: round.rdf_type,
+            view: &round.view.graph,
+            earlier: round.earlier.map(|earlier| &earlier.graph),
+            hidden: self.refuted.clone(),
+            review: Some(self.rules.review()),
+        };
+        self.store.begin_lists(round).await
     }
     async fn next_step(&mut self) -> Result<RoundStep<S::Term>, S::Error> {
         self.store.next_step().await

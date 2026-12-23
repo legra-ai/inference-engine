@@ -103,7 +103,8 @@ impl Worker {
         let Join { rule, steps, .. } = join;
         let constants = rule.premises[steps[0].premise].constants();
         let unbound = vec![Id::MIN; rule.variables];
-        let mut rows = part.keys.range(part.range);
+        let mut rows = self.cursors.take(&part.keys);
+        rows.restart(part.range);
         // bounded: GROUP_ROWS partial matches.
         let mut group = Table::new(rule.variables);
         while let Some(keys) = rows.next().await? {
@@ -129,7 +130,9 @@ impl Worker {
                 }
             }
         }
-        self.descend(round, (part.join, 1), &mut group).await
+        self.descend(round, (part.join, 1), &mut group).await?;
+        self.cursors.give(part.keys, rows);
+        Ok(())
     }
     /// Go on with some partial matches, and empty them.
     async fn descend(
@@ -219,8 +222,20 @@ impl Worker {
         order: Order,
         next: &mut Table,
     ) -> io::Result<()> {
+        // The first row after the last range without rows. Ranges before it have none
+        // either, and are often most of all. Each would unpack the same rows again.
+        let mut ahead = Key::MIN;
         for equal in wanted.chunk_by(|(a, _), (b, _)| a == b) {
             let range = equal[0].0;
+            if range.last < ahead {
+                continue;
+            }
+            rows.restart(range);
+            if rows.fill().await?.is_none() {
+                rows.restart(range.first..);
+                ahead = rows.fill().await?.map_or(Key::MAX, |rows| rows[0]);
+                continue;
+            }
             let mut group = Table::new(round.joins[join].rule.variables);
             for (_, place) in equal {
                 group.push(matches.row(*place as usize));

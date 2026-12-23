@@ -6,7 +6,7 @@ use std::ops::Range;
 
 /// Lists, and the clause that each of them is for. A rule takes much more memory than a
 /// list, so rules are made for some lists at a time.
-pub(in crate::reasoning) struct Kept<T> {
+pub(crate) struct Kept<T> {
     // bounded: one per member at most.
     lists: Vec<Listed<T>>,
     // bounded: `Kept::MEMBERS`.
@@ -16,6 +16,18 @@ struct Listed<T> {
     clause: OwlListRuleId,
     axiom: Axiom<T>,
     members: Range<usize>,
+}
+/// One of the lists, and what follows from it.
+#[cfg_attr(
+    not(feature = "cli"),
+    expect(dead_code, reason = "only the command evaluates lists in bulk")
+)]
+pub(crate) struct KeptList<'a, T> {
+    pub clause: OwlListRuleId,
+    /// The fact that something has the list: subject, property and first cell.
+    pub axiom: &'a [T; 3],
+    /// In the order of the list. The same one can be there several times.
+    pub members: &'a [T],
 }
 impl<T: Clone + Eq> Kept<T> {
     /// Members of all lists together.
@@ -28,6 +40,24 @@ impl<T: Clone + Eq> Kept<T> {
             lists: Vec::new(),
             members: Vec::new(),
         }
+    }
+    pub const fn len(&self) -> usize {
+        self.lists.len()
+    }
+    pub const fn is_empty(&self) -> bool {
+        self.lists.is_empty()
+    }
+    /// All of them, each at the place that [`Self::rules`] knows it by.
+    #[cfg_attr(
+        not(feature = "cli"),
+        expect(dead_code, reason = "only the command evaluates lists in bulk")
+    )]
+    pub fn lists(&self) -> impl Iterator<Item = KeptList<'_, T>> {
+        self.lists.iter().map(|list| KeptList {
+            clause: list.clause,
+            axiom: &list.axiom,
+            members: &self.members[list.members.clone()],
+        })
     }
     pub fn clear(&mut self) {
         self.lists.clear();
@@ -57,13 +87,13 @@ impl<T: Clone + Eq> Kept<T> {
         }));
         Ok(())
     }
-    /// The rules for the lists from `next` on, as many as belong in one batch. Moves
-    /// `next` to the list after them. Nothing after the last list.
+    /// The rules for the lists at the next `places`, as many as belong in one batch.
+    /// Nothing after the last place.
     pub(super) async fn rules<S>(
         &self,
         store: &mut S,
         instances: &mut Instances<T>,
-        next: &mut usize,
+        places: &mut impl Iterator<Item = usize>,
     ) -> Result<Vec<Rule<T>>, ReasoningError<S::Error>>
     where
         S: ReasoningStore<Term = T>,
@@ -71,10 +101,10 @@ impl<T: Clone + Eq> Kept<T> {
         // bounded: `Kept::BATCH` premises and one rule.
         let mut rules = Vec::new();
         let mut premises = 0;
-        for list in &self.lists[*next..] {
-            if premises >= Self::BATCH {
-                break;
-            }
+        while premises < Self::BATCH
+            && let Some(place) = places.next()
+        {
+            let list = &self.lists[place];
             let members = &self.members[list.members.clone()];
             rules.push(
                 instances
@@ -82,7 +112,6 @@ impl<T: Clone + Eq> Kept<T> {
                     .await?,
             );
             premises += members.len();
-            *next += 1;
         }
         Ok(rules)
     }

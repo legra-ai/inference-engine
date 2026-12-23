@@ -1,4 +1,5 @@
 //! What the reasoner sees of the stored rows.
+mod intersections;
 use super::*;
 use crate::cli::{
     args::Args,

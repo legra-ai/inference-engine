@@ -53,8 +53,11 @@ pub(crate) use equality::EqualityConflicts;
 pub use equality::{EqualityConflict, EqualityConflictReason, EqualityRound};
 pub(crate) use equality::{EqualityVocabulary, FirstConflict, SingleName};
 pub use equivalence::{RepresentativeError, RepresentativeStore};
-pub(crate) use lists::ListReader;
-pub use lists::MalformedList;
+#[cfg(test)]
+pub(crate) use lists::Kept;
+#[cfg(feature = "cli")]
+pub(crate) use lists::{KeptList, ListReader};
+pub use lists::{ListRound, MalformedList};
 pub use literal::{
     LexicalViolation, LiteralError, LiteralInspection, LiteralReader, LiteralReport,
     Rdf12LiteralValidator,
@@ -275,8 +278,19 @@ pub trait ReasoningStore: Send {
         let _ = round;
         async { Ok(false) }
     }
-    /// The next event of what [`Self::begin_round`], [`Self::begin_equality`] or
-    /// [`Self::begin_pairs`] accepted.
+    /// Begin to evaluate rules with a premise for each member of a list, for many lists
+    /// together, if this store can. The answer has the places of the lists that need rules
+    /// after [`Self::next_step`] is done, and the default, `None`, means all. A store around
+    /// another one has to pass on every `begin_` method, or a run takes much longer.
+    fn begin_lists(
+        &mut self,
+        round: ListRound<'_, Self::Snapshot>,
+    ) -> impl Future<Output = Result<Option<Vec<usize>>, Self::Error>> + Send {
+        let _ = round;
+        async { Ok(None) }
+    }
+    /// The next event of what [`Self::begin_round`], [`Self::begin_equality`],
+    /// [`Self::begin_pairs`] or [`Self::begin_lists`] accepted.
     fn next_step(
         &mut self,
     ) -> impl Future<Output = Result<RoundStep<Self::Term>, Self::Error>> + Send {

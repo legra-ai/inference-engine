@@ -25,6 +25,10 @@ impl Review<Id> {
             None => class(s).is_some(),
         }
     }
+    /// Whether the caller decides about some row that puts a term in this class.
+    pub(in crate::cli::store) fn has_class(&self, class: Id) -> bool {
+        self.classes.iter().any(|(known, _)| *known == class)
+    }
     /// The rows of a run that the caller decides about.
     pub(super) async fn of(&self, env: &Arc<Env>, keys: &Keys) -> io::Result<Keys> {
         let mut found: KeySession = env.sort_few();

@@ -45,7 +45,9 @@ impl Cursors {
         Ok(keys)
     }
     pub fn take(&mut self, keys: &Keys) -> KeyCursor {
-        let known = self.open.iter().position(|(other, _)| other.is_same(keys));
+        // The last one that was given back: who reads two parts of a run in turn then gets
+        // the cursor that is near.
+        let known = self.open.iter().rposition(|(other, _)| other.is_same(keys));
         let known = known.and_then(|index| self.open.remove(index));
         known.map_or_else(|| keys.cursor(), |(_, cursor)| cursor)
     }

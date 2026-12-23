@@ -328,21 +328,31 @@ far more memory than lists, so they are made and applied in batches of about 65,
 premises. A property chain has at most 32 properties, since each can multiply the matches
 and needs buffers of its own; a longer one is reported like a malformed list. A rule with
 more than 16 premises reads all facts in each round. Otherwise a rule is applied once for
-the new facts of each premise, which takes time with the square of their number.
+the new facts of each premise, which takes time with the square of their number. This does
+not hold for the intersections that the store evaluates together.
 
-Processor seconds and peak memory of a whole run with the other default rules, on 16 cores:
+**Many intersections together.** The library makes a rule for each list. A store can take
+over with `ReasoningStore::begin_lists`, and that of the command does so for `cls-int1`. It
+reads the members of the smallest class of each list, or only the new members of each of its
+classes if those are fewer. Each is a candidate. The candidates of many lists are sorted by
+the next class of their list and by the thing, and compared with the sorted facts in one
+forward pass. Those without such a fact are dropped, and the rest is sorted by the class
+after that. A worker has at most 65,536 candidates at a time. Property chains stay rules of
+their own, since they take little time. So does an intersection for a datatype of which the
+run reviews the members, because a finding needs the premises. A store that wraps another
+one must pass `begin_lists` on: without that the results are the same, but the run is slow.
+
+Processor seconds and peak memory of a whole run with the other default rules:
 
 | Data | Without | With `owl-lists` |
 | --- | --- | --- |
-| 100,000 intersections, 300,000 members in total | 2.3 s, 158 MiB | 20.2 s, 276 MiB |
-| 2,000 lists of classes that have many members in common | 0.4 s, 52 MiB | 12.7 s, 102 MiB |
-| One enumeration of 500,000 individuals | 1.8 s, 171 MiB | 3.6 s, 202 MiB |
-| 1M triples, irregular, no lists | 11.1 s, 974 MiB | 11.0 s, 968 MiB |
+| 100,000 intersections, 300,000 members in total | 2.2 s, 163 MiB | 3.6 s, 229 MiB |
+| 2,000 lists of classes that have many members in common | 0.3 s, 46 MiB | 1.1 s, 97 MiB |
+| 2,000 property chains, 400,000 facts | 0.8 s, 85 MiB | 1.6 s, 88 MiB |
+| One enumeration of 500,000 individuals | 1.9 s, 181 MiB | 3.6 s, 222 MiB |
+| 1M triples, irregular, no lists | 10.1 s, 959 MiB | 10.3 s, 953 MiB |
 
-All of them finish in a container with 256 MiB and two cores, the first in 10 seconds.
-
-Most of the time of the first two is the join of the facts for each list, one rule after
-the other. Many lists with a common member read its instances again for each.
+Medians of five runs with 8 workers, while other work ran on the same machine.
 
 **Keys and cardinality 1.** `prp-key`, `cls-maxc2` and `cls-maxqc3/4` make terms equal, so
 the block `owl-equality` has them (section 1). `cls-maxc1` and `cls-maxqc1/2` (cardinality 0) are inconsistency

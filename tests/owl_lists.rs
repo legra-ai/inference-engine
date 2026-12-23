@@ -6,7 +6,7 @@ mod support;
 use inference_engine::reasoning::{
     Limit, MalformedList, Reasoner, ReasoningError, RuleBlock, RuleSelection,
 };
-use list_support::{list, program, with_lists};
+use list_support::{list, program, with_intersections, with_lists};
 use naive::{Naive, Triple};
 use owl_support::Graph;
 use std::collections::BTreeSet;
@@ -38,8 +38,17 @@ async fn random_graphs_have_the_facts_and_proofs_of_the_plain_rules() {
     let equality = [RuleBlock::OwlRelational, RuleBlock::OwlEquality];
     let (mut compared, mut derived) = (0, 0);
     for seed in 0..40 {
-        for (blocks, equal) in [(&relational[..], false), (&equality[..], true)] {
-            let graph = with_lists(seed, 24, equal);
+        for (blocks, equal, make) in [
+            (&relational[..], false, with_lists as fn(_, _, _) -> _),
+            (&equality[..], true, with_lists),
+            (&relational[..], false, with_intersections),
+            (&equality[..], true, with_intersections),
+        ]
+        .into_iter()
+        // The larger graphs take most of the time.
+        .take(if seed % 3 == 0 { 4 } else { 2 })
+        {
+            let graph = make(seed, 24, equal);
             let program = program(&selection(blocks));
             for hide_additions in [false, true] {
                 let mut store = store(&graph);

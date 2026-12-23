@@ -5,11 +5,11 @@ mod naive;
 mod nemo_support;
 mod owl_support;
 mod same_as_support;
-use list_support::{list, program, with_lists};
+use list_support::{list, program, with_intersections, with_lists};
 use naive::Naive;
-use owl_support::Graph;
+use owl_support::{Graph, Numbers};
 use same_as_support::{Names, OPTIONS, command, found};
-use std::process::Output;
+use std::{collections::BTreeSet, process::Output};
 
 fn errors(output: &Output) -> &str {
     std::str::from_utf8(&output.stderr).unwrap()
@@ -22,11 +22,19 @@ fn random_graphs_have_the_facts_of_the_plain_rules() {
     let seeds = std::env::var("IE_SEEDS").map_or(30, |seeds| seeds.parse().unwrap());
     let mut compared = 0;
     for seed in 0..seeds {
-        for (rules, equal) in [
-            ("rdfs-core,owl-relational,owl-lists", false),
-            ("owl-relational,owl-equality,owl-lists", true),
-        ] {
-            let graph = with_lists(seed, 24, equal);
+        let relational = "rdfs-core,owl-relational,owl-lists";
+        let equality = "owl-relational,owl-equality,owl-lists";
+        for (rules, equal, make) in [
+            (relational, false, with_lists as fn(_, _, _) -> _),
+            (equality, true, with_lists),
+            (relational, false, with_intersections),
+            (equality, true, with_intersections),
+        ]
+        .into_iter()
+        // The larger graphs take most of the time.
+        .take(if seed % 3 == 0 { 4 } else { 2 })
+        {
+            let graph = make(seed, 24, equal);
             let blocks = rules.split(',').map(|name| name.parse().unwrap()).collect();
             let program = program(&blocks);
             let mut names = Names::default();
@@ -55,6 +63,107 @@ fn random_graphs_have_the_facts_of_the_plain_rules() {
         }
     }
     assert!(compared > seeds, "{compared}");
+}
+
+/// Classes with a few or with hundreds of members, in lists that need several rounds. Some
+/// lists have more members than a rule that is applied for new facts of each premise.
+#[test]
+fn many_intersections_have_the_members_of_a_plain_evaluation() {
+    const CLASSES: u64 = 40;
+    const THINGS: u64 = 500;
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("input.nt");
+    for seed in 0..2 {
+        let mut graph = Graph::default();
+        let mut numbers = Numbers(seed);
+        // The members of each class.
+        let mut members = vec![BTreeSet::new(); CLASSES as usize];
+        for class in 0..CLASSES {
+            for thing in 0..THINGS {
+                if numbers.below(1 + class % 12) == 0 {
+                    members[class as usize].insert(thing);
+                    let [thing, class] = [format!("urn:x{thing}"), format!("urn:c{class}")];
+                    graph.add(&thing, "rdf:type", &class);
+                }
+            }
+        }
+        let equal: Vec<_> = (0..20).map(|i| [i * 7, 400 + i]).collect();
+        for pair in &equal {
+            let [a, b] = pair.map(|thing| format!("urn:x{thing}"));
+            graph.add(&a, "owl:sameAs", &b);
+        }
+        let mut lists = Vec::new();
+        for number in 0..60 {
+            let length = 1 + numbers.below(if number % 10 == 0 { 24 } else { 4 });
+            let of: Vec<_> = (0..length).map(|_| numbers.below(CLASSES)).collect();
+            let names: Vec<_> = of.iter().map(|class| format!("urn:c{class}")).collect();
+            let head = list(&mut graph, &format!("urn:l{number}"), &names);
+            let class = numbers.below(CLASSES);
+            graph.add(&format!("urn:c{class}"), "owl:intersectionOf", &head);
+            lists.push((class as usize, of));
+        }
+        std::fs::write(&input, graph.n_triples()).unwrap();
+        let count = |members: &[BTreeSet<u64>]| members.iter().map(BTreeSet::len).sum::<usize>();
+        let mut before = 0;
+        while before < count(&members) {
+            before = count(&members);
+            for (class, of) in &lists {
+                let mut all = members[of[0] as usize].clone();
+                all.retain(|thing| of.iter().all(|c| members[*c as usize].contains(thing)));
+                members[*class].extend(all);
+                let all = members[*class].clone();
+                for class in of {
+                    members[*class as usize].extend(&all);
+                }
+            }
+            for members in &mut members {
+                for pair in &equal {
+                    if pair.iter().any(|thing| members.contains(thing)) {
+                        members.extend(pair);
+                    }
+                }
+            }
+        }
+        for workers in OPTIONS {
+            let rules = ["--rules", "owl-relational,owl-equality,owl-lists"];
+            let options = [&rules, workers, &["--same-as", "expanded"]].concat();
+            let output = command(&input, &options);
+            assert!(output.status.success(), "{}", errors(&output));
+            let mut found = vec![BTreeSet::new(); CLASSES as usize];
+            for line in std::str::from_utf8(&output.stdout).unwrap().lines() {
+                let mut terms = line.split(' ');
+                let mut number = |kind: &str| {
+                    let term = terms.next()?.strip_prefix("<urn:")?.strip_suffix('>')?;
+                    term.strip_prefix(kind)?.parse::<u64>().ok()
+                };
+                if let (Some(thing), None, Some(class)) = (number("x"), number(""), number("c")) {
+                    assert!(found[class as usize].insert(thing), "{line} is there twice");
+                }
+            }
+            assert!(found == members, "seed {seed} {options:?}");
+        }
+    }
+}
+
+/// A conclusion that a run reviews needs its premises, so it comes from a rule of its own.
+#[test]
+fn an_intersection_that_is_a_datatype_gives_findings() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("input.ttl");
+    let text = r#"@prefix owl: <http://www.w3.org/2002/07/owl#> .
+        @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+        @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+        <urn:p> rdfs:range <urn:a> .
+        <urn:x> <urn:p> "abc" .
+        xsd:integer owl:intersectionOf ( <urn:a> ) ."#;
+    std::fs::write(&input, text).unwrap();
+    let output = command(&input, &["--rules", "rdfs,owl-lists"]);
+    assert!(output.status.success(), "{output:?}");
+    let errors = errors(&output);
+    assert!(
+        errors.contains("1 literals outside a datatype required of them"),
+        "{errors}"
+    );
 }
 
 /// The same with Nemo, an engine that shares no code with this one. `IE_NEMO` names it.

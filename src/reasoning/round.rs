@@ -1,7 +1,7 @@
 //! One application of the rules.
 use super::{
-    Evidence, Inference, Limit, Premises, ReasoningError, ReasoningStore, RoundStep, RuleRound,
-    RunLimits, RunReport, Staging, TripleSource,
+    Evidence, Inference, Premises, ReasoningError, ReasoningStore, RuleRound, RunLimits, RunReport,
+    Staging, TripleSource,
     join::{Joins, Matches},
     program::{Bindings, Rule},
 };
@@ -64,21 +64,8 @@ impl<P: TripleSource> Round<'_, P> {
         if !begun.map_err(ReasoningError::Storage)? {
             return Ok(false);
         }
-        loop {
-            match store.next_step().await.map_err(ReasoningError::Storage)? {
-                RoundStep::Review(inference) => staging.stage(store, inference).await?,
-                RoundStep::Conflict(_) => {
-                    unreachable!("the rules of a round make no terms equal")
-                }
-                RoundStep::Done { matches } => {
-                    report.matches = report.matches.saturating_add(matches);
-                    if report.matches > limits.matches.get() {
-                        return Err(ReasoningError::LimitExceeded(Limit::Matches));
-                    }
-                    return Ok(true);
-                }
-            }
-        }
+        staging.finish_round(store, limits, report).await?;
+        Ok(true)
     }
 
     /// Find every match that `earlier` alone does not have.

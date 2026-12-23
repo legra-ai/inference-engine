@@ -2,13 +2,14 @@
 use super::{
     id::{Id, TermClass},
     store::{
-        AsView, Base, Derivation, Equated, Graph, Handle, PatternCursor, Shared, Typing, View,
+        AsView, Base, Derivation, Equated, Graph, Handle, Intersected, PatternCursor, Shared,
+        Typing, View,
     },
     work::Work,
 };
 use crate::reasoning::{
-    Cardinality, EqualityRound, Inference, LiteralTyping, MalformedList, PairRound, ReasoningStore,
-    Roots, RoundStep, RuleRound, TripleCursor, TripleSource,
+    Cardinality, EqualityRound, Inference, ListRound, LiteralTyping, MalformedList, PairRound,
+    ReasoningStore, Roots, RoundStep, RuleRound, TripleCursor, TripleSource,
 };
 use std::{
     hash::{BuildHasher, BuildHasherDefault, DefaultHasher},
@@ -29,6 +30,8 @@ pub(super) struct Store {
     equated: Option<Equated>,
     /// What members of lists have in common, though they must not.
     shared: Option<Shared>,
+    /// Rows that were examined for lists, until the reasoner knows.
+    listed: Option<u64>,
 }
 impl Store {
     pub fn new(storage: Handle, graph: Graph, work: Arc<Work>) -> Self {
@@ -41,6 +44,7 @@ impl Store {
             derivation: None,
             equated: None,
             shared: None,
+            listed: None,
         }
     }
     fn at(&self, view: View) -> Snapshot {
@@ -210,6 +214,19 @@ impl ReasoningStore for Store {
         self.shared = Some(Box::pin(self.graph.compare_members(&round)).await?);
         Ok(true)
     }
+    async fn begin_lists(
+        &mut self,
+        round: ListRound<'_, Snapshot>,
+    ) -> io::Result<Option<Vec<usize>>> {
+        let Intersected {
+            novel,
+            matches,
+            left,
+        } = Box::pin(self.graph.intersect(&round)).await?;
+        self.novel += novel;
+        self.listed = Some(matches);
+        Ok(Some(left))
+    }
     async fn cardinality(&mut self, literal: &Id) -> io::Result<Cardinality> {
         self.work.step()?;
         self.storage.cardinality(*literal).await
@@ -237,6 +254,10 @@ impl ReasoningStore for Store {
                 self.work.steps(matches)?;
             }
             return Ok(step);
+        }
+        if let Some(matches) = self.listed.take() {
+            self.work.steps(matches)?;
+            return Ok(RoundStep::Done { matches });
         }
         let derivation = self.derivation.as_mut();
         let derivation = derivation.ok_or_else(|| io::Error::other("no round is active"))?;
