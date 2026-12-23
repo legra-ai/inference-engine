@@ -1,9 +1,9 @@
 //! Members of a class that are equal because they have the same key: `prp-key`.
 use super::{
-    super::Env,
-    EdgeRow,
+    super::{Env, key::Order},
+    EdgeRow, Pairs,
     candidates::{Candidates, EdgeSession},
-    facts::Values,
+    facts::{self, Membership, Values},
 };
 use crate::{
     cli::id::Id,
@@ -17,6 +17,8 @@ struct KeyAxiom {
     fact: [Id; 3],
     // bounded: as `ListReader` limits them.
     properties: Vec<Id>,
+    /// Whether all members are compared, or only what changed.
+    whole: bool,
 }
 /// Finds equal members.
 ///
@@ -27,7 +29,6 @@ struct KeyAxiom {
 /// cost of its own.
 pub(super) struct Keys<'a> {
     facts: &'a Candidates,
-    values: Values<'a>,
     // bounded: keys with about BATCH properties.
     batch: Vec<KeyAxiom>,
     /// Properties in the batch.
@@ -35,6 +36,8 @@ pub(super) struct Keys<'a> {
 }
 /// The place of a key in the batch, a member and its group.
 type Members = ColumnRun<[u64; 3], 3, Env>;
+/// The place of a key in the batch, and a value of its first property.
+type Touching = ColumnSession<[u64; 2], 2, Env>;
 /// The place of a key in the batch, a group, a value and a member.
 type Divided = ColumnRun<[u64; 4], 4, Env>;
 
@@ -44,7 +47,6 @@ impl<'a> Keys<'a> {
     pub const fn new(facts: &'a Candidates) -> Self {
         Self {
             facts,
-            values: Values::new(facts),
             batch: Vec::new(),
             properties: 0,
         }
@@ -65,7 +67,11 @@ impl<'a> Keys<'a> {
             let Some(properties) = Self::read(&mut lists, &fact[2]).await? else {
                 continue;
             };
-            let key = KeyAxiom { fact, properties };
+            let key = KeyAxiom {
+                fact,
+                properties,
+                whole: new,
+            };
             if key.properties.is_empty() || !(new || self.may_have_changed(&key)) {
                 continue;
             }
@@ -107,34 +113,110 @@ impl<'a> Keys<'a> {
         }
         Ok(found)
     }
-    /// Each member of the class of each key, in the group 0.
+    /// Each member of the class of each key that has to be compared, in the group 0. Some
+    /// others can be among them.
     async fn everyone(&self, batch: &[KeyAxiom]) -> io::Result<Members> {
         let mut all = self.facts.env().sort();
-        for (key, axiom) in batch.iter().enumerate() {
-            let mut members = self.facts.members(axiom.fact[0]).await?;
-            while let Some([member, ..]) = members.next().await? {
-                all.extend(&[[key as u64, member.number(), 0]]).await?;
+        let mut touched = self.facts.env().sort_few();
+        // bounded: one block of rows.
+        let mut some = Vec::new();
+        for (place, key) in batch.iter().enumerate() {
+            let class = key.fact[0];
+            if key.whole {
+                let mut members = facts::Members::all(self.facts, class);
+                while members.next(&mut some).await? {
+                    // bounded: one block of rows.
+                    let rows: Vec<_> = some.iter().map(|m| [place as u64, *m, 0]).collect();
+                    all.extend(&rows).await?;
+                }
+            } else {
+                self.touch(place, key, &mut touched).await?;
             }
         }
+        self.sharing(&touched.finish().await?, batch, &mut all)
+            .await?;
         Ok(all.finish().await?)
+    }
+    /// Collect the values that the changed members have for the first property.
+    async fn touch(&self, place: usize, key: &KeyAxiom, touched: &mut Touching) -> io::Result<()> {
+        let mut members = facts::Members::changed(self.facts, key.fact[0], &key.properties);
+        let mut values = Values::open(self.facts, key.properties[0], Order::Pso).await?;
+        // bounded: one block of rows each.
+        let (mut some, mut found) = (Vec::new(), Vec::new());
+        while members.next(&mut some).await? {
+            for member in &some {
+                values.turn_to(*member);
+                while values.next(&mut found).await? {
+                    // bounded: one block of rows.
+                    let rows: Vec<_> = found.iter().map(|v| [place as u64, *v]).collect();
+                    touched.extend(&rows).await?;
+                }
+            }
+        }
+        Ok(())
+    }
+    /// Collect everyone with one of the values. Only they can be equal to a changed
+    /// member, and they are the whole of each group with one.
+    async fn sharing(
+        &self,
+        touched: &Pairs,
+        batch: &[KeyAxiom],
+        all: &mut ColumnSession<[u64; 3], 3, Env>,
+    ) -> io::Result<()> {
+        let mut subjects: Option<(u64, Values)> = None;
+        // bounded: one block of rows.
+        let mut some = Vec::new();
+        let mut rows = touched.cursor();
+        while let Some(rows) = rows.next().await? {
+            for [place, value] in rows {
+                if subjects.as_ref().is_none_or(|(known, _)| known != place) {
+                    let property = batch[*place as usize].properties[0];
+                    let values = Values::open(self.facts, property, Order::Pos).await?;
+                    subjects = Some((*place, values));
+                }
+                let (_, subjects) = subjects.as_mut().expect("it was just opened");
+                subjects.turn_to(*value);
+                while subjects.next(&mut some).await? {
+                    // bounded: one block of rows.
+                    let rows: Vec<_> = some.iter().map(|m| [*place, *m, 0]).collect();
+                    all.extend(&rows).await?;
+                }
+            }
+        }
+        Ok(())
     }
     /// Divide each group by the values of the property at a place in its key.
     async fn divide(
-        &mut self,
+        &self,
         groups: &Members,
         batch: &[KeyAxiom],
         place: usize,
     ) -> io::Result<Divided> {
         let mut divided: ColumnSession<[u64; 4], 4, Env> = self.facts.env().sort();
+        let mut membership = Membership::new(self.facts);
+        let mut values: Option<(u64, Values)> = None;
+        // bounded: one block of rows.
+        let mut found = Vec::new();
         let mut rows = groups.cursor();
         while let Some(rows) = rows.next().await? {
             for [key, member, group] in rows {
-                let property = batch[*key as usize].properties[place];
-                let subject = Id::from_number(*member);
-                let values = self.values.of(subject, property).await?;
-                while let Some([_, _, value]) = values.next().await? {
-                    let row = [*key, *group, value.number(), *member];
-                    divided.extend(&[row]).await?;
+                let axiom = &batch[*key as usize];
+                let class = axiom.fact[0].number();
+                // Those that only share a value can be anything.
+                if place == 0 && !axiom.whole && !membership.has(class, *member).await? {
+                    continue;
+                }
+                if values.as_ref().is_none_or(|(known, _)| known != key) {
+                    let property = axiom.properties[place];
+                    let opened = Values::open(self.facts, property, Order::Pso).await?;
+                    values = Some((*key, opened));
+                }
+                let (_, values) = values.as_mut().expect("it was just opened");
+                values.turn_to(*member);
+                while values.next(&mut found).await? {
+                    let rows = found.iter().map(|value| [*key, *group, *value, *member]);
+                    // bounded: one block of rows.
+                    divided.extend(&rows.collect::<Vec<_>>()).await?;
                 }
             }
         }

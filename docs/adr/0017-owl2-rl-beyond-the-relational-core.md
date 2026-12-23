@@ -85,9 +85,15 @@ in the direct semantics does. A key without properties makes nothing equal: the 
 has no such rule, and read literally it would make all members one. A malformed list, or
 one with more than 32 properties, is reported as in section 2 and not used.
 
-Both are found again from all facts if a fact about their class, one of their properties or
-the class of the values was added, or anything that states restrictions or keys. Others are
-skipped.
+A later step only looks at members that are new or have a new value. For a key it adds
+everyone who shares a value of the first property with one of these, since nobody else can
+have the same key. All members are read again if a restriction or key is new, or if a term
+came into the class of the values. Members and values are both read in ascending order, so
+this takes one pass over the property.
+
+The notice of names that were combined shows a key by its properties, and a restriction by
+the property that it is about. Neither shows a value. A shared value is the same term:
+`1` and `01` do not match until `dt-eq` is a rule.
 
 **Semi-naive evaluation stays right** because a changed row is a new row in a new
 run. A rule reads it as added, so each join that the change makes possible is
