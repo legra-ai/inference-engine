@@ -330,6 +330,24 @@ fn rdf12_terms_round_trip_without_asserting_quoted_contents_or_normalizing_value
 /// `--rules` values combine by union, in any order and either syntax, and the
 /// default is `rdfs` with `owl-relational`.
 #[test]
+fn every_rule_set_that_the_library_names_is_one_of_the_command() {
+    let p = directory();
+    let input = p.join("empty.ttl");
+    fs::write(&input, "").unwrap();
+    let mut names = 0;
+    for name in inference_engine::rule_sets() {
+        let o = run(&["--rules", name, input.to_str().unwrap()]);
+        assert!(
+            o.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        names += 1;
+    }
+    assert_eq!(names, 8);
+    fs::remove_dir_all(p).unwrap();
+}
+#[test]
 fn rule_sets_combine_by_union() {
     let p = directory();
     let input = p.join("owl.ttl");
