@@ -34,10 +34,10 @@ through the Rust storage-adapter API (`reasoning::RuleBlock`,
 | `rdfs-core` | The fourteen shared RDF/RDFS structural clauses. Needs `rdfs-owl-common`. |
 | `owl-relational` | The thirty-six OWL 2 RL clauses without lists or `owl:sameAs`: inverse, symmetric and transitive properties, equivalent classes and properties, `owl:hasValue`, `owl:someValuesFrom`, `owl:allValuesFrom` and the `scm-*` schema rules. Needs `rdfs-owl-common`. |
 | `owl-equality` | `owl:sameAs`, by itself and from functional and inverse functional properties, restrictions to at most one value and keys: what `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`, `prp-fp`, `prp-ifp`, `cls-maxc2`, `cls-maxqc3`, `cls-maxqc4` and `prp-key` derive, with a check for terms that cannot be equal (`eq-diff1`). |
-| `owl-lists` | Seven OWL 2 RL rules about lists: property chains, intersections, unions and `owl:oneOf` (`prp-spo2`, `cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`, `scm-int`, `scm-uni`). Needs `rdfs-owl-common`. Not in the default. |
+| `owl-lists` | Seven OWL 2 RL rules about lists: property chains, intersections, unions and `owl:oneOf` (`prp-spo2`, `cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`, `scm-int`, `scm-uni`). Needs `rdfs-owl-common`. |
 | `owl-consistency` | The sixteen OWL 2 RL rules that conclude `false`, all but the one about datatypes, which `rdfs` has. It derives nothing and reports facts that contradict each other: `eq-diff1`, `eq-diff2`, `eq-diff3`, `prp-irp`, `prp-asyp`, `prp-pdw`, `prp-adp`, `prp-npa1`, `prp-npa2`, `cls-nothing2`, `cls-com`, `cls-maxc1`, `cls-maxqc1`, `cls-maxqc2`, `cax-dw`, `cax-adc`. |
 
-Without `--rules` the command runs `rdfs,owl-relational,owl-equality,owl-consistency`;
+Without `--rules` the command runs `rdfs,owl-relational,owl-equality,owl-consistency,owl-lists`;
 see [Equal terms](equal-terms.md) for what `owl-equality` does to the output. See the
 [command line](cli.md) for how blocks combine, and
 [RDF/RDFS profiles](rdfs-subclass.md) for examples and the exact execution

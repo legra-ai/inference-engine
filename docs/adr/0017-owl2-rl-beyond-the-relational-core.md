@@ -497,12 +497,13 @@ needs a part not yet implemented is reported as unsupported, not as a failure.
 
 The command selects rules as blocks that combine by union (`--rules`), each
 declaring the blocks it needs. Without `--rules` it runs every block that is
-complete and cannot grow quadratically: `rdfs`, `owl-relational`, `owl-equality` and
-`owl-consistency` today. With representatives and the linked output neither the reasoning nor the
-output of `owl-equality` grows with the square of a class. `owl-consistency` adds no fact
-and withholds none, so only the report and the time of a run change. `owl-lists` is
-not among them while rules about lists are missing. `owl2-rl` stays refused until
-every block of tables 4 to 9 exists, and then names all of them.
+complete and cannot grow quadratically: `rdfs`, `owl-relational`, `owl-equality`,
+`owl-consistency` and `owl-lists` today. With representatives and the linked output neither
+the reasoning nor the output of `owl-equality` grows with the square of a class.
+`owl-consistency` adds no fact and withholds none, so only the report and the time of a run
+change. `owl-lists` takes hardly any time on data without lists. A property chain can
+derive many facts, as a transitive property in `owl-relational` can. `owl2-rl` stays refused
+until every block of tables 4 to 9 exists, and then names all of them.
 
 ## Slices, in order
 

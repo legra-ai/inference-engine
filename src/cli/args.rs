@@ -93,8 +93,8 @@ restrictions to one value and keys,
 also reports terms that cannot be equal; --same-as selects how equal terms are written.
 owl-consistency derives nothing and reports facts that contradict each other, such as a
 member of two disjoint classes; --strict ends the run with an error instead.
-owl-lists, for property chains, intersections, unions and enumerations, is not in the
-default. Malformed lists are not used; stderr tells about them.
+owl-lists is for property chains, intersections, unions and enumerations. Malformed lists
+are not used; stderr tells about them.
 Rule sets combine: --rules rdfs,owl-relational and --rules rdfs --rules owl-relational
 run the union of their rules. The owl- blocks are not OWL 2 RL: the rules
 for datatypes are missing, so owl2-rl is refused."
@@ -107,8 +107,8 @@ pub(super) struct Args {
     /// rdfs-owl-common, rdfs-core, owl-relational, owl-equality, owl-lists or
     /// owl-consistency.
     /// Separate with commas or repeat; the result is the union. Defaults to every
-    /// complete block: rdfs,owl-relational,owl-equality,owl-consistency. Any --rules
-    /// replaces the default.
+    /// complete block: rdfs,owl-relational,owl-equality,owl-consistency,owl-lists. Any
+    /// --rules replaces the default.
     #[arg(
         long = "rules",
         value_name = "RULES",
