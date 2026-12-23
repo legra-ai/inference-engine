@@ -53,8 +53,13 @@ pub fn profiles() -> impl ExactSizeIterator<Item = &'static str> {
 }
 
 /// The rule sets that the command runs without `--rules`: every complete block.
-pub const DEFAULT_RULE_SETS: [&str; 4] =
-    ["rdfs", "owl-relational", "owl-equality", "owl-consistency"];
+pub const DEFAULT_RULE_SETS: [&str; 5] = [
+    "rdfs",
+    "owl-relational",
+    "owl-equality",
+    "owl-consistency",
+    "owl-lists",
+];
 
 /// Every value that `--rules` accepts: `rdfs`, the RDFS closure, and each rule
 /// block of [`reasoning::RuleBlock`].

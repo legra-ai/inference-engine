@@ -272,3 +272,29 @@ fn a_malformed_list_gives_a_notice_and_a_strict_run_fails() {
     assert!(!strict.status.success());
     assert!(errors(&strict).contains("malformed list"), "{strict:?}");
 }
+
+#[test]
+fn the_default_has_the_rules_about_lists() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("input.ttl");
+    let text = "@prefix owl: <http://www.w3.org/2002/07/owl#> .
+        <urn:grandparent> owl:propertyChainAxiom ( <urn:parent> <urn:parent> ) .
+        <urn:Mother> owl:intersectionOf ( <urn:Parent> <urn:Woman> ) .
+        <urn:Parent> owl:unionOf ( <urn:Mother> <urn:Father> ) .
+        <urn:Primary> owl:oneOf ( <urn:red> ) .
+        <urn:a> <urn:parent> <urn:b> . <urn:b> <urn:parent> <urn:c> .
+        <urn:b> a <urn:Parent>, <urn:Woman> . <urn:d> a <urn:Father> .";
+    std::fs::write(&input, text).unwrap();
+    let output = command(&input, &[]);
+    assert!(output.status.success(), "{output:?}");
+    let text = std::str::from_utf8(&output.stdout).unwrap();
+    let is_a = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>";
+    for fact in [
+        "<urn:a> <urn:grandparent> <urn:c> .".to_owned(),
+        format!("<urn:b> {is_a} <urn:Mother> ."),
+        format!("<urn:d> {is_a} <urn:Parent> ."),
+        format!("<urn:red> {is_a} <urn:Primary> ."),
+    ] {
+        assert!(text.lines().any(|line| line == fact), "{fact}");
+    }
+}

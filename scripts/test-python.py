@@ -18,8 +18,8 @@ class NativeTests(unittest.TestCase):
         self.assertTrue(result['exclusions'])
 
     def test_rule_sets_and_the_default(self):
-        self.assertEqual(engine.default_rule_sets(), ['rdfs', 'owl-relational', 'owl-equality', 'owl-consistency'])
-        for name in ('rdfs', 'rdfs-core', 'owl-relational', 'owl-equality', 'owl-consistency'):
+        self.assertEqual(engine.default_rule_sets(), ['rdfs', 'owl-relational', 'owl-equality', 'owl-consistency', 'owl-lists'])
+        for name in ('rdfs', 'rdfs-core', 'owl-relational', 'owl-equality', 'owl-consistency', 'owl-lists'):
             self.assertIn(name, engine.rule_sets())
         self.assertNotIn('owl2-rl', engine.rule_sets())
 
@@ -62,7 +62,7 @@ class NativeTests(unittest.TestCase):
                 input='<urn:s> <urn:p> "literal" .\n', capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('<urn:s> <urn:p> "literal" .', result.stdout)
-            self.assertIn('rules=rdfs,owl-relational,owl-equality,owl-consistency;', result.stderr)
+            self.assertIn('rules=rdfs,owl-relational,owl-equality,owl-consistency,owl-lists;', result.stderr)
 
     def test_rdfs_closure_profile(self):
         self.assertIn('rdfs', engine.profiles())

@@ -12,16 +12,17 @@ grapharch:
 If you are not sure, don't choose: without `--rules` the command applies all rules that are
 ready. Choose when you want a shorter result.
 
-## The four that matter most
+## The five that matter most
 
 | Rules | What they do | Use them when |
 | --- | --- | --- |
 | `owl-relational` | Follow relations between classes and between properties: subclasses, inverse, symmetric and transitive properties, and more. | You want the useful facts and little else. |
 | `rdfs` | Everything in the RDFS standard, including small facts such as "every class is a subclass of itself". It also checks values such as dates and numbers. | You need what the standard prescribes, or want to [check your data](check-data.md). |
 | `owl-equality` | Combine what is known about different names for one thing. | Your sources use [different names](../equal-terms.md). |
+| `owl-lists` | Use class definitions with "and", "or" or "one of", such as "a parent is a father or a mother", and chains of relations, such as "the parent of a parent is a grandparent". | Your ontology has such definitions. |
 | `owl-consistency` | Report facts that contradict each other, such as a cat that is also a dog. It adds no facts. | You want to [check your data](check-data.md). |
 
-The default is all four. There are also [smaller sets](../cli.md#select-rules).
+The default is all five. There are also [smaller sets](../cli.md#select-rules).
 
 ## Compare them
 
@@ -71,7 +72,7 @@ inference-engine pets.ttl --emit inferred --no-metadata
 The command ends with the number of facts:
 
 ```text
-rules=rdfs,owl-relational,owl-equality,owl-consistency; asserted=5; inferred=33; emitted=33; metadata=0
+rules=rdfs,owl-relational,owl-equality,owl-consistency,owl-lists; asserted=5; inferred=33; emitted=33; metadata=0
 ```
 
 The three facts above are among the 33. The others are facts such as "Fido is a resource" and "Dog is a
@@ -89,6 +90,6 @@ inference-engine pets.ttl --rules owl-relational,owl-equality --no-metadata
 
 ## Not there yet
 
-OWL 2 RL is not complete: rules for lists, such as intersections and property chains, are
-missing. The names `owl2-rl` and `owl-horst` give an error until they do what they promise. Rules of your
-own and SHACL come later. [Current capabilities](../alpha-scope.md) has the details.
+OWL 2 RL is not complete: some rules for datatypes are missing. The names `owl2-rl` and
+`owl-horst` give an error until they do what they promise. Rules of your own and SHACL come
+later. [Current capabilities](../alpha-scope.md) has the details.
