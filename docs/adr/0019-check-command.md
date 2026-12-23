@@ -31,8 +31,10 @@ finds the same problems. Nothing else in the design has a second version.
 | Exit status with a violation | 0, or 1 with `--strict` | 1 |
 
 The output is N-Quads on stdout, with the report in a named graph. `--output`,
-`--output-format`, `--metadata-output`, `--no-provenance` and `--no-distribution`
-work as in a normal run.
+`--output-format`, `--metadata-output`, `--no-provenance`, `--no-distribution` and
+`--distribution` work as in a normal run. The inputs link to the report with
+`dqv:hasQualityMetadata` as in a normal run; only the link from the output dataset,
+which `check` does not have, is missing.
 
 A file with the name `check` is given as `./check`. Only the first argument selects
 the command.

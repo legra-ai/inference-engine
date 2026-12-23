@@ -223,7 +223,8 @@ impl Loader {
         // The checksum covers every byte, also those after the last statement.
         io::copy(&mut reader, &mut io::sink())?;
         let read = reader.fingerprint;
-        Ok(Input::new(file, format, read)?)
+        let iri = self.args.distribution(path).map(|name| name.iri().clone());
+        Ok(Input::new(file, format, read, iri)?)
     }
     fn read_document(
         &self,

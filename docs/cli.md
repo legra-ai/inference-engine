@@ -331,6 +331,12 @@ After the facts, the command writes what it knows about the run itself:
 In N-Quads and TriG the metadata is in a named graph of its own. N-Triples and
 Turtle cannot name a graph, so there it is merged with the facts.
 
+With a report, the graph is a `dqv:QualityMetadata`, and the data it is about
+points to it with `dqv:hasQualityMetadata`: the input when there is one, or else
+a `dcat:Dataset` whose `dcat:distribution`s are the inputs. `check` states the
+same. A run that writes facts also links its output dataset. The graph IRI is the
+same when `--metadata-output` writes it to another file.
+
 | Option | Effect |
 | --- | --- |
 | `--no-quality` | Leave out the validation report. |
@@ -338,6 +344,7 @@ Turtle cannot name a graph, so there it is merged with the facts.
 | `--no-distribution` | Leave out the descriptions of the inputs. |
 | `--no-metadata` | Write facts only. |
 | `--metadata-output <FILE>` | Write the metadata to this file and only facts to the output. Its extension selects the format. |
+| `--distribution <PATH>=<IRI>` | Give the input at `PATH`, as given among the inputs or `-` for stdin, this absolute IRI instead of the UUIDv8 of its checksum. Repeatable. The path is not in the output. |
 | `--record-paths[=full\|hash]` | Record the local path of each input file: `full`, the default of the bare option, as a `file:` IRI; `hash` as the SHA-256 of the path. No effect with `--no-distribution` or on stdin. |
 
 ### Local paths and Git
@@ -367,6 +374,7 @@ commit. With `--record-paths=full` and no `--base` they resolve against the
 file's absolute path.
 
 ```sh
+inference-engine --distribution data.ttl=https://data.example/2026/data data.ttl
 inference-engine data.ttl                      # no local path
 inference-engine --record-paths data.ttl       # prov:atLocation <file:///…/data.ttl>
 inference-engine --record-paths=hash data.ttl  # prov:atLocation <urn:uuid:…>

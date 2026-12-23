@@ -24,7 +24,10 @@ terms! {
     }
     dcat "http://www.w3.org/ns/dcat#" {
         BYTE_SIZE = "byteSize", DATASET = "Dataset", DISTRIBUTION = "Distribution",
-        DOWNLOAD_URL = "downloadURL", MEDIA_TYPE = "mediaType",
+        DOWNLOAD_URL = "downloadURL", HAS_DISTRIBUTION = "distribution", MEDIA_TYPE = "mediaType",
+    }
+    dqv "http://www.w3.org/ns/dqv#" {
+        HAS_QUALITY_METADATA = "hasQualityMetadata", QUALITY_METADATA = "QualityMetadata",
     }
     dcterms "http://purl.org/dc/terms/" {
         MODIFIED = "modified", SOURCE = "source", TITLE = "title",

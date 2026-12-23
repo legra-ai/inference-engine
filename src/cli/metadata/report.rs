@@ -106,6 +106,7 @@ pub(in crate::cli) struct Report<'m> {
 impl<'m> Report<'m> {
     pub fn start(metadata: &'m Metadata, output: &mut Output, conforms: bool) -> io::Result<Self> {
         let out = &mut Statements::new(&metadata.run, output);
+        metadata.link_quality(out)?;
         let report = metadata.product("report", out)?;
         out.state(&report, rdf::TYPE, sh::VALIDATION_REPORT)?;
         out.state(&report, sh::CONFORMS, Literal::from(conforms))?;

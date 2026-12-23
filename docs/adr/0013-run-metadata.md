@@ -53,13 +53,24 @@ Terms and identifiers follow the output model of `triplify`. `raw:Source`,
 | an input | shared | `source/<sha256>` |
 | its checksum | shared | `source/<sha256>/checksum` |
 | the software | shared | `agent/inference-engine/<version>` |
-| the graph, report, output and association | the run | `graph`, `report`, `output`, `association` |
+| the graph, report, output, inputs and association | the run | `graph`, `report`, `output`, `input`, `association` |
 | result number *n* | the run | `result/<n>` |
 
 The shared namespace is `uuidv8(NameSpace_URL, "https://ekgf.org/ontology/raw#")`.
 The same file therefore has the same IRI in the output of both commands. A run is
 an event and has a time-ordered UUIDv7. Inputs with equal contents are one
 resource, described once.
+
+`--distribution <PATH>=<IRI>` gives an input an IRI of the user's own, such as
+the IRI that a catalogue already has for it, and that IRI is used instead of the
+UUIDv8: no `owl:sameAs` is stated, since a second name would only have to be
+resolved again. `PATH` is an input as given on the command line, or another
+spelling of the same file, and `-` is stdin. The text is split at the first `=`
+that an absolute IRI follows, so a path may contain `=` and the IRI a query. An
+IRI that is not absolute, a `PATH` that is no input and two IRIs for one input
+are usage errors. The path itself is never written. Inputs are described once
+per IRI, so inputs with equal contents but different IRIs are two resources.
+The checksum keeps its UUIDv8.
 
 The checksum and size are computed over the bytes that the parser reads, so they
 are available for stdin too. Stdin and other pipes have no name, location, Git
@@ -160,6 +171,22 @@ Only `rdfs` checks datatypes, only `owl-equality` checks equal terms and only
 these write a report. A report
 without results says `sh:conforms true`, which covers those checks and nothing
 more.
+
+The graph of the run is then a `dqv:QualityMetadata` of the
+[Data Quality Vocabulary](https://www.w3.org/TR/vocab-dqv/), and the data that
+the report is about states `dqv:hasQualityMetadata` with the graph:
+
+| Inputs | Subject |
+| --- | --- |
+| one, or several with one IRI | the input's `dcat:Distribution` |
+| several | a `dcat:Dataset` of the run (`input`) with each input as `dcat:distribution` |
+| any, in a run that writes facts | also the output `dcat:Dataset` |
+
+`check` writes no output dataset, so its link is the same as that of a normal run
+over the same inputs, less the output. The link is written with the report, so
+`--no-quality` leaves it out and `--no-distribution` and `--no-provenance` do not;
+the output is then typed `dcat:Dataset` by the link itself. With
+`--metadata-output` the graph keeps its IRI in the other file.
 
 | Finding ([ADR 0012](0012-datatype-errors.md)) | Focus node | Path | Value | Constraint component |
 | --- | --- | --- | --- | --- |

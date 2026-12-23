@@ -1,7 +1,7 @@
 use super::{
     base::BaseIri,
     check::Purpose,
-    metadata::PathRecording,
+    metadata::{DistributionName, PathRecording},
     profile::{IgnoredDatatype, RuleSet, Rules},
 };
 use clap::{Parser, ValueEnum};
@@ -144,6 +144,15 @@ pub(super) struct Args {
     /// Leave out the description of each input: name, size, checksum.
     #[arg(long)]
     pub no_distribution: bool,
+    /// Give an input an IRI of your own instead of the one from its checksum, as
+    /// <PATH>=<IRI>, with the path as given among the inputs and - for stdin. Repeat
+    /// for more inputs. The path is not in the output.
+    #[arg(
+        long = "distribution",
+        value_name = "PATH=IRI",
+        allow_hyphen_values = true
+    )]
+    pub distributions: Vec<DistributionName>,
     /// Record the local path of each input file: "full" as a file: IRI, which is
     /// also the base of its relative IRIs, or "hash" as its SHA-256, which only
     /// hides it from casual readers. Without it no path is in the output.
@@ -311,6 +320,32 @@ impl Args {
         };
         Ok(place(a)? == place(b)?)
     }
+    /// The IRI that the user gave the input at `path`, if any.
+    pub fn distribution(&self, path: &Path) -> Option<&DistributionName> {
+        self.distributions.iter().find(|name| name.names(path))
+    }
+    /// Each `--distribution` names one input, and each input has at most one.
+    fn validate_distributions(&self) -> anyhow::Result<()> {
+        for name in &self.distributions {
+            if !self.inputs.iter().any(|input| name.names(input)) {
+                anyhow::bail!(
+                    "--distribution {name} names no input; give the path as among the inputs"
+                );
+            }
+        }
+        for input in &self.inputs {
+            if self
+                .distributions
+                .iter()
+                .filter(|name| name.names(input))
+                .count()
+                > 1
+            {
+                anyhow::bail!("--distribution is given twice for {}", input.display());
+            }
+        }
+        Ok(())
+    }
     pub fn validate(&self) -> anyhow::Result<()> {
         let destination = self.facts();
         if self.output_format.is_none()
@@ -340,6 +375,7 @@ impl Args {
         if self.inputs.iter().filter(|p| p.as_os_str() == "-").count() > 1 {
             anyhow::bail!("stdin can be read only once");
         }
+        self.validate_distributions()?;
         if let Some(path) = destination {
             self.validate_destination(path)?;
         }
