@@ -44,17 +44,21 @@ pub use conflict::{
 pub use consistency::{
     Cardinality, OwlInconsistencyRule, OwlPairRule, OwlViolation, OwlViolationSink, PairRound,
 };
-pub(crate) use consistency::{OwlViolations, PairLists, PairName, PairNames};
+pub(crate) use consistency::{OwlViolations, PairNames};
+#[cfg(feature = "cli")]
+pub(crate) use consistency::{PairLists, PairName};
 pub use context::{
     Rdfs12Context, Rdfs12ContextConfig, Rdfs12ContextError, Rdfs12ContextOutcome,
     Rdfs12TargetConfig, Rdfs12TargetReport,
 };
 pub use engine::Reasoner;
 pub(crate) use equality::EqualityConflicts;
+#[cfg(feature = "cli")]
+pub(crate) use equality::SingleName;
 pub use equality::{EqualityConflict, EqualityConflictReason, EqualityRound};
-pub(crate) use equality::{EqualityVocabulary, FirstConflict, SingleName};
+pub(crate) use equality::{EqualityVocabulary, FirstConflict};
 pub use equivalence::{RepresentativeError, RepresentativeStore};
-#[cfg(test)]
+#[cfg(all(test, feature = "cli"))]
 pub(crate) use lists::Kept;
 #[cfg(feature = "cli")]
 pub(crate) use lists::{KeptList, ListReader};

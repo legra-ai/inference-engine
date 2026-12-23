@@ -1,7 +1,8 @@
 //! What a store needs to keep one representative for each class of equal terms.
+#[cfg(feature = "cli")]
+use super::lists::ListNames;
 use super::{
     Evidence, Inference, PairNames, ReasoningError, ReasoningStore, TripleSource, bulk::Review,
-    lists::ListNames,
 };
 use rdf_reasoning::OwlDatatypeRuleId;
 use serde::{Deserialize, Serialize};
@@ -128,6 +129,7 @@ impl<T: Clone> EqualityVocabulary<T> {
         }))
     }
     /// What the triples of the list of a key are called.
+    #[cfg(feature = "cli")]
     pub fn of_lists(&self) -> ListNames<T> {
         let term = |name| self.single[name].clone();
         ListNames {
