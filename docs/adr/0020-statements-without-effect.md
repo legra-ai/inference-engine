@@ -39,11 +39,14 @@ A statement is reported for one of these causes, each in its own message:
    that is added is no longer reported.
 2. **Another rule set would read it.** The same as 1, but a rule block that the run
    did not select reads the term, for example `owl:TransitiveProperty` with
-   `--rules rdfs`. The message names that block.
+   `--rules rdfs`, or `owl:propertyChainAxiom` and `owl:unionOf`, which the block
+   `owl-lists` reads and the default does not select. The message names that block.
 3. **Its value is one that no rule reads.** `owl:maxCardinality` and
    `owl:maxQualifiedCardinality` with a value other than 0 or 1.
 4. **`owl:imports`.** Imported documents are not loaded, so the message says that
    their statements were not read. Give them as inputs.
+
+A list that is malformed already has a notice of its own and is not reported again.
 
 Terms that carry no logic are never reported: ontology headers, `owl:versionInfo`,
 `owl:versionIRI`, `owl:priorVersion`, `owl:deprecated`, declarations such as
