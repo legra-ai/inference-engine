@@ -121,6 +121,10 @@ pub struct RuleSelection(
     BTreeSet<RuleBlock>,
 );
 impl RuleSelection {
+    /// A block without those that it needs, to ask about its own rules. Not for a run.
+    pub(super) fn only(block: RuleBlock) -> Self {
+        Self(BTreeSet::from([block]))
+    }
     /// Add a block and the blocks it needs.
     #[must_use]
     pub fn with(mut self, block: RuleBlock) -> Self {

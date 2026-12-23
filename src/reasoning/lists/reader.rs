@@ -31,6 +31,9 @@ impl fmt::Display for MalformedList {
 /// for each.
 pub(super) const PROPERTIES: usize = 32;
 
+/// Tells which of several values of a cell are equal, which no rule about lists names.
+pub(in crate::reasoning) const SAME_AS: &str = "http://www.w3.org/2002/07/owl#sameAs";
+
 /// What the triples of a list are called.
 #[derive(Clone, Eq, PartialEq)]
 pub(crate) struct ListNames<T> {
@@ -144,7 +147,7 @@ impl<T: Clone + Eq + Send + Sync> ListNames<T> {
             first: term(format!("{RDF}first")).await?,
             rest: term(format!("{RDF}rest")).await?,
             nil: term(format!("{RDF}nil")).await?,
-            same_as: term("http://www.w3.org/2002/07/owl#sameAs".to_owned()).await?,
+            same_as: term(SAME_AS.to_owned()).await?,
         })
     }
     /// The next member, or `None` after the last one.

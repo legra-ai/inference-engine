@@ -22,6 +22,7 @@ mod occurrence;
 mod occurrence_typing;
 pub(crate) mod program;
 mod proposition;
+mod read_terms;
 mod representatives;
 mod round;
 mod seeding;
