@@ -1,7 +1,7 @@
 //! The relations that rules read and conclude.
 use rdf_reasoning::{
-    OWL_ZERO_CARDINALITY_RELATION, RDF12_APPEARING_TERM_RELATION, RDF12_APPEARING_TRIPLE_RELATION,
-    RDF12_LITERAL_DATATYPE_RELATION, TRIPLE_RELATION,
+    OWL_ONE_CARDINALITY_RELATION, OWL_ZERO_CARDINALITY_RELATION, RDF12_APPEARING_TERM_RELATION,
+    RDF12_APPEARING_TRIPLE_RELATION, RDF12_LITERAL_DATATYPE_RELATION, TRIPLE_RELATION,
 };
 
 /// A relation that this crate can supply or store.
@@ -17,6 +17,8 @@ pub(crate) enum Relation {
     AppearingTriple,
     /// The literals with the value 0, as maximum cardinalities.
     ZeroCardinality,
+    /// A literal that is the number 1.
+    OneCardinality,
     /// What a rule reports about the member of a class. It is never a fact.
     Diagnostic,
     /// What an inconsistency rule says of facts that contradict each other.
@@ -31,6 +33,7 @@ impl Relation {
             RDF12_APPEARING_TERM_RELATION => Some(Self::AppearingTerm),
             RDF12_APPEARING_TRIPLE_RELATION => Some(Self::AppearingTriple),
             OWL_ZERO_CARDINALITY_RELATION => Some(Self::ZeroCardinality),
+            OWL_ONE_CARDINALITY_RELATION => Some(Self::OneCardinality),
             _ => None,
         }
     }
@@ -39,7 +42,10 @@ impl Relation {
         match self {
             Self::Triple | Self::AppearingTriple => arity == 3,
             Self::LiteralDatatype => arity == 2,
-            Self::AppearingTerm | Self::ZeroCardinality | Self::Diagnostic => arity == 1,
+            Self::AppearingTerm
+            | Self::ZeroCardinality
+            | Self::OneCardinality
+            | Self::Diagnostic => arity == 1,
             // Each rule has its own; nothing stores such a row.
             Self::Violation => true,
         }

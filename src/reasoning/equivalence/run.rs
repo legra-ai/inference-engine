@@ -1,15 +1,14 @@
 //! The rounds of rules and equality together.
 use super::{
     RepresentativeStore,
+    limits::AtMostOne,
     links::{Failure, Links},
     merging::Merging,
 };
 use crate::reasoning::{
     EqualityVocabulary, Limit, Reasoner, ReasoningError, RunReport, Staging,
-    consistency::FirstViolation,
-    engine::{Closed, Round},
-    lists::ListRules,
-    program::ResolvedProgram,
+    consistency::FirstViolation, engine::Closed, lists::ListRules, program::ResolvedProgram,
+    round::Round,
 };
 
 /// What a run knows beside the facts.
@@ -32,6 +31,7 @@ impl<T: Clone + Eq> Names<T> {
             different_from,
             functional,
             inverse_functional,
+            single,
         } = vocabulary.clone();
         let mut constants = vec![
             rdf_type,
@@ -40,7 +40,7 @@ impl<T: Clone + Eq> Names<T> {
             functional,
             inverse_functional,
         ];
-        for term in program.constants().chain(checked) {
+        for term in program.constants().chain(checked).chain(single.0) {
             if !constants.contains(&term) {
                 constants.push(term);
             }
@@ -92,7 +92,9 @@ impl Reasoner {
         let mut staging = Staging::new(self.limits.inferred());
         let mut report = RunReport::default();
         let mut previous: Option<S::Snapshot> = None;
-        let mut lists = self.lists.as_ref().map(ListRules::start);
+        let others = self.lists.as_ref().and_then(ListRules::without_keys);
+        let mut lists = others.as_ref().map(ListRules::start);
+        let mut at_most_one = self.at_most_one(store).await?;
         loop {
             Self::check_cancelled(store)?;
             if report.rounds == self.limits.rounds.get() {
@@ -101,7 +103,14 @@ impl Reasoner {
             report.rounds += 1;
             let earlier = previous.as_ref();
             let view = self
-                .merge(store, &names, earlier, &mut staging, &mut report)
+                .merge(
+                    store,
+                    &names,
+                    &mut at_most_one,
+                    earlier,
+                    &mut staging,
+                    &mut report,
+                )
                 .await?;
             report.inferred = staging.inferred();
             let round = Round {
@@ -131,11 +140,25 @@ impl Reasoner {
             previous = Some(view);
         }
     }
+    async fn at_most_one<S: RepresentativeStore>(
+        &self,
+        store: &mut S,
+    ) -> Result<AtMostOne<S::Term>, Failure<S>> {
+        let keys = self.lists.as_ref().and_then(ListRules::keys);
+        let (Some(singles), Some(keys)) = (&self.singles, keys) else {
+            unreachable!("a selection with equality has these rules");
+        };
+        Ok(AtMostOne {
+            singles: singles.resolve(store).await?,
+            keys: keys.start(),
+        })
+    }
     /// Make terms equal until no fact makes more so. Returns a view of the result.
     async fn merge<S: RepresentativeStore>(
         &self,
         store: &mut S,
         names: &Names<S::Term>,
+        at_most_one: &mut AtMostOne<S::Term>,
         earlier: Option<&S::Snapshot>,
         staging: &mut Staging,
         report: &mut RunReport,
@@ -155,9 +178,9 @@ impl Reasoner {
                 view: &view,
                 earlier: last.as_ref().or(earlier),
                 examined: &mut report.matches,
-                limit: self.limits.matches,
+                limits: self.limits,
             };
-            let merged = merging.unite().await?;
+            let merged = merging.unite(at_most_one).await?;
             merging.restate(merged).await?;
             staging.settle(store).await?;
             if staging.inferred() == known {

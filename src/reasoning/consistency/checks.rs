@@ -2,9 +2,10 @@
 use super::{Cardinality, OwlViolation, OwlViolations};
 use crate::reasoning::{
     Evidence, Limit, Premises, ReasoningError, ReasoningStore, RoundStep, RuleProgram, RuleRound,
-    RunLimits, TripleCursor, TripleSource,
+    RunLimits,
+    counting::{CountingRule, Literals},
     join::{Joins, Matches},
-    program::{Atom, Bindings, Relation, Rule, Slot},
+    program::{Atom, Bindings, Relation, Rule},
 };
 use rdf_reasoning::OwlContradictionRuleId;
 use std::sync::Arc;
@@ -16,12 +17,6 @@ type StoreError<S> = ReasoningError<<S as ReasoningStore>::Error>;
 pub(in crate::reasoning) struct Checks {
     // bounded: the inconsistency rules of the shared catalogue.
     rules: Arc<[(OwlContradictionRuleId, RuleProgram)]>,
-}
-/// One rule over the terms of a store. Its head is the fact that it blames.
-struct Check<T> {
-    rule: Rule<T>,
-    /// The variable that has to be a literal with the value 0.
-    zero: Option<usize>,
 }
 /// What the rules are applied to, and what that has cost.
 struct Audit<'a, S: ReasoningStore, V> {
@@ -39,6 +34,14 @@ impl Checks {
         Self {
             rules: compiled.collect(),
         }
+    }
+    /// The rule, with the fact that it blames as its head.
+    fn blaming<T: Clone>(id: OwlContradictionRuleId, mut rule: Rule<T>) -> Rule<T> {
+        rule.head = Atom {
+            relation: Relation::Violation,
+            slots: rule.premises[OwlViolation::<T>::position(id)].slots.clone(),
+        };
+        rule
     }
     /// The terms that the rules name.
     pub async fn constants<S: ReasoningStore>(
@@ -73,14 +76,16 @@ impl Checks {
         violations: &mut impl OwlViolations<S>,
     ) -> Result<(), StoreError<S>> {
         // bounded: the inconsistency rules of the shared catalogue.
-        let mut checks = Vec::new();
+        let (mut plain, mut counting) = (Vec::new(), Vec::new());
         for (id, program) in self.applied(merged) {
-            let rules = program.resolve(store).await?.into_rules();
-            checks.extend(rules.map(|rule| Check::new(*id, rule)));
+            for rule in program.resolve(store).await?.into_rules() {
+                let rule = Self::blaming(*id, rule);
+                match CountingRule::of(&rule) {
+                    Some(rule) => counting.push(rule),
+                    None => plain.push(rule),
+                }
+            }
         }
-        let (plain, counting): (Vec<_>, Vec<_>) =
-            checks.into_iter().partition(|check| check.zero.is_none());
-        let plain: Vec<_> = plain.into_iter().map(|check| check.rule).collect();
         let mut audit = Audit {
             store,
             view,
@@ -91,106 +96,25 @@ impl Checks {
         if !plain.is_empty() {
             audit.apply(&plain).await?;
         }
-        for check in counting {
-            audit.apply_to_zeros(&check).await?;
+        for rule in counting {
+            audit.apply_to_zeros(&rule).await?;
         }
         Ok(())
-    }
-}
-impl<T: Clone + Eq> Check<T> {
-    fn new(id: OwlContradictionRuleId, mut rule: Rule<T>) -> Self {
-        let zero = rule
-            .premises
-            .iter()
-            .position(|premise| premise.relation == Relation::ZeroCardinality);
-        let zero = zero.map(|premise| match rule.premises.remove(premise).slots[..] {
-            [Slot::Variable(variable)] => variable,
-            _ => unreachable!("the shared catalogue has a variable for the literal"),
-        });
-        rule.head = Atom {
-            relation: Relation::Violation,
-            slots: rule.premises[OwlViolation::<T>::position(id)].slots.clone(),
-        };
-        Self { rule, zero }
-    }
-    /// The rule for one literal with the value 0.
-    fn with_zero(&self, literal: &T) -> Rule<T> {
-        let filled = |atom: &Atom<T>| Atom {
-            relation: atom.relation,
-            slots: atom
-                .slots
-                .iter()
-                .map(|slot| match slot {
-                    Slot::Variable(variable) if Some(*variable) == self.zero => {
-                        Slot::Constant(literal.clone())
-                    }
-                    slot => slot.clone(),
-                })
-                .collect(),
-        };
-        Rule {
-            premises: self.rule.premises.iter().map(filled).collect(),
-            ..self.rule.clone()
-        }
     }
 }
 impl<S: ReasoningStore, V: OwlViolations<S>> Audit<'_, S, V> {
-    /// Literals with the value 0 that are looked for together.
-    const ZEROS: usize = 16;
-
     /// Report every match of a rule that names the number 0, for each literal with that
-    /// value. The first premise has the literal as its object.
-    async fn apply_to_zeros(&mut self, check: &Check<S::Term>) -> Result<(), StoreError<S>> {
-        let limits = check.rule.premises[0].probe(&check.rule.unbound());
-        let rows = self.view.scan(limits).await;
-        let mut rows = rows.map_err(ReasoningError::Storage)?;
-        // bounded: ZEROS literals.
-        let mut zeros: Vec<S::Term> = Vec::new();
-        // Most stores have the rows with one object together.
-        let mut last = None;
-        while let Some([_, _, literal]) = rows.next().await.map_err(ReasoningError::Storage)? {
-            self.examine().await?;
-            if last.as_ref() == Some(&literal) || zeros.contains(&literal) {
-                continue;
+    /// value.
+    async fn apply_to_zeros(&mut self, rule: &CountingRule<S::Term>) -> Result<(), StoreError<S>> {
+        let mut literals = Literals::open(rule, Cardinality::Zero, self.view).await?;
+        loop {
+            let rules = literals.rules(self.store, self.examined, self.limits.matches);
+            let rules = rules.await?;
+            if rules.is_empty() {
+                return Ok(());
             }
-            if self.is_zero(&literal).await? {
-                if zeros.len() == Self::ZEROS {
-                    self.apply_with(check, &zeros).await?;
-                    zeros.clear();
-                }
-                zeros.push(literal.clone());
-            }
-            last = Some(literal);
+            self.apply(&rules).await?;
         }
-        self.apply_with(check, &zeros).await
-    }
-    async fn is_zero(&mut self, literal: &S::Term) -> Result<bool, StoreError<S>> {
-        let cardinality = self.store.cardinality(literal).await;
-        match cardinality.map_err(ReasoningError::Storage)? {
-            Cardinality::Zero => Ok(true),
-            Cardinality::Other => Ok(false),
-            Cardinality::Unknown => Err(ReasoningError::UnknownCardinality),
-        }
-    }
-    async fn apply_with(
-        &mut self,
-        check: &Check<S::Term>,
-        zeros: &[S::Term],
-    ) -> Result<(), StoreError<S>> {
-        if zeros.is_empty() {
-            return Ok(());
-        }
-        // bounded: ZEROS rules.
-        let rules: Vec<_> = zeros.iter().map(|zero| check.with_zero(zero)).collect();
-        self.apply(&rules).await
-    }
-    async fn examine(&mut self) -> Result<(), StoreError<S>> {
-        self.count(1)?;
-        crate::cooperative::checkpoint(*self.examined).await;
-        if self.store.is_cancelled() {
-            return Err(ReasoningError::Cancelled);
-        }
-        Ok(())
     }
     fn count(&mut self, rows: u64) -> Result<(), StoreError<S>> {
         *self.examined = self.examined.saturating_add(rows);

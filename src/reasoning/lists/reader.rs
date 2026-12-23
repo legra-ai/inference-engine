@@ -1,5 +1,8 @@
 //! Reads the members of a list.
-use crate::reasoning::{Limit, ReasoningError, ReasoningStore, TripleCursor, TripleSource};
+use crate::reasoning::{
+    EqualityVocabulary, Limit, ReasoningError, ReasoningStore, SingleName, TripleCursor,
+    TripleSource,
+};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -12,7 +15,8 @@ pub enum MalformedList {
     Ambiguous,
     /// The list comes back to one of its cells.
     Cyclic,
-    /// It is a chain of more than 32 properties, which this engine does not follow.
+    /// It is a chain or a key of more than 32 properties, which this engine does not
+    /// support.
     TooLong,
 }
 impl fmt::Display for MalformedList {
@@ -21,10 +25,14 @@ impl fmt::Display for MalformedList {
             Self::Incomplete => "an item or the rest of the list is missing",
             Self::Ambiguous => "an item has several values, or several items follow it",
             Self::Cyclic => "the list comes back to one of its own items",
-            Self::TooLong => "a chain of more than 32 properties is not supported",
+            Self::TooLong => "more than 32 properties are not supported",
         })
     }
 }
+
+/// Properties of a chain or a key. Every one can multiply the matches, and memory is needed
+/// for each.
+pub(super) const PROPERTIES: usize = 32;
 
 /// What the triples of a list are called.
 #[derive(Clone, Eq, PartialEq)]
@@ -153,8 +161,9 @@ impl<T: Clone + Eq + Send + Sync> Reader<T> {
         }
         Ok(Some(member))
     }
-    /// The member of a cell, or with `part` 1 the cell after it. Of several values that are equal, it is the
-    /// one that all others are stated to equal: a representative, if there is one.
+    /// The member of a cell, or with `part` 1 the cell after it. Of several values that are
+    /// equal, it is the one that all others are stated to equal: a representative, if there
+    /// is one.
     async fn value<P>(
         &self,
         reading: &mut Reading<'_, P>,
@@ -208,5 +217,55 @@ impl<T: Clone + Eq + Send + Sync> Reader<T> {
             }
         }
         Ok(true)
+    }
+}
+
+/// Reads the properties of keys from a view.
+pub(crate) struct ListReader<'a, P: TripleSource> {
+    reader: Reader<P::Term>,
+    view: &'a P,
+    examined: u64,
+    cells: [Option<P::Cursor>; 2],
+}
+impl<'a, P: TripleSource> ListReader<'a, P> {
+    pub fn new(view: &'a P, names: &EqualityVocabulary<P::Term>) -> Self {
+        let term = |name| names.single[name].clone();
+        Self {
+            reader: Reader {
+                first: term(SingleName::First),
+                rest: term(SingleName::Rest),
+                nil: term(SingleName::Nil),
+                same_as: names.same_as.clone(),
+            },
+            view,
+            examined: 0,
+            cells: [None, None],
+        }
+    }
+    /// The members of a list. `None` if it is malformed or too long.
+    pub async fn properties(
+        &mut self,
+        head: &P::Term,
+    ) -> Result<Option<Vec<P::Term>>, ReasoningError<P::Error>> {
+        let mut reading = Reading {
+            view: self.view,
+            examined: &mut self.examined,
+            limit: u64::MAX,
+            cells: self.cells.each_mut().map(Option::take),
+        };
+        let mut walk = Walk::new(head);
+        // bounded: PROPERTIES members.
+        let mut properties = Vec::new();
+        let read = loop {
+            match self.reader.next(&mut reading, &mut walk).await {
+                Ok(None) => break Ok(Some(properties)),
+                Ok(Some(_)) if properties.len() == PROPERTIES => break Ok(None),
+                Ok(Some(property)) => properties.push(property),
+                Err(Failure::Malformed(_)) => break Ok(None),
+                Err(Failure::Run(error)) => break Err(error),
+            }
+        };
+        self.cells = reading.cells;
+        read
     }
 }

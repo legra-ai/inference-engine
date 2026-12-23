@@ -194,12 +194,20 @@ SELECT (COUNT(DISTINCT ?person) AS ?people) WHERE {
 
 ## What else makes terms equal
 
-Two kinds of properties make terms equal without any `owl:sameAs` in your data.
+Some statements in an ontology make terms equal without any `owl:sameAs` in your data.
 
 - An **inverse functional property** has a value that belongs to one thing only, such
   as a personal mailbox. Two things with the same value are the same thing.
 - A **functional property** has one value for each thing, such as a place of birth. Two
   values for the same thing are the same value.
+- A **restriction to one value** (`owl:maxCardinality` or `owl:maxQualifiedCardinality`
+  with the value 1) says the same, but only for members of its class.
+- A **key** (`owl:hasKey`) is a list of properties. Members of the class that share a value
+  for each of them are the same thing. A member without a value for one of the properties
+  is not combined with any other.
+
+A shared value must be the same term. Two members whose keys have the numbers `1` and `01`
+are not combined, although both stand for the same number.
 
 `register.ttl`:
 
@@ -233,7 +241,7 @@ what is in its input. It does not fetch a vocabulary.
 ### Names that were combined
 
 Because you did not ask for it in so many words, the command tells you when a property
-made names equal:
+or key made names equal:
 
 ```sh
 inference-engine --no-metadata --rules owl-equality register.ttl
@@ -244,7 +252,11 @@ inference-engine --no-metadata --rules owl-equality register.ttl
 2 names combined because of the property <https://example.org/email>
 ```
 
-It lists the five properties with the most names, and how many others there are. It never
+A key is shown by its properties, as in `because of the key <https://example.org/name>,
+<https://example.org/birthDate>`, and a restriction by the property that it is about, as
+in `because of a restriction to one value of <https://example.org/birthPlace>`.
+
+It lists the five reasons with the most names, and how many others there are. It never
 shows the value that the names share, which can be personal. Names that your own
 `owl:sameAs` statements make equal are not counted.
 
@@ -254,7 +266,8 @@ the output of `--emit inferred`, as above. If the names are not the same thing:
 
 - correct the data, if one of the values is wrong;
 - use another property for a value that several things can share, such as an office mailbox;
-- leave out the statement that the property is functional or inverse functional;
+- leave out the statement that the property is functional or inverse functional, the
+  restriction to one value, or the key;
 - state `owl:differentFrom` between two names, which then stay apart, and are reported as a
   [contradiction](#contradictions);
 - or keep all names apart with `--rules rdfs,owl-relational,owl-consistency`, which is the

@@ -1,7 +1,7 @@
 //! One rule, over constants of any kind.
 use super::{Atom, Bindings};
 use datalog_structural_model::RuleIndex;
-use rdf_reasoning::{OwlContradictionRuleId, OwlListRuleId, RuleId};
+use rdf_reasoning::{OwlCardinalityRuleId, OwlContradictionRuleId, OwlListRuleId, RuleId};
 use serde::{Deserialize, Serialize};
 
 /// Which rule derived a fact.
@@ -14,6 +14,9 @@ pub enum RuleReference {
     /// A rule of the shared catalogue about a list. Its first premise is the fact that
     /// something has the list. The triples of the list itself are not repeated.
     List(OwlListRuleId),
+    /// A rule of the shared catalogue that makes two values equal, as a restriction allows
+    /// at most one. That the maximum is 1 is no premise of a proof.
+    Cardinality(OwlCardinalityRuleId),
     /// The position of a rule in the program that the caller gave.
     Program(RuleIndex),
 }

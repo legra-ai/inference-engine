@@ -114,7 +114,10 @@ fn only_some_properties_are_listed_and_graphs_are_added_up() {
     ];
     assert_eq!(combined(&output), expected);
     let errors = errors(&output);
-    assert!(errors.contains("  and names combined because of 3 more properties\n"));
+    assert!(
+        errors
+            .contains("  and names combined because of 3 more properties, restrictions or keys\n")
+    );
 
     let graph = ":mailbox a owl:InverseFunctionalProperty . :a :mailbox 1 . :b :mailbox 1 .";
     let input = format!(":g1 {{ {graph} }}\n:g2 {{ {graph} }}\n");

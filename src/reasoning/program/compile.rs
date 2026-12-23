@@ -5,7 +5,7 @@ use datalog_structural_model::{
     self as datalog, ConstantSymbol, DatalogFeature, Literal, Program, RuleIndex, Term,
     VariableSymbol,
 };
-use rdf_reasoning::{OwlContradictionRuleId, OwlListRuleId, RuleId};
+use rdf_reasoning::{OwlCardinalityRuleId, OwlContradictionRuleId, OwlListRuleId, RuleId};
 use std::{collections::HashMap, num::NonZeroUsize};
 
 /// A checked rule program that this engine can execute.
@@ -64,6 +64,18 @@ impl RuleProgram {
         };
         Self::compile(&program, |_| RuleReference::Contradiction(rule), &signature)
             .expect("every inconsistency rule has only supported premises")
+    }
+    /// One rule of the shared catalogue for a maximum cardinality of 1.
+    pub(in crate::reasoning) fn single(rule: OwlCardinalityRuleId) -> Self {
+        let program = Program {
+            rules: vec![rule.definition()],
+        };
+        let signature = Signature {
+            premises: &[Relation::Triple, Relation::OneCardinality],
+            head: Head::Triple,
+        };
+        Self::compile(&program, |_| RuleReference::Cardinality(rule), &signature)
+            .expect("every rule about one value has only supported premises")
     }
     /// The first rule of a list clause for lists of one length.
     pub(in crate::reasoning) fn list(clause: OwlListRuleId, length: NonZeroUsize) -> Self {

@@ -88,16 +88,16 @@ Assertions stream during parsing; inference follows input EOF. Diagnostics use s
 Use --buffer-output to withhold data until parsing and inference succeed.
 --rules rdfs computes the finite RDFS closure and reports datatype errors;
 rdfs-subclass, rdfs-core, owl-relational and owl-equality run only their rules,
-without axioms or datatypes. owl-equality, for owl:sameAs and functional properties,
+without axioms or datatypes. owl-equality, for owl:sameAs, functional properties,
+restrictions to one value and keys,
 also reports terms that cannot be equal; --same-as selects how equal terms are written.
 owl-consistency derives nothing and reports facts that contradict each other, such as a
 member of two disjoint classes; --strict ends the run with an error instead.
 owl-lists, for property chains, intersections, unions and enumerations, is not in the
 default; it tells about malformed lists on stderr.
 Rule sets combine: --rules rdfs,owl-relational and --rules rdfs --rules owl-relational
-run the union of their rules. The owl- blocks are not OWL 2 RL: rules for keys,
-members that all differ and datatypes are missing, and for cardinalities except a maximum
-of 0, so owl2-rl is refused."
+run the union of their rules. The owl- blocks are not OWL 2 RL: rules for
+members that all differ and for datatypes are missing, so owl2-rl is refused."
 )]
 pub(super) struct Args {
     /// RDF files; no files means stdin. Use - once to mix stdin with files.

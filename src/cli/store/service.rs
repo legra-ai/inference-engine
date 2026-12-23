@@ -5,7 +5,7 @@ use super::{
     batch::Batch,
     disk::Disk,
     emit::{Emission, Emitted, Statement},
-    equality::{CombinedSession, Ranks},
+    equality::{CombinedCounts, Ranks},
     findings::FindingRow,
     lexicon::Lexicon,
     lists::UnusedLists,
@@ -34,11 +34,14 @@ use tokio::sync::{Mutex, OnceCell};
 
 /// Without these names in the input no two terms are equal, and none is stated to be
 /// different from itself.
-const EQUALITY_NAMES: [&str; 4] = [
+const EQUALITY_NAMES: [&str; 7] = [
     "http://www.w3.org/2002/07/owl#sameAs",
     "http://www.w3.org/2002/07/owl#differentFrom",
     "http://www.w3.org/2002/07/owl#FunctionalProperty",
     "http://www.w3.org/2002/07/owl#InverseFunctionalProperty",
+    "http://www.w3.org/2002/07/owl#hasKey",
+    "http://www.w3.org/2002/07/owl#maxCardinality",
+    "http://www.w3.org/2002/07/owl#maxQualifiedCardinality",
 ];
 
 /// The threads that write the outputs.
@@ -79,7 +82,7 @@ impl Service {
             ranks: OnceCell::new(),
             loaded: Mutex::default(),
             findings: Mutex::new(env.sort_few()),
-            combined: Mutex::new(env.sort_few()),
+            combined: Mutex::new(CombinedCounts::new(&env)),
             unused_lists: Mutex::new(UnusedLists::new(args.strict)),
             env,
         };
@@ -113,8 +116,8 @@ pub(super) struct Shared {
     ranks: OnceCell<Arc<Ranks>>,
     pub loaded: Mutex<Loaded>,
     findings: Mutex<ColumnSession<FindingRow, { FindingRow::COLUMNS }, Env>>,
-    /// How many names each property made equal.
-    pub combined: Mutex<CombinedSession>,
+    /// How many names were made equal, and why.
+    pub combined: Mutex<CombinedCounts>,
     pub unused_lists: Mutex<UnusedLists>,
 }
 /// Rows of all graphs together.
@@ -288,8 +291,9 @@ impl Handle {
     /// output would not show the difference.
     ///
     /// Two terms are only made equal by a fact with the predicate `owl:sameAs`, or by
-    /// a property in one of two classes. No rule states such a fact unless it reads the
-    /// name of that predicate or class in another fact, and so in the input. What is
+    /// a property in one of two classes, a key, or a restriction of the number of values.
+    /// No rule states a fact with one of these names unless it reads the name in another
+    /// fact, and so in the input. What is
     /// left is that each term equals itself, and only an expanded output says so.
     pub async fn settle_equality(&self) -> io::Result<()> {
         if self.0.same_as != Some(SameAs::Linked) {

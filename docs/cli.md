@@ -46,7 +46,7 @@ default features to omit the command's parsing and storage dependencies.
 | `rdfs-owl-common` | The RDFS rules that OWL 2 RL repeats: domain, range, subproperty and subclass (`prp-dom`, `prp-rng`, `prp-spo1`, `scm-spo`, `cax-sco`, `scm-sco`). Needs `rdfs-subclass`. |
 | `rdfs-core` | The fourteen shared RDF/RDFS structural clauses. Needs `rdfs-owl-common`. |
 | `owl-relational` | The thirty-six OWL 2 RL clauses without lists or `owl:sameAs`: inverse, symmetric and transitive properties, equivalent classes and properties, `owl:hasValue`, `owl:someValuesFrom`, `owl:allValuesFrom` and the `scm-*` schema rules. Needs `rdfs-owl-common`. |
-| `owl-equality` | `owl:sameAs`, by itself and from functional and inverse functional properties: what `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`, `prp-fp` and `prp-ifp` derive, with a check for terms that cannot be equal (`eq-diff1`). |
+| `owl-equality` | `owl:sameAs`, by itself and from functional and inverse functional properties, restrictions to at most one value and keys: what `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`, `prp-fp`, `prp-ifp`, `cls-maxc2`, `cls-maxqc3`, `cls-maxqc4` and `prp-key` derive, with a check for terms that cannot be equal (`eq-diff1`). |
 | `owl-lists` | Seven OWL 2 RL rules about lists: property chains, intersections, unions and `owl:oneOf` (`prp-spo2`, `cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`, `scm-int`, `scm-uni`). Needs `rdfs-owl-common`. Not in the default. |
 | `owl-consistency` | The twelve OWL 2 RL rules that conclude `false` and need no list. It derives nothing and reports facts that contradict each other: `eq-diff1`, `prp-irp`, `prp-asyp`, `prp-pdw`, `prp-npa1`, `prp-npa2`, `cls-nothing2`, `cls-com`, `cls-maxc1`, `cls-maxqc1`, `cls-maxqc2`, `cax-dw`. |
 
@@ -68,11 +68,11 @@ yet and can take a while on an ontology with many thousands of lists.
 A list is only used if it is well formed: each cell has one `rdf:first` and one `rdf:rest`,
 and the last rest is `rdf:nil`. `owl-lists` derives nothing from others. The run ends with
 a notice on stderr that has their number and the first three. `--quiet` leaves the notice
-out, and `--strict` makes it an error. A property chain can have 32 properties; a longer one
-is in the notice too.
+out, and `--strict` makes it an error. A property chain or a key can have 32 properties;
+a longer one is in the notice too. Keys (`owl:hasKey`) are lists that `owl-equality` reads.
 
-None of these blocks is OWL 2 RL. Missing are keys, `owl:AllDifferent`,
-`owl:AllDisjoint…`, cardinalities other than a maximum of 0, and datatypes. The names
+None of these blocks is OWL 2 RL. Missing are `owl:AllDifferent`,
+`owl:AllDisjoint…` and datatypes. The names
 `owl2-rl` and `owl-horst` are refused; `owl2-rl` will name all OWL 2 RL blocks once they exist.
 A file of one's own Datalog rules (`--rules my-rules.dl`) is planned; today such a
 value is refused. SHACL execution is not available through this command yet. See [Current capabilities](alpha-scope.md) and
@@ -161,7 +161,9 @@ person, is not recognized. `--quiet` leaves out the list. The report always has 
 
 With `owl-equality`, which is on by default, terms are equal if `owl:sameAs` says so,
 if they are values of a functional property for the same subject, or if they have the
-same value of an inverse functional property. Every fact about one of them then holds
+same value of an inverse functional property. The same goes for the values of a member of a
+class that allows at most one (`owl:maxCardinality` or `owl:maxQualifiedCardinality` 1),
+and for members of a class that have the same key (`owl:hasKey`). Every fact about one of them then holds
 for the others. [Equal terms](equal-terms.md) explains with examples what that does to
 the output and how to query it.
 
@@ -178,8 +180,8 @@ reasoner derives the third from them. The name is an IRI if there is one, and do
 depend on the order of the statements.
 
 If the input has none of the terms `owl:sameAs`, `owl:differentFrom`,
-`owl:FunctionalProperty` and `owl:InverseFunctionalProperty`, no two terms can become
-equal. The default form then takes no more time than a run without `owl-equality`, and
+`owl:FunctionalProperty`, `owl:InverseFunctionalProperty`, `owl:maxCardinality`,
+`owl:maxQualifiedCardinality` and `owl:hasKey`, no two terms can become equal. The default form then takes no more time than a run without `owl-equality`, and
 has the same output.
 
 Some terms cannot be equal: those that `owl:differentFrom` separates, literals
@@ -515,6 +517,6 @@ The others are off until you set them:
 | `--max-output-bytes` | Bytes written to the output. |
 
 Exceeding a cap is an error,
-not a truncated successful result. `--quiet` suppresses successful-run statistics and the
-notice about [names that were combined](equal-terms.md#names-that-were-combined);
-errors, data quality findings and an actual projection-omission count remain visible.
+not a truncated successful result. `--quiet` suppresses successful-run statistics, the
+notice about [names that were combined](equal-terms.md#names-that-were-combined) and the
+number of conclusions that RDF cannot have; errors and data quality findings remain visible.

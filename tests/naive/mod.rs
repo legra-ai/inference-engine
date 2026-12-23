@@ -15,6 +15,9 @@ pub struct Naive<'a> {
     program: &'a Program,
     // bounded: the constants of one test program.
     constants: BTreeMap<String, u64>,
+    /// The terms for which a premise of one term holds: those with the value 1.
+    // bounded: the terms of one test graph.
+    ones: BTreeSet<u64>,
 }
 /// Facts, also by predicate.
 #[derive(Default)]
@@ -52,7 +55,24 @@ impl<'a> Naive<'a> {
                 }
             }
         }
-        Self { program, constants }
+        Self {
+            program,
+            constants,
+            ones: BTreeSet::new(),
+        }
+    }
+    #[allow(dead_code, reason = "each test uses some of this")]
+    pub fn with_ones(self, ones: BTreeSet<u64>) -> Self {
+        Self { ones, ..self }
+    }
+    /// The premises that are facts, and the others.
+    fn split(rule: &Rule) -> (Vec<&Atom>, Vec<&Atom>) {
+        let body = Self::parts(rule).1;
+        body.into_iter().partition(|atom| atom.terms.len() == 3)
+    }
+    fn holds(&self, ones: &[&Atom], values: &Values) -> bool {
+        let mut terms = ones.iter().map(|atom| self.value(&atom.terms[0], values));
+        terms.all(|term| self.ones.contains(&term.expect("a safe rule")))
     }
     fn parts(rule: &Rule) -> (&Atom, Vec<&Atom>) {
         let head = rule.head.as_atom().expect("a head of one atom");
@@ -135,30 +155,64 @@ impl<'a> Naive<'a> {
         }
         next
     }
+    /// Leave out what no later atom asks for. A key of equal members has an astronomical
+    /// number of matches, which say the same.
+    fn forget<'b, 'c>(
+        all: Vec<Values<'b>>,
+        later: impl Iterator<Item = &'c Atom>,
+    ) -> Vec<Values<'b>> {
+        let terms = later.flat_map(|atom| &atom.terms);
+        let needed: BTreeSet<_> = terms
+            .filter_map(|term| match term {
+                Term::Variable(name) => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
+        let keep = |mut values: Values<'b>| {
+            values.retain(|name, _| needed.contains(name));
+            values
+        };
+        let distinct: BTreeSet<_> = all.into_iter().map(keep).collect();
+        distinct.into_iter().collect()
+    }
     fn head(&self, rule: &'a Rule, values: &Values) -> Triple {
         let terms = &Self::parts(rule).0.terms;
         std::array::from_fn(|i| self.value(&terms[i], values).expect("a safe rule"))
     }
     /// Every fact that follows from some facts, and these.
+    #[allow(dead_code, reason = "each test uses some of this")]
     pub fn close(&self, facts: &BTreeSet<Triple>) -> BTreeSet<Triple> {
+        self.close_within(facts, usize::MAX)
+            .expect("no closure is larger")
+    }
+    /// The same, or `None` once there are more facts than this.
+    #[allow(dead_code, reason = "each test uses some of this")]
+    pub fn close_within(&self, facts: &BTreeSet<Triple>, limit: usize) -> Option<BTreeSet<Triple>> {
         let mut known = Facts::default();
         for fact in facts {
             known.insert(*fact);
         }
         loop {
+            if known.all.len() > limit {
+                return None;
+            }
             let mut new = Vec::new();
             for rule in &self.program.rules {
                 let mut all = vec![Values::new()];
-                for atom in Self::parts(rule).1 {
+                let (atoms, ones) = Self::split(rule);
+                for (i, atom) in atoms.iter().enumerate() {
                     all = self.extend(atom, &known, all);
+                    let later = atoms[i + 1..].iter().chain(&ones).copied();
+                    all = Self::forget(all, later.chain([Self::parts(rule).0]));
                 }
+                all.retain(|values| self.holds(&ones, values));
                 new.extend(all.iter().map(|values| self.head(rule, values)));
             }
             if !new
                 .into_iter()
                 .fold(false, |any, fact| known.insert(fact) | any)
             {
-                return known.all;
+                return Some(known.all);
             }
         }
     }
@@ -239,15 +293,17 @@ impl<'a> Naive<'a> {
                     assert!(known.insert(proof.triple), "{proof:?} is not new");
                     continue;
                 }
+                RuleReference::Cardinality(id) => id.definition(),
                 RuleReference::Contradiction(id) => panic!("{id:?} derives nothing"),
             };
-            let body = Self::parts(&rule).1;
+            let (body, ones) = Self::split(&rule);
             assert_eq!(body.len(), premises.as_slice().len(), "{proof:?}");
             let mut values = Values::new();
             for (atom, fact) in body.into_iter().zip(premises) {
                 assert!(known.all.contains(fact), "{proof:?}");
                 values = self.bind(atom, fact, &values).expect("a premise matches");
             }
+            assert!(self.holds(&ones, &values), "{proof:?}");
             let terms = &Self::parts(&rule).0.terms;
             let head = terms.iter().map(|term| self.value(term, &values).unwrap());
             assert!(head.eq(proof.triple), "{proof:?}");

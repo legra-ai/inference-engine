@@ -19,7 +19,7 @@ use crate::{
     cli::id::Id,
     reasoning::{
         EqualityRound, EqualityVocabulary, Evidence, Inference, Premises, Review, RoundStep,
-        TripleSource,
+        SingleName, TripleSource,
     },
 };
 use rdf_reasoning::RuleId;
@@ -86,7 +86,7 @@ impl Graph {
             novel += self.infer_reflexive(reflexive).await?;
             conflicts.push_run(Self::unequal(&env, &added, vocabulary.different_from).await?);
             let candidates = Arc::new(Candidates {
-                env: env.clone(),
+                handle: self.handle.clone(),
                 vocabulary,
                 all: view.runs(),
                 added,
@@ -100,7 +100,7 @@ impl Graph {
                 classes.contradicted |= !blocked.is_empty();
             }
             if caused {
-                self.remember_causes(&env, vocabulary.same_as, &edges, &found.renames)
+                self.remember_causes(&env, &vocabulary, &edges, &found.renames)
                     .await?;
             }
             conflicts.push_run(found.conflicts);
@@ -121,6 +121,9 @@ impl Graph {
             earlier = (now == vocabulary).then_some(view);
             vocabulary = now;
         }
+        if let Some(classes) = self.classes_mut() {
+            classes.vocabulary = Some(vocabulary);
+        }
         Ok(Equated {
             conflicts: conflicts.finish().await?.cursor(),
             reviews: reviews.cursor(),
@@ -132,7 +135,7 @@ impl Graph {
     async fn remember_causes(
         &mut self,
         env: &Arc<Env>,
-        same_as: Id,
+        vocabulary: &EqualityVocabulary<Id>,
         edges: &Edges,
         renames: &Pairs,
     ) -> io::Result<()> {
@@ -141,7 +144,8 @@ impl Graph {
             env,
             ranks: &ranks,
             limit: Ranks::table_limit(env),
-            same_as: same_as.number(),
+            same_as: vocabulary.same_as.number(),
+            has_key: vocabulary.single[SingleName::HasKey].number(),
         };
         let names = causes.of(edges, renames).await?;
         if let Some(classes) = self.classes_mut() {
@@ -169,6 +173,13 @@ impl Graph {
             different_from: self.representative(vocabulary.different_from).await?,
             functional: self.representative(vocabulary.functional).await?,
             inverse_functional: self.representative(vocabulary.inverse_functional).await?,
+            single: {
+                let mut single = vocabulary.single;
+                for name in &mut single.0 {
+                    *name = self.representative(*name).await?;
+                }
+                single
+            },
         })
     }
     /// The terms that some runs state to be different from themselves.

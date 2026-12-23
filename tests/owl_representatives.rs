@@ -5,11 +5,11 @@ mod owl_support;
 mod same_as_support;
 mod support;
 use inference_engine::reasoning::{
-    EqualityConflictReason, Inference, Reasoner, ReasoningStore, RepresentativeError,
+    Cardinality, EqualityConflictReason, Inference, Reasoner, ReasoningStore, RepresentativeError,
     RepresentativeStore, RuleBlock, RunReport,
 };
-use naive::{Naive, Triple};
-use same_as_support::{Names, Statements, blocks, contradicts, equalities, program};
+use naive::Triple;
+use same_as_support::{Names, ONES, Statements, all_rules, blocks, contradicts, equalities, naive};
 use std::{collections::BTreeMap, io};
 use support::{Snapshot, Store, limits};
 
@@ -37,8 +37,8 @@ impl Linked {
     }
     /// Every fact has a proof from facts that were known before it.
     fn check_proofs(&mut self) {
-        let program = program(&blocks(), |_| true);
-        let naive = Naive::new(&program, |iri| self.names.iri(iri));
+        let program = all_rules(&blocks());
+        let naive = naive(&program, &mut self.names);
         naive.check_proofs(&self.store.asserted, &self.store.evidence);
         assert_eq!(self.store.evidence.len(), self.store.inferred.len());
     }
@@ -58,6 +58,12 @@ impl ReasoningStore for Linked {
     }
     async fn insert_inferred(&mut self, inference: Inference<u64>) -> io::Result<bool> {
         self.store.insert_inferred(inference).await
+    }
+    async fn cardinality(&mut self, literal: &u64) -> io::Result<Cardinality> {
+        Ok(match ONES.contains(&self.names.text(*literal)) {
+            true => Cardinality::One,
+            false => Cardinality::Other,
+        })
     }
     fn is_cancelled(&self) -> bool {
         self.store.is_cancelled()
@@ -84,7 +90,7 @@ impl RepresentativeStore for Linked {
 
 #[tokio::test]
 async fn every_fact_about_a_member_has_a_proof_from_the_representatives() {
-    let program = program(&blocks(), |_| true);
+    let program = all_rules(&blocks());
     let reasoner = Linked::reasoner();
     let (mut agreed, mut conflicts) = (0, 0);
     for seed in 0..60 {
@@ -93,10 +99,10 @@ async fn every_fact_about_a_member_has_a_proof_from_the_representatives() {
             let mut store = Linked::new(&graph);
             store.store.hide_additions = hide_additions;
             let names = &mut store.names;
-            let closure = Naive::new(&program, |iri| names.iri(iri)).close(&store.store.asserted);
-            if closure.len() > 1200 {
+            let plain = naive(&program, names);
+            let Some(closure) = plain.close_within(&store.store.asserted, 1200) else {
                 continue;
-            }
+            };
             let contradiction = contradicts(&mut store.names, &closure);
             match store.run().await {
                 Err(RepresentativeError::Conflict(conflict)) => {

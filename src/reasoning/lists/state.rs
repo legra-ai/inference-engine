@@ -1,23 +1,16 @@
 //! The rules about lists during one run.
 use super::{
     Axiom, Instances, Kept, MalformedList, Reader,
-    reader::{Failure, Reading, Walk},
+    reader::{Failure, PROPERTIES, Reading, Walk},
+    rules::Property,
 };
 use crate::reasoning::{
     ReasoningError, ReasoningStore, RunLimits, RunReport, Staging, TripleCursor, TripleSource,
-    engine::Round, join::Matches,
+    join::Matches, program::Rule, round::Round,
 };
-use rdf_reasoning::OwlListRuleId;
-use std::sync::Arc;
 
 type StoreError<S> = ReasoningError<<S as ReasoningStore>::Error>;
 
-/// The list clauses of a selection.
-#[derive(Clone, Debug)]
-pub(in crate::reasoning) struct ListRules(
-    // bounded: the list clauses of the shared catalogue.
-    Arc<[OwlListRuleId]>,
-);
 /// The rules that the lists of a store give, as far as they were read.
 pub(in crate::reasoning) struct Lists<T> {
     // bounded: one per property that has a list as its value.
@@ -32,51 +25,18 @@ pub(in crate::reasoning) struct Lists<T> {
     /// Whether something that should be a list was none.
     malformed: bool,
 }
-struct Property<T> {
-    iri: &'static str,
-    term: Option<T>,
-    /// Clauses that conclude a fact about each member from the list alone.
-    // bounded: the list clauses of the shared catalogue.
-    each: Vec<OwlListRuleId>,
-    /// Clauses with a premise for each member.
-    // bounded: the list clauses of the shared catalogue.
-    whole: Vec<OwlListRuleId>,
-}
 
-impl ListRules {
-    pub fn new(clauses: impl Iterator<Item = OwlListRuleId>) -> Self {
-        Self(clauses.collect())
-    }
-    /// The terms that name the parts of a list, and what has one.
-    pub async fn constants<S: ReasoningStore>(
-        &self,
-        store: &mut S,
-    ) -> Result<Vec<S::Term>, StoreError<S>> {
-        let mut lists = self.start::<S::Term>();
-        lists.resolve(store).await?;
-        let reader = lists.reader().clone();
-        let properties = lists.properties.into_iter().filter_map(|p| p.term);
-        let parts = [reader.first, reader.rest, reader.nil, reader.same_as];
-        Ok(properties.chain(parts).collect())
-    }
-    pub fn start<T: Clone + Eq>(&self) -> Lists<T> {
-        // bounded: the list clauses of the shared catalogue.
-        let mut properties: Vec<Property<T>> = Vec::new();
-        for clause in self.0.iter().copied() {
-            let iri = clause.list_property();
-            let known = properties.iter().position(|property| property.iri == iri);
-            let place = known.unwrap_or_else(|| {
-                properties.push(Property {
-                    iri,
-                    term: None,
-                    each: Vec::new(),
-                    whole: Vec::new(),
-                });
-                properties.len() - 1
-            });
-            properties[place].add(clause);
-        }
-        Lists {
+impl<T: Clone + Eq + Send + Sync> Lists<T> {
+    /// Premises of a rule that is applied once for each of them, to its new rows only.
+    /// This takes time with the square of their number, so a longer rule is applied to
+    /// all rows.
+    const SHORT: usize = 16;
+    /// Members that are kept while the end of a list is looked for. A longer list is read
+    /// again.
+    const FEW: usize = 1024;
+
+    pub(super) fn new(properties: Vec<Property<T>>) -> Self {
+        Self {
             properties,
             reader: None,
             instances: Instances::new(),
@@ -85,35 +45,17 @@ impl ListRules {
             malformed: false,
         }
     }
-}
-impl<T> Property<T> {
-    fn is_chain(&self) -> bool {
-        self.whole.contains(&OwlListRuleId::PrpSpo2)
+    /// The terms that name the parts of a list, and what has one.
+    pub async fn constants<S>(mut self, store: &mut S) -> Result<Vec<T>, StoreError<S>>
+    where
+        S: ReasoningStore<Term = T>,
+    {
+        self.resolve(store).await?;
+        let reader = self.reader().clone();
+        let properties = self.properties.into_iter().filter_map(|p| p.term);
+        let parts = [reader.first, reader.rest, reader.nil, reader.same_as];
+        Ok(properties.chain(parts).collect())
     }
-    fn add(&mut self, clause: OwlListRuleId) {
-        use OwlListRuleId::{ClsInt1, ClsInt2, ClsOo, ClsUni, PrpSpo2, ScmInt, ScmUni};
-        match clause {
-            ScmInt | ScmUni | ClsOo => self.each.push(clause),
-            ClsInt1 | PrpSpo2 => self.whole.push(clause),
-            // They follow from the subclasses of scm-int and scm-uni by cax-sco.
-            ClsInt2 | ClsUni => {}
-            other => unreachable!("{} does not conclude such a fact", other.name()),
-        }
-    }
-}
-
-impl<T: Clone + Eq + Send + Sync> Lists<T> {
-    /// Premises of a rule that is applied once for each of them, to its new rows only.
-    /// This takes time with the square of their number, so a longer rule is applied to
-    /// all rows.
-    const SHORT: usize = 16;
-    /// Properties of a chain. Every one can multiply the matches, and memory is needed
-    /// for each.
-    const CHAIN: usize = 32;
-    /// Members that are kept while the end of a list is looked for. A longer list is read
-    /// again.
-    const FEW: usize = 1024;
-
     /// Derive what follows from lists, as [`Round::derive`] does for other rules.
     pub async fn derive<S>(
         &mut self,
@@ -126,11 +68,8 @@ impl<T: Clone + Eq + Send + Sync> Lists<T> {
     where
         S: ReasoningStore<Term = T>,
     {
-        let renamed = self.resolve(store).await?;
-        let read = renamed || round.earlier.is_none() || self.changed(round).await?;
+        let read = self.refresh(store, round, limits, staging, report).await?;
         if read {
-            self.read(store, round.view, limits, staging, report)
-                .await?;
             staging.settle(store).await?;
         }
         let earlier = round.earlier.filter(|_| !read);
@@ -151,6 +90,40 @@ impl<T: Clone + Eq + Send + Sync> Lists<T> {
             }
         }
         Ok(())
+    }
+    /// Read the lists again if one of them can have changed, and state what they say by
+    /// themselves. The answer is whether they were read: what the other rules say then
+    /// follows from facts of any age.
+    pub async fn refresh<S>(
+        &mut self,
+        store: &mut S,
+        round: &Round<'_, S::Snapshot>,
+        limits: RunLimits,
+        staging: &mut Staging,
+        report: &mut RunReport,
+    ) -> Result<bool, StoreError<S>>
+    where
+        S: ReasoningStore<Term = T>,
+    {
+        let renamed = self.resolve(store).await?;
+        let read = renamed || round.earlier.is_none() || self.changed(round).await?;
+        if read {
+            self.read(store, round.view, limits, staging, report)
+                .await?;
+        }
+        Ok(read)
+    }
+    /// The next rules that need premises about other facts, from the list `next` on. For
+    /// lists that are short, as those of keys are.
+    pub async fn next_rules<S>(
+        &mut self,
+        store: &mut S,
+        next: &mut usize,
+    ) -> Result<Vec<Rule<T>>, StoreError<S>>
+    where
+        S: ReasoningStore<Term = T>,
+    {
+        self.short.rules(store, &mut self.instances, next).await
     }
     /// Look up the names. The answer is whether one is another term than before.
     async fn resolve<S>(&mut self, store: &mut S) -> Result<bool, StoreError<S>>
@@ -288,7 +261,7 @@ impl<T: Clone + Eq + Send + Sync> Lists<T> {
                 members.push(member);
             }
         }
-        let lists = if length > Self::SHORT {
+        let lists = if length > Self::SHORT && !self.properties[place].has_properties() {
             &mut self.long
         } else {
             &mut self.short
@@ -315,7 +288,7 @@ impl<T: Clone + Eq + Send + Sync> Lists<T> {
                 members.push(member);
             }
         }
-        if self.properties[place].is_chain() && walk.length() > Self::CHAIN {
+        if self.properties[place].has_properties() && walk.length() > PROPERTIES {
             return Err(Failure::Malformed(MalformedList::TooLong));
         }
         Ok((walk.length(), members))

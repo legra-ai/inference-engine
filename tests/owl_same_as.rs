@@ -9,8 +9,8 @@ use naive::Triple;
 use owl_support::Numbers;
 use rdf_reasoning::RuleId;
 use same_as_support::{
-    EXPANDED, Generator, Names, OPTIONS, Statements, blocks, close, command, contradicts,
-    equalities, found, program,
+    EXPANDED, Generator, Names, ONES, OPTIONS, Statements, all_rules, blocks, close, command,
+    contradicts, equalities, found, naive, program,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,15 +20,21 @@ const FIXED: &str = "equalities of terms with a fixed meaning";
 #[test]
 fn random_graphs_have_the_closure_of_the_plain_rules() {
     let directory = tempfile::tempdir().unwrap();
-    let program = program(&blocks(), |_| true);
+    let program = all_rules(&blocks());
     let (mut agreed, mut contradictions) = (0, 0);
-    for seed in 0..32 {
+    // Few graphs have a contradiction. These do, and are small.
+    let contradicting = [39, 43, 49, 112, 121, 163];
+    for seed in (0..32).chain(contradicting) {
         let graph = equalities(seed);
         let input = directory.path().join("input.nt");
         std::fs::write(&input, graph.text()).unwrap();
         let mut names = Names::default();
         let facts = graph.facts(&mut names);
-        let mut expected = close(&program, &mut names, &facts);
+        // Beyond this the plain evaluation of a key takes minutes.
+        let plain = naive(&program, &mut names);
+        let Some(mut expected) = plain.close_within(&facts, 3000) else {
+            continue;
+        };
         let contradiction = contradicts(&mut names, &expected);
         expected.retain(|fact| names.is_rdf(fact));
         for options in OPTIONS {
@@ -66,13 +72,14 @@ fn random_graphs_agree_with_nemo() {
         return;
     };
     let directory = tempfile::tempdir().unwrap();
-    let program = program(&blocks(), |_| true);
+    let program = all_rules(&blocks());
     let mut agreed = 0;
     for seed in 500..540 {
         let graph = equalities(seed);
         let mut names = Names::default();
         let facts = graph.facts(&mut names);
-        if close(&program, &mut names, &facts).len() > 500 {
+        let plain = naive(&program, &mut names);
+        if plain.close_within(&facts, 500).is_none() {
             // Nemo needs minutes for these.
             continue;
         }
@@ -85,12 +92,13 @@ fn random_graphs_agree_with_nemo() {
         let rows = facts.iter().map(|row| row.map(|t| opaque(&names, t)));
         let rows = rows.map(|row| row.join(" ") + " .\n");
         std::fs::write(&encoded, rows.collect::<String>()).unwrap();
+        let ones = ONES.map(|one| names.of(one)).map(|one| opaque(&names, one));
         let mut term = |text: &str| match text.strip_prefix("<urn:opaque:") {
             Some(number) => number.trim_end_matches('>').parse().unwrap(),
             None => names.of(text),
         };
         let mut expected = BTreeSet::new();
-        for line in nemo.close(&program, &encoded).lines() {
+        for line in nemo.close(&program, &encoded, &ones).lines() {
             let mut terms = line.trim_end_matches(['.', ' ']).split(' ');
             expected.insert([(); 3].map(|()| term(terms.next().unwrap())));
         }
@@ -120,9 +128,22 @@ fn contradictions(seed: u64) -> Statements {
     graph.add("urn:p0", "rdf:type", "owl:FunctionalProperty");
     graph.add("urn:p1", "rdf:type", "owl:InverseFunctionalProperty");
     graph.add("urn:p2", "rdfs:subPropertyOf", "owl:sameAs");
-    for _ in 0..24 {
+    graph.add("urn:one", "owl:onProperty", "urn:p3");
+    graph.add("urn:one", "owl:maxCardinality", ONES[0]);
+    graph.add("urn:keyed", "owl:hasKey", "urn:key");
+    graph.add("urn:key", "rdf:first", "urn:p4");
+    graph.add("urn:key", "rdf:rest", "rdf:nil");
+    for _ in 0..28 {
         let x = g.resource();
-        match g.numbers.below(8) {
+        match g.numbers.below(10) {
+            8 => {
+                graph.add(&x, "rdf:type", "urn:one");
+                graph.add(&x, "urn:p3", &g.object());
+            }
+            9 => {
+                graph.add(&x, "rdf:type", "urn:keyed");
+                graph.add(&x, "urn:p4", &g.resource());
+            }
             0 | 1 => graph.add(&x, "owl:sameAs", &g.object()),
             2 | 3 => graph.add(&x, "owl:differentFrom", &g.resource()),
             4 => graph.add(&x, "urn:p2", &g.object()),
@@ -261,7 +282,12 @@ fn contradicting_equalities_are_left_out_and_nothing_else() {
             assert!(partition.conflict(&names, *s, *o), "seed {seed}");
             assert!(!findings.is_empty(), "seed {seed}");
         }
-        for (property, term, value) in [("urn:p0", 0, 2), ("urn:p1", 2, 0)] {
+        for (property, term, value) in [
+            ("urn:p0", 0, 2),
+            ("urn:p1", 2, 0),
+            ("urn:p3", 0, 2),
+            ("urn:p4", 2, 0),
+        ] {
             let property = names.iri(property);
             let mut values = BTreeMap::<u64, BTreeSet<u64>>::new();
             for fact in expected.iter().filter(|[_, p, _]| *p == property) {

@@ -1,13 +1,14 @@
 //! Finds the terms that facts make equal, and states facts about representatives.
 use super::{
     RepresentativeError, RepresentativeStore,
+    limits::AtMostOne,
     links::{Failure, Links},
 };
 use crate::reasoning::{
-    EqualityConflict, EqualityConflictReason, Limit, ReasoningError, TripleCursor, TripleSource,
+    EqualityConflict, EqualityConflictReason, Limit, ReasoningError, RunLimits, TripleCursor,
+    TripleSource,
 };
 use rdf_reasoning::RuleId;
-use std::num::NonZeroU64;
 
 type Pattern<T> = [Option<T>; 3];
 
@@ -17,7 +18,7 @@ pub(super) struct Merging<'a, 'b, S: RepresentativeStore> {
     pub view: &'a S::Snapshot,
     pub earlier: Option<&'a S::Snapshot>,
     pub examined: &'a mut u64,
-    pub limit: NonZeroU64,
+    pub limits: RunLimits,
 }
 /// A property of which the values, or the subjects with the same value, are equal.
 struct Functional<T> {
@@ -29,7 +30,10 @@ struct Functional<T> {
 }
 impl<S: RepresentativeStore> Merging<'_, '_, S> {
     /// Make terms equal, and answer whether any were not before.
-    pub async fn unite(&mut self) -> Result<bool, Failure<S>> {
+    pub async fn unite(
+        &mut self,
+        at_most_one: &mut AtMostOne<S::Term>,
+    ) -> Result<bool, Failure<S>> {
         let same_as = Some(self.links.vocabulary.same_as.clone());
         let mut merged = false;
         let mut rows = self.added([None, same_as, None]).await?;
@@ -55,7 +59,7 @@ impl<S: RepresentativeStore> Merging<'_, '_, S> {
                     .await?;
             }
         }
-        Ok(merged)
+        Ok(merged | self.at_most_one(at_most_one).await?)
     }
     /// Unite what one property makes equal: each term with the first one that shares
     /// its value, so `n` terms take `n` facts and not `n²`.
@@ -175,7 +179,7 @@ impl<S: RepresentativeStore> Merging<'_, '_, S> {
     ) -> Result<Option<[S::Term; 3]>, Failure<S>> {
         let row = rows.next().await.map_err(ReasoningError::Storage)?;
         *self.examined += u64::from(row.is_some());
-        if *self.examined > self.limit.get() {
+        if *self.examined > self.limits.matches.get() {
             return Err(ReasoningError::LimitExceeded(Limit::Matches).into());
         }
         Ok(row)

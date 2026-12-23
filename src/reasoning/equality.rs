@@ -5,6 +5,70 @@ use serde::{Deserialize, Serialize};
 const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 const OWL: &str = "http://www.w3.org/2002/07/owl#";
 
+/// The terms of keys and of cardinality restrictions, which allow at most one member with
+/// some values, or one value.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SingleName {
+    HasKey,
+    First,
+    Rest,
+    Nil,
+    MaxCardinality,
+    MaxQualifiedCardinality,
+    OnProperty,
+    OnClass,
+    Thing,
+}
+impl SingleName {
+    const ALL: [Self; 9] = [
+        Self::HasKey,
+        Self::First,
+        Self::Rest,
+        Self::Nil,
+        Self::MaxCardinality,
+        Self::MaxQualifiedCardinality,
+        Self::OnProperty,
+        Self::OnClass,
+        Self::Thing,
+    ];
+    const fn iri(self) -> [&'static str; 2] {
+        match self {
+            Self::HasKey => [OWL, "hasKey"],
+            Self::First => [RDF, "first"],
+            Self::Rest => [RDF, "rest"],
+            Self::Nil => [RDF, "nil"],
+            Self::MaxCardinality => [OWL, "maxCardinality"],
+            Self::MaxQualifiedCardinality => [OWL, "maxQualifiedCardinality"],
+            Self::OnProperty => [OWL, "onProperty"],
+            Self::OnClass => [OWL, "onClass"],
+            Self::Thing => [OWL, "Thing"],
+        }
+    }
+}
+/// A term for each [`SingleName`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct SingleNames<T>(pub [T; SingleName::ALL.len()]);
+impl<T> std::ops::Index<SingleName> for SingleNames<T> {
+    type Output = T;
+    fn index(&self, name: SingleName) -> &T {
+        &self.0[name as usize]
+    }
+}
+impl<T: Clone> SingleNames<T> {
+    async fn resolve<S>(store: &mut S) -> Result<Self, ReasoningError<S::Error>>
+    where
+        S: ReasoningStore<Term = T>,
+    {
+        // bounded: the names of `SingleName`.
+        let mut terms = Vec::with_capacity(SingleName::ALL.len());
+        for name in SingleName::ALL {
+            let term = store.resolve_iri(&name.iri().concat()).await;
+            terms.push(term.map_err(ReasoningError::Storage)?);
+        }
+        Ok(Self(std::array::from_fn(|place| terms[place].clone())))
+    }
+}
+
 /// The terms that the equality rules of OWL 2 RL name, as the representatives that
 /// they have at the moment.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -14,8 +78,9 @@ pub(crate) struct EqualityVocabulary<T> {
     pub different_from: T,
     pub functional: T,
     pub inverse_functional: T,
+    pub single: SingleNames<T>,
 }
-impl<T> EqualityVocabulary<T> {
+impl<T: Clone> EqualityVocabulary<T> {
     pub async fn resolve<S>(store: &mut S) -> Result<Self, ReasoningError<S::Error>>
     where
         S: ReasoningStore<Term = T>,
@@ -30,6 +95,7 @@ impl<T> EqualityVocabulary<T> {
             different_from: term(OWL, "differentFrom").await?,
             functional: term(OWL, "FunctionalProperty").await?,
             inverse_functional: term(OWL, "InverseFunctionalProperty").await?,
+            single: SingleNames::resolve(store).await?,
         })
     }
 }
@@ -54,9 +120,10 @@ pub struct EqualityRound<'a, P: TripleSource> {
 pub struct EqualityConflict<T> {
     /// The two terms.
     pub terms: [T; 2],
-    /// The fact that makes them equal. For the values of a functional property, or
-    /// the subjects of an inverse functional one, it is the fact with the second
-    /// term. For a term that differs from itself it is the fact that says so.
+    /// The fact that makes them equal. For the values of a functional property or of a
+    /// restriction to one value, or the subjects of an inverse functional property, it is
+    /// the fact with the second term. For members with the same key it is the fact that
+    /// their class has the key. For a term that differs from itself it is the fact that says so.
     pub statement: [T; 3],
     /// Why they cannot be equal.
     pub reason: EqualityConflictReason<T>,

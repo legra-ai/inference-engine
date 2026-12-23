@@ -354,7 +354,7 @@ fn the_command_agrees_with_nemo() {
         std::fs::write(&input, graph.n_triples()).unwrap();
         for profile in [CORE, WITHOUT_EQUALITY] {
             let started = std::time::Instant::now();
-            let nemo_closure = nemo.close(&program(profile), &input);
+            let nemo_closure = nemo.close(&program(profile), &input, &[]);
             let nemo_time = started.elapsed().as_secs_f64();
             let expected = triples(&nemo_closure);
             let started = std::time::Instant::now();

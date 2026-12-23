@@ -8,6 +8,7 @@ pub(crate) mod bulk;
 mod conflict;
 mod consistency;
 mod context;
+mod counting;
 mod engine;
 mod equality;
 mod equivalence;
@@ -22,7 +23,9 @@ mod occurrence_typing;
 pub(crate) mod program;
 mod proposition;
 mod representatives;
+mod round;
 mod seeding;
+mod singles;
 mod source;
 mod staging;
 mod target;
@@ -45,8 +48,9 @@ pub use context::{
 pub use engine::Reasoner;
 pub(crate) use equality::EqualityConflicts;
 pub use equality::{EqualityConflict, EqualityConflictReason, EqualityRound};
-pub(crate) use equality::{EqualityVocabulary, FirstConflict};
+pub(crate) use equality::{EqualityVocabulary, FirstConflict, SingleName};
 pub use equivalence::{RepresentativeError, RepresentativeStore};
+pub(crate) use lists::ListReader;
 pub use lists::MalformedList;
 pub use literal::{
     LexicalViolation, LiteralError, LiteralInspection, LiteralReader, LiteralReport,
