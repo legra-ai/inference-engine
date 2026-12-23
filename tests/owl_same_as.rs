@@ -22,7 +22,9 @@ fn random_graphs_have_the_closure_of_the_plain_rules() {
     let directory = tempfile::tempdir().unwrap();
     let program = all_rules(&blocks());
     let (mut agreed, mut contradictions) = (0, 0);
-    for seed in 0..32 {
+    // Few graphs have a contradiction. These do, and are small.
+    let contradicting = [39, 43, 49, 112, 121, 163];
+    for seed in (0..32).chain(contradicting) {
         let graph = equalities(seed);
         let input = directory.path().join("input.nt");
         std::fs::write(&input, graph.text()).unwrap();
