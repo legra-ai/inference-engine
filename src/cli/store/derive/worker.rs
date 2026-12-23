@@ -164,17 +164,28 @@ impl Worker {
         }
         others
     }
-    /// Find the rows of the premise at `depth` for some partial matches, and empty them.
+    /// Find the rows of the premises from `depth` on for some partial matches, and empty
+    /// them.
     async fn look_up(
         &mut self,
         round: &Round,
-        (number, depth): (usize, usize),
+        (number, mut depth): (usize, usize),
         group: &mut Table,
     ) -> io::Result<()> {
-        let join = &round.joins[number];
-        if group.len() == 0 {
-            return Ok(());
+        while group.len() > 0 {
+            *group = self.look_up_at(round, (number, depth), group).await?;
+            depth += 1;
         }
+        Ok(())
+    }
+    /// Find the rows of one premise. Gives the matches that are left for the next one.
+    async fn look_up_at(
+        &mut self,
+        round: &Round,
+        (number, depth): (usize, usize),
+        group: &Table,
+    ) -> io::Result<Table> {
+        let join = &round.joins[number];
         let lookup = Lookup::new(join, depth, group);
         let mut next = Table::new(join.rule.variables);
         for run in join.sources[depth].iter() {
@@ -196,8 +207,7 @@ impl Worker {
                 probed?;
             }
         }
-        group.clear();
-        Box::pin(self.descend(round, (number, depth + 1), &mut next)).await
+        Ok(next)
     }
     /// Look up partial matches in one run, in the order of the rows that they want.
     async fn probe(
@@ -265,7 +275,8 @@ impl Worker {
                 }
                 for bindings in group.rows() {
                     step.bind(&row, bindings, next);
-                    if next.len() == GROUP_ROWS {
+                    // A premise that only tests matches never has more than it got.
+                    if next.len() > GROUP_ROWS {
                         Box::pin(self.descend(round, (number, depth + 1), next)).await?;
                     }
                 }

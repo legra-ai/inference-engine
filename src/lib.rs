@@ -52,17 +52,16 @@ pub fn profiles() -> impl ExactSizeIterator<Item = &'static str> {
     Preset::ALL.iter().map(|preset| preset.name())
 }
 
-/// The rule sets that the command runs without `--rules`: every complete block. Blocks
-/// for lists join when they exist.
+/// The rule sets that the command runs without `--rules`: every complete block.
 pub const DEFAULT_RULE_SETS: [&str; 4] =
     ["rdfs", "owl-relational", "owl-equality", "owl-consistency"];
 
 /// Every value that `--rules` accepts: `rdfs`, the RDFS closure, and each rule
 /// block of [`reasoning::RuleBlock`].
 pub fn rule_sets() -> impl ExactSizeIterator<Item = &'static str> {
-    let blocks = reasoning::RuleBlock::ALL.map(reasoning::RuleBlock::name);
-    let mut all = [Preset::Rdfs.name(); 7];
-    all[1..].copy_from_slice(&blocks);
+    const BLOCKS: usize = reasoning::RuleBlock::ALL.len();
+    let mut all = [Preset::Rdfs.name(); BLOCKS + 1];
+    all[1..].copy_from_slice(&reasoning::RuleBlock::ALL.map(reasoning::RuleBlock::name));
     all.into_iter()
 }
 

@@ -1,6 +1,6 @@
 use crate::{
     entailment::IriTermAccess,
-    reasoning::{Inference, ReasoningStore},
+    reasoning::{Inference, MalformedList, ReasoningStore},
 };
 
 /// One borrowed store and accessor; no graph or dictionary is copied.
@@ -36,6 +36,13 @@ where
     }
     async fn settle(&mut self) -> Result<u64, Self::Error> {
         self.store.settle().await
+    }
+    async fn malformed_list(
+        &mut self,
+        statement: [S::Term; 3],
+        reason: MalformedList,
+    ) -> Result<(), S::Error> {
+        self.store.malformed_list(statement, reason).await
     }
     fn is_cancelled(&self) -> bool {
         self.store.is_cancelled() || self.access.is_cancelled()

@@ -13,6 +13,7 @@ mod graph;
 mod key;
 mod lexicon;
 mod limits;
+mod lists;
 mod literals;
 mod load;
 mod pattern;

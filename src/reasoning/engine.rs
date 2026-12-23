@@ -4,6 +4,7 @@ use super::{
     RuleBlock, RuleProgram, RuleRound, RuleSelection, RunLimits, RunReport, Staging, TripleSource,
     consistency::{Checks, FirstViolation},
     join::{Joins, Matches},
+    lists::{ListRules, Lists},
     program::{Bindings, Rule},
     representatives::Representatives,
 };
@@ -21,6 +22,8 @@ pub struct Reasoner {
     ///
     /// [`RepresentativeStore`]: super::RepresentativeStore
     pub(super) linking: Option<Arc<RuleProgram>>,
+    /// The rules that read lists, if any are selected.
+    pub(super) lists: Option<ListRules>,
     /// The rules that find contradictions, if any are selected.
     pub(super) checks: Option<Checks>,
     profile: Option<ExecutionProfile>,
@@ -35,6 +38,7 @@ impl Reasoner {
             program: Arc::new(profile.into()),
             others: None,
             linking: None,
+            lists: None,
             checks: None,
             profile: Some(profile),
             limits,
@@ -47,6 +51,9 @@ impl Reasoner {
         Self {
             others: others.map(|others| Arc::new((&others).into())),
             linking: selection.linking().map(|r| Arc::new(RuleProgram::of(r))),
+            lists: selection
+                .contains(RuleBlock::OwlLists)
+                .then(|| ListRules::new(selection.list_rules())),
             checks: selection
                 .contains(RuleBlock::OwlConsistency)
                 .then(|| Checks::new(selection.checks())),
@@ -60,6 +67,7 @@ impl Reasoner {
             program,
             others: None,
             linking: None,
+            lists: None,
             checks: None,
             profile: None,
             limits,
@@ -127,13 +135,18 @@ impl Reasoner {
         Ok(closed.report)
     }
 
-    /// Report the contradictions in the result of a finished run.
+    /// Report the contradictions in the result of a finished run, and what should be a
+    /// list there and is none.
     pub(crate) async fn check<S: ReasoningStore>(
         &self,
         store: &mut S,
         closed: &mut Closed,
         violations: &mut impl OwlViolations<S>,
     ) -> Result<(), ReasoningError<S::Error>> {
+        if let (Some(lists), true) = (&self.lists, closed.malformed) {
+            let lists = lists.start();
+            lists.report(store, self.limits, &mut closed.report).await?;
+        }
         let Some(checks) = &self.checks else {
             return Ok(());
         };
@@ -163,12 +176,9 @@ impl Reasoner {
     ) -> Result<Closed, ReasoningError<S::Error>> {
         Self::check_cancelled(store)?;
         if let Some(others) = &self.others {
-            let run = Representatives::new(self.limits, others, conflicts);
-            if let Some(report) = run.extend(store, closed).await? {
-                return Ok(Closed {
-                    report,
-                    merged: true,
-                });
+            let run = Representatives::new(self.limits, others, self.lists.as_ref(), conflicts);
+            if let Some(closed) = run.extend(store, closed).await? {
+                return Ok(closed);
             }
         }
         let program = self.program.resolve(store).await?;
@@ -179,14 +189,24 @@ impl Reasoner {
         }
         staging.settle(store).await?;
         report.inferred = staging.inferred();
+        // Every rule block is positive, so the rules about lists are in the one stratum.
+        let mut lists = self.lists.as_ref().map(ListRules::start);
         for rules in &program.strata {
-            self.close(store, rules, closed, &mut staging, &mut report)
-                .await?;
+            let lists = lists.as_mut();
+            self.close(
+                store,
+                Stratum { rules, lists },
+                closed,
+                &mut staging,
+                &mut report,
+            )
+            .await?;
         }
         Self::check_cancelled(store)?;
         Ok(Closed {
             report,
             merged: false,
+            malformed: lists.is_some_and(|lists| lists.is_malformed()),
         })
     }
 
@@ -194,11 +214,12 @@ impl Reasoner {
     async fn close<S: ReasoningStore>(
         &self,
         store: &mut S,
-        rules: &[Rule<S::Term>],
+        stratum: Stratum<'_, S::Term>,
         closed: Option<&S::Snapshot>,
         staging: &mut Staging,
         report: &mut RunReport,
     ) -> Result<(), ReasoningError<S::Error>> {
+        let Stratum { rules, mut lists } = stratum;
         let mut previous: Option<S::Snapshot> = None;
         loop {
             Self::check_cancelled(store)?;
@@ -214,6 +235,11 @@ impl Reasoner {
             round
                 .derive(store, rules, self.limits, staging, report)
                 .await?;
+            if let Some(lists) = &mut lists {
+                lists
+                    .derive(store, &round, self.limits, staging, report)
+                    .await?;
+            }
             Self::check_cancelled(store)?;
             if staging.inferred() == report.inferred {
                 return Ok(());
@@ -234,11 +260,20 @@ impl Reasoner {
     }
 }
 
+/// Rules that are applied until none derives anything new.
+struct Stratum<'a, T> {
+    rules: &'a [Rule<T>],
+    /// Those about lists.
+    lists: Option<&'a mut Lists<T>>,
+}
+
 /// The rules derive nothing new any more.
 pub(crate) struct Closed {
     pub report: RunReport,
     /// Whether equal terms have one representative in the store.
     pub merged: bool,
+    /// Whether something that a rule expects to be a list is none.
+    pub malformed: bool,
 }
 
 /// The views of one round.

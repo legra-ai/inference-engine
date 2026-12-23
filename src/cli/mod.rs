@@ -234,7 +234,21 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<Outcome> {
                 statistics.hidden
             );
         }
-        eprint!("{}", storage.combined().await?);
+        if statistics.omitted > 0 && args.purpose == Purpose::Infer {
+            let conclusions = match statistics.omitted {
+                1 => "1 conclusion was".to_owned(),
+                omitted => format!("{omitted} conclusions were"),
+            };
+            eprintln!(
+                "{conclusions} left out, because RDF does not allow, for example, a literal \
+                 as a subject"
+            );
+        }
+        eprint!(
+            "{}{}",
+            storage.combined().await?,
+            storage.unused_lists().await
+        );
     }
     if statistics.findings.total() > 0 {
         let merged = args.rules().equality();
@@ -256,12 +270,6 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<Outcome> {
         }
     } else if args.purpose == Purpose::Check && !args.quiet {
         eprintln!("no data quality findings");
-    }
-    if statistics.omitted > 0 {
-        eprintln!(
-            "RDF projection omitted {} generalized tuples after reasoning",
-            statistics.omitted
-        );
     }
     Ok(Outcome::Complete {
         violations: statistics.findings.violations(),

@@ -7,8 +7,8 @@ grapharch:
 ---
 # ADR 0017: OWL 2 RL beyond the relational core
 
-Status: Accepted for sections 1 and 3, which the command and the library implement.
-The other sections are proposed.
+Status: Accepted for sections 1 and 3, which the command and the library implement, and
+for section 2, of which some rules are built. The other sections are proposed.
 
 ## Context
 
@@ -21,8 +21,8 @@ They are not OWL 2 RL. Four parts of the rule set of the OWL 2 profiles specific
    derive, for a class of `n` equal terms, `n²` `owl:sameAs` facts and repeat every
    fact about one member `n` times in each position. The tests
    (`tests/owl_core.rs`, `equality_explosion`, added with the blocks) measure this.
-2. **Rules driven by `rdf:List`**: `prp-spo2` (property chains), `prp-key`,
-   `cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`, `scm-int`, `scm-uni`,
+2. **Rules driven by `rdf:List`**, of which section 2 has the first seven: `prp-spo2` (property chains),
+   `cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`, `scm-int`, `scm-uni`, `prp-key`,
    `prp-adp`, `cax-adc`, `eq-diff2`, `eq-diff3`. Their premise count depends on the
    list length.
 3. **Inconsistency rules**, which section 3 adds (`eq-diff1`, `prp-irp`, `prp-asyp`, `prp-pdw`,
@@ -263,20 +263,60 @@ whose premise hypergraph is cyclic, chosen at compile time by the GYO reduction.
 
 ### 2. Rules driven by lists
 
-A list-driven rule is compiled, per list in the data, into ordinary flat rules
-before the strata run. `prp-spo2` with the chain `(p1 … pk)` becomes one rule of
-`k` premises; `cls-int1` with `(c1 … ck)` one rule of `k` premises; `cls-uni`,
-`cls-oo`, `prp-key`, `scm-int` and `scm-uni` become `k` rules each. The program form
-already accepts any number of premises and constants anywhere, so no new join code
-is needed. The rules depend on the data, so this is a stratum of its own: a first
-pass reads the list structure (`rdf:first`, `rdf:rest`) of the schema, which is
-small by the bound of ADR 0016 on rule descriptions; a list longer than the
-configured bound, or a cyclic or branching list, is a typed refusal naming the
-list, never a silent drop. Lists derived by rules (none are, in OWL 2 RL) would
-need a fixpoint over the compilation; they are refused.
+The block `owl-lists` has the rules that derive facts from a list. The engine reads the
+lists, and makes ordinary rules of them:
 
-`cls-maxc2` and `cls-maxqc3/4` (cardinality 1) produce merges for section 1;
-`cls-maxc1` and `cls-maxqc1/2` (cardinality 0) are inconsistency rules.
+| Rule | For a list of `k` members |
+| --- | --- |
+| `prp-spo2` | one rule with `k` premises |
+| `cls-int1` | one rule with `k` premises |
+| `scm-int`, `scm-uni`, `cls-oo` | `k` facts, from the list alone |
+| `cls-int2`, `cls-uni` | nothing: `scm-int` and `scm-uni` give a subclass for each member, and `cax-sco`, which the block needs, does the rest |
+
+**What a rule keeps of its list.** The rule for a list has the members as constants. The
+triples of the list are not premises of a join. The fact that names the list, such as
+`owl:intersectionOf`, is the first premise in each proof, and the clause of the catalogue
+for this length has the list as its other premises.
+
+**When lists are read.** At the start, and again if a round added a fact with `rdf:first`,
+`rdf:rest` or a property that names a list, or if one of the names in the rules is equal to
+another term now. No rule of OWL 2 RL about other things makes a list, but equal terms and
+rules such as `prp-spo1` can. Then every rule about a list reads all facts once more.
+
+**What is no list.** A list has a member and a rest in each cell and ends in `rdf:nil`. If a
+cell has none, or several that are not equal, or the list returns to one of its cells, then
+nothing follows from any part of it. This is only known when no rule adds a fact any more,
+so it is reported then, once for each fact that names such a list. The library calls
+`ReasoningStore::malformed_list`. The command goes on, and its last lines on stderr have
+the number and the first three by their text. `--strict` makes it an error. It is a notice
+and no finding, because the facts do not contradict each other.
+
+**Limits.** A list for `scm-int`, `scm-uni` or `cls-oo` can have any length, as its cells are
+read one after the other. The other rules need all members, and all lists together can have
+1,048,576 of those in memory: beyond it the run ends with `Limit::ListMembers`. Rules take
+far more memory than lists, so they are made and applied in batches of about 65,536
+premises. A property chain has at most 32 properties, since each can multiply the matches
+and needs buffers of its own; a longer one is reported like a malformed list. A rule with
+more than 16 premises reads all facts in each round. Otherwise a rule is applied once for
+the new facts of each premise, which takes time with the square of their number.
+
+Processor seconds and peak memory of a whole run with the other default rules, on 16 cores:
+
+| Data | Without | With `owl-lists` |
+| --- | --- | --- |
+| 100,000 intersections, 300,000 members in total | 2.3 s, 158 MiB | 20.2 s, 276 MiB |
+| 2,000 lists of classes that have many members in common | 0.4 s, 52 MiB | 12.7 s, 102 MiB |
+| One enumeration of 500,000 individuals | 1.8 s, 171 MiB | 3.6 s, 202 MiB |
+| 1M triples, irregular, no lists | 11.1 s, 974 MiB | 11.0 s, 968 MiB |
+
+All of them finish in a container with 256 MiB and two cores, the first in 10 seconds.
+
+Most of the time of the first two is the join of the facts for each list, one rule after
+the other. Many lists with a common member read its instances again for each.
+
+**Keys and cardinality 1.** `prp-key`, `cls-maxc2` and `cls-maxqc3/4` make terms equal, so
+they belong to section 1. `cls-maxc1` and `cls-maxqc1/2` (cardinality 0) are inconsistency
+rules.
 
 ### 3. Inconsistency rules and the tolerant mode
 
@@ -288,7 +328,7 @@ that need neither a list nor the value spaces of datatypes:
 | `prp-irp`, `prp-asyp`, `prp-pdw`, `prp-npa1`, `prp-npa2`, `cls-nothing2`, `cls-com`, `cls-maxc1`, `cls-maxqc1`, `cls-maxqc2`, `cax-dw` | `owl-consistency` |
 | `eq-diff1` | `owl-equality`, while it makes terms equal. Without representatives, `owl-consistency` |
 | `dt-not-type` | `rdfs`, as the finding `LiteralOutsideDatatype` of [ADR 0012](0012-datatype-errors.md) |
-| `eq-diff2`, `eq-diff3`, `prp-adp`, `cax-adc` | missing: they read a list, which is section 2 |
+| `eq-diff2`, `eq-diff3`, `prp-adp`, `cax-adc` | missing: they read a list and compare its members in pairs |
 
 The shared catalogue defines the rules. Their heads are relations of their own, so a match
 cannot become a fact.
@@ -379,8 +419,8 @@ declaring the blocks it needs. Without `--rules` it runs every block that is
 complete and cannot grow quadratically: `rdfs`, `owl-relational`, `owl-equality` and
 `owl-consistency` today. With representatives and the linked output neither the reasoning nor the
 output of `owl-equality` grows with the square of a class. `owl-consistency` adds no fact
-and withholds none, so only the report and the time of a run change. The blocks for lists
-join when each is finished. `owl2-rl` stays refused until
+and withholds none, so only the report and the time of a run change. `owl-lists` is
+not among them while rules about lists are missing. `owl2-rl` stays refused until
 every block of tables 4 to 9 exists, and then names all of them.
 
 ## Slices, in order
@@ -391,8 +431,9 @@ every block of tables 4 to 9 exists, and then names all of them.
    graphs.
 2. **Inconsistency rules** (section 3) behind the block `owl-consistency`, with the
    tolerant mode for them: built.
-3. **List-driven rules** (section 2), the four inconsistency rules that read a list, and
-   cardinality 1.
+3. **List-driven rules** (section 2) behind the block `owl-lists`: chains, intersections,
+   unions and enumerations are built. Keys and cardinality 1, which make terms equal, and
+   the four inconsistency rules that read a list are not.
 4. **The W3C OWL 2 RL RDF-based tests** pinned in the harness, and the name
    `owl2-rl` only when every part of tables 4 to 9 is present, datatypes included.
 5. **Worst-case optimal joins for cyclic rules** (above), before user Datalog.

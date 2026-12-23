@@ -49,6 +49,8 @@ impl Rule<usize> {
     fn with<T: Clone>(&self, terms: &[T]) -> Rule<T> {
         Rule {
             id: self.id,
+            // Only a rule over the terms of a store has any.
+            given: Vec::new(),
             head: self.head.with(terms),
             premises: self.premises.iter().map(|atom| atom.with(terms)).collect(),
             creations: self

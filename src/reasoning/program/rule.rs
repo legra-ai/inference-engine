@@ -1,7 +1,7 @@
 //! One rule, over constants of any kind.
 use super::{Atom, Bindings};
 use datalog_structural_model::RuleIndex;
-use rdf_reasoning::{OwlContradictionRuleId, RuleId};
+use rdf_reasoning::{OwlContradictionRuleId, OwlListRuleId, RuleId};
 use serde::{Deserialize, Serialize};
 
 /// Which rule derived a fact.
@@ -11,6 +11,9 @@ pub enum RuleReference {
     Catalogue(RuleId),
     /// An inconsistency rule of the shared catalogue. It derives no fact.
     Contradiction(OwlContradictionRuleId),
+    /// A rule of the shared catalogue about a list. Its first premise is the fact that
+    /// something has the list. The triples of the list itself are not repeated.
+    List(OwlListRuleId),
     /// The position of a rule in the program that the caller gave.
     Program(RuleIndex),
 }
@@ -32,6 +35,9 @@ pub(crate) struct Creation<T> {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Rule<T> {
     pub id: RuleReference,
+    /// Facts that hold for this rule whatever matches, as premises before the others.
+    // bounded: one for a rule about a list.
+    pub given: Vec<[T; 3]>,
     pub head: Atom<T>,
     // bounded: the premises of one finite rule, as the shared model limits them.
     pub premises: Vec<Atom<T>>,
@@ -87,7 +93,8 @@ impl<T: Clone + Eq> Rule<T> {
     /// The facts that a match uses, in the order of the premises.
     pub fn evidence(&self, bindings: &Bindings<T>) -> Vec<[T; 3]> {
         let premises = self.premises.iter();
-        premises.map(|premise| premise.ground(bindings)).collect()
+        let matched = premises.map(|premise| premise.ground(bindings));
+        self.given.iter().cloned().chain(matched).collect()
     }
     /// The same facts, for a rule of the shared catalogue with `N` premises.
     pub fn fixed_evidence<const N: usize>(&self, bindings: &Bindings<T>) -> [[T; 3]; N] {
