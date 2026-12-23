@@ -104,7 +104,7 @@ impl Reasoner {
     /// Each round reads an immutable view; inserted tuples become join inputs next
     /// round. The first round applies every rule to the whole view. A later round
     /// derives only what needs at least one tuple added by the round before, when
-    /// the view offers [`TripleSource::scan_added`].
+    /// the view offers [`scan_added`](super::TripleSource::scan_added).
     ///
     /// Memory is the program and, per premise of a join, a fixed number of partial
     /// matches and open cursors. Stores must implement indexed probes and disk spill.
