@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0021: Equal literal values
 
-Status: Proposed. Not implemented.
+Status: Accepted. Not implemented.
 
 ## Context
 
@@ -88,7 +88,10 @@ pays for the sort and nothing else.
 
 `n` literals with different values have `n²` facts `owl:differentFrom`. Every use of such a
 fact is there already: the values of a literal decide whether it can be equal to another
-one. No output form writes them, also not `expanded`, and the documentation says so.
+one. No output form writes them, also not `expanded`, and the documentation says so. This is
+for literals of every datatype. Two IRIs can be different names for one thing, so there
+`owl:differentFrom` does say something. No other rule derives it. The input can have it,
+also for literals of unknown datatypes, and it is kept and checked as before.
 
 ### 3. The output keeps the spelling of the data
 
