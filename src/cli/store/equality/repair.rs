@@ -8,7 +8,7 @@ use super::{
     },
     EdgeRow, Pairs, Ranks,
     forest::{Forest, IdMap},
-    values::Values,
+    values::{SAME_VALUE, Values},
     violations::{ClassEdgeRow, ClassRow, Violations},
 };
 use crate::{
@@ -46,12 +46,17 @@ impl Reason {
         [a, b, p, o, s, code, x, y]
     }
 }
-/// The conflict that a row stands for.
-pub(super) fn conflict([a, b, p, o, s, code, x, y]: ConflictRow) -> EqualityConflict<Id> {
+/// The conflict that a row stands for. That two literals have one value is stated as the
+/// equality that follows from it.
+pub(super) fn conflict(
+    [a, b, p, o, s, code, x, y]: ConflictRow,
+    same_as: Id,
+) -> EqualityConflict<Id> {
     let terms = [x, y].map(Id::from_number);
+    let predicate = if p == SAME_VALUE { same_as.number() } else { p };
     EqualityConflict {
         terms: [a, b].map(Id::from_number),
-        statement: [s, p, o].map(Id::from_number),
+        statement: [s, predicate, o].map(Id::from_number),
         reason: match code {
             0 => EqualityConflictReason::DeclaredDifferent(terms),
             1 => EqualityConflictReason::DifferentValues(terms),
@@ -74,7 +79,8 @@ pub(super) struct Repaired {
 }
 
 /// Follows the edges of one class after the other, in their order. An edge that makes
-/// different terms equal is left out, and reported.
+/// different terms equal is left out, and reported. Those between literals with one value
+/// come first, so that a fact is left out rather than a value.
 ///
 /// The order is that of the identifiers, so the result does not depend on workers or
 /// the order in which facts were found. A class with more terms than there is room for
@@ -141,19 +147,25 @@ impl Repair<'_> {
         rows: &mut ColumnCursor<ClassEdgeRow, 6, Env>,
         conflicts: &mut ColumnSession<ConflictRow, 8, Env>,
     ) -> io::Result<Option<Vec<[u64; 2]>>> {
-        while let Some(found) = rows.fill().await? {
-            let mine = found.partition_point(|[class, ..]| *class == name);
-            for [_, edge @ ..] in &found[..mine] {
-                match class.follow(edge, self.ranks).await? {
-                    Ok(true) => {}
-                    Ok(false) => return Ok(None),
-                    Err(reason) => conflicts.extend(&[reason.conflict(*edge)]).await?,
+        for of_values in [true, false] {
+            rows.restart([name, 0, 0, 0, 0, 0]..);
+            while let Some(found) = rows.fill().await? {
+                let mine = found.partition_point(|[class, ..]| *class == name);
+                for [_, edge @ ..] in &found[..mine] {
+                    if (edge[2] == SAME_VALUE) != of_values {
+                        continue;
+                    }
+                    match class.follow(edge, self.ranks).await? {
+                        Ok(true) => {}
+                        Ok(false) => return Ok(None),
+                        Err(reason) => conflicts.extend(&[reason.conflict(*edge)]).await?,
+                    }
                 }
-            }
-            let ended = mine < found.len();
-            rows.consume(mine);
-            if ended {
-                break;
+                let ended = mine < found.len();
+                rows.consume(mine);
+                if ended {
+                    break;
+                }
             }
         }
         Ok(Some(class.renames()))
@@ -243,7 +255,7 @@ impl Class<'_> {
         if let Some(terms) = self.stated(roots).or_else(|| self.in_one_list(roots)) {
             return Ok(Err(Reason::Stated(terms)));
         }
-        if roots.iter().all(|root| Ranks::is_literal(*root))
+        if roots.iter().all(|root| ranks.is_literal(*root))
             && !self.values.agree(roots[0], roots[1]).await?
         {
             return Ok(Err(Reason::Values(roots)));

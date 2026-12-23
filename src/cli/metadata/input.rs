@@ -6,7 +6,7 @@ use super::{
     name::{ContentDigest, Namespace},
     vocab::{dcat, prov, raw, spdx},
 };
-use crate::cli::args::Format;
+use crate::cli::format::Format;
 use oxrdf::{
     Literal, NamedNode,
     vocab::{rdf, xsd},

@@ -13,6 +13,18 @@ impl Lookup {
     pub fn new(renames: &Pairs) -> Self {
         Self(renames.cursor())
     }
+    /// The representatives of some terms, in one pass over all of them.
+    pub async fn table(renames: &Pairs, mut terms: Vec<u64>) -> io::Result<Table> {
+        // bounded: the given terms.
+        let mut names = IdMap::default();
+        terms.sort_unstable();
+        terms.dedup();
+        let mut known = Self::new(renames);
+        for term in terms {
+            names.insert(term, known.of(term).await?);
+        }
+        Ok(Table { names })
+    }
     /// The representative of a term that is not smaller than the last one.
     pub async fn of(&mut self, term: u64) -> io::Result<u64> {
         let known = self.0.seek(&[term, 0]).await?;
@@ -24,14 +36,12 @@ impl Lookup {
 }
 
 /// Some of the renames, to look up in any order.
+#[derive(Default)]
 pub(super) struct Table {
     // bounded: `Ranks::table_limit` terms.
     names: IdMap<u64>,
 }
 impl Table {
-    pub const fn new(names: IdMap<u64>) -> Self {
-        Self { names }
-    }
     /// The next renames that fit. `None` at the end.
     pub async fn next(
         rows: &mut ColumnCursor<[u64; 2], 2, Env>,

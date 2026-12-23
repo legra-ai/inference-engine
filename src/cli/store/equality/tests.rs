@@ -1,10 +1,13 @@
 //! Classes of terms with tables of every size.
-use super::{EdgeRow, Pairs, Ranks, components::Components};
+mod spellings;
+use super::{EdgeRow, Identity, Pairs, Ranks, components::Components};
 use crate::cli::{
     id::{Id, TermClass},
     store::{Env, derive::environment},
 };
-use rdf_reasoning::{Rdf12Datatype, RdfMappedDatatype};
+use rdf_reasoning::{
+    NumericIdentityPolicy, Rdf12Datatype, RdfMappedDatatype, RdfMappedDatatypeSet,
+};
 use std::{collections::BTreeMap, sync::Arc};
 
 /// Terms of every kind that a representative is chosen by.
@@ -67,7 +70,11 @@ async fn the_size_of_a_table_does_not_depend_on_what_is_held() {
 #[tokio::test]
 async fn classes_do_not_depend_on_how_many_terms_fit_in_a_table() {
     let env = environment(2, Some(1 << 20));
-    let ranks = Ranks::new([Id::from_number(term(5))].into_iter());
+    let identity = Identity {
+        policy: NumericIdentityPolicy::XsdValueSpaces,
+        map: RdfMappedDatatypeSet::with_defaults([]),
+    };
+    let ranks = Ranks::new([Id::from_number(term(5))].into_iter(), identity);
     let scattered = |i: u64, n: u64| (i * 7919 + 13) % n;
     let chain = (0..400).map(|i| [term(i), term(i + 1)]).collect::<Vec<_>>();
     let shuffled = (0..400).map(|i| chain[scattered(i, 400) as usize]);

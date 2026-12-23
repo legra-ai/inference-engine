@@ -3,6 +3,7 @@ use super::{
     Env,
     batch::Batch,
     dictionary::Dictionary,
+    equality::Identity,
     term::{EncodedTerm, TermLimits},
     texts::{TextReader, Texts},
     tiers::Tiers,
@@ -30,6 +31,7 @@ pub(super) struct Lexicon {
     env: Arc<Env>,
     dictionary: Arc<Dictionary>,
     limits: TermLimits,
+    identity: Identity,
     /// Whoever has it can add terms.
     added: Mutex<Added>,
     /// Vocabulary that the reasoner asks for again and again.
@@ -50,7 +52,7 @@ struct Added {
 const COMPONENTS: usize = 64 * 1024;
 
 impl Lexicon {
-    pub fn new(env: &Arc<Env>, limits: TermLimits) -> Self {
+    pub fn new(env: &Arc<Env>, limits: TermLimits, identity: Identity) -> Self {
         Self {
             iris: StdMutex::default(),
             present: [
@@ -62,6 +64,7 @@ impl Lexicon {
             env: env.clone(),
             dictionary: Arc::new(Dictionary::new(env)),
             limits,
+            identity,
             added: Mutex::new(Added {
                 next: 1,
                 literals: env.sort_few(),
@@ -72,6 +75,10 @@ impl Lexicon {
     }
     pub fn batch(&self) -> Batch {
         Batch::new(self.dictionary.hasher())
+    }
+    /// When two literals have the same value.
+    pub const fn identity(&self) -> Identity {
+        self.identity
     }
     pub fn texts(&self) -> &Arc<Texts> {
         &self.dictionary.texts
@@ -128,10 +135,9 @@ impl Lexicon {
         }
         Ok(id)
     }
-    /// Whether an IRI was a term before. Nobody else may add terms meanwhile.
-    pub async fn knows(&self, iri: &str) -> io::Result<bool> {
-        let next = self.added.lock().await.next;
-        Ok(self.resolve_iri(iri).await?.ordinal() < next)
+    /// The ordinal of the next new term.
+    pub async fn next(&self) -> u64 {
+        self.added.lock().await.next
     }
     pub async fn resolve_one(&self, term: &EncodedTerm) -> io::Result<Id> {
         let mut batch = self.batch();

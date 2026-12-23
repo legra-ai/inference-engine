@@ -9,6 +9,7 @@ mod combined;
 mod datatypes;
 mod finding;
 mod findings;
+mod format;
 mod id;
 mod input;
 mod lines;
@@ -17,6 +18,7 @@ mod output;
 mod printer;
 mod profile;
 mod source;
+mod spelled;
 mod store;
 mod summary;
 mod terms;
@@ -29,6 +31,7 @@ use findings::Findings;
 use metadata::{DatasetMarking, EarlierRuns, Metadata, Run};
 use printer::Printer;
 use profile::Rules;
+use spelled::SpelledValues;
 use std::{ffi::OsString, io, sync::Arc};
 use store::{Handle, Service};
 use summary::Summary;
@@ -179,7 +182,7 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<Outcome> {
         // The output can fail while the parser waits for a pipe.
         error = storage.stopped() => return Err(error.into()),
     };
-    storage.settle_equality().await?;
+    storage.settle_equality(args.rules().selection()).await?;
     let mut plan = Plan::new(&args, &storage)?;
     if args.hides_axioms() && !storage.is_empty().await {
         // Learn what holds in every graph, to tell it from facts about the input.
@@ -250,8 +253,9 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<Outcome> {
             );
         }
         eprint!(
-            "{}{}",
+            "{}{}{}",
             storage.combined().await?,
+            SpelledValues(storage.spelled_values()),
             storage.unused_lists().await
         );
     }

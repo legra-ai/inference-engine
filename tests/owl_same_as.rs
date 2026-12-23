@@ -89,7 +89,10 @@ fn random_graphs_agree_with_nemo() {
         };
         let [input, encoded] = ["input.nt", "encoded.nt"].map(|name| directory.path().join(name));
         std::fs::write(&input, graph.text()).unwrap();
-        let rows = facts.iter().map(|row| row.map(|t| opaque(&names, t)));
+        // That literals have one value is a given fact, since Nemo sees no literals.
+        let equal = plain.equal_values(&facts);
+        let rows = facts.iter().chain(&equal);
+        let rows = rows.map(|row| row.map(|t| opaque(&names, t)));
         let rows = rows.map(|row| row.join(" ") + " .\n");
         std::fs::write(&encoded, rows.collect::<String>()).unwrap();
         let ones = ONES.map(|one| names.of(one)).map(|one| opaque(&names, one));

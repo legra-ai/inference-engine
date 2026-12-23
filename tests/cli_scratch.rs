@@ -165,7 +165,10 @@ fn a_graph_that_starts_from_the_axioms_has_the_complete_closure() {
         let complete: BTreeSet<_> = complete.into_iter().filter(is_named).collect();
         assert!(shown.is_subset(&complete), "{input}");
         for hidden in complete.difference(&shown) {
+            // With several spellings of a value there is equality, whose predicate is named.
+            let of_equality = hidden.starts_with("<http://www.w3.org/2002/07/owl#sameAs> ");
             let expected = axioms.contains(&first(hidden)) || is_unnamed(hidden, &input);
+            let expected = expected || of_equality;
             assert!(expected, "{hidden} is missing: {input}");
         }
     }

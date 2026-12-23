@@ -1,5 +1,7 @@
 //! Which terms the rules of a selection read.
 use super::{RuleBlock, RuleSelection, lists::SAME_AS};
+#[cfg(feature = "cli")]
+use datalog_structural_model::Atom;
 use datalog_structural_model::{ConstantSymbol, Literal, Rule, Term};
 use rdf_reasoning::{OwlContradictionRuleId, OwlListRuleId};
 use std::{collections::BTreeSet, num::NonZeroUsize};
@@ -60,3 +62,78 @@ impl RuleSelection {
         rules.next()
     }
 }
+
+/// The terms that a rule needs, if it can tell literals with one value from one literal.
+#[cfg(feature = "cli")]
+impl RuleSelection {
+    /// For each rule that can meet the value of a literal twice, the IRIs that its premises
+    /// name. It matches nothing unless there are facts with all of these.
+    ///
+    /// Such a rule has a variable that can be a literal in two places: in two premises, or
+    /// in one and in the fact that follows, which can then repeat a fact for another
+    /// spelling. All other rules treat each literal by itself, so that nobody can tell
+    /// whether two of them are one.
+    pub(crate) fn value_rules(&self) -> impl Iterator<Item = BTreeSet<ConstantSymbol>> + '_ {
+        let rules = self.definitions();
+        rules.filter(Self::meets_values).map(|rule| {
+            // bounded: the constants of one rule.
+            let mut terms = BTreeSet::new();
+            for atom in Self::premises(&rule) {
+                terms.extend(atom.terms.iter().filter_map(|term| match term {
+                    Term::Constant(iri) => Some(iri.clone()),
+                    _ => None,
+                }));
+            }
+            terms
+        })
+    }
+    fn premises(rule: &Rule) -> impl Iterator<Item = &Atom> {
+        rule.body.iter().filter_map(|literal| match literal {
+            Literal::Positive(atom) => Some(atom),
+            _ => None,
+        })
+    }
+    fn meets_values(rule: &Rule) -> bool {
+        // bounded: two places for each premise of one rule, and one.
+        let mut places: Vec<&Term> = Self::premises(rule).flat_map(Self::values).collect();
+        if let Some(head) = rule.head.as_atom()
+            && let [subject, _, object] = head.terms.as_slice()
+            // That a term equals itself says nothing about another one.
+            && subject != object
+        {
+            places.extend(Self::values(head).filter(|term| *term == object));
+        }
+        let mut others = places.iter().enumerate();
+        others.any(|(at, term)| places[at + 1..].contains(term))
+    }
+    /// The variables of an atom that can be a literal in some fact.
+    fn values(atom: &Atom) -> impl Iterator<Item = &Term> {
+        /// Predicates that the rules name and that can have a literal as their object.
+        const OF_LITERALS: [&str; 5] = [
+            SAME_AS,
+            "http://www.w3.org/2002/07/owl#differentFrom",
+            "http://www.w3.org/2002/07/owl#hasValue",
+            "http://www.w3.org/2002/07/owl#targetValue",
+            "http://www.w3.org/1999/02/22-rdf-syntax-ns#first",
+        ];
+        /// Predicates of facts that rules derive about a literal.
+        const ABOUT_LITERALS: [&str; 3] = [
+            SAME_AS,
+            "http://www.w3.org/2002/07/owl#differentFrom",
+            "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+        ];
+        let [subject, object] = match atom.terms.as_slice() {
+            [subject, Term::Constant(iri), object] => [
+                ABOUT_LITERALS.contains(&iri.as_str()).then_some(subject),
+                OF_LITERALS.contains(&iri.as_str()).then_some(object),
+            ],
+            [_, _, object] => [None, Some(object)],
+            _ => [None, None],
+        };
+        let places = subject.into_iter().chain(object);
+        places.filter(|term| matches!(term, Term::Variable(_)))
+    }
+}
+
+#[cfg(all(test, feature = "cli"))]
+mod tests;

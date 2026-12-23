@@ -15,6 +15,9 @@ same thing. The command then combines what is known under each name.
 This is on by default. If nothing in your data says that names are equal, your output
 is the same as without it.
 
+The same goes for values. `1` and `01` are two ways to write one number, and the rules
+[take them as one](#values-that-are-written-in-several-ways).
+
 ## A small example
 
 One source knows where Anna works. Another knows how old she is, and calls her
@@ -63,12 +66,12 @@ This is the form above. It has:
 - all facts, given and inferred, under the one chosen name;
 - a link `owl:sameAs` from each other name to the chosen name.
 
-No statement is written twice.
+No statement is written twice, also not with another spelling of a value.
 
 ### `compact`
 
 Your own statements are written with the chosen name as well. Each fact is there
-once.
+once. Values keep the spelling that you gave them.
 
 ```sh
 inference-engine --no-metadata --rules owl-equality --same-as compact people.ttl
@@ -82,7 +85,7 @@ ex:Anna owl:sameAs ex:A_Smith .
 
 ### `expanded`
 
-Each fact is written for each name.
+Each fact is written for each name, and for each spelling of a value that the graph has.
 
 ```sh
 inference-engine --no-metadata --rules owl-equality --same-as expanded people.ttl
@@ -206,8 +209,8 @@ Some statements in an ontology make terms equal without any `owl:sameAs` in your
   for each of them are the same thing. A member without a value for one of the properties
   is not combined with any other.
 
-A shared value must be the same term. Two members whose keys have the numbers `1` and `01`
-are not combined, although both stand for the same number.
+The value can be written in [several ways](#values-that-are-written-in-several-ways). Two
+members whose keys have the numbers `7` and `7.0` are combined.
 
 `register.ttl`:
 
@@ -274,6 +277,76 @@ the output of `--emit inferred`, as above. If the names are not the same thing:
 - or keep all names apart with `--rules rdfs,owl-relational,owl-consistency`, which is the
   default without `owl-equality`.
 
+## Values that are written in several ways
+
+Files from different tools write numbers and dates differently. The number one can be `1`,
+`01` or `1.0`. The rules take these as one value, wherever they compare values:
+
+- things that share a value of an inverse functional property or a key are combined;
+- a class with `owl:hasValue 5` has the members with `05`;
+- a contradiction is found, such as one person who likes `3` and hates `03` while nobody can
+  do both.
+
+`parts.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+ex:code a owl:InverseFunctionalProperty .
+ex:Bolt ex:code 7 .
+ex:Screw ex:code 7.0 ; ex:length 30 .
+```
+
+```sh
+inference-engine --no-metadata --rules owl-equality --emit inferred parts.ttl
+```
+
+```turtle
+ex:Screw owl:sameAs ex:Bolt .
+ex:Bolt ex:length 30 .
+```
+
+**Your statements keep their spelling.** If you wrote `7.0`, the output has `7.0`. An
+inferred fact is written with one spelling: the first in alphabetical order of those in the
+graph. It is left out if one of your statements says the same with another spelling. Two
+statements of your own that differ only in the spelling both stay. Only the `expanded` form
+has every fact with every spelling.
+
+A line on stderr tells how many values have several spellings. It is information and no
+error, and `--quiet` leaves it out. The line is only there if a selected rule or the output
+form can tell the spellings apart.
+
+```text
+1 value is written in several ways, as 1 and 01 are; the rules take each as one value
+```
+
+### Which numbers are the same
+
+`--numeric-identity` selects this:
+
+| Policy | These are the same number |
+| --- | --- |
+| `xsd-strict` | `1` and `01`, if both have the same datatype. The `xsd:int` 1 and the `xsd:integer` 1 are two numbers. |
+| `xsd-value-spaces`, the default | Also `1` and `1.0`, and all types that come from `xsd:decimal`, such as `xsd:integer` and `xsd:int`. The types `xsd:float` and `xsd:double` have numbers of their own. This is what OWL 2 RL says. |
+| `exact-number` | Every datatype with the same exact number, so also the `xsd:double` 1. The decimal `0.1` and the double `0.1` are still two numbers, because the double is rounded. |
+
+With another policy than the default the result is not that of OWL 2 RL. The
+[run metadata](cli.md) names the policy.
+
+For values that are no numbers there is nothing to select:
+
+- `true` and `1` are the same `xsd:boolean`.
+- `12:00:00Z` and `13:00:00+01:00` are the same moment, but two values.
+- `"a"@en` and `"a"@de` are two values.
+- A literal with a mistake, such as `"one"^^xsd:integer`, is only equal to itself. So is one
+  of a datatype that the command does not know, or that `--ignore-datatype` names.
+
+The command never writes that two values are different (`owl:differentFrom`), although the
+standard has a rule for it (`dt-diff`). It would be a statement for each pair of values in
+your data, and says nothing that the values do not say themselves. Such statements in your
+input stay, and are checked.
+
 ## Common mistakes
 
 `owl:sameAs` is a strong statement. *Everything* about one name is then true for the
@@ -303,7 +376,7 @@ names then become one thing. Two different numbers or dates cannot, and are repo
 Some terms cannot be equal:
 
 - terms that `owl:differentFrom` or an `owl:AllDifferent` keeps apart;
-- two literals with different values, such as 41 and 42;
+- two literals with [different values](#which-numbers-are-the-same), such as 41 and 42;
 - two names that RDF itself defines, such as `xsd:integer` and `xsd:string`.
 
 Here two people share a mailbox, and someone has stated that they are different:
@@ -385,11 +458,14 @@ A group with only blank nodes also gets one of them. Labels of blank nodes depen
 the order of the files, and can change from run to run, so do not refer to them.
 
 A literal, such as `"Anna"`, cannot be the subject of a statement in RDF. If a literal
-is equal to an IRI, the link goes from the IRI to the literal.
+is equal to an IRI, the link goes from the IRI to the literal. If several literals
+are equal to it, there is a link to the first in alphabetical order, or to each of them in the
+`compact` form, which has the literals in no other place.
 
 ## Size and time
 
-If nothing in your data can make names equal, equality costs nothing. If something does, the `linked` and
+If nothing in your data can make names equal, equality costs nothing. If a rule can tell
+two spellings of a value apart, the command sorts the values once. The `linked` and
 `compact` forms stay close to the size of the output without equality. The `expanded`
 form grows with the square of a group: `n` equal names have `n × n` links, and `n` copies
 of each other fact.

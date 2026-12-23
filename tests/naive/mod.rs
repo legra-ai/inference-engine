@@ -18,6 +18,9 @@ pub struct Naive<'a> {
     /// The terms for which a premise of one term holds: those with the value 1.
     // bounded: the terms of one test graph.
     ones: BTreeSet<u64>,
+    /// A number for the value of each literal that has one.
+    // bounded: the literals that tests use.
+    values: BTreeMap<u64, usize>,
 }
 /// Facts, also by predicate.
 #[derive(Default)]
@@ -59,11 +62,33 @@ impl<'a> Naive<'a> {
             program,
             constants,
             ones: BTreeSet::new(),
+            values: BTreeMap::new(),
         }
     }
     #[allow(dead_code, reason = "each test uses some of this")]
     pub fn with_ones(self, ones: BTreeSet<u64>) -> Self {
         Self { ones, ..self }
+    }
+    /// Literals with the same number are equal, by the clause `dt-eq`.
+    #[allow(dead_code, reason = "each test uses some of this")]
+    pub fn with_values(self, values: BTreeMap<u64, usize>) -> Self {
+        Self { values, ..self }
+    }
+    /// What `dt-eq` says about the literals of some facts: a given fact for each two of
+    /// them with one value.
+    pub fn equal_values(&self, facts: &BTreeSet<Triple>) -> Vec<Triple> {
+        let Some(same_as) = self.constants.get("http://www.w3.org/2002/07/owl#sameAs") else {
+            return Vec::new();
+        };
+        let literals: BTreeSet<_> = facts.iter().map(|[_, _, o]| *o).collect();
+        let valued = literals.iter().filter(|o| self.values.contains_key(o));
+        let pairs = valued
+            .clone()
+            .flat_map(|a| valued.clone().map(move |b| [*a, *b]));
+        pairs
+            .filter(|[a, b]| a != b && self.values[a] == self.values[b])
+            .map(|[a, b]| [a, *same_as, b])
+            .collect()
     }
     /// The premises that are facts, and the others.
     fn split(rule: &Rule) -> (Vec<&Atom>, Vec<&Atom>) {
@@ -189,8 +214,8 @@ impl<'a> Naive<'a> {
     #[allow(dead_code, reason = "each test uses some of this")]
     pub fn close_within(&self, facts: &BTreeSet<Triple>, limit: usize) -> Option<BTreeSet<Triple>> {
         let mut known = Facts::default();
-        for fact in facts {
-            known.insert(*fact);
+        for fact in facts.iter().copied().chain(self.equal_values(facts)) {
+            known.insert(fact);
         }
         loop {
             if known.all.len() > limit {
@@ -282,6 +307,13 @@ impl<'a> Naive<'a> {
             known.insert(*fact);
         }
         for proof in proofs {
+            if let Evidence::EqualValues { rule, literals } = &proof.evidence {
+                assert_eq!(rule.name(), "dt-eq");
+                assert_eq!(*literals, [proof.triple[0], proof.triple[2]]);
+                assert!(self.equal_values(asserted).contains(&proof.triple));
+                assert!(known.insert(proof.triple), "{proof:?} is not new");
+                continue;
+            }
             let Evidence::Rule { rule, premises } = &proof.evidence else {
                 panic!("{proof:?} is not from a rule");
             };

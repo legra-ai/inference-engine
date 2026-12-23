@@ -1,21 +1,22 @@
 //! Which term of a class represents it.
-use super::super::Env;
+use super::{super::Env, values::Identity};
 use crate::cli::id::{Id, TermClass};
 use rdf_reasoning::{Rdf12Datatype, RdfSelectedDatatype};
 use std::collections::HashSet;
 
 /// Terms for which code outside the rules looks, by the identifier that it has for
 /// them. They always represent their class, so that it keeps finding them.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(in crate::cli::store) struct Ranks {
     // bounded: the names of RDF, RDFS and the mapped datatypes.
     fixed: HashSet<u64>,
+    identity: Identity,
 }
 /// Smaller ranks first.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum Kind {
     Fixed,
-    /// A literal of a datatype that any map can have. Its value is that of the class.
+    /// A literal of a recognized datatype. Its value is that of the class.
     Literal,
     /// Facts about the parts of a triple term are found through it.
     Triple,
@@ -76,8 +77,9 @@ impl Ranks {
             .chain(RDFS_NAMES.into_iter().map(name(RDFS)))
             .chain(datatypes)
     }
-    pub fn new(fixed: impl Iterator<Item = Id>) -> Self {
+    pub fn new(fixed: impl Iterator<Item = Id>, identity: Identity) -> Self {
         Self {
+            identity,
             fixed: fixed.map(Id::number).collect(),
         }
     }
@@ -85,7 +87,7 @@ impl Ranks {
         match Id::from_number(term).class() {
             TermClass::ContainerIri => Kind::Fixed,
             TermClass::Iri if self.fixed.contains(&term) => Kind::Fixed,
-            class if class.datatype().is_some() => Kind::Literal,
+            _ if self.is_literal(term) => Kind::Literal,
             TermClass::Triple => Kind::Triple,
             _ => Kind::Other,
         }
@@ -105,8 +107,8 @@ impl Ranks {
             && matches!(self.kind(term), Kind::Fixed | Kind::Literal)
     }
     /// Whether the class of this representative has a value.
-    pub fn is_literal(term: u64) -> bool {
-        Id::from_number(term).class().datatype().is_some()
+    pub fn is_literal(&self, term: u64) -> bool {
+        self.identity.datatype(Id::from_number(term)).is_some()
     }
     /// Terms that a table in memory can have.
     pub fn table_limit(env: &Env) -> usize {

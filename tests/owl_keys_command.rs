@@ -122,9 +122,9 @@ fn links(output: &Output) -> Vec<String> {
 }
 
 /// Only members with a shared value for every property of the key are the same, and a
-/// shared value is the same term.
+/// shared value can have another spelling.
 #[test]
-fn a_key_needs_a_shared_term_for_every_property() {
+fn a_key_needs_a_shared_value_for_every_property() {
     const NUMBER: &str = "http://www.w3.org/2001/XMLSchema#integer";
     let input = Input::new();
     let mut graph = Statements::default();
@@ -155,10 +155,14 @@ fn a_key_needs_a_shared_term_for_every_property() {
     graph.add("urn:e2", "urn:q", "urn:12");
     for options in OPTIONS {
         let output = input.run(&graph.text(), options);
-        assert_eq!(links(&output), ["<urn:a2> = <urn:a1> ."], "{options:?}");
-        let notice = "2 names combined because of the key <urn:p>, <urn:q>\n";
+        let expected = ["<urn:a2> = <urn:a1> .", "<urn:d2> = <urn:d1> ."];
+        assert_eq!(links(&output), expected, "{options:?}");
+        let notice = "4 names combined because of the key <urn:p>, <urn:q>\n";
         assert!(errors(&output).contains(notice), "{output:?}");
-        assert!(!errors(&output).contains("<urn:3>"), "a value is private");
+        for private in ["<urn:3>", "\"1\"", "\"01\""] {
+            assert!(!errors(&output).contains(private), "a value is private");
+        }
+        assert!(errors(&output).contains("1 value is written in several ways"));
     }
 }
 

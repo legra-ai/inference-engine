@@ -41,7 +41,7 @@ tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "sync", "
 url = { version = "2.5", optional = true }
 uuid = { version = "1", features = ["v7", "v8"], optional = true }
 datalog-structural-model = "3.2.43"
-rdf-reasoning = "2.23.25"
+rdf-reasoning = "2.23.27"
 rdf-structural-model = "0.7.31"
 serde = { version = "1", features = ["derive"] }
 shacl-structural-model = "6.5.23"

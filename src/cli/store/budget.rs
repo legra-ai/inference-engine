@@ -123,6 +123,12 @@ impl Budget {
     pub fn text_bytes(&self) -> usize {
         ((self.share() / 8) as usize).clamp(256 * 1024, 4 * 1024 * 1024)
     }
+    /// Terms whose texts one task reads from disk together.
+    pub fn texts(&self) -> usize {
+        /// What the encoded chunk with the text of a term takes on disk, about.
+        const TERM_BYTES: usize = 1024;
+        (self.text_bytes() / TERM_BYTES).max(1)
+    }
     /// Encoded bytes to collect before they are written together.
     pub fn segment_bytes(&self) -> usize {
         ((self.working() / 256) as usize).clamp(64 * 1024, 512 * 1024)

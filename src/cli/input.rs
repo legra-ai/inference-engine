@@ -1,7 +1,8 @@
 //! Reads the input files on a thread of their own, and parses them on the workers.
 use super::{
-    args::{Args, Format},
+    args::Args,
     base::{DocumentBase, InputRoot},
+    format::Format,
     lines::LineParser,
     metadata::{Fingerprint, Input, SourceFile},
     store::{Batch, EncodedTerm, Handle},

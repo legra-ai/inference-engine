@@ -3,11 +3,16 @@
 mod naive;
 mod owl_support;
 mod same_as_support;
+use naive::Triple;
 use same_as_support::{
     EXPANDED, Names, OPTIONS, Statements, all_rules, blocks, classes, close, command, equalities,
-    found, shuffled,
+    found, shuffled, spellings::Spellings,
 };
-use std::{collections::BTreeSet, path::Path, process::Output};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    process::Output,
+};
 
 const RULES: [&str; 2] = ["--rules", "rdfs-core,owl-relational,owl-equality"];
 const COMPACT: [&str; 2] = ["--same-as", "compact"];
@@ -33,6 +38,7 @@ fn the_compact_output_says_the_same_and_does_not_depend_on_the_order() {
         let expanded = found(&expanded.stdout, &mut names);
         let facts = found(&compact(&input, &[]).stdout, &mut names);
         let mut closed = close(&program, &mut names, &facts);
+        let spellings = Spellings::of_closure(&mut names, &closed);
         closed.retain(|fact| names.is_rdf(fact));
         assert_eq!(closed, expanded, "seed {seed}");
         // No other fact has a term that is only equal to a name.
@@ -62,6 +68,23 @@ fn the_compact_output_says_the_same_and_does_not_depend_on_the_order() {
         let input = graph.facts(&mut names);
         let expected: BTreeSet<_> = facts.difference(&input).copied().collect();
         assert_eq!(inferred, expected, "seed {seed}");
+        // Two facts with one value are two facts of the input, maybe with other names.
+        let name = |term: u64| {
+            let named = classes.iter().find(|(_, members)| members.contains(&term));
+            named.map_or(term, |(name, _)| *name)
+        };
+        let named: BTreeSet<_> = input
+            .iter()
+            .map(|[s, p, o]| [name(*s), name(*p), *o])
+            .collect();
+        let mut alike = BTreeMap::<Triple, Vec<Triple>>::new();
+        // A name that equals a value has a link to each spelling.
+        for fact in facts.iter().filter(|[_, p, _]| *p != same_as) {
+            let one = spellings.respell(&[*fact].into());
+            alike.entry(*one.first().unwrap()).or_default().push(*fact);
+        }
+        let repeated = alike.values().filter(|facts| facts.len() > 1).flatten();
+        repeated.for_each(|fact| assert!(named.contains(fact), "seed {seed}"));
         agreed += 1;
         smaller += usize::from(facts.len() * 2 < expanded.len());
     }

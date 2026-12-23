@@ -1,7 +1,7 @@
 use super::{
-    EqualityConflicts, ExecutionProfile, FirstConflict, Limit, OwlViolationSink, OwlViolations,
-    ReasoningError, ReasoningStore, RuleBlock, RuleProgram, RuleSelection, RunLimits, RunReport,
-    Staging,
+    EqualityConflicts, EqualityVocabulary, ExecutionProfile, FirstConflict, Limit,
+    OwlViolationSink, OwlViolations, ReasoningError, ReasoningStore, RuleBlock, RuleProgram,
+    RuleSelection, RunLimits, RunReport, Staging,
     consistency::{Checks, FirstViolation},
     join::Matches,
     lists::{ListRules, Lists},
@@ -199,6 +199,12 @@ impl Reasoner {
         let mut staging = Staging::new(self.limits.inferred);
         for fact in &program.facts {
             staging.found(store, fact, fact.unbound()).await?;
+        }
+        if self.others.is_some() {
+            let vocabulary = EqualityVocabulary::resolve(store, false).await?;
+            while let Some(fact) = vocabulary.next_equal_values(store).await? {
+                staging.stage(store, fact).await?;
+            }
         }
         staging.settle(store).await?;
         report.inferred = staging.inferred();
