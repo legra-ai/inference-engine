@@ -155,7 +155,6 @@ async fn recursion_and_three_premises_match_a_plain_evaluation() {
     }
 }
 
-/// `x 1 c, c 9 d → x 1 d`: property 1 gives the class, and 9 is an equivalence.
 /// Rows in several runs, and keys to look up that are before, between and after them.
 #[tokio::test]
 async fn keys_without_rows_do_not_hide_those_that_have_some() {
@@ -180,6 +179,8 @@ async fn keys_without_rows_do_not_hide_those_that_have_some() {
         assert_eq!(rows(&mut found).await, expected);
     }
 }
+
+/// `x 1 c, c 9 d → x 1 d`: property 1 gives the class, and 9 is an equivalence.
 fn equivalence() -> Rule<Id> {
     rule(atom(0, 1, 2), vec![atom(1, 9, 2), atom(0, 1, 1)])
 }

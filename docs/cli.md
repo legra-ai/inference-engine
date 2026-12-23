@@ -62,8 +62,7 @@ RDFS datatype rules. The run metadata names every selected block.
 
 Without `--rules` the command runs every block that is complete and cannot grow
 quadratically: today `rdfs,owl-relational,owl-equality,owl-consistency`. Any `--rules`
-replaces this default. `owl-lists` is not in it, as it does not have all rules about lists
-yet.
+replaces this default. `owl-lists` is not in it yet.
 
 A list is only used if it is well formed: each cell has one `rdf:first` and one `rdf:rest`,
 and the last rest is `rdf:nil`. `owl-lists` derives nothing from others. The run ends with

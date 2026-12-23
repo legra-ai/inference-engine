@@ -354,6 +354,10 @@ Processor seconds and peak memory of a whole run with the other default rules:
 
 Medians of five runs with 8 workers, while other work ran on the same machine.
 
+The runs with lists also finish in a container with 256 MiB and two cores, with and without
+a disk for temporary files. The first takes 2.4 seconds there, and 10 seconds without the
+passes above.
+
 **Keys and cardinality 1.** `prp-key`, `cls-maxc2` and `cls-maxqc3/4` make terms equal, so
 the block `owl-equality` has them (section 1). `cls-maxc1` and `cls-maxqc1/2` (cardinality 0) are inconsistency
 rules.
