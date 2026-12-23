@@ -43,6 +43,15 @@ impl<S: RepresentativeStore> Links<'_, S> {
         let inference = Inference { triple, evidence };
         Ok(self.staging.stage(self.store, inference).await?)
     }
+    /// Make literals with the same value equal.
+    pub async fn unite_values(&mut self) -> Result<(), Failure<S>> {
+        while let Some(inference) = self.vocabulary.next_equal_values(self.store).await? {
+            let fact = inference.triple.clone();
+            self.staging.stage(self.store, inference).await?;
+            self.unite([&fact[0], &fact[2]], &fact).await?;
+        }
+        Ok(())
+    }
     /// From `a = b`, state `b = a`.
     pub async fn turn(&mut self, a: &S::Term, b: &S::Term) -> Result<(), Failure<S>> {
         let (known, turned) = (self.equal(a, b), self.equal(b, a));

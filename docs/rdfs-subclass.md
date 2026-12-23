@@ -82,8 +82,16 @@ that implements `ReasoningStore::begin_pairs` can do better, as that of the comm
 `RuleBlock::read_terms` the same for one block without those it needs. No rule of the
 selection is about another OWL term, such as `owl:hasSelf`.
 
-None of these blocks is OWL 2 RL. Missing are the rules for datatypes. The names `owl2-rl` and
+None of these blocks is OWL 2 RL, because not all rules for datatypes are there. The names `owl2-rl` and
 `owl-horst` are refused.
+
+Literals with the same value are equal by the clause `dt-eq` of the standard. Its premises
+are values and no triples, so the store compares them: with `owl-equality`, a run asks
+`ReasoningStore::next_equal_values` for pairs of such literals before its first round. A
+fact from there has the evidence `Evidence::EqualValues`, which names the clause and the two
+literals. A store that does not implement it takes each literal as equal to itself only.
+`rdf_reasoning::RdfSelectedValue::into_identity` compares values, by one of the policies
+of `rdf_reasoning::NumericIdentityPolicy`.
 
 The library evaluates `owl:sameAs` as plain rules for every store that does not
 implement `ReasoningStore::begin_equality`. The command does implement it, and keeps

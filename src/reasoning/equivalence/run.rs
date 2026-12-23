@@ -97,6 +97,13 @@ impl Reasoner {
         let others = self.lists.as_ref().and_then(ListRules::without_keys);
         let mut lists = others.as_ref().map(ListRules::start);
         let mut at_most_one = self.at_most_one(store).await?;
+        let mut links = Links {
+            store,
+            staging: &mut staging,
+            vocabulary: &names.vocabulary,
+            constants: &names.constants,
+        };
+        links.unite_values().await?;
         loop {
             Self::check_cancelled(store)?;
             if report.rounds == self.limits.rounds.get() {

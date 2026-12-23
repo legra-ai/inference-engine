@@ -325,6 +325,9 @@ where
         };
         self.store.begin_pairs(round).await
     }
+    async fn next_equal_values(&mut self) -> Result<Option<[S::Term; 2]>, S::Error> {
+        self.store.next_equal_values().await
+    }
     async fn begin_lists(
         &mut self,
         round: ListRound<'_, Self::Snapshot>,

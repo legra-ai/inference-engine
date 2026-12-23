@@ -1,5 +1,6 @@
 //! Random graphs with equal terms, and what the plain rules say about them.
 #![allow(dead_code, reason = "each test uses some of this")]
+pub mod spellings;
 use super::{
     naive::{Naive, Triple},
     owl_support::{Numbers, OWL, RDF, RDFS},
@@ -42,9 +43,32 @@ impl Names {
     pub fn is_rdf(&self, [s, p, _]: &Triple) -> bool {
         !self.text(*s).starts_with('"') && self.text(*p).starts_with('<')
     }
+    /// A number for each value, for the literals that have one.
+    pub fn values(&mut self) -> BTreeMap<u64, usize> {
+        let literals = LITERALS.iter().map(|(text, _)| *text);
+        // bounded: the constants of this file.
+        let literals: Vec<_> = literals.chain(ONES).chain(ZEROS).collect();
+        let mut numbers = BTreeMap::new();
+        let mut values = BTreeMap::new();
+        for literal in literals {
+            let literal = self.of(literal);
+            if let Some(value) = self.value(literal) {
+                let next = numbers.len();
+                values.insert(literal, *numbers.entry(value).or_insert(next));
+            }
+        }
+        values
+    }
     /// The value of a literal. Literals of `urn:dt` have none that is known.
     pub fn value(&self, term: u64) -> Option<&'static str> {
-        let known = LITERALS.iter().find(|(text, _)| *text == self.text(term));
+        let text = self.text(term);
+        if ONES.contains(&text) {
+            return Some("1");
+        }
+        if ZEROS.contains(&text) {
+            return Some("0");
+        }
+        let known = LITERALS.iter().find(|(known, _)| *known == text);
         known.and_then(|(_, value)| *value)
     }
 }
@@ -83,6 +107,13 @@ pub const ONES: [&str; 4] = [
     LITERALS[1].0,
     LITERALS[2].0,
     "\"1\"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger>",
+];
+/// Literals that are the number 0.
+pub const ZEROS: [&str; 4] = [
+    "\"0\"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger>",
+    "\"00\"^^<http://www.w3.org/2001/XMLSchema#integer>",
+    "\"-0.0\"^^<http://www.w3.org/2001/XMLSchema#decimal>",
+    "\"+0\"^^<http://www.w3.org/2001/XMLSchema#byte>",
 ];
 
 /// Statements in the syntax of N-Triples.
@@ -203,7 +234,10 @@ pub fn all_rules(rules: &RuleSelection) -> Program {
 /// The plain evaluation of a program.
 pub fn naive<'a>(program: &'a Program, names: &mut Names) -> Naive<'a> {
     let ones = ONES.map(|literal| names.of(literal));
-    Naive::new(program, |iri| names.iri(iri)).with_ones(ones.into())
+    let values = names.values();
+    Naive::new(program, |iri| names.iri(iri))
+        .with_ones(ones.into())
+        .with_values(values)
 }
 pub fn close(program: &Program, names: &mut Names, facts: &BTreeSet<Triple>) -> BTreeSet<Triple> {
     naive(program, names).close(facts)

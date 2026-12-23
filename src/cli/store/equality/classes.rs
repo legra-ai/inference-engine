@@ -2,7 +2,6 @@
 use super::{
     super::{Env, run::Keys},
     Pairs,
-    forest::IdMap,
     renames::{Lookup, Table},
 };
 use crate::{cli::id::Id, reasoning::EqualityVocabulary};
@@ -22,6 +21,8 @@ pub(in crate::cli::store) struct Classes {
     /// Each cause with the names that it made equal, for a notice. `None` until there
     /// are some.
     caused: Option<ColumnSession<[u64; 2], 2, Env>>,
+    /// Whether literals with one value were made equal.
+    valued: bool,
     /// The names that the rules read, once some names were made equal.
     pub(super) vocabulary: Option<EqualityVocabulary<Id>>,
 }
@@ -32,6 +33,7 @@ impl Classes {
             asserted: asserted.into(),
             contradicted: false,
             caused: None,
+            valued: false,
             vocabulary: None,
         }
     }
@@ -45,17 +47,16 @@ impl Classes {
         Ok(Id::from_number(known.unwrap_or(term)))
     }
     /// The representatives of some terms, in one pass over all of them.
-    pub(super) async fn representatives(&self, mut terms: Vec<u64>) -> io::Result<Table> {
-        let mut names = IdMap::default();
-        if let Some(renames) = &self.renames {
-            terms.sort_unstable();
-            terms.dedup();
-            let mut known = Lookup::new(renames);
-            for term in terms {
-                names.insert(term, known.of(term).await?);
-            }
+    pub(super) async fn representatives(&self, terms: Vec<u64>) -> io::Result<Table> {
+        match &self.renames {
+            Some(renames) => Lookup::table(renames, terms).await,
+            None => Ok(Table::default()),
         }
-        Ok(Table::new(names))
+    }
+    /// Whether literals still have to be compared by their values. It is `true` once, since
+    /// rules make no new literals.
+    pub(super) const fn begin_values(&mut self) -> bool {
+        !std::mem::replace(&mut self.valued, true)
     }
     /// Add names that properties made equal in one step.
     pub(super) fn add_caused(&mut self, env: &Arc<Env>, names: Pairs) {

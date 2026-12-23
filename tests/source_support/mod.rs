@@ -173,6 +173,10 @@ impl ReasoningStore for Store {
         self.asked.insert("lists");
         Ok(None)
     }
+    async fn next_equal_values(&mut self) -> io::Result<Option<[u64; 2]>> {
+        self.asked.insert("values");
+        Ok(None)
+    }
     fn is_cancelled(&self) -> bool {
         self.inner.is_cancelled()
     }

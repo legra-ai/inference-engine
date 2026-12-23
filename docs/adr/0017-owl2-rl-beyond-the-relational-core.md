@@ -93,8 +93,8 @@ came into the class of the values. Members and values are both read in ascending
 this takes one pass over the property.
 
 The notice of names that were combined shows a key by its properties, and a restriction by
-the property that it is about. Neither shows a value. A shared value is the same term:
-`1` and `01` do not match until `dt-eq` is a rule.
+the property that it is about. Neither shows a value. A shared value can be
+written in several ways, such as `1` and `01` ([ADR 0021](0021-equal-literal-values.md)).
 
 **Semi-naive evaluation stays right** because a changed row is a new row in a new
 run. A rule reads it as added, so each join that the change makes possible is
@@ -130,8 +130,9 @@ else equals has the rows it has without `owl-equality`, and none that it equals 
 read before the first round. If the terms `owl:sameAs`, `owl:differentFrom`,
 `owl:FunctionalProperty`, `owl:InverseFunctionalProperty`, `owl:maxCardinality`,
 `owl:maxQualifiedCardinality` and `owl:hasKey` do not occur in it, the
-run uses the plan without `owl-equality`. This is exact. Two terms only become equal
-through a row with the predicate `owl:sameAs`, with a property of one of the two
+run uses the plan without `owl-equality`, unless a rule can tell literals with one value
+apart and there are some ([ADR 0021](0021-equal-literal-values.md)). This is exact. Two
+other terms only become equal through a row with the predicate `owl:sameAs`, with a property of one of the two
 types, or with one of the last three as the predicate of a restriction or key. A conclusion of a rule has only names that are in the rule or in its
 premises. The rules with one of these names in the conclusion are `eq-ref`, which
 makes a term equal to itself, and `eq-sym`, `eq-trans`, `prp-fp`, `prp-ifp`, `cls-maxc2`,
@@ -156,7 +157,8 @@ literal or triple term cannot be a subject, so for these the name is the subject
 The name is a term of RDF, RDFS, OWL or XSD if there is one, then an IRI, then a blank
 node, and among these the first by its text. It does not depend on the order of the
 input, though labels of blank nodes depend on the order of the files. A class of only
-literals and triple terms has no name; its facts are written for each member. That a
+literals and triple terms has no name; its facts are written with one of the literals, and
+those of the input as they were ([ADR 0021](0021-equal-literal-values.md)). That a
 term equals itself is left out unless the input says so. With OWL 2 RL, the
 expanded output follows from the compact one: nothing is lost. A fact of the input
 about another member is written for the name, so
@@ -168,7 +170,8 @@ be is written as it was.
 members of their classes are different (`eq-diff1`), if both classes have a member of
 one `owl:AllDifferent` (`eq-diff2`, `eq-diff3`), or if both have a
 literal of a recognized datatype and these are not known to have the same value.
-Values are compared as XSD defines them, across datatypes: `"1"^^xsd:integer`,
+Values are compared as `--numeric-identity` says. By default that is as XSD defines them,
+across datatypes: `"1"^^xsd:integer`,
 `"01"^^xsd:integer` and `"1.0"^^xsd:decimal` can be equal, `"1"^^xsd:double` cannot be
 equal to them. An ill-typed or unchecked literal has no known value, and is equal
 to no other literal with a recognized datatype. Literals with other datatypes have values that
@@ -209,9 +212,9 @@ properties. The line never has the shared value, which can be personal.
   rules and the inputs, which give the same names again. So the notice is on stderr only,
   `--quiet` leaves it out, and no exit status depends on it.
 
-**Literals.** The rules `dt-eq` and `dt-diff` are not part of this: two literals of the
-input with the same value are not made equal by themselves, and stay separate
-terms until something else makes them equal.
+**Literals.** Two literals of the input with the same value are equal by `dt-eq`, which is
+one more source of pairs. [ADR 0021](0021-equal-literal-values.md) has this, and why no
+output has the facts of `dt-diff`.
 
 **Proofs.** The command keeps none. The library has them, and works on any store that
 can remember one link for each term (`RepresentativeStore`,
@@ -219,8 +222,8 @@ can remember one link for each term (`RepresentativeStore`,
 fact about representatives as well, by `eq-rep-*` from the fact that the old name
 equals the new one. When two classes merge, that fact follows from the one that makes
 them equal by `eq-sym` and `eq-trans`, along the links of the two terms. So each fact is
-the conclusion of a rule of the catalogue from facts that were there before, and no
-other kind of evidence is needed. `n` equal terms take a number of facts in
+the conclusion of a rule of the catalogue from facts that were there before. Only that two
+literals have one value has evidence of its own, which names both. `n` equal terms take a number of facts in
 proportion to `n`. `Reasoner::state_member_fact` states any other fact that follows,
 with the chain that proves it. Names in the rules always represent their class; if two
 of them are equal, or one and a literal with a value, the run ends with a typed error.

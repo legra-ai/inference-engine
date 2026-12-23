@@ -269,6 +269,9 @@ impl ReasoningStore for ClosureStore {
     async fn begin_pairs(&mut self, round: PairRound<'_, Self::Snapshot>) -> io::Result<bool> {
         self.store.begin_pairs(round).await
     }
+    async fn next_equal_values(&mut self) -> io::Result<Option<[Id; 2]>> {
+        self.store.next_equal_values().await
+    }
     async fn begin_lists(
         &mut self,
         round: ListRound<'_, Self::Snapshot>,

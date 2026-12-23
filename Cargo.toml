@@ -24,7 +24,7 @@ documentation = "https://docs.rs/inference-engine"
 keywords = ["rdf", "rdfs", "owl", "datalog", "reasoning"]
 categories = ["science", "data-structures"]
 build = "build.rs"
-include = ["/Cargo.toml", "/Cargo.lock", "/build.rs", "/README.md", "/LICENSE-APACHE", "/LICENSE-MIT", "/src/**/*.rs", "/tests/**", "/docs/home/**", "/docs/guides/**", "/docs/library.md", "/docs/install.md", "/docs/cli.md", "/docs/equal-terms.md", "/docs/alpha-scope.md", "/docs/conformance.md", "/docs/rdfs-inherited.md", "/docs/rdfs-subclass.md", "/docs/rdfs-source.md", "/docs/rdfs-context.md", "/docs/shacl12.md", "/docs/sparql-rl.md", "/docs/rdfs-targets.md", "/docs/rdfs-ground.md", "/docs/rdfs-schema.md", "/docs/adr/0001-datalog-kernel-storage-and-graph-scope.md", "/docs/adr/0002-rdf-graph-inspection.md", "/docs/adr/0003-rdf-isomorphism-search.md", "/docs/isomorphism.md", "/docs/adr/0004-rdf-set-admission.md", "/docs/adr/0005-default-map-source-consistency.md", "/docs/adr/0006-selected-numeric-values.md", "/docs/adr/0007-rdf-entailment-regime.md", "/docs/adr/0016-one-rule-program-form.md", "/docs/adr/0017-owl2-rl-beyond-the-relational-core.md", "/docs/adr/0018-sparql-rl-front-end.md", "/docs/numeric-datatypes.md", "/docs/set-admission.md", "!**/__pycache__/**", "!**/*.pyc"]
+include = ["/Cargo.toml", "/Cargo.lock", "/build.rs", "/README.md", "/LICENSE-APACHE", "/LICENSE-MIT", "/src/**/*.rs", "/tests/**", "/docs/home/**", "/docs/guides/**", "/docs/library.md", "/docs/install.md", "/docs/cli.md", "/docs/equal-terms.md", "/docs/alpha-scope.md", "/docs/conformance.md", "/docs/rdfs-inherited.md", "/docs/rdfs-subclass.md", "/docs/rdfs-source.md", "/docs/rdfs-context.md", "/docs/shacl12.md", "/docs/sparql-rl.md", "/docs/rdfs-targets.md", "/docs/rdfs-ground.md", "/docs/rdfs-schema.md", "/docs/adr/0001-datalog-kernel-storage-and-graph-scope.md", "/docs/adr/0002-rdf-graph-inspection.md", "/docs/adr/0003-rdf-isomorphism-search.md", "/docs/isomorphism.md", "/docs/adr/0004-rdf-set-admission.md", "/docs/adr/0005-default-map-source-consistency.md", "/docs/adr/0006-selected-numeric-values.md", "/docs/adr/0007-rdf-entailment-regime.md", "/docs/adr/0016-one-rule-program-form.md", "/docs/adr/0017-owl2-rl-beyond-the-relational-core.md", "/docs/adr/0018-sparql-rl-front-end.md", "/docs/adr/0021-equal-literal-values.md", "/docs/numeric-datatypes.md", "/docs/set-admission.md", "!**/__pycache__/**", "!**/*.pyc"]
 
 [dependencies]
 anyhow = { version = "1", optional = true }
@@ -41,7 +41,7 @@ tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "sync", "
 url = { version = "2.5", optional = true }
 uuid = { version = "1", features = ["v7", "v8"], optional = true }
 datalog-structural-model = "3.2.43"
-rdf-reasoning = "2.23.25"
+rdf-reasoning = "2.23.27"
 rdf-structural-model = "0.7.31"
 serde = { version = "1", features = ["derive"] }
 shacl-structural-model = "6.5.23"

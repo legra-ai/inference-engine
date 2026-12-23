@@ -14,6 +14,7 @@ use super::{
     Classes,
     groups::Groups,
     names::Shown,
+    respell::Respelled,
 };
 use crate::cli::id::{GraphId, Id, TermClass};
 use sort_governor::ColumnDifference;
@@ -33,6 +34,8 @@ pub(in crate::cli::store) struct Expansion {
     linked: Option<u64>,
     /// How the rows of the input are written, if they were not yet.
     stated: Option<Emission>,
+    /// Rows of the input that differ from what is written only in a spelling.
+    respelled: Arc<Respelled>,
     /// Rows that were written before.
     // bounded: some for each power of four of the rows.
     asserted: Arc<[Keys]>,
@@ -49,17 +52,21 @@ impl Expansion {
         let shown = if shared.expands() {
             Shown::all(&handle, classes).await?
         } else {
-            let shown = Shown::names(&handle, classes).await?;
+            let shown = Shown::names(&handle, classes, shared.compacts()).await?;
             let same_as = handle.resolve_iri(SAME_AS).await?;
             let same_as = classes.representative(same_as).await?.number();
             linked = Some(shown.name(same_as).await?);
             shown
         };
+        let shown = Arc::new(shown);
+        let same_as = linked.filter(|_| shared.compacts());
+        let respelled = Respelled::new(&shared.env, &shown, &classes.asserted, same_as).await?;
         Ok(Self {
+            respelled: Arc::new(respelled),
             stated: shared.stated(graph.name()),
             emission,
             writer,
-            shown: Arc::new(shown),
+            shown,
             linked,
             asserted: classes.asserted.clone(),
             handle,
@@ -89,8 +96,33 @@ impl Expansion {
         if let Some(same_as) = self.linked {
             self.links(same_as).await?;
         }
+        self.kept().await?;
         if self.stated.is_some() && classes.contradicted {
             self.contradictions(classes).await?;
+        }
+        Ok(())
+    }
+    /// Write the rows of the input that keep their spelling under other names.
+    async fn kept(&self) -> io::Result<()> {
+        let kept = &self.respelled.kept;
+        let read = |part| {
+            let this = self.clone();
+            async move {
+                let mut sink = Sink {
+                    keeps: true,
+                    ..this.sink()
+                };
+                let mut rows = this.respelled.kept.range(part);
+                while let Some(rows) = rows.next().await? {
+                    sink.extend(rows).await?;
+                }
+                sink.finish().await
+            }
+        };
+        let parts = kept.split(.., Self::PART).into_iter();
+        let mut tasks = Tasks::new(self.env().budget.workers(), parts, read);
+        while let Some(emitted) = tasks.next().await? {
+            self.emitted(emitted);
         }
         Ok(())
     }
@@ -106,6 +138,7 @@ impl Expansion {
             rows: Vec::new(),
             formatter: formatter(&self.emission),
             stated: self.stated.as_ref().map(formatter),
+            keeps: false,
             expansion: self,
         }
     }
@@ -149,7 +182,10 @@ impl Expansion {
     }
     /// Write the equalities of the input that no rule has read, because they cannot be.
     async fn contradictions(&self, classes: &Classes) -> io::Result<()> {
-        let mut sink = self.sink();
+        let mut sink = Sink {
+            keeps: true,
+            ..self.sink()
+        };
         let same_as = self.handle.resolve_iri(SAME_AS).await?;
         let same_as = classes.representative(same_as).await?.number();
         self.unequal(classes, same_as, &mut sink).await?;
@@ -196,6 +232,8 @@ pub(super) struct Sink<'a> {
     // bounded: `limit` rows.
     rows: Vec<Key>,
     limit: usize,
+    /// Whether the rows have the spellings of the input.
+    keeps: bool,
 }
 impl Sink<'_> {
     pub async fn extend(&mut self, mut rows: &[Key]) -> io::Result<()> {
@@ -211,6 +249,18 @@ impl Sink<'_> {
     }
     async fn flush(&mut self) -> io::Result<()> {
         self.rows.sort_unstable();
+        let repeated = &self.expansion.respelled.repeated;
+        if !self.keeps
+            && !repeated.is_empty()
+            && let (Some(first), Some(last)) = (self.rows.first(), self.rows.last())
+        {
+            let range = KeyRange {
+                first: *first,
+                last: *last,
+            };
+            let mut known = ColumnDifference::new(std::slice::from_ref(repeated), range);
+            known.retain_others(&mut self.rows).await?;
+        }
         let (Some(first), Some(last)) = (self.rows.first(), self.rows.last()) else {
             return Ok(());
         };

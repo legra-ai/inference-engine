@@ -1,7 +1,9 @@
 //! What a store needs to keep one representative for each class of equal terms.
 use super::{
-    PairNames, ReasoningError, ReasoningStore, TripleSource, bulk::Review, lists::ListNames,
+    Evidence, Inference, PairNames, ReasoningError, ReasoningStore, TripleSource, bulk::Review,
+    lists::ListNames,
 };
+use rdf_reasoning::OwlDatatypeRuleId;
 use serde::{Deserialize, Serialize};
 
 const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
@@ -106,6 +108,24 @@ impl<T: Clone> EqualityVocabulary<T> {
                 false => None,
             },
         })
+    }
+    /// The next fact that two literals are equal because they have the same value.
+    pub async fn next_equal_values<S>(
+        &self,
+        store: &mut S,
+    ) -> Result<Option<Inference<T>>, ReasoningError<S::Error>>
+    where
+        S: ReasoningStore<Term = T>,
+    {
+        let literals = store.next_equal_values().await;
+        let literals = literals.map_err(ReasoningError::Storage)?;
+        Ok(literals.map(|[first, second]| Inference {
+            triple: [first.clone(), self.same_as.clone(), second.clone()],
+            evidence: Evidence::EqualValues {
+                rule: OwlDatatypeRuleId::DtEq,
+                literals: [first, second],
+            },
+        }))
     }
     /// What the triples of the list of a key are called.
     pub fn of_lists(&self) -> ListNames<T> {

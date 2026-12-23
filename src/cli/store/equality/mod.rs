@@ -7,12 +7,16 @@
 //! output lists the facts of every member ([`expand`]). [`causes`] tells which names are
 //! equal because of a property, restriction or key, for a notice ([`combined`]).
 //!
+//! Literals with one value are equal as well ([`spellings`], [`values`]). An output that shows
+//! one of the equal terms keeps the spellings of the input ([`respell`]).
+//!
 //! All of these read and make sorted runs. Only tables of `Forest` and
 //! `Table` are in memory, and they have a limit: with more terms the same
 //! work takes more passes.
 mod candidates;
 mod cause;
 mod causes;
+mod choice;
 mod classes;
 mod combined;
 mod components;
@@ -26,12 +30,16 @@ mod names;
 mod ranks;
 mod renames;
 mod repair;
+mod respell;
 mod reviews;
 mod rewrite;
+mod settle;
 mod single;
+mod spellings;
 mod step;
 #[cfg(test)]
 mod tests;
+mod typings;
 mod values;
 mod violations;
 use super::Env;
@@ -40,7 +48,10 @@ pub(super) use combined::CombinedCounts;
 pub(super) use expand::Expansion;
 pub(super) use ranks::Ranks;
 use sort_governor::ColumnRun;
+pub(super) use spellings::Spelled;
+use spellings::Spellings;
 pub(in crate::cli) use step::Equated;
+pub(super) use values::Identity;
 
 /// Two terms, sorted by the first.
 type Pairs = ColumnRun<[u64; 2], 2, Env>;

@@ -1,7 +1,8 @@
 //! Shared line syntax to the CLI's existing scratch term representation.
 use super::{
-    args::{Args, Format},
+    args::Args,
     datatypes::Mentions,
+    format::Format,
     id::TermClass,
     input::Statements,
     store::{Batch, EncodedTerm, LiteralTerm, TermLimits},

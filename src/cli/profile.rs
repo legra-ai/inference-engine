@@ -1,7 +1,7 @@
 //! What the command executes: rule blocks, with or without the complete RDFS closure.
 use super::datatypes::Mentions;
 use crate::reasoning::{LiteralRuleSelection, ProfileError, RuleBlock, RuleSelection};
-use rdf_reasoning::{Preset, RdfMappedDatatype, RdfSelectedDatatype};
+use rdf_reasoning::{Preset, RdfMappedDatatype, RdfMappedDatatypeSet, RdfSelectedDatatype};
 use std::{collections::BTreeSet, fmt, str::FromStr};
 
 /// One value of `--rules`: the RDFS closure, or a block of rules.
@@ -135,6 +135,13 @@ impl IgnoredDatatype {
             Self::All => true,
             Self::One(ignored) => ignored == datatype,
         }
+    }
+    /// Every datatype that is recognized.
+    pub fn recognized(ignored: &[Self]) -> RdfMappedDatatypeSet {
+        let selected = RdfSelectedDatatype::ALL.into_iter();
+        RdfMappedDatatypeSet::with_defaults(
+            selected.filter(|datatype| !ignored.iter().any(|ignored| ignored.covers(*datatype))),
+        )
     }
     /// The datatypes among `mentioned` that are recognized. The mandatory ones are
     /// always recognized and are not part of a selection.

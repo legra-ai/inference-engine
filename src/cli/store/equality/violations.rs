@@ -82,7 +82,7 @@ impl Check<'_> {
         let mut literals: ColumnSession<[u64; 2], 2, Env> = self.env.sort_few();
         let mut rows = self.renames.cursor();
         while let Some(rows) = rows.next().await? {
-            let literal = rows.iter().filter(|[term, _]| Ranks::is_literal(*term));
+            let literal = rows.iter().filter(|[term, _]| self.ranks.is_literal(*term));
             // bounded: one block of rows.
             let rows: Vec<_> = literal.map(|[term, name]| [*name, *term]).collect();
             literals.extend(&rows).await?;

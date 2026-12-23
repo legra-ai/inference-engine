@@ -118,6 +118,15 @@ impl Typing {
     fn map(&self) -> RdfMappedDatatypeSet {
         self.classes.iter().map(|(datatype, _)| *datatype).collect()
     }
+    /// The bit of each datatype in a [`MemberRow`], and its IRI.
+    pub fn bits(&self) -> Vec<(u64, Id)> {
+        // bounded: one per mapped datatype.
+        let bits = |datatype| Mentions([datatype].into_iter().collect()).to_bits();
+        let classes = self.classes.iter();
+        classes
+            .map(|(datatype, class)| (bits(*datatype), *class))
+            .collect()
+    }
     /// The typings of some literals.
     async fn apply(
         self: Arc<Self>,
@@ -126,12 +135,7 @@ impl Typing {
         members: ColumnRun<MemberRow, 2, Env>,
         mut typings: KeySession,
     ) -> io::Result<KeySession> {
-        // bounded: one per mapped datatype.
-        let classes: Vec<_> = self
-            .classes
-            .iter()
-            .map(|(datatype, class)| (Mentions([*datatype].into_iter().collect()).to_bits(), class))
-            .collect();
+        let classes = self.bits();
         let mut members = members.cursor();
         let mut literals = literals.range(part);
         while let Some(rows) = literals.next().await? {
@@ -147,7 +151,7 @@ impl Typing {
                 // bounded: one per mapped datatype.
                 let rows: Vec<_> = classes
                     .map(|(_, class)| {
-                        Key::new(Order::Pos, [Id::from_number(id), self.rdf_type, **class])
+                        Key::new(Order::Pos, [Id::from_number(id), self.rdf_type, *class])
                     })
                     .collect();
                 typings.extend(&rows).await?;
@@ -197,6 +201,11 @@ impl Graph {
         let mut tasks = Tasks::new(workers, literals.split(.., PART).into_iter(), apply);
         while let Some(part) = tasks.next().await? {
             typings.join(part).await?;
+        }
+        drop(tasks);
+        if let Some(spelled) = shared.spelled.get() {
+            let shared = spelled.typings(env, lexicon, view, &typing).await?;
+            typings.push_run(shared);
         }
         let typings = typings.with_workers(workers).finish().await?;
         self.settle().await?;

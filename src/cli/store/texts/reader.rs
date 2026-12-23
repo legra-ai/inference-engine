@@ -175,6 +175,17 @@ impl TextReader {
     pub fn expect(&mut self, fetched: &Arc<Fetched>) {
         self.fetched = fetched.clone();
     }
+    /// Read the chunks of some terms together, before the terms are used. Those read so
+    /// before make room first.
+    pub async fn fetch(&mut self, terms: impl Iterator<Item = Id>) -> io::Result<()> {
+        self.fetched = Arc::default();
+        if self.texts.is_spilled() {
+            // bounded: `Budget::texts` terms.
+            let terms: Vec<_> = terms.collect();
+            self.fetched = Arc::new(self.texts.fetch(&terms).await?);
+        }
+        Ok(())
+    }
     /// The bytes of the term with this ordinal.
     pub async fn bytes(&mut self, ordinal: u64) -> io::Result<&[u8]> {
         let at = ordinal.checked_sub(1).ok_or_else(malformed)?;

@@ -5,7 +5,7 @@ use super::{
     batch::Batch,
     disk::Disk,
     emit::{Emission, Emitted, Statement},
-    equality::{CombinedCounts, Ranks},
+    equality::{CombinedCounts, Identity, Ranks, Spelled},
     findings::FindingRow,
     lexicon::Lexicon,
     lists::UnusedLists,
@@ -25,24 +25,12 @@ use sort_governor::{ColumnRow, ColumnRun, ColumnSession};
 use std::{
     io,
     sync::{
-        Arc, Mutex as StdMutex, MutexGuard, PoisonError,
+        Arc, Mutex as StdMutex, MutexGuard, OnceLock, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
     thread::JoinHandle,
 };
 use tokio::sync::{Mutex, OnceCell};
-
-/// Without these names in the input no two terms are equal, and none is stated to be
-/// different from itself.
-const EQUALITY_NAMES: [&str; 7] = [
-    "http://www.w3.org/2002/07/owl#sameAs",
-    "http://www.w3.org/2002/07/owl#differentFrom",
-    "http://www.w3.org/2002/07/owl#FunctionalProperty",
-    "http://www.w3.org/2002/07/owl#InverseFunctionalProperty",
-    "http://www.w3.org/2002/07/owl#hasKey",
-    "http://www.w3.org/2002/07/owl#maxCardinality",
-    "http://www.w3.org/2002/07/owl#maxQualifiedCardinality",
-];
 
 /// The threads that write the outputs.
 pub(in crate::cli) struct Service {
@@ -70,7 +58,7 @@ impl Service {
             None => None,
         };
         let shared = Shared {
-            lexicon: Lexicon::new(&env, args.term_limits()),
+            lexicon: Lexicon::new(&env, args.term_limits(), Identity::of(args)),
             style: Style::facts(args)?,
             facts,
             metadata,
@@ -80,6 +68,7 @@ impl Service {
             same_as: args.rules().equality().then(|| args.same_as()),
             equality: AtomicBool::new(args.rules().equality()),
             ranks: OnceCell::new(),
+            spelled: OnceLock::new(),
             loaded: Mutex::default(),
             findings: Mutex::new(env.sort_few()),
             combined: Mutex::new(CombinedCounts::new(&env)),
@@ -110,10 +99,12 @@ pub(super) struct Shared {
     totals: StdMutex<Totals>,
     max_inferred: u64,
     /// How the output has equal terms, if equality is reasoned over.
-    same_as: Option<SameAs>,
+    pub same_as: Option<SameAs>,
     /// Whether equal terms get representatives. Decided before a graph is handed out.
-    equality: AtomicBool,
+    pub equality: AtomicBool,
     ranks: OnceCell<Arc<Ranks>>,
+    /// The literals with one value, if somebody can tell.
+    pub spelled: OnceLock<Spelled>,
     pub loaded: Mutex<Loaded>,
     findings: Mutex<ColumnSession<FindingRow, { FindingRow::COLUMNS }, Env>>,
     /// How many names were made equal, and why.
@@ -182,10 +173,12 @@ impl Shared {
     pub fn writes_facts(&self) -> bool {
         self.style.accepts(false) || self.style.accepts(true)
     }
-    fn waits(&self) -> bool {
+    /// Whether the output shows the input with one name of each class.
+    pub fn compacts(&self) -> bool {
         self.same_as == Some(SameAs::Compact)
-            && self.style.accepts(false)
-            && self.style.accepts(true)
+    }
+    fn waits(&self) -> bool {
+        self.compacts() && self.style.accepts(false) && self.style.accepts(true)
     }
     pub fn emitted(&self, emitted: &Emitted) {
         let mut totals = self.totals();
@@ -272,7 +265,10 @@ impl Handle {
             for name in Ranks::names() {
                 fixed.push(self.resolve_iri(&name).await?);
             }
-            Ok::<_, io::Error>(Arc::new(Ranks::new(fixed.into_iter())))
+            Ok::<_, io::Error>(Arc::new(Ranks::new(
+                fixed.into_iter(),
+                self.0.lexicon.identity(),
+            )))
         });
         ranks.await.cloned()
     }
@@ -286,25 +282,6 @@ impl Handle {
     /// Whether equal terms get representatives.
     pub fn has_equality(&self) -> bool {
         self.0.equality()
-    }
-    /// Reason without equality if the loaded input cannot make terms equal and the
-    /// output would not show the difference.
-    ///
-    /// Two terms are only made equal by a fact with the predicate `owl:sameAs`, or by
-    /// a property in one of two classes, a key, or a restriction of the number of values.
-    /// No rule states a fact with one of these names unless it reads the name in another
-    /// fact, and so in the input. What is
-    /// left is that each term equals itself, and only an expanded output says so.
-    pub async fn settle_equality(&self) -> io::Result<()> {
-        if self.0.same_as != Some(SameAs::Linked) {
-            return Ok(());
-        }
-        let mut needed = false;
-        for name in EQUALITY_NAMES {
-            needed |= self.0.lexicon.knows(name).await?;
-        }
-        self.0.equality.store(needed, Ordering::Relaxed);
-        Ok(())
     }
     /// Whether some graph can have rows that a phase needs.
     pub fn may_have(&self, roots: Roots) -> bool {

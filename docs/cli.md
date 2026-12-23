@@ -46,7 +46,7 @@ default features to omit the command's parsing and storage dependencies.
 | `rdfs-owl-common` | The RDFS rules that OWL 2 RL repeats: domain, range, subproperty and subclass (`prp-dom`, `prp-rng`, `prp-spo1`, `scm-spo`, `cax-sco`, `scm-sco`). Needs `rdfs-subclass`. |
 | `rdfs-core` | The fourteen shared RDF/RDFS structural clauses. Needs `rdfs-owl-common`. |
 | `owl-relational` | The thirty-six OWL 2 RL clauses without lists or `owl:sameAs`: inverse, symmetric and transitive properties, equivalent classes and properties, `owl:hasValue`, `owl:someValuesFrom`, `owl:allValuesFrom` and the `scm-*` schema rules. Needs `rdfs-owl-common`. |
-| `owl-equality` | `owl:sameAs`, by itself and from functional and inverse functional properties, restrictions to at most one value and keys: what `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`, `prp-fp`, `prp-ifp`, `cls-maxc2`, `cls-maxqc3`, `cls-maxqc4` and `prp-key` derive, with a check for terms that cannot be equal (`eq-diff1`). |
+| `owl-equality` | `owl:sameAs`, by itself and from functional and inverse functional properties, restrictions to at most one value and keys: what `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`, `prp-fp`, `prp-ifp`, `cls-maxc2`, `cls-maxqc3`, `cls-maxqc4` and `prp-key` derive, with a check for terms that cannot be equal (`eq-diff1`). Literals with the same value are equal as well (`dt-eq`). |
 | `owl-lists` | Seven OWL 2 RL rules about lists: property chains, intersections, unions and `owl:oneOf` (`prp-spo2`, `cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`, `scm-int`, `scm-uni`). Needs `rdfs-owl-common`. |
 | `owl-consistency` | The sixteen OWL 2 RL rules that conclude `false`, all but the one about datatypes, which `rdfs` has. It derives nothing and reports facts that contradict each other: `eq-diff1`, `eq-diff2`, `eq-diff3`, `prp-irp`, `prp-asyp`, `prp-pdw`, `prp-adp`, `prp-npa1`, `prp-npa2`, `cls-nothing2`, `cls-com`, `cls-maxc1`, `cls-maxqc1`, `cls-maxqc2`, `cax-dw`, `cax-adc`. |
 
@@ -72,7 +72,7 @@ a longer one is in the notice too. Keys (`owl:hasKey`) are lists that `owl-equal
 and `owl:AllDifferent`, `owl:AllDisjointClasses` and `owl:AllDisjointProperties` have lists
 that `owl-consistency` reads.
 
-None of these blocks is OWL 2 RL. Missing are the rules for datatypes. The names
+None of these blocks is OWL 2 RL, because not all rules for datatypes are there. The names
 `owl2-rl` and `owl-horst` are refused; `owl2-rl` will name all OWL 2 RL blocks once they exist.
 A file of one's own Datalog rules (`--rules my-rules.dl`) is planned; today such a
 value is refused. SHACL execution is not available through this command yet. See [Current capabilities](alpha-scope.md) and
@@ -181,10 +181,29 @@ The first two grow with the input and not with the square of a class, and any OW
 reasoner derives the third from them. The name is an IRI if there is one, and does not
 depend on the order of the statements.
 
+Literals with the same value, such as `1` and `01`, are one term for the rules.
+`--numeric-identity` selects which numbers are the same:
+
+| Policy | The same number |
+| --- | --- |
+| `xsd-strict` | The same value and the same datatype: `1` and `01` as `xsd:integer`. |
+| `xsd-value-spaces`, the default | The same value in XSD 1.1: also `1.0` as `xsd:decimal`. `xsd:float` and `xsd:double` have numbers of their own. |
+| `exact-number` | The same exact number in any datatype: also `1` as `xsd:double`. The run is then not OWL 2 RL. |
+
+The check that two literals cannot be equal uses the same policy, `check` has the option too,
+and the run metadata names the policy. The `linked` and `compact` forms keep the spelling of
+each statement of the input, and write an inferred fact with one spelling, or not at all if
+the input has it with another. The `expanded` form has every spelling. No form states that
+two literals are different: that would be a fact for each two values, which already say so
+themselves. A finding can show a value in another spelling of the input.
+[Equal terms](equal-terms.md#values-that-are-written-in-several-ways) has examples, and
+[ADR 0021](adr/0021-equal-literal-values.md) the details.
+
 If the input has none of the terms `owl:sameAs`, `owl:differentFrom`,
 `owl:FunctionalProperty`, `owl:InverseFunctionalProperty`, `owl:maxCardinality`,
-`owl:maxQualifiedCardinality` and `owl:hasKey`, no two terms can become equal. The default form then takes no more time than a run without `owl-equality`, and
-has the same output.
+`owl:maxQualifiedCardinality` and `owl:hasKey`, only literals can be equal. If there are no
+two literals with one value either, or no rule can tell them apart, the default form has the
+same output as a run without `owl-equality`. It takes no more time if no rule can tell.
 
 Some terms cannot be equal: those that `owl:differentFrom` separates, literals
 of recognized datatypes with different values, such as two numbers as values of a
@@ -294,7 +313,8 @@ output order is not a canonicalization guarantee.
 N-Triples and N-Quads use the shared `rdf-line-codec` with RDF 1.2 grammar.
 Its version announcements are document hints, rather than an implicit change
 to the selected grammar. Literal lexical forms are preserved: for example,
-`"+01"^^xsd:integer` and `"1"^^xsd:integer` remain distinct RDF terms.
+`"+01"^^xsd:integer` and `"1"^^xsd:integer` remain distinct RDF terms, which
+[have the same value](#equal-terms).
 Turtle and TriG input continue to use `oxrdfio`.
 
 ## Graph boundaries
@@ -520,5 +540,6 @@ The others are off until you set them:
 
 Exceeding a cap is an error,
 not a truncated successful result. `--quiet` suppresses successful-run statistics, the
-notice about [names that were combined](equal-terms.md#names-that-were-combined) and the
+notice about [names that were combined](equal-terms.md#names-that-were-combined), the count of
+[values with several spellings](equal-terms.md#values-that-are-written-in-several-ways) and the
 number of conclusions that RDF cannot have; errors and data quality findings remain visible.

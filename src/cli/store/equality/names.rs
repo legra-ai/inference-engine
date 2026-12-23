@@ -1,24 +1,23 @@
 //! The one term of each class that a linked or compact output shows.
 use super::{
-    super::{
-        Env,
-        service::Handle,
-        tasks::Tasks,
-        texts::{TextReader, Texts},
-    },
+    super::{Env, service::Handle},
     Classes, Pairs,
+    choice::Choice,
 };
-use crate::cli::id::{Id, TermClass};
-use sort_governor::{ColumnCursor, ColumnSession};
-use std::{io, ops::Bound, sync::Arc};
-
-type PairSession = ColumnSession<[u64; 2], 2, Env>;
+use crate::cli::id::Id;
+use sort_governor::ColumnCursor;
+use std::io;
 
 /// The terms to write for each representative that stands for several.
 pub(super) struct Shown {
     pub members: Pairs,
     /// The term that is written of a class, and each other one.
     pub links: Pairs,
+    /// Each literal of which the output shows only one spelling, and that one.
+    pub spellings: Pairs,
+    /// Each term of a class with a name, and the name. It is empty without `spellings`,
+    /// and if the output shows the input as it is.
+    pub renamed: Pairs,
 }
 impl Shown {
     /// The term that is written of the class with this representative, if it has one.
@@ -32,170 +31,102 @@ impl Shown {
         Ok(Self {
             members: classes.members(env).await?,
             links: env.sort_few().finish().await?,
+            spellings: env.sort_few().finish().await?,
+            renamed: env.sort_few().finish().await?,
         })
     }
-    /// One name for each class. A class of only literals and triple terms has none,
-    /// since these cannot be a subject, and keeps all its members.
-    pub async fn names(handle: &Handle, classes: &Classes) -> io::Result<Self> {
+    /// One name for each class. A class of only literals and triple terms has none, since
+    /// these cannot be a subject. It keeps its triple terms and one of its literals.
+    ///
+    /// A class with a name has a link to each other member. If the output shows the input as
+    /// it is, one of the literals is enough. A compact output has the others only there.
+    pub async fn names(handle: &Handle, classes: &Classes, compact: bool) -> io::Result<Self> {
         let env = &handle.0.env;
         let all = classes.members(env).await?;
-        let names = Self::choose(handle, &all).await?;
+        let best = Choice::best(handle, &all).await?;
+        let linked = match compact {
+            true => env.sort_few().finish().await?,
+            false => Self::linked(handle, &all, &best).await?,
+        };
         let (mut members, mut links) = (env.sort(), env.sort());
-        let mut names = names.cursor();
+        let (mut spellings, mut renamed) = (env.sort(), env.sort());
+        let (mut best, mut linked) = (best.cursor(), linked.cursor());
         let mut rows = all.cursor();
         while let Some(rows) = rows.next().await? {
-            // bounded: one block of rows.
-            let (mut kept, mut others) = (Vec::new(), Vec::new());
+            // bounded: two for each row of one block.
+            let (mut kept, mut others, mut spelled) = (Vec::new(), Vec::new(), Vec::new());
             for [class, term] in rows {
-                match names.seek(&[*class, 0]).await? {
-                    Some([[named, name], ..]) if named == class => {
-                        kept.extend((name == term).then_some([*class, *name]));
-                        others.extend((name != term).then_some([*name, *term]));
-                    }
-                    _ => kept.push([*class, *term]),
+                let Some(name) = Self::of(&mut best, *class).await? else {
+                    kept.push([*class, *term]);
+                    continue;
+                };
+                let is_named = !Self::is_literal(name);
+                let written = match Self::is_literal(*term) {
+                    true if !is_named => Some(name),
+                    true => Self::of(&mut linked, *class).await?,
+                    false => None,
+                };
+                let written = written.unwrap_or(*term);
+                if written != *term {
+                    spelled.extend([[*term, written], [written; 2]]);
+                } else if name == *term || !is_named {
+                    kept.push([*class, *term]);
+                } else {
+                    others.push([name, *term]);
                 }
             }
             members.extend(&kept).await?;
             links.extend(&others).await?;
+            spellings.extend(&spelled).await?;
+        }
+        let spellings = spellings.finish().await?;
+        if compact && !spellings.is_empty() {
+            best.restart(..);
+            let mut rows = all.cursor();
+            while let Some(rows) = rows.next().await? {
+                // bounded: one block of rows.
+                let mut named = Vec::new();
+                for [class, term] in rows {
+                    let name = Self::of(&mut best, *class).await?;
+                    let name = name.filter(|name| !Self::is_literal(*name));
+                    named.extend(name.map(|name| [*term, name]));
+                }
+                renamed.extend(&named).await?;
+            }
         }
         Ok(Self {
             members: members.finish().await?,
             links: links.finish().await?,
+            spellings,
+            renamed: renamed.finish().await?,
         })
     }
-    /// The best name of each class: first those of each part of the members, and then
-    /// the best of these.
-    async fn choose(handle: &Handle, members: &Pairs) -> io::Result<Pairs> {
-        /// Members that one task compares.
-        const PART: u64 = 16 * 1024;
-        let env = &handle.0.env;
-        let mut found = env.sort();
-        let parts = members.split(.., PART).into_iter();
-        let empty = found.fork();
-        type Part = (Bound<[u64; 2]>, Bound<[u64; 2]>);
-        let mut tasks = Tasks::new(env.budget.workers(), parts, |part: Part| {
-            Choice::new(handle).of(members.range(part), empty.fork())
-        });
-        while let Some(part) = tasks.next().await? {
-            found.join(part).await?;
-        }
-        drop(tasks);
-        let found = found.finish().await?;
-        let last = Choice::new(handle).of(found.cursor(), env.sort());
-        Ok(last.await?.finish().await?)
-    }
-}
-
-/// Names in the order of preference. The text decides between names of one kind, so
-/// the choice does not depend on the order of the input.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-enum Kind {
-    /// A name of RDF, RDFS, OWL or XSD.
-    Standard,
-    Iri,
-    Blank,
-}
-impl Kind {
-    const SPACES: [&str; 4] = [
-        "<http://www.w3.org/1999/02/22-rdf-syntax-ns#",
-        "<http://www.w3.org/2000/01/rdf-schema#",
-        "<http://www.w3.org/2002/07/owl#",
-        "<http://www.w3.org/2001/XMLSchema#",
-    ];
-    /// `None` for a term that cannot be a subject.
-    fn of(term: Id, text: &str) -> Option<Self> {
-        match term.class() {
-            TermClass::Iri if !Self::SPACES.iter().any(|space| text.starts_with(space)) => {
-                Some(Self::Iri)
+    /// The literal to link to in each class that has a name as well.
+    async fn linked(handle: &Handle, all: &Pairs, best: &Pairs) -> io::Result<Pairs> {
+        let mut literals = handle.0.env.sort_few();
+        let mut best = best.cursor();
+        let mut rows = all.cursor();
+        while let Some(rows) = rows.next().await? {
+            // bounded: one block of rows.
+            let mut found = Vec::new();
+            for [class, term] in rows {
+                if Self::is_literal(*term)
+                    && let Some(name) = Self::of(&mut best, *class).await?
+                    && !Self::is_literal(name)
+                {
+                    found.push([*class, *term]);
+                }
             }
-            TermClass::Iri | TermClass::ContainerIri => Some(Self::Standard),
-            TermClass::Blank | TermClass::Witness => Some(Self::Blank),
-            _ => None,
+            literals.extend(&found).await?;
         }
+        Choice::best(handle, &literals.finish().await?).await
     }
-}
-
-/// The best name so far of one class.
-struct Best {
-    class: u64,
-    name: u64,
-    kind: Kind,
-    text: String,
-}
-struct Choice {
-    texts: Arc<Texts>,
-    reader: TextReader,
-    /// Terms whose texts are read together.
-    batch: usize,
-}
-impl Choice {
-    fn new(handle: &Handle) -> Self {
-        /// What the encoded chunk with the text of a term takes on disk, about.
-        const TERM_BYTES: usize = 1024;
-        let texts = handle.0.lexicon.texts().clone();
-        Self {
-            batch: (handle.0.env.budget.text_bytes() / TERM_BYTES).max(1),
-            reader: TextReader::new(&texts),
-            texts,
-        }
+    fn is_literal(term: u64) -> bool {
+        Id::from_number(term).class().is_literal()
     }
-    async fn of(
-        mut self,
-        mut rows: ColumnCursor<[u64; 2], 2, Env>,
-        mut names: PairSession,
-    ) -> io::Result<PairSession> {
-        let mut best: Option<Best> = None;
-        while let Some(found) = rows.fill().await? {
-            let count = found.len().min(self.batch);
-            // bounded: `batch` rows.
-            let mut chosen = Vec::new();
-            self.expect(&found[..count]).await?;
-            for [class, term] in &found[..count] {
-                let ended = best.take_if(|best| best.class != *class);
-                chosen.extend(ended.map(|best| [best.class, best.name]));
-                self.compare(&mut best, *class, *term).await?;
-            }
-            names.extend(&chosen).await?;
-            rows.consume(count);
-        }
-        if let Some(best) = best {
-            names.extend(&[[best.class, best.name]]).await?;
-        }
-        names.flush().await?;
-        Ok(names)
-    }
-    async fn expect(&mut self, rows: &[[u64; 2]]) -> io::Result<()> {
-        // The texts of the rows before make room first.
-        self.reader.expect(&Arc::default());
-        // bounded: `batch` terms.
-        let terms: Vec<Id> = rows
-            .iter()
-            .map(|[_, term]| Id::from_number(*term))
-            .collect();
-        self.reader
-            .expect(&Arc::new(self.texts.fetch(&terms).await?));
-        Ok(())
-    }
-    async fn compare(&mut self, best: &mut Option<Best>, class: u64, name: u64) -> io::Result<()> {
-        let term = Id::from_number(name);
-        if Kind::of(term, "").is_none() {
-            return Ok(());
-        }
-        let text = self.reader.get(term).await?;
-        let Some(kind) = Kind::of(term, text) else {
-            return Ok(());
-        };
-        if best
-            .as_ref()
-            .is_none_or(|best| (kind, text) < (best.kind, &best.text))
-        {
-            *best = Some(Best {
-                class,
-                name,
-                kind,
-                text: text.to_owned(),
-            });
-        }
-        Ok(())
+    /// The term with a class that is not smaller than the last one.
+    async fn of(rows: &mut ColumnCursor<[u64; 2], 2, Env>, class: u64) -> io::Result<Option<u64>> {
+        let found = rows.seek(&[class, 0]).await?;
+        Ok(found.and_then(|rows| (rows[0][0] == class).then_some(rows[0][1])))
     }
 }

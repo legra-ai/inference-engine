@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0021: Equal literal values
 
-Status: Accepted. Not implemented.
+Status: Accepted. Implemented.
 
 ## Context
 
@@ -21,8 +21,8 @@ literals with different values are never made equal, and a fact that would do so
 reported. Literals with the same value only become equal if something else makes them so,
 such as a functional property.
 
-Release 0.1.45 therefore derives nothing from these facts, which it would with `1` in both
-places:
+Before this decision, nothing was derived from these facts, which it would be with one
+spelling in both places:
 
 | Data | What is missed |
 | --- | --- |
@@ -70,19 +70,31 @@ RDF 1.2, as `rdf_reasoning::RdfSelectedValue` has it:
 before the first round. The literals of recognized datatypes are sorted by a stable hash of
 their value, and those with the same hash are compared by value. A hash only brings
 candidates together; it never decides. This is one more source of pairs for the existing
-step.
+step. Numbers of the decimal value space are hashed by their digits, without zeros that make
+no difference, so most literals are never interpreted. Text is only looked at if the input
+has text of two datatypes, as it is its own value.
 
-**Proofs.** `rdf-reasoning` has `dt-eq` and `dt-diff` for numbers only (`OwlNumericRuleId`),
-and this engine does not use them. Their premises are pairs of a literal and its value, not
-triples. The shared crate gets the same clause for every datatype of the catalogue, and the
-library a kind of evidence that names the two literals. This comes first.
+**Datatypes of an exact number.** With `ExactNumber` one value can be in the datatypes of
+several value spaces. RDFS typing then puts each spelling in the datatypes of all of them.
+Otherwise the literal that represents the others would be in a datatype that does not have it,
+and `check` would report a contradiction that is not there.
+
+**Proofs.** The premises of `dt-eq` are pairs of a literal and its value, not triples. The
+shared crate has the clause for every datatype of the catalogue (`OwlDatatypeRuleId`), and the
+library a kind of evidence that names the rule and the two literals (`Evidence::EqualValues`).
+A store that knows such pairs gives them to the reasoner with
+`ReasoningStore::next_equal_values`. For any other store no two literals are equal by their
+value.
 
 **Only if a rule can tell.** Equal values change a result only where a rule meets one
 literal twice: a variable that is the object of two premises, or an object that the data
-gives to a rule, as `owl:hasValue` does. Which rules those are follows from their
-definitions, as in `RuleSelection::read_terms`. If the terms that these rules read do not
+gives to a rule, as `owl:hasValue` does. A rule that copies an object into another fact
+can tell as well, since the input can have that fact with another spelling, which must then
+not be repeated (section 3). An example is `rdfs:subPropertyOf`. Which rules those are follows
+from their definitions (`RuleSelection::value_rules`). If the terms that these rules read do not
 occur in the input, nothing is sorted. Otherwise a run without two spellings of one value
-pays for the sort and nothing else.
+pays for the sort and nothing else. The `expanded` output has every spelling, so for that
+form the literals are always sorted.
 
 ### 2. `dt-diff` is not written
 
@@ -104,8 +116,13 @@ and a file with prices as `1.5` and `1.50` would come back with both for each of
 | `linked`, `compact` | A fact of the input keeps its spelling. An inferred fact has one spelling: of those in the input, the first by its text |
 | `expanded` | Every spelling that occurs in the graph, which is what OWL 2 RL entails |
 
-The same holds for literals that another fact makes equal. Today `linked` and `compact`
-write their facts once for each spelling, so this makes such output smaller.
+The same holds for literals that another fact makes equal. Before, `linked` and `compact`
+wrote their facts once for each spelling, so such output is now smaller.
+
+If a name equals a value, `linked` has a link from the name to one spelling. `compact` writes
+the name in place of the value, so it has a link to each spelling. The others would otherwise be
+lost, and `expanded` would not follow from it. These links are the only inferred facts there
+that differ in nothing but a spelling.
 
 Two facts of the input that differ only in the spelling stay two facts, in all forms. The
 run does not decide which one the author meant.
@@ -115,8 +132,8 @@ combined names, and `--quiet` leaves it out. It is no finding: the data is not w
 
 ### 4. Names that become equal
 
-Members with the keys `7` and `7.0` are combined from now on. The notice about combined
-names says why, as it does today, and does not show the value.
+Members with the keys `7` and `7.0` are combined. The notice about combined names says why,
+and does not show the value.
 
 ## Alternatives
 
@@ -135,8 +152,8 @@ names says why, as it does today, and does not show the value.
   the same consequences.
 - Random graphs with several spellings: `expanded` equals the naive evaluation of the
   rules with `dt-eq` as given facts, with 1 and 5 workers and with `--max-memory 1`.
-- `linked` and `compact` have no two inferred facts that differ only in a spelling, and
-  `expanded` follows from each of them.
+- `linked` and `compact` have no two inferred facts that differ only in a spelling, but for
+  the links of `compact`, and `expanded` follows from each of them.
 - A table of pairs of numbers with the answer of each policy, in the shared crate. Legra and
   this engine both run it.
 - Pairs that must stay apart under every policy: two moments in different time zones,
@@ -144,12 +161,20 @@ names says why, as it does today, and does not show the value.
 - Two different values with the same hash stay apart, with a hash that is made to collide.
 - Proofs in the library name `dt-eq`.
 
-## To be measured
+## Measured
 
-These are goals, not results. In processor time, against the release before:
+In processor time, against the release before (0.1.49). Each figure is a median of runs that
+alternated between the two, on a shared machine whose runs differ by a few percent among
+themselves.
 
-- no difference for data in which no rule can tell;
-- at most 5% more for 1 million statements with a key, whose values each have one spelling.
+| Data | Before | Now |
+| --- | --- | --- |
+| 1 million statements in which no rule can tell | 3.14 s | 3.17 s |
+| 1.1 million statements in which no rule can tell | 2.91 s | 2.91 s |
+| 1 million statements with a key, whose values each have one spelling | 3.63 s | 3.74 s |
 
-If the second is not reached, only literals that can have another spelling get sorted: most
-values are written in canonical form, and those need a look only if others are not.
+The goals were no difference for the first two, and at most 5% for the last, which takes 3 to 4%
+more. Interpreting every number to hash its value took 8%. The digits are enough for that, as
+section 1 says. So canonical forms need no treatment of their own. Input that does have values
+with several spellings takes longer, as more names become equal: 19% if that combines 1% of
+the members.

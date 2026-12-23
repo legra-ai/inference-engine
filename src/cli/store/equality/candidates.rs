@@ -6,9 +6,10 @@ use super::{
         run::{Copied, KeyCursor, Run},
         tasks::Tasks,
     },
-    EdgeRow, Edges,
+    EdgeRow, Edges, Pairs,
     keys::Keys,
     single::Singles,
+    values::SAME_VALUE,
 };
 use crate::{cli::id::Id, reasoning::EqualityVocabulary};
 use sort_governor::ColumnSession;
@@ -20,6 +21,8 @@ pub(super) type EdgeSession = ColumnSession<EdgeRow, 5, Env>;
 pub(super) struct Candidates {
     pub handle: Handle,
     pub vocabulary: EqualityVocabulary<Id>,
+    /// Literals with one value: each with the first of them.
+    pub values: Pairs,
     pub all: Vec<Arc<Run>>,
     pub added: Vec<Arc<Run>>,
 }
@@ -39,14 +42,16 @@ impl Candidates {
     }
     /// A pair for each fact `owl:sameAs`, and for each further value of a functional or
     /// inverse functional property one with the smallest value. The same for the values
-    /// that a restriction allows one of, and for members with the same key. So there are at most
-    /// as many pairs as facts, and those that matter have something new.
+    /// that a restriction allows one of, for members with the same key, and for literals with
+    /// one value. So there are at most as many pairs as facts and literals, and those that
+    /// matter have something new.
     ///
     /// The answer is `true` if a property gave one of them.
     pub async fn find(self: &Arc<Self>) -> io::Result<(Edges, bool)> {
         let sort = ColumnSession::with_storage(self.env().budget.plan(), self.env().clone());
         let mut edges: EdgeSession = sort.distinct();
         self.stated(&mut edges).await?;
+        self.valued(&mut edges).await?;
         let kinds = [
             (self.vocabulary.functional, Order::Pso),
             (self.vocabulary.inverse_functional, Order::Pos),
@@ -73,6 +78,18 @@ impl Candidates {
                     .collect();
                 edges.extend(&new).await?;
             }
+        }
+        Ok(())
+    }
+    async fn valued(&self, edges: &mut EdgeSession) -> io::Result<()> {
+        let mut rows = self.values.cursor();
+        while let Some(rows) = rows.next().await? {
+            // bounded: one block of rows.
+            let new: Vec<_> = rows
+                .iter()
+                .map(|[first, other]| [*first, *other, SAME_VALUE, *other, *first])
+                .collect();
+            edges.extend(&new).await?;
         }
         Ok(())
     }

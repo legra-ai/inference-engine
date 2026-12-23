@@ -3,7 +3,7 @@
 use super::{
     naive::{Naive, Triple},
     owl_support::Numbers,
-    same_as_support::{Generator, Names, Statements, all_rules, close, contradicts},
+    same_as_support::{Generator, Names, Statements, ZEROS, all_rules, close, contradicts},
 };
 use rdf_reasoning::OwlContradictionRuleId as Rule;
 use std::collections::{BTreeMap, BTreeSet};
@@ -76,13 +76,23 @@ pub fn canonical((kind, statement, other): Finding, names: &BTreeMap<u64, u64>) 
     }
 }
 /// The least member of the class of each term. An output has the fact that a name equals a
-/// literal in one direction only, as RDF has no literals as subjects.
+/// literal in one direction only, as RDF has no literals as subjects. It never says that two
+/// literals have one value.
 pub fn least_names(names: &mut Names, closure: &BTreeSet<Triple>) -> BTreeMap<u64, u64> {
     let same_as = names.of(&Statements::expand("owl:sameAs"));
+    let stated = closure.iter().filter(|[_, p, _]| *p == same_as).copied();
+    let mut equal: Vec<_> = stated.collect();
+    let mut values = BTreeMap::new();
+    let numbers = names.values();
+    for [_, _, o] in closure {
+        if let Some(number) = numbers.get(o) {
+            equal.push([*values.entry(number).or_insert(*o), same_as, *o]);
+        }
+    }
     let mut least = BTreeMap::new();
     loop {
         let mut changed = false;
-        for [s, _, o] in closure.iter().filter(|[_, p, _]| *p == same_as) {
+        for [s, _, o] in &equal {
             let known = [s, o].map(|term| least.get(term).copied().unwrap_or(*term));
             let name = known[0].min(known[1]);
             for term in [s, o] {
@@ -95,12 +105,6 @@ pub fn least_names(names: &mut Names, closure: &BTreeSet<Triple>) -> BTreeMap<u6
     }
 }
 
-const ZEROS: [&str; 4] = [
-    "\"0\"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger>",
-    "\"00\"^^<http://www.w3.org/2001/XMLSchema#integer>",
-    "\"-0.0\"^^<http://www.w3.org/2001/XMLSchema#decimal>",
-    "\"+0\"^^<http://www.w3.org/2001/XMLSchema#byte>",
-];
 /// A number that is not 0, and literals that are not a number of things.
 const OTHERS: [&str; 5] = [
     "\"1\"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger>",

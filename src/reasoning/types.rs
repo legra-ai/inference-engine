@@ -1,7 +1,8 @@
 use super::{LiteralOccurrence, ProgramError, RuleReference, TermOccurrence};
 use rdf_reasoning::{
-    Exclusion, Preset, Rdf12AxiomId, Rdf12ExistentialAxiomId, Rdf12LiteralRuleId,
-    Rdf12OccurrenceRuleId, Rdf12PropositionRuleId, RdfMappedDatatype, RdfSelectedDatatype, RuleId,
+    Exclusion, OwlDatatypeRuleId, Preset, Rdf12AxiomId, Rdf12ExistentialAxiomId,
+    Rdf12LiteralRuleId, Rdf12OccurrenceRuleId, Rdf12PropositionRuleId, RdfMappedDatatype,
+    RdfSelectedDatatype, RuleId,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -205,6 +206,13 @@ pub enum Evidence<T> {
         datatype: RdfMappedDatatype,
         /// The mapped datatypes typing the resource in the closure.
         typing: rdf_reasoning::RdfMappedDatatypeSet,
+    },
+    /// Two different literals have the same value, so they are equal.
+    EqualValues {
+        /// Exact shared clause identity, which is `dt-eq`.
+        rule: OwlDatatypeRuleId,
+        /// The literals as they are written, in the order of the fact.
+        literals: [T; 2],
     },
     /// The assumption of one value case that the resource denotes a value of
     /// this datatype. It holds in that case only; it is not entailed.

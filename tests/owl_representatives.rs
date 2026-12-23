@@ -5,10 +5,11 @@ mod owl_support;
 mod same_as_support;
 mod support;
 use inference_engine::reasoning::{
-    Cardinality, EqualityConflictReason, Inference, Reasoner, ReasoningStore, RepresentativeError,
-    RepresentativeStore, RuleBlock, RunReport,
+    Cardinality, EqualityConflictReason, Evidence, Inference, Reasoner, ReasoningStore,
+    RepresentativeError, RepresentativeStore, RuleBlock, RunReport,
 };
 use naive::Triple;
+use rdf_reasoning::OwlDatatypeRuleId;
 use same_as_support::{Names, ONES, Statements, all_rules, blocks, contradicts, equalities, naive};
 use std::{collections::BTreeMap, io};
 use support::{Snapshot, Store, limits};
@@ -19,12 +20,24 @@ struct Linked {
     names: Names,
     // bounded: the terms of one test graph.
     links: BTreeMap<u64, u64>,
+    /// Literals of the graph with one value: each with the next one.
+    // bounded: the literals of the tests.
+    equal: Vec<[u64; 2]>,
 }
 impl Linked {
     fn new(graph: &Statements) -> Self {
         let mut names = Names::default();
+        let facts = graph.facts(&mut names);
+        let mut values = BTreeMap::<usize, Vec<u64>>::new();
+        for (literal, value) in names.values() {
+            if facts.iter().any(|[_, _, o]| *o == literal) {
+                values.entry(value).or_default().push(literal);
+            }
+        }
+        let pairs = values.values().flat_map(|of| of.array_windows().copied());
         Self {
-            store: Store::new(graph.facts(&mut names)),
+            equal: pairs.collect(),
+            store: Store::new(facts),
             names,
             links: BTreeMap::new(),
         }
@@ -58,6 +71,9 @@ impl ReasoningStore for Linked {
     }
     async fn insert_inferred(&mut self, inference: Inference<u64>) -> io::Result<bool> {
         self.store.insert_inferred(inference).await
+    }
+    async fn next_equal_values(&mut self) -> io::Result<Option<[u64; 2]>> {
+        Ok(self.equal.pop())
     }
     async fn cardinality(&mut self, literal: &u64) -> io::Result<Cardinality> {
         Ok(match ONES.contains(&self.names.text(*literal)) {
@@ -198,4 +214,40 @@ async fn without_equality_the_run_is_the_ordinary_one() {
         .unwrap();
     assert_eq!(plain.store.inferred, linked.store.inferred);
     assert!(linked.links.is_empty());
+}
+
+/// Both ways to run the rules start with what the store says about values, and prove it by
+/// the clause of the standard.
+#[tokio::test]
+async fn literals_with_one_value_are_equal_by_dt_eq() {
+    let program = all_rules(&blocks());
+    let mut graph = Statements::default();
+    graph.add("urn:code", "rdf:type", "owl:InverseFunctionalProperty");
+    graph.add("urn:a", "urn:code", ONES[0]);
+    graph.add("urn:b", "urn:code", ONES[1]);
+    for with_representatives in [false, true] {
+        let mut store = Linked::new(&graph);
+        let equal = store.equal[0];
+        if with_representatives {
+            store.run().await.unwrap();
+            store.check_proofs();
+        } else {
+            Linked::reasoner().run(&mut store).await.unwrap();
+            let names = &mut store.names;
+            naive(&program, names).check_proofs(&store.store.asserted, &store.store.evidence);
+        }
+        let proof = store
+            .store
+            .evidence
+            .iter()
+            .find_map(|proof| match &proof.evidence {
+                Evidence::EqualValues { rule, literals } => Some((*rule, *literals)),
+                _ => None,
+            });
+        assert_eq!(proof, Some((OwlDatatypeRuleId::DtEq, equal)));
+        let [a, b] = ["urn:a", "urn:b"].map(|iri| store.names.iri(iri));
+        let same_as = store.names.of(&Statements::expand("owl:sameAs"));
+        let known = &store.store.inferred;
+        assert!(known.contains(&[a, same_as, b]) || known.contains(&[b, same_as, a]));
+    }
 }

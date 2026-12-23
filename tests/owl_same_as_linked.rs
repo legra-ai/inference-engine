@@ -5,7 +5,7 @@ mod owl_support;
 mod same_as_support;
 use same_as_support::{
     EXPANDED, Names, OPTIONS, Statements, all_rules, blocks, classes, close, command, equalities,
-    found, shuffled,
+    found, shuffled, spellings::Spellings,
 };
 use std::{
     collections::BTreeSet,
@@ -59,8 +59,18 @@ fn the_linked_output_is_the_input_and_the_compact_output() {
 
         let compact = command(&input, &[&RULES[..], &COMPACT].concat());
         let compact = found(&compact.stdout, &mut names);
+        // The compact output has each fact of the input with its own spelling, also under
+        // another name. That is inferred here, and so has one spelling.
+        let expanded = command(&input, &EXPANDED);
+        let expanded = found(&expanded.stdout, &mut names);
+        let spellings = Spellings::of_expanded(&names, &expanded);
         let expected: BTreeSet<_> = compact.union(&asserted).copied().collect();
-        assert_eq!(facts, expected, "seed {seed}");
+        assert!(facts.is_subset(&expected) && asserted.is_subset(&facts));
+        assert_eq!(
+            spellings.respell(&facts),
+            spellings.respell(&expected),
+            "seed {seed}"
+        );
         assert!(facts.len() <= compact.len() + asserted.len());
 
         for (emit, expected) in [
@@ -75,9 +85,12 @@ fn the_linked_output_is_the_input_and_the_compact_output() {
             contradictions += 1;
             continue;
         }
-        let expanded = command(&input, &EXPANDED);
-        let expanded = found(&expanded.stdout, &mut names);
         let mut closed = close(&program, &mut names, &facts);
+        let spellings = Spellings::of_closure(&mut names, &closed);
+        let inferred: BTreeSet<_> = facts.difference(&asserted).copied().collect();
+        let respelled = spellings.respell(&inferred);
+        assert_eq!(respelled.len(), inferred.len(), "seed {seed}");
+        assert!(respelled.is_disjoint(&spellings.respell(&asserted)));
         closed.retain(|fact| names.is_rdf(fact));
         assert_eq!(closed, expanded, "seed {seed}");
         for (order, options) in OPTIONS.iter().enumerate() {
@@ -85,14 +98,18 @@ fn the_linked_output_is_the_input_and_the_compact_output() {
             let output = command(&input, &[&RULES, *options].concat());
             assert_eq!(found(&output.stdout, &mut names), facts, "seed {seed}");
         }
-        // Each other member has a link to the one name.
+        // Each other member has a link to the one name. One of equal literals is enough.
+        let one = spellings.respell(&facts);
         let same_as = names.of(&Statements::expand("owl:sameAs"));
         for (name, members) in classes(&mut names, &compact) {
             for member in members {
                 let link = [member, same_as, name];
                 let back = [name, same_as, member];
                 let link = if names.is_rdf(&link) { link } else { back };
-                assert!(facts.contains(&link), "seed {seed}");
+                assert!(
+                    one.is_superset(&spellings.respell(&[link].into())),
+                    "seed {seed}"
+                );
             }
         }
         agreed += 1;

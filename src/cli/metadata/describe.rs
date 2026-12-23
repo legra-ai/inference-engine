@@ -7,8 +7,9 @@ use super::{
     vocab::{dcat, dqv, prov},
 };
 use crate::cli::{
-    args::{Args, Format, SameAs},
+    args::{Args, SameAs},
     check::Purpose,
+    format::Format,
     output::Output,
     profile::Rules,
 };
@@ -16,6 +17,7 @@ use oxrdf::{
     Literal, NamedNode, NamedNodeRef, Term,
     vocab::{rdf, rdfs},
 };
+use rdf_reasoning::NumericIdentityPolicy;
 use std::{collections::HashSet, io};
 
 /// Which kinds of metadata the run adds.
@@ -49,6 +51,8 @@ pub(in crate::cli) struct Metadata {
     rules: Rules,
     /// How the output has equal terms, if the run reasoned over equality.
     same_as: Option<SameAs>,
+    /// When two numbers are the same, if the run reasoned over equality.
+    numeric_identity: Option<NumericIdentityPolicy>,
     /// Whether the run wrote facts, a dataset of its own.
     facts: bool,
     // bounded: one record for each of at most 1024 inputs.
@@ -76,6 +80,7 @@ impl Metadata {
             },
             rules: args.rules(),
             same_as: (facts && args.rules().equality()).then(|| args.same_as()),
+            numeric_identity: args.rules().equality().then(|| args.numeric_identity()),
             facts,
             inputs,
             earlier,
@@ -131,7 +136,10 @@ impl Metadata {
         out.state(&association, prov::AGENT, agent)?;
         let rules = self.rules.every_name().map(|name| format!("rules:{name}"));
         let same_as = self.same_as.map(|form| format!("same-as:{}", form.name()));
-        for name in rules.chain(same_as) {
+        let identity = self
+            .numeric_identity
+            .map(|policy| format!("numeric-identity:{policy}"));
+        for name in rules.chain(same_as).chain(identity) {
             let plan = format!("urn:inference-engine:{name}");
             let plan = NamedNode::new(plan).map_err(io::Error::other)?;
             out.state(&association, prov::HAD_PLAN, plan.clone())?;

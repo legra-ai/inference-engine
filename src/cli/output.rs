@@ -1,7 +1,10 @@
 //! Records in the output format, and where they go.
-use super::args::{Args, Emit, Format};
 use super::codec_io::{Blocking, complete};
 use super::id::{Id, TermClass};
+use super::{
+    args::{Args, Emit},
+    format::Format,
+};
 use rdf_line_codec::{LineSyntax, LineWriter, RdfVersion};
 use std::num::NonZeroUsize;
 use std::{

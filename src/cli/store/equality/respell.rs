@@ -1,0 +1,124 @@
+//! Keeps the spellings of the input in an output that has one for each value.
+use super::{
+    super::{
+        Env,
+        derive::Bounds,
+        key::Key,
+        run::{KeySession, Keys},
+        tasks::Tasks,
+    },
+    Pairs,
+    names::Shown,
+    renames::Lookup,
+};
+use std::{io, sync::Arc};
+
+/// Rows of the input with a literal that has the same value as another one.
+pub(super) struct Respelled {
+    /// These rows with the spelling that an inferred fact has. They repeat the input.
+    pub repeated: Keys,
+    /// These rows as they are written, if the output shows them with other names: each
+    /// has the spelling of the input.
+    pub kept: Keys,
+}
+/// Reads some rows of the input.
+struct Reading {
+    shown: Arc<Shown>,
+    /// What `owl:sameAs` is called, if the rows get the names of the output.
+    compact: Option<u64>,
+    repeated: KeySession,
+    kept: KeySession,
+}
+impl Respelled {
+    /// Rows that one task reads.
+    const PART: u64 = 256 * 1024;
+
+    /// `compact` is what `owl:sameAs` is called in an output that shows the input with
+    /// one name of each class.
+    pub async fn new(
+        env: &Arc<Env>,
+        shown: &Arc<Shown>,
+        asserted: &[Keys],
+        compact: Option<u64>,
+    ) -> io::Result<Self> {
+        let sort = || KeySession::with_storage(env.budget.plan(), env.clone()).distinct();
+        let (mut repeated, mut kept) = (sort(), sort());
+        if !shown.spellings.is_empty() {
+            let empty = [repeated.fork(), kept.fork()];
+            let parts = asserted.iter().flat_map(|keys| {
+                let parts = keys.split(.., Self::PART).into_iter();
+                parts.map(move |part| (keys.clone(), part))
+            });
+            let mut tasks = Tasks::new(env.budget.workers(), parts, |(keys, part)| {
+                let reading = Reading {
+                    shown: shown.clone(),
+                    compact,
+                    repeated: empty[0].fork(),
+                    kept: empty[1].fork(),
+                };
+                reading.read(keys, part)
+            });
+            while let Some(part) = tasks.next().await? {
+                repeated.join(part.repeated).await?;
+                kept.join(part.kept).await?;
+            }
+        }
+        let workers = env.budget.workers();
+        Ok(Self {
+            repeated: repeated.with_workers(workers).finish().await?,
+            kept: kept.with_workers(workers).finish().await?,
+        })
+    }
+}
+impl Reading {
+    async fn read(mut self, keys: Keys, part: Bounds) -> io::Result<Self> {
+        let mut rows = keys.range(part);
+        while let Some(rows) = rows.next().await? {
+            // bounded: one block of rows, sorted by their object.
+            let mut found: Vec<[u64; 3]> = rows.iter().map(|key| key.fields()).collect();
+            found.sort_unstable_by_key(|[_, object, _]| *object);
+            let spelled = Self::spelled(&self.shown.spellings, found).await?;
+            // bounded: one block of rows.
+            let (mut repeated, mut kept) = (Vec::new(), Vec::new());
+            match self.compact {
+                None => repeated.extend(spelled.iter().map(|([p, _, s], to)| [*p, *to, *s])),
+                Some(same_as) => {
+                    let terms = spelled.iter().flat_map(|(row, _)| *row).collect();
+                    let names = Lookup::table(&self.shown.renamed, terms).await?;
+                    for ([p, o, s], to) in spelled {
+                        let [p, s] = [p, s].map(|term| names.of(term));
+                        // No name equals such a literal. A statement that one does is
+                        // wrong, and is written as it is.
+                        if p != same_as {
+                            repeated.push([p, to, s]);
+                            kept.push([p, o, s]);
+                        }
+                    }
+                }
+            }
+            for (session, rows) in [(&mut self.repeated, repeated), (&mut self.kept, kept)] {
+                // bounded: one block of rows.
+                let rows: Vec<_> = rows.into_iter().map(Key::pack).collect();
+                session.extend(&rows).await?;
+            }
+        }
+        self.repeated.flush().await?;
+        self.kept.flush().await?;
+        Ok(self)
+    }
+    /// The rows whose object has several spellings, with the one to write. The rows are
+    /// sorted by their object.
+    async fn spelled(spellings: &Pairs, rows: Vec<[u64; 3]>) -> io::Result<Vec<([u64; 3], u64)>> {
+        // bounded: one block of rows.
+        let mut found = Vec::new();
+        let mut known = spellings.cursor();
+        for row in rows {
+            let Some(rest) = known.seek(&[row[1], 0]).await? else {
+                break;
+            };
+            let [literal, to] = rest[0];
+            found.extend((literal == row[1]).then_some((row, to)));
+        }
+        Ok(found)
+    }
+}

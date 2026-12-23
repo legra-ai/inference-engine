@@ -351,7 +351,7 @@ async fn a_store_is_asked_for_everything_that_it_can_do_in_bulk() {
     let mut findings = Findings::default();
     let report = closure.run_tolerant(&mut c.f.store, &c.f.access, &mut findings);
     report.await.unwrap();
-    let all = ["equality", "lists", "pairs", "round"];
+    let all = ["equality", "lists", "pairs", "round", "values"];
     assert_eq!(c.f.store.asked, BTreeSet::from(all));
     let member = ["x", "rdf:type", "C"].map(|name| c.iri(name));
     assert!(stored(&mut c).await.contains(&member));

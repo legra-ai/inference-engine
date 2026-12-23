@@ -33,6 +33,7 @@ pub(in crate::cli) struct Equated {
     reviews: ColumnCursor<Key, 5, Env>,
     /// Facts that were added since the caller last asked, but for changed ones.
     pub novel: u64,
+    same_as: Id,
     /// Rows that were looked at.
     matches: u64,
 }
@@ -41,7 +42,7 @@ impl Equated {
         if let Some(rows) = self.conflicts.fill().await? {
             let row = rows[0];
             self.conflicts.consume(1);
-            return Ok(RoundStep::Conflict(conflict(row)));
+            return Ok(RoundStep::Conflict(conflict(row, self.same_as)));
         }
         if let Some(rows) = self.reviews.fill().await? {
             let triple = rows[0].triple(Order::Pos);
@@ -88,6 +89,7 @@ impl Graph {
             let candidates = Arc::new(Candidates {
                 handle: self.handle.clone(),
                 vocabulary,
+                values: self.equal_values(&view).await?,
                 all: view.runs(),
                 added,
             });
@@ -128,6 +130,7 @@ impl Graph {
             conflicts: conflicts.finish().await?.cursor(),
             reviews: reviews.cursor(),
             novel,
+            same_as: vocabulary.same_as,
             matches,
         })
     }

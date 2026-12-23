@@ -1,49 +1,17 @@
 use super::{
     base::BaseIri,
     check::Purpose,
+    format::Format,
     metadata::{DistributionName, PathRecording},
     profile::{IgnoredDatatype, RuleSet, Rules},
 };
 use clap::{Parser, ValueEnum};
+use rdf_reasoning::{NumericIdentityPolicy, RdfMappedDatatypeSet};
 use std::{
     num::{NonZeroU32, NonZeroU64, NonZeroUsize},
     path::{Path, PathBuf},
 };
 use xsd_datatypes::XSD_NUMERIC_INTERPRETATION_MAX_BYTES;
-#[derive(Clone, Copy, Debug, ValueEnum, PartialEq)]
-pub(super) enum Format {
-    Nt,
-    Nq,
-    Ttl,
-    Trig,
-}
-impl Format {
-    pub fn from_path(path: &Path) -> anyhow::Result<Self> {
-        match path
-            .extension()
-            .and_then(|s| s.to_str())
-            .map(str::to_ascii_lowercase)
-            .as_deref()
-        {
-            Some("nt") => Ok(Self::Nt),
-            Some("nq") => Ok(Self::Nq),
-            Some("ttl") => Ok(Self::Ttl),
-            Some("trig") => Ok(Self::Trig),
-            _ => anyhow::bail!(
-                "unknown RDF format for {}; use .nt/.nq/.ttl/.trig or an explicit format",
-                path.display()
-            ),
-        }
-    }
-    pub fn rdf(self) -> oxrdfio::RdfFormat {
-        match self {
-            Self::Nt => oxrdfio::RdfFormat::NTriples,
-            Self::Nq => oxrdfio::RdfFormat::NQuads,
-            Self::Ttl => oxrdfio::RdfFormat::Turtle,
-            Self::Trig => oxrdfio::RdfFormat::TriG,
-        }
-    }
-}
 #[derive(Clone, Copy, Debug, ValueEnum, PartialEq)]
 pub(super) enum Emit {
     All,
@@ -91,13 +59,15 @@ rdfs-subclass, rdfs-core, owl-relational and owl-equality run only their rules,
 without axioms or datatypes. owl-equality, for owl:sameAs, functional properties,
 restrictions to one value and keys,
 also reports terms that cannot be equal; --same-as selects how equal terms are written.
+Literals with one value, such as 1 and 01, are one term for its rules; --numeric-identity
+selects which numbers are the same.
 owl-consistency derives nothing and reports facts that contradict each other, such as a
 member of two disjoint classes; --strict ends the run with an error instead.
 owl-lists is for property chains, intersections, unions and enumerations. Malformed lists
 are not used; stderr tells about them.
 Rule sets combine: --rules rdfs,owl-relational and --rules rdfs --rules owl-relational
-run the union of their rules. The owl- blocks are not OWL 2 RL: the rules
-for datatypes are missing, so owl2-rl is refused."
+run the union of their rules. The owl- blocks are not OWL 2 RL: not all rules
+for datatypes are there, so owl2-rl is refused."
 )]
 pub(super) struct Args {
     /// RDF files; no files means stdin. Use - once to mix stdin with files.
@@ -192,6 +162,12 @@ pub(super) struct Args {
     /// every fact for each term: n equal terms have n x n owl:sameAs facts.
     #[arg(long, value_enum, value_name = "FORM", hide_possible_values = true)]
     pub same_as: Option<SameAs>,
+    /// When two numbers are the same value: "xsd-strict" if they also have the same
+    /// datatype; "xsd-value-spaces", the default and what OWL 2 RL says, also if one is an
+    /// integer and one a decimal; "exact-number" also if one is a float or a double. It is
+    /// for literals such as 1, 01 and 1.0, which are then one term for the rules.
+    #[arg(long, value_name = "POLICY")]
+    pub numeric_identity: Option<NumericIdentityPolicy>,
     /// Stage output on disk; publish only after successful parsing and inference.
     /// File replacement is atomic; stdout writes cannot be rolled back.
     #[arg(long)]
@@ -260,6 +236,15 @@ impl Args {
     /// How the output has equal terms.
     pub fn same_as(&self) -> SameAs {
         self.same_as.unwrap_or(SameAs::Linked)
+    }
+    /// When two numbers are the same.
+    pub fn numeric_identity(&self) -> NumericIdentityPolicy {
+        self.numeric_identity
+            .unwrap_or(NumericIdentityPolicy::XsdValueSpaces)
+    }
+    /// The datatypes whose literals have a value.
+    pub fn recognized_datatypes(&self) -> RdfMappedDatatypeSet {
+        IgnoredDatatype::recognized(&self.ignored_datatypes)
     }
     /// The union of the rule sets.
     pub fn rules(&self) -> Rules {
@@ -373,8 +358,15 @@ impl Args {
                  other rules check nothing"
             );
         }
-        if self.same_as.is_some() && !self.rules().equality() {
-            anyhow::bail!("--same-as requires --rules owl-equality");
+        if !self.rules().equality() {
+            for (used, name) in [
+                (self.same_as.is_some(), "--same-as"),
+                (self.numeric_identity.is_some(), "--numeric-identity"),
+            ] {
+                if used {
+                    anyhow::bail!("{name} requires --rules owl-equality");
+                }
+            }
         }
         if self.inputs.iter().filter(|p| p.as_os_str() == "-").count() > 1 {
             anyhow::bail!("stdin can be read only once");

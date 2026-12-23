@@ -45,6 +45,7 @@ impl Graph {
         let facts = Candidates {
             handle: self.handle.clone(),
             vocabulary,
+            values: self.handle.0.env.sort_few().finish().await?,
             all: self.relation.view().runs(),
             added: Vec::new(),
         };
