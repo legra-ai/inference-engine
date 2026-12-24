@@ -243,6 +243,8 @@ pub fn close(program: &Program, names: &mut Names, facts: &BTreeSet<Triple>) -> 
     naive(program, names).close(facts)
 }
 
+/// How stderr counts equalities that contradict something: one, or more.
+pub const EQUALITIES: [&str; 2] = ["1 equality of", "equalities of"];
 /// The rules of [`blocks`], and every fact for each term.
 pub const EXPANDED: [&str; 4] = [
     "--rules",

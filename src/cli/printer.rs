@@ -85,7 +85,7 @@ impl Printer {
             K::MemberOfNothing => format!("{fact}, which has no members"),
             K::NegativeAssertion => format!("{fact} is denied by the negative assertion {other}"),
             K::MaximumCardinality => format!("{fact} is a value where {other} allows none"),
-            kind => unreachable!("no inconsistency rule finds {}", kind.counted()),
+            kind => unreachable!("no inconsistency rule finds {}", kind.title()),
         })
     }
     pub async fn text(&self, term: Id) -> io::Result<String> {

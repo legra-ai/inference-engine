@@ -277,11 +277,11 @@ async fn execute(
             eprintln!("{rules}");
         }
         if statistics.hidden > 0 && args.purpose == Purpose::Infer {
-            eprintln!(
-                "{} inferred triples hold in every graph and are not listed; \
-                 --include-axioms adds them",
-                statistics.hidden
-            );
+            let triples = match statistics.hidden {
+                1 => "1 inferred triple holds in every graph and is".to_owned(),
+                many => format!("{many} inferred triples hold in every graph and are"),
+            };
+            eprintln!("{triples} not listed; --include-axioms adds them");
         }
         if statistics.omitted > 0 && args.purpose == Purpose::Infer {
             let conclusions = match statistics.omitted {
@@ -303,15 +303,18 @@ async fn execute(
     if statistics.findings.total() > 0 {
         let merged = args.rules().equality();
         eprintln!(
-            "{} data quality findings{}",
-            statistics.findings.total(),
+            "{}{}",
+            match statistics.findings.total() {
+                1 => "1 data quality finding".to_owned(),
+                many => format!("{many} data quality findings"),
+            },
             match args.purpose {
                 Purpose::Infer => statistics.findings.effect(merged),
                 Purpose::Check => "",
             }
         );
         for (kind, count) in statistics.findings.iter() {
-            eprintln!("  {count} {}", kind.counted());
+            eprintln!("  {}", kind.counted(count));
         }
         if !args.quiet {
             let summary = Summary::new(storage);

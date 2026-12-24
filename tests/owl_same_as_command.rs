@@ -48,14 +48,10 @@ fn a_strict_run_ends_at_an_equality_that_cannot_be() {
         (
             different,
             "are stated to be different",
-            "1 equalities of terms",
+            "1 equality of terms",
         ),
-        (values, "have different values", "1 equalities of literals"),
-        (
-            itself,
-            "are stated to be different",
-            "1 equalities of terms",
-        ),
+        (values, "have different values", "1 equality of literals"),
+        (itself, "are stated to be different", "1 equality of terms"),
     ];
     for (input, strict, tolerant) in cases {
         for rules in RULES {
@@ -119,7 +115,7 @@ fn names_with_a_fixed_meaning_cannot_be_equal() {
             assert!(errors(&strict).contains(error), "{strict:?}");
             let output = run(&input, rules);
             assert!(output.status.success(), "{output:?}");
-            let finding = "1 equalities of terms with a fixed meaning";
+            let finding = "1 equality of terms with a fixed meaning";
             assert!(errors(&output).contains(finding), "{output:?}");
             // The rest is reasoned over.
             assert!(lines(&output).is_superset(&input.lines().collect()));
@@ -192,7 +188,7 @@ fn a_literal_keeps_its_datatypes_whatever_it_is_equal_to() {
     );
     let output = run(&input, RULES[1]);
     assert!(output.status.success(), "{output:?}");
-    assert!(errors(&output).contains("1 literals"), "{output:?}");
+    assert!(errors(&output).contains("1 literal "), "{output:?}");
     assert!(lines(&output).contains(&*format!("<urn:y> {TYPE} <urn:c> .")));
     assert!(!lines(&output).contains(&*format!("<urn:x> {TYPE} <urn:c> .")));
     let strict = run(&input, &[RULES[1], &["--strict"]].concat());
@@ -239,9 +235,9 @@ fn a_contradiction_among_too_many_terms_is_one_finding() {
             let options = ["--max-memory", "1", "--workers", workers];
             let output = run(&input, &[rules, &options].concat());
             assert!(output.status.success(), "{}", errors(&output));
-            let finding = "1 sets of equal terms with a contradiction";
+            let finding = "1 set of equal terms with a contradiction";
             assert!(errors(&output).contains(finding), "{}", errors(&output));
-            assert!(errors(&output).contains("1 data quality findings"));
+            assert!(errors(&output).contains("1 data quality finding"));
             assert!(lines(&output).is_superset(&input.lines().collect()));
             assert!(lines(&output).contains("<urn:a> <urn:p> <urn:x1> ."));
             assert!(!lines(&output).contains("<urn:a> <urn:p> <urn:x2> ."));
@@ -260,5 +256,5 @@ fn a_contradiction_among_too_many_terms_is_one_finding() {
     }
     // With room for the terms, only one of the equalities is left out.
     let output = run(&input, &[]);
-    assert!(errors(&output).contains("1 equalities of terms stated to be different"));
+    assert!(errors(&output).contains("1 equality of terms stated to be different"));
 }

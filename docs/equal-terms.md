@@ -401,8 +401,8 @@ The command does not make them equal. It goes on with everything else, ends with
 status 0, and reports on stderr:
 
 ```text
-1 data quality findings; conflicting facts were not derived
-1 equalities of terms stated to be different
+1 data quality finding; conflicting facts were not derived
+1 equality of terms stated to be different
 ```
 
 The output ends with a report that names the statement that caused it. This query

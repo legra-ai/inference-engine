@@ -33,11 +33,10 @@ impl fmt::Display for UnusedLists {
         if self.count == 0 {
             return Ok(());
         }
-        writeln!(
-            f,
-            "{} OWL lists are malformed and were not used",
-            self.count
-        )?;
+        match self.count {
+            1 => writeln!(f, "1 OWL list is malformed and was not used")?,
+            many => writeln!(f, "{many} OWL lists are malformed and were not used")?,
+        }
         for line in &self.first {
             writeln!(f, "  {line}")?;
         }

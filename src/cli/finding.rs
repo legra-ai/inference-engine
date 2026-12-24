@@ -59,36 +59,63 @@ impl FindingKind {
         Self::MaximumCardinality,
         Self::UncheckedLiteral,
     ];
-    /// What the summary counts.
-    pub const fn counted(self) -> &'static str {
-        match self {
-            Self::IllTypedLiteral => "literals without a valid lexical form",
-            Self::LiteralOutsideDatatype => "literals outside a datatype required of them",
-            Self::DatatypeAsValue => "datatypes used as a literal value",
-            Self::FalseDatatypeInclusion => "false subclass statements between datatypes",
-            Self::EmptyValueIntersection => "resources in datatypes without a common value",
-            Self::EqualButStatedDifferent => "equalities of terms stated to be different",
-            Self::EqualLiteralsWithDifferentValues => {
-                "equalities of literals with different values"
+    /// How many findings of this kind there are, for the summary.
+    pub fn counted(self, count: u64) -> String {
+        let (one, many, rest) = match self {
+            Self::IllTypedLiteral => ("literal", "literals", "without a valid lexical form"),
+            Self::LiteralOutsideDatatype => ("literal", "literals", "outside a required datatype"),
+            Self::DatatypeAsValue => ("datatype", "datatypes", "used as a literal value"),
+            Self::FalseDatatypeInclusion => (
+                "false subclass statement",
+                "false subclass statements",
+                "between datatypes",
+            ),
+            Self::EmptyValueIntersection => (
+                "resource",
+                "resources",
+                "in datatypes without a common value",
+            ),
+            Self::EqualButStatedDifferent => {
+                ("equality", "equalities", "of terms stated to be different")
             }
-            Self::EqualTermsWithFixedMeanings => {
-                "equalities of terms with a fixed meaning of their own"
-            }
-            Self::TooManyContradictingTerms => {
-                "sets of equal terms with a contradiction and too many terms to resolve it"
-            }
-            Self::IrreflexiveProperty => "terms that an irreflexive property relates to themselves",
-            Self::AsymmetricProperty => {
-                "statements that hold in both directions with an asymmetric property"
-            }
-            Self::DisjointProperties => "statements that hold with two disjoint properties",
-            Self::DisjointClasses => "members of two disjoint classes",
-            Self::ComplementClasses => "members of a class and of its complement",
-            Self::MemberOfNothing => "members of owl:Nothing",
-            Self::NegativeAssertion => "statements that a negative property assertion denies",
-            Self::MaximumCardinality => "values where a restriction allows none",
-            Self::UncheckedLiteral => "literals too large to check",
-        }
+            Self::EqualLiteralsWithDifferentValues => (
+                "equality",
+                "equalities",
+                "of literals with different values",
+            ),
+            Self::EqualTermsWithFixedMeanings => (
+                "equality",
+                "equalities",
+                "of terms with a fixed meaning of their own",
+            ),
+            Self::TooManyContradictingTerms => (
+                "set",
+                "sets",
+                "of equal terms with a contradiction and too many terms to resolve it",
+            ),
+            Self::IrreflexiveProperty => (
+                "statement",
+                "statements",
+                "with an irreflexive property and one term on both sides",
+            ),
+            Self::AsymmetricProperty => (
+                "statement",
+                "statements",
+                "with an asymmetric property in both directions",
+            ),
+            Self::DisjointProperties => ("statement", "statements", "with two disjoint properties"),
+            Self::DisjointClasses => ("member", "members", "of two disjoint classes"),
+            Self::ComplementClasses => ("member", "members", "of a class and of its complement"),
+            Self::MemberOfNothing => ("member", "members", "of owl:Nothing"),
+            Self::NegativeAssertion => (
+                "statement",
+                "statements",
+                "denied by a negative property assertion",
+            ),
+            Self::MaximumCardinality => ("value", "values", "where a restriction allows none"),
+            Self::UncheckedLiteral => ("literal", "literals", "too large to check"),
+        };
+        format!("{count} {} {rest}", if count == 1 { one } else { many })
     }
     /// What one finding is called, as in the Data Quality Ontology.
     pub const fn title(self) -> &'static str {
@@ -306,5 +333,28 @@ impl FindingCounts {
             .into_iter()
             .zip(self.0)
             .filter(|(_, count)| *count > 0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FindingKind;
+
+    #[test]
+    fn one_finding_is_counted_in_the_singular() {
+        for kind in FindingKind::ALL {
+            let (one, two) = (kind.counted(1), kind.counted(2));
+            assert!(one.starts_with("1 ") && two.starts_with("2 "));
+            assert_ne!(one[2..], two[2..]);
+        }
+        let kind = FindingKind::EqualButStatedDifferent;
+        assert_eq!(
+            kind.counted(1),
+            "1 equality of terms stated to be different"
+        );
+        assert_eq!(
+            kind.counted(0),
+            "0 equalities of terms stated to be different"
+        );
     }
 }

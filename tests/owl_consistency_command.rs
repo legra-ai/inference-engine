@@ -203,7 +203,7 @@ fn a_strict_run_names_the_first_contradiction_and_fails() {
         let (tolerant, report) = turtle(text, &rules);
         assert!(tolerant.status.success(), "{tolerant:?}");
         assert!(
-            errors(&tolerant).contains("1 data quality findings\n"),
+            errors(&tolerant).contains("1 data quality finding\n"),
             "{tolerant:?}"
         );
         assert!(report.contains("<http://www.w3.org/ns/shacl#conforms> \"false\""));
@@ -212,7 +212,7 @@ fn a_strict_run_names_the_first_contradiction_and_fails() {
         assert!(errors(&strict).contains(message), "{strict:?}");
         let (tolerant, _) = turtle(text, &["--rules", "rdfs,owl-consistency"]);
         assert!(
-            errors(&tolerant).contains("1 data quality findings\n"),
+            errors(&tolerant).contains("1 data quality finding\n"),
             "{tolerant:?}"
         );
     }
@@ -230,7 +230,7 @@ fn each_graph_is_checked_by_itself() {
                 :h { :tom a :Dog . }\n:k { :Cat owl:disjointWith :Dog . :tom a :Cat, :Dog . }";
     let (output, report) = turtle(text, &["--rules", "owl-consistency"]);
     assert!(
-        errors(&output).contains("1 members of two disjoint classes"),
+        errors(&output).contains("1 member of two disjoint classes"),
         "{output:?}"
     );
     assert_eq!(

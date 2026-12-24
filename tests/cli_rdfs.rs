@@ -136,10 +136,10 @@ fn datatype_errors_are_reported_and_the_run_completes() {
     let stderr = text(&output.stderr);
     for line in [
         "5 data quality findings",
-        "  1 literals outside a datatype required of them",
-        "  1 resources in datatypes without a common value",
-        "  1 literals without a valid lexical form",
-        "  1 datatypes used as a literal value",
+        "  1 literal outside a required datatype",
+        "  1 resource in datatypes without a common value",
+        "  1 literal without a valid lexical form",
+        "  1 datatype used as a literal value",
     ] {
         assert!(stderr.contains(line), "{line}: {stderr}");
     }
