@@ -71,7 +71,8 @@ ex:Kitchen ex:partOf ex:Street .
 | A part of a part is a part. | The kitchen is part of the street. |
 
 New facts can lead to more new facts. That Tom is a child of Rose follows from a fact that
-was itself inferred. The engine continues until nothing new follows.
+was itself inferred. The engine continues until nothing new follows. This is called
+[forward chaining](forward-and-backward.md).
 
 ## What it is good for
 

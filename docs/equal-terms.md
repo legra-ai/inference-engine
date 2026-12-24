@@ -2,7 +2,7 @@
 title: Equal terms (owl:sameAs)
 permalink: /equal-terms/
 parent: Guides
-nav_order: 6
+nav_order: 7
 grapharch:
   subject: urn:inference-engine:docs:equal-terms
 ---

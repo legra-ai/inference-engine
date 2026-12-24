@@ -3,7 +3,7 @@ title: Something looks wrong
 description: Too many facts, too few facts, or an error from inference-engine, and what to do.
 permalink: /guides/troubleshooting/
 parent: Guides
-nav_order: 11
+nav_order: 12
 grapharch:
   subject: urn:inference-engine:docs:troubleshooting
 ---

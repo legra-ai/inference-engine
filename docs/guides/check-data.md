@@ -3,7 +3,7 @@ title: Check your data
 description: Find invalid values in RDF data with inference-engine, by hand or in CI.
 permalink: /guides/check-data/
 parent: Guides
-nav_order: 7
+nav_order: 8
 grapharch:
   subject: urn:inference-engine:docs:check-data
 ---

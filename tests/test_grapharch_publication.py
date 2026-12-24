@@ -18,6 +18,7 @@ GUIDES = {
     "get-started/": "get-started",
     "guides/": "guides",
     "guides/what-is-inference/": "what-is-inference",
+    "guides/forward-and-backward/": "forward-and-backward",
     "guides/hidden-connection/": "hidden-connection",
     "guides/choose-rules/": "choose-rules",
     "guides/files/": "files",

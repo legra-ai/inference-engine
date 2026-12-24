@@ -3,7 +3,7 @@ title: Find a hidden connection
 description: Combine three sources with inference-engine and find what none of them says.
 permalink: /guides/hidden-connection/
 parent: Guides
-nav_order: 3
+nav_order: 4
 grapharch:
   subject: urn:inference-engine:docs:hidden-connection
 ---

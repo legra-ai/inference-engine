@@ -3,7 +3,7 @@ title: Share the output safely
 description: What the output of inference-engine reveals about your files, and how to control it.
 permalink: /guides/share-output/
 parent: Guides
-nav_order: 10
+nav_order: 11
 grapharch:
   subject: urn:inference-engine:docs:share-output
 ---
