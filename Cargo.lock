@@ -132,7 +132,7 @@ dependencies = [
  "regex",
  "rustc-hash",
  "shlex",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -3340,9 +3340,9 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xsd-datatypes"
-version = "0.1.0-alpha.10"
+version = "0.1.0-alpha.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "86b15a3b099c2f074b34f7a26cd8949e831bc0f3ce3080ca4330919e7f16cb40"
+checksum = "0a2f9af2f999eceb6505f1818bcd7ffb4249eef0290e1c7b6bfc986f54b2be0f"
 dependencies = [
  "num-bigint",
  "rhusky",

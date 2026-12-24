@@ -1,4 +1,6 @@
-use super::{Count, IllFormed, Shape, ShapeError, ShapeProblem, ShapeTarget, Shapes, ShapesGraph};
+use super::{
+    Count, IllFormed, Shape, ShapeError, ShapeProblem, ShapeTarget, Shapes, ShapesGraph, ValueTest,
+};
 use oxttl::TurtleParser;
 use rdf_structural_model::{BlankNodeId, LanguageTag, Literal, Term};
 use shacl_structural_model::{Component, Severity};
@@ -30,6 +32,14 @@ fn term(term: oxrdf::Term) -> Term {
             },
         )),
         oxrdf::Term::Triple(_) => iri("http://example.org/a-triple-term"),
+    }
+}
+fn borrowed(term: &Term) -> Term<&str> {
+    match term {
+        Term::Iri(iri) => Term::Iri(iri.borrow()),
+        Term::BlankNode(node) => Term::BlankNode(node.as_ref()),
+        Term::Literal(literal) => Term::Literal(literal.as_ref()),
+        other => panic!("{other:?}"),
     }
 }
 fn blank(node: &oxrdf::BlankNode) -> Term {
@@ -277,5 +287,100 @@ fn counts_have_no_size_limit() {
     assert!(parse("-99999999999999999999").is_reached_by(0));
     for wrong in ["", "+", "1.0", "1e3", "--1", "٣"] {
         assert_eq!(Count::parse(wrong), None, "{wrong}");
+    }
+}
+
+#[test]
+fn values_are_tested_as_sparql_compares_them() {
+    // The constraint, the values that conform, and those that do not.
+    for (constraint, right, wrong) in [
+        (
+            "sh:datatype xsd:integer",
+            "1, -5",
+            "\"a\"^^xsd:integer, 1.0, \"1\", :a, \"300\"^^xsd:byte",
+        ),
+        (
+            "sh:datatype ( xsd:string rdf:langString )",
+            "\"a\", \"a\"@en",
+            "1",
+        ),
+        ("sh:datatype :own", "\"any\"^^:own", "\"any\""),
+        ("sh:nodeKind sh:IRI", ":a", "1, _:b"),
+        ("sh:nodeKind sh:BlankNodeOrLiteral", "1, _:b", ":a"),
+        ("sh:nodeKind ( sh:IRI sh:BlankNode )", ":a, _:b", "1"),
+        (
+            "sh:minExclusive 1",
+            "1.5, 2, 1.1e0",
+            "1, 1.0, 0, \"2\", :a, _:b",
+        ),
+        (
+            "sh:minInclusive 1",
+            "1, 1.0, 1e0",
+            "0.99, \"NaN\"^^xsd:double",
+        ),
+        (
+            "sh:maxExclusive 1",
+            "0, \"-INF\"^^xsd:float",
+            "1, 2, \"a\"^^xsd:integer",
+        ),
+        (
+            "sh:maxInclusive \"b\"",
+            "\"a\", \"b\"",
+            "\"c\", \"a\"@en, 1",
+        ),
+        ("sh:maxInclusive 0.1", "\"0.1\"^^xsd:float", "0.2"),
+        (
+            "sh:minInclusive \"2024-01-01\"^^xsd:date",
+            "\"2024-02-29\"^^xsd:date",
+            "\"2023-12-31\"^^xsd:date, \"2024-02-30\"^^xsd:date, \"2024-06-01T00:00:00\"^^xsd:dateTime",
+        ),
+        (
+            "sh:minInclusive \"2002-10-10T12:00:00-05:00\"^^xsd:dateTime",
+            "\"2002-10-10T12:00:00-05:00\"^^xsd:dateTime",
+            "\"2002-10-10T12:00:00\"^^xsd:dateTime, \"2002-10-09T12:00:00-05:00\"^^xsd:dateTime",
+        ),
+        (
+            "sh:maxExclusive \"P1D\"^^xsd:duration",
+            "\"PT23H\"^^xsd:duration",
+            "\"P1M\"^^xsd:duration",
+        ),
+        ("sh:minInclusive true", "true", "false"),
+        ("sh:minInclusive \"a\"@en", "", "\"b\"@en"),
+        (
+            "sh:minLength 2",
+            "\"ab\", \"é€\", 10, :a",
+            "\"a\", \"é\", _:b",
+        ),
+        ("sh:maxLength 2", "\"ab\", \"é€\"", "\"abc\", _:b"),
+        (
+            "sh:pattern \"^b\" ; sh:flags \"i\"",
+            "\"Bc\"",
+            "\"ab\", _:b",
+        ),
+        ("sh:pattern \"example\"", ":a", "\"a\""),
+    ] {
+        let shape = only(&format!(":S {constraint} ."));
+        let test = ValueTest::of(&shape.constraints()[0]).unwrap();
+        for (values, expected) in [(right, true), (wrong, false)] {
+            if values.is_empty() {
+                continue;
+            }
+            let values = graph(&format!(":s :p {values} ."));
+            for (_, value) in values.about(&iri("http://example.org/s")) {
+                assert_eq!(
+                    test.accepts(&borrowed(value)),
+                    expected,
+                    "{constraint}: {value:?}"
+                );
+            }
+        }
+    }
+    for other in [
+        "sh:class :A",
+        "sh:in ( 1 )",
+        "sh:hasValue 1",
+        "sh:path :p ; sh:minCount 1",
+    ] {
+        assert!(ValueTest::of(&only(&format!(":S {other} .")).constraints()[0]).is_none());
     }
 }

@@ -29,6 +29,7 @@ mod count;
 mod discovery;
 mod error;
 mod graph;
+mod ordered_value;
 mod parameter;
 pub mod pattern;
 mod reader;
@@ -37,6 +38,7 @@ mod shape;
 mod shapes;
 #[cfg(test)]
 mod tests;
+mod value_test;
 mod values;
 mod vocabulary;
 
@@ -45,3 +47,4 @@ pub use error::{IllFormed, ShapeError, ShapeName, ShapeProblem};
 pub use graph::{GraphTooLarge, ShapesGraph};
 pub use shape::{Constraint, Shape, ShapeIndex, ShapeTarget};
 pub use shapes::Shapes;
+pub use value_test::ValueTest;
