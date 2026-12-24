@@ -44,6 +44,9 @@ impl<S: ReasoningStore, M: Matches<S>> Joins<'_, S, M> {
         relation: &S::Snapshot,
     ) -> Result<(), M::Error> {
         self.cancel()?;
+        if rule.premises.is_empty() {
+            return self.found(rule, rule.unbound()).await;
+        }
         let rows = relation.scan(rule.premises[0].probe(&rule.unbound())).await;
         let rows = rows.map_err(ReasoningError::Storage)?;
         self.apply_from(0, rows, rule, |_| relation).await
@@ -75,6 +78,31 @@ impl<S: ReasoningStore, M: Matches<S>> Joins<'_, S, M> {
             steps: &steps,
         };
         join.run(rows, self).await
+    }
+    /// Find the matches in one relation in which some variables have a value already.
+    pub async fn apply_to(
+        &mut self,
+        known: Bindings<S::Term>,
+        rule: &Rule<S::Term>,
+        relation: &S::Snapshot,
+    ) -> Result<(), M::Error> {
+        self.cancel()?;
+        let bound = known.iter().map(Option::is_some).collect();
+        let premises = (0..rule.premises.len()).collect();
+        let order = rule.order_of(premises, bound, |premise, known| {
+            triple_terms::rank(&rule.premises[premise], known)
+        });
+        let steps = order.into_iter().map(|premise| Step {
+            premise: &rule.premises[premise],
+            relation,
+        });
+        // bounded: one per premise of a finite rule.
+        let steps: Vec<_> = steps.collect();
+        let join = Join {
+            rule,
+            steps: &steps,
+        };
+        join.extend(0, vec![known], self).await
     }
     async fn found(
         &mut self,
@@ -180,24 +208,25 @@ impl<'a, S: ReasoningStore> Join<'a, S> {
                     Err(error) => end = Some(Err(error)),
                 }
             }
-            self.extend(found, joins).await?;
+            self.extend(1, found, joins).await?;
         }
         Ok(end.unwrap_or(Ok(()))?)
     }
 
-    /// Extend matches of the first premise by the others.
+    /// Extend partial matches by the premises from `depth` on.
     ///
     /// Each level holds partial matches for one premise. A level that has enough of them
     /// for the next premise waits until that one is done, so memory is bounded for each
     /// premise, and the levels are not on the stack of the thread.
     async fn extend<M: Matches<S>>(
         &self,
+        depth: usize,
         found: Vec<Bindings<S::Term>>,
         joins: &mut Joins<'_, S, M>,
     ) -> Result<(), M::Error> {
         // bounded: one per premise of a finite rule.
         let mut levels = Vec::new();
-        self.enter(1, found, &mut levels, joins).await?;
+        self.enter(depth, found, &mut levels, joins).await?;
         while let Some(level) = levels.last_mut() {
             let more = self.fill(level, joins).await?;
             let (depth, next) = (level.depth + 1, std::mem::take(&mut level.next));

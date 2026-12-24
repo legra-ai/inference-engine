@@ -53,7 +53,7 @@ impl Case {
 }
 
 /// The tests that pass.
-const PASSING: [&str; 17] = [
+const PASSING: [&str; 21] = [
     "eval-basic-01",
     "eval-basic-02",
     "eval-basic-bnodes-pattern-1",
@@ -68,22 +68,17 @@ const PASSING: [&str; 17] = [
     "eval-rdfs-domain-2",
     "eval-rdfs-range-1",
     "eval-rdfs-range-2",
+    "eval-neg-01",
+    "eval-neg-02a",
+    "eval-neg-02b",
     "example-1",
     "example-2",
     "example-3",
+    "example-5",
 ];
 /// What the other tests wait for, in the order in which ADR 0023 adds it. The command names
 /// the first part of a rule that it cannot run, which is not always all that is missing.
-const WAITING: [(&str, &[(&str, &str)]); 5] = [
-    (
-        "negation",
-        &[
-            ("eval-neg-01", "NOT"),
-            ("eval-neg-02a", "NOT"),
-            ("eval-neg-02b", "NOT"),
-            ("example-5", "NOT"),
-        ],
-    ),
+const WAITING: [(&str, &[(&str, &str)]); 4] = [
     (
         "FILTER and SET",
         &[
@@ -144,17 +139,17 @@ const WAITING: [(&str, &[(&str, &str)]); 5] = [
     (
         "GROUND",
         &[
-            ("eval-neg-ground-01", "NOT"),
-            ("eval-neg-ground-02", "NOT"),
-            ("eval-neg-ground-03", "NOT"),
-            ("eval-neg-ground-04", "NOT"),
-            ("eval-neg-ground-05", "NOT"),
-            ("eval-neg-ground-06", "NOT"),
+            ("eval-neg-ground-01", "GROUND"),
+            ("eval-neg-ground-02", "GROUND"),
+            ("eval-neg-ground-03", "GROUND"),
+            ("eval-neg-ground-04", "GROUND"),
+            ("eval-neg-ground-05", "GROUND"),
+            ("eval-neg-ground-06", "GROUND"),
             ("eval-where-ground-01", "GROUND"),
             ("eval-where-ground-02", "GROUND"),
             ("eval-where-ground-03", "GROUND"),
             ("eval-group-21", "GROUND"),
-            ("eval-dft-value-01", "NOT"),
+            ("eval-dft-value-01", "GROUND"),
             ("eval-dft-value-02", "GROUND"),
         ],
     ),

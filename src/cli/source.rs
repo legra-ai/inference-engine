@@ -8,8 +8,9 @@ use super::{
     work::Work,
 };
 use crate::reasoning::{
-    Cardinality, EqualityRound, Inference, ListRound, LiteralTyping, MalformedList, PairRound,
-    ReasoningStore, Roots, RoundStep, RuleConstant, RuleRound, TripleCursor, TripleSource,
+    Cardinality, EqualityRound, Inference, ListRound, LiteralTyping, MalformedList, NegationCheck,
+    OverturnedNegation, PairRound, ReasoningStore, Roots, RoundStep, RuleConstant, RuleRound,
+    TripleCursor, TripleSource,
 };
 use std::{
     hash::{BuildHasher, BuildHasherDefault, DefaultHasher},
@@ -246,6 +247,16 @@ impl ReasoningStore for Store {
         reason: MalformedList,
     ) -> io::Result<()> {
         self.storage.leave_out_list(statement, reason).await
+    }
+    async fn find_overturned(
+        &mut self,
+        check: NegationCheck<'_, Snapshot>,
+    ) -> io::Result<Option<OverturnedNegation<Id>>> {
+        self.graph.find_overturned(&check).await
+    }
+    async fn overturned(&mut self, negation: OverturnedNegation<Id>) -> io::Result<()> {
+        self.storage.keep_overturned(negation);
+        Ok(())
     }
     async fn next_step(&mut self) -> io::Result<RoundStep<Id>> {
         if let Some(equated) = &mut self.equated {

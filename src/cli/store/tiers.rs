@@ -16,7 +16,7 @@ impl<R: ColumnRow<N>, const N: usize> Tiers<R, N> {
     pub fn runs(&self) -> &[ColumnRun<R, N, Env>] {
         &self.runs
     }
-    /// Add a run, whose rows no other one has.
+    /// Add a run. A row that is in two runs is one row again when they are merged.
     pub async fn push(&mut self, env: &Arc<Env>, run: ColumnRun<R, N, Env>) -> io::Result<()> {
         if run.is_empty() {
             return Ok(());

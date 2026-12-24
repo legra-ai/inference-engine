@@ -11,9 +11,9 @@ grapharch:
 SPARQL 1.2 RL is the W3C language for rules that derive new triples. You write rules in a
 file, and the command runs them over your data: alone, or together with RDFS and OWL 2 RL.
 
-**This is experimental and a part of the language.** Rules that match triples and state
-others run today. Rules with `NOT`, `FILTER`, `SET`, `GROUP` or `GROUND` are read and checked, but
-[cannot run yet](#what-runs). The language is a working draft, so it can still change.
+**This is experimental and a part of the language.** Rules that match triples, or
+ask for their absence with `NOT`, run today. Rules with `FILTER`, `SET`, `GROUP` or `GROUND` are
+read and checked, but [cannot run yet](#what-runs). The language is a working draft, so it can still change.
 
 ## Run a rule file
 
@@ -91,6 +91,61 @@ With OWL 2 RL, terms that are [equal](equal-terms.md) are one term for your rule
 `ex:db owl:sameAs ex:database`, a rule about `ex:db` is about `ex:database` too. The number `1` in a
 rule matches `01` in the data.
 
+## Ask for what is absent
+
+`NOT` has patterns that must not match. A component that nothing exposes is safe. Save this rule
+as `safe.srl`:
+
+```sparql
+PREFIX ex: <https://example.org/>
+RULE { ?x ex:status ex:safe } WHERE { ?y ex:dependsOn ?x NOT { ?x ex:exposedTo ?v } }
+```
+
+And this as `fonts.ttl`:
+
+```turtle
+PREFIX ex: <https://example.org/>
+ex:shop ex:dependsOn ex:fonts .
+```
+
+```sh
+inference-engine --rules exposure.srl,safe.srl --no-metadata components.ttl fonts.ttl -o safe.nq
+```
+
+```sparql
+SELECT ?x WHERE { ?x <https://example.org/status> <https://example.org/safe> }
+```
+
+```text
+<https://example.org/fonts>
+```
+
+The engine first finds everything that is exposed, and only then what is safe, whatever the order
+of the files and rules. So a rule cannot ask for the absence of something that depends on
+its own conclusion. Such rules are an error.
+
+- A variable that has a value before the `NOT` keeps that value in it. Another one, such as `?v`
+  here, stands for anything.
+- `NOT` can have several patterns, also with paths and triple terms. It is true if there is no match
+  for all of them together.
+- `NOT` looks in the graph that the rule runs in, with all that was concluded there. That
+  something is absent does not mean that it is false. Your data can be incomplete.
+
+### `NOT` together with RDFS and OWL 2 RL
+
+A `NOT` also sees what RDFS and OWL 2 RL conclude from your data. But these rules go on after your
+rule has run, and can then conclude what the `NOT` found to be absent. For example, a rule makes
+everything `ex:Safe` that is not `ex:Checked`, and the ontology says that everything safe is
+checked. No result is right then, so the run stops with an error. It names the rule, its line and the
+facts that match the `NOT` now. Do not use the output of such a run: as after any error, it is
+incomplete. There are two ways to solve this:
+
+- Run the named rules first and write the result to a file. Then run your rule file alone on that
+  file.
+- Change the `NOT`, so that it asks for facts that only your own rules or your data have.
+
+If the run ends without this error, every `NOT` that a rule used is true in the result.
+
 ## What a rule can have
 
 | In a rule | Example |
@@ -99,6 +154,7 @@ rule matches `01` in the data.
 | Steps one after the other, `/`, or backwards, `^` | `WHERE { ?x ex:parent/ex:parent ?z . ?x ^ex:knows ?y }` |
 | Literals and other constants | `RULE { ?x ex:risk 5 } WHERE { ?x a ex:Server }` |
 | Statements about statements | `WHERE { ?who ex:says <<( ?x ex:worksFor ?y )>> }` |
+| Absence, `NOT` | `WHERE { ?x a ex:Server NOT { ?x ex:owner ?anyone } }` |
 | Facts of your own | `DATA { ex:logger ex:owner ex:platformTeam }` |
 
 - The facts of `DATA` belong to the results: `--emit inferred` shows them. They hold in each graph
@@ -116,28 +172,28 @@ rule matches `01` in the data.
 | | Read and checked | Runs |
 | --- | --- | --- |
 | Triple patterns, paths, triple terms, `DATA`, heads with several triples | Yes | Yes |
-| `NOT` | Yes | No |
-| `FILTER`, `SET` | Yes | No |
+| `NOT` with patterns | Yes | Yes |
+| `FILTER`, also in a `NOT`, and `SET` | Yes | No |
 | A blank node in the head, or a triple term with a variable in the head | Yes | No |
 | `GROUP` | Yes | No |
-| `GROUND` | Yes | No |
+| `GROUND`, also in `NOT GROUND` | Yes | No |
 | `IMPORTS` | Read only | No |
 
 Nothing is left out silently. If a file has a rule that cannot run, the command stops before it
-writes anything, and says which one. For example with this `safe.srl`:
+writes anything, and says which one. For example with this `severe.srl`:
 
 ```sparql
 PREFIX ex: <https://example.org/>
 
-RULE { ?x ex:status ex:safe } WHERE { ?x a ex:Component NOT { ?x ex:exposedTo ?v } }
+RULE { ?x ex:status ex:urgent } WHERE { ?x ex:severity ?s FILTER(?s > 7) }
 ```
 
 ```sh
-inference-engine --rules safe.srl components.ttl
+inference-engine --rules severe.srl components.ttl
 ```
 
 ```text
-inference-engine: rule file safe.srl: line 3, column 57: in the rule at line 3, column 1, NOT is not supported yet when rules run
+inference-engine: rule file severe.srl: line 3, column 59: in the rule at line 3, column 1, FILTER is not supported yet when rules run
 ```
 
 [ADR 0023](adr/0023-running-sparql-rl-rules.md) has the plan for the rest.
@@ -182,7 +238,8 @@ names the rule that it is about:
 
 A store resolves the constants of rules in `ReasoningStore::resolve_constant`, since they can be
 literals, blank nodes and triple terms. For rules that look into triple terms it also needs
-`TripleSource::triple_term`.
+`TripleSource::triple_term`. When a `NOT` ends a run together with named rules, the error is
+`ReasoningError::NegationOverturned`, and `ReasoningStore::overturned` gets the facts.
 
 The Python and Node packages accept rule files as the command does, among the arguments. They have
 no functions of their own for rules.
@@ -231,9 +288,11 @@ patterns states one for each pair of matches. `--max-inferred` and `--max-steps`
 
 - `tests/sparql12_rl_w3c.rs` runs the W3C tests of the same revision for reading rules: all 212
   syntax tests, 86 well-formedness tests and 21 stratification tests give the expected outcome.
-- `tests/sparql12_rl_evaluation.rs` runs the 75 evaluation tests through the command. 17 pass. The
-  rules of the other 58 use a part that cannot run yet, and the test has the reason for each.
-- `tests/sparql_rl_random.rs` compares generated rules with an evaluation that tries every match.
+- `tests/sparql12_rl_evaluation.rs` runs the 75 evaluation tests through the command. 21 pass. The
+  rules of the other 54 use a part that cannot run yet, and the test has the reason for each.
+- `tests/sparql_rl_random.rs` compares generated rules, with and without `NOT`, with an evaluation
+  that tries every match. `tests/sparql_rl_not_library.rs` does so for the library.
+- `tests/sparql_rl_not.rs` has cases for `NOT` with equal terms, named graphs and named rules.
 
 [ADR 0018](adr/0018-sparql-rl-front-end.md) has the design of the reader, and
 [ADR 0023](adr/0023-running-sparql-rl-rules.md) that of the execution.

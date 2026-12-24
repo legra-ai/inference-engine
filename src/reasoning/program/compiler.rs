@@ -1,6 +1,7 @@
 //! From one rule of portable Datalog to rules over numbered variables and constants.
 use super::{
-    Atom, Creation, ProgramError, Relation, Rule, RuleConstant, RuleReference, Slot,
+    Atom, Creation, Negation, OwnRelations, ProgramError, Relation, Rule, RuleConstant,
+    RuleReference, Slot,
     signature::{Head, Signature},
 };
 use datalog_structural_model::{
@@ -47,6 +48,7 @@ impl Constants {
                 slots: slots.into(),
             },
             premises: Vec::new(),
+            negations: Vec::new(),
             creations: Vec::new(),
             variables: 0,
         }))
@@ -58,6 +60,7 @@ pub(super) struct Compiler<'a> {
     rule: RuleIndex,
     signature: &'a Signature<'a>,
     constants: &'a mut Constants,
+    relations: &'a OwnRelations,
     /// A variable without a name stands for a triple term that the rule makes or takes
     /// apart.
     // bounded: the variables of one finite rule.
@@ -68,11 +71,13 @@ impl<'a> Compiler<'a> {
         rule: RuleIndex,
         signature: &'a Signature<'a>,
         constants: &'a mut Constants,
+        relations: &'a OwnRelations,
     ) -> Self {
         Self {
             rule,
             signature,
             constants,
+            relations,
             variables: Vec::new(),
         }
     }
@@ -96,8 +101,13 @@ impl<'a> Compiler<'a> {
     ) -> Result<Vec<Rule<usize>>, ProgramError> {
         // bounded: some per premise of one finite rule.
         let mut premises = Vec::with_capacity(rule.body.len());
+        // bounded: at most one per premise.
+        let mut negations = Vec::new();
         for literal in &rule.body {
-            self.premise(literal, &mut premises)?;
+            match literal {
+                Literal::Negative(atom) => negations.push(self.negation(atom)?),
+                literal => self.premise(literal, &mut premises)?,
+            }
         }
         if let Some(feature) = rule.head_form().required_feature()
             && feature != DatalogFeature::ConjunctiveHeads
@@ -114,13 +124,39 @@ impl<'a> Compiler<'a> {
                 given: Vec::new(),
                 head,
                 premises: premises.clone(),
+                negations: negations.clone(),
                 creations,
                 variables: self.variables.len(),
             });
         }
         Ok(rules)
     }
-    /// Every kind of literal has its place here, supported or not.
+    fn negation(&mut self, atom: &datalog::Atom) -> Result<Negation<usize>, ProgramError> {
+        if atom
+            .terms
+            .iter()
+            .any(|term| matches!(term, Term::TripleTerm(_)))
+        {
+            // Terms in it can be equal to others, so this is more than one row.
+            return Err(self.unsupported(DatalogFeature::TripleTerms));
+        }
+        let name = atom.predicate.as_str();
+        let relation = match self.relations.named(name) {
+            Some(relation) => relation,
+            None => self.checked(self.signature.premise(name), atom)?,
+        };
+        // Only the graph can be looked at in this way.
+        if !matches!(relation, Relation::Triple | Relation::Own(_)) {
+            return Err(self.unsupported(DatalogFeature::StratifiedNegation));
+        }
+        let slots = atom.terms.iter().map(|term| self.slot(term));
+        let slots = slots.collect::<Result<_, _>>()?;
+        Ok(Negation {
+            atom: Atom { relation, slots },
+            watched: None,
+        })
+    }
+    /// Every other kind of literal has its place here, supported or not.
     fn premise(
         &mut self,
         literal: &Literal,
@@ -176,8 +212,11 @@ impl<'a> Compiler<'a> {
         atom: &datalog::Atom,
         creations: &mut Vec<Creation<usize>>,
     ) -> Result<Atom<usize>, ProgramError> {
-        let relation = self.signature.conclusion(atom.predicate.as_str());
-        let relation = self.checked(relation, atom)?;
+        let name = atom.predicate.as_str();
+        let relation = match self.relations.named(name) {
+            Some(relation) => relation,
+            None => self.checked(self.signature.conclusion(name), atom)?,
+        };
         let creates = matches!(self.signature.head, Head::TripleOfNewTerms);
         let mut slots = Vec::with_capacity(atom.terms.len());
         for term in &atom.terms {

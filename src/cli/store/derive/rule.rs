@@ -12,7 +12,7 @@ use crate::{
 use std::cmp::Reverse;
 
 impl Slot<Id> {
-    pub(super) fn value(&self, bindings: &[Id]) -> Id {
+    pub(in crate::cli::store) fn value(&self, bindings: &[Id]) -> Id {
         match self {
             Self::Constant(id) => *id,
             Self::Variable(variable) => bindings[*variable],
@@ -29,10 +29,11 @@ impl Atom<Id> {
     }
     /// Whether some match can derive this premise again. A contradiction derives nothing.
     pub(super) fn is_restated_by(&self, head: &Self) -> bool {
+        if [head.relation, self.relation] != [Relation::Triple; 2] {
+            return false;
+        }
         let mut fields = self.constants().into_iter().zip(head.constants());
-        head.relation == Relation::Triple
-            && self.relation == Relation::Triple
-            && fields.all(|pair| !matches!(pair, (Some(a), Some(b)) if a != b))
+        fields.all(|pair| !matches!(pair, (Some(a), Some(b)) if a != b))
     }
 }
 
@@ -133,11 +134,12 @@ enum Source {
 #[derive(Clone, Copy)]
 pub(super) struct Projection([Source; 3]);
 impl Projection {
-    pub fn new(atom: &Atom<Id>, last: &Step) -> Self {
+    /// Without a last premise, every value is one of an earlier one.
+    pub fn new(atom: &Atom<Id>, last: Option<&Step>) -> Self {
         Self(atom.fields().each_ref().map(|slot| match slot {
             Slot::Constant(id) => Source::Constant(*id),
             Slot::Variable(variable) => {
-                let field = last.slots.iter().position(|other| other == slot);
+                let field = last.and_then(|last| last.slots.iter().position(|other| other == slot));
                 field.map_or(Source::Earlier(*variable), Source::Last)
             }
         }))

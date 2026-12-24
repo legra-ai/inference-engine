@@ -25,7 +25,7 @@ use crate::cli::{
     profile::Rules,
     unused::OwlReading,
 };
-use crate::reasoning::{Roots, RuleSelection};
+use crate::reasoning::{OverturnedNegation, Roots, RuleSelection};
 use sort_governor::{ColumnRow, ColumnRun, ColumnSession};
 use std::{
     io,
@@ -84,6 +84,7 @@ impl Service {
             reading: OnceLock::new(),
             owl_uses: Mutex::new(env.sort_few()),
             unused_lists: Mutex::new(UnusedLists::new(args.strict)),
+            overturned: OnceLock::new(),
             env,
         };
         Ok((Self { threads }, Handle(Arc::new(shared))))
@@ -129,6 +130,8 @@ pub(super) struct Shared {
     /// The statements of OWL that the rules do not use.
     pub owl_uses: Mutex<OwlUseSession>,
     pub unused_lists: Mutex<UnusedLists>,
+    /// The `NOT` that ended the run.
+    pub overturned: OnceLock<OverturnedNegation<Id>>,
 }
 /// Rows of all graphs together.
 #[derive(Default)]

@@ -96,6 +96,7 @@ impl<T: Clone + Eq> Rule<T> {
             given: vec![axiom.clone()],
             head: filled(&self.head),
             premises: premises.map(filled).collect(),
+            negations: Vec::new(),
             creations: Vec::new(),
             variables: self.variables - listed - 1,
         }

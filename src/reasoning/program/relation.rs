@@ -26,6 +26,9 @@ pub(crate) enum Relation {
     Diagnostic,
     /// What an inconsistency rule says of facts that contradict each other.
     Violation,
+    /// One that only the program itself reads, by its place among those of the program. Its
+    /// rows are no facts. See [`OwnRelations`](super::OwnRelations).
+    Own(usize),
 }
 impl Relation {
     /// The relation with a name of the shared catalogue.
@@ -52,6 +55,8 @@ impl Relation {
             | Self::Diagnostic => arity == 1,
             // Each rule has its own; nothing stores such a row.
             Self::Violation => true,
+            // The program says how many it has.
+            Self::Own(_) => true,
         }
     }
 }

@@ -5,6 +5,8 @@ use super::Relation;
 pub(in crate::reasoning) struct Signature<'a> {
     pub(super) premises: &'a [Relation],
     pub(super) head: Head<'a>,
+    /// Whether rules can conclude relations that only the program knows, to negate them.
+    pub(super) is_translation: bool,
 }
 pub(super) enum Head<'a> {
     Triple,
@@ -19,23 +21,34 @@ impl<'a> Signature<'a> {
     pub const GRAPH: Signature<'static> = Signature {
         premises: &[Relation::Triple],
         head: Head::Triple,
+        is_translation: false,
+    };
+    /// What another language was translated to. A `NOT` of it can need a relation of its own.
+    pub const TRANSLATION: Signature<'static> = Signature {
+        premises: &[Relation::Triple],
+        head: Head::Triple,
+        is_translation: true,
     };
     pub const LITERALS: Signature<'static> = Signature {
         premises: &[Relation::LiteralDatatype],
         head: Head::Triple,
+        is_translation: false,
     };
     pub const OCCURRENCES: Signature<'static> = Signature {
         premises: &[Relation::AppearingTerm, Relation::AppearingTriple],
         head: Head::Triple,
+        is_translation: false,
     };
     pub const PROPOSITIONS: Signature<'static> = Signature {
         premises: &[Relation::Triple],
         head: Head::TripleOfNewTerms,
+        is_translation: false,
     };
     pub const fn diagnostic(relation: &'a str) -> Self {
         Self {
             premises: &[Relation::Triple],
             head: Head::Diagnostic(relation),
+            is_translation: false,
         }
     }
     pub(super) fn premise(&self, name: &str) -> Option<Relation> {

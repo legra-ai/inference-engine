@@ -6,7 +6,10 @@ use super::{
 };
 use crate::reasoning::{
     ListRound, ReasoningError, ReasoningStore, RunLimits, RunReport, Staging, TripleCursor,
-    TripleSource, join::Matches, program::Rule, round::Round,
+    TripleSource,
+    join::Matches,
+    program::{Rule, Stage},
+    round::Round,
 };
 use std::sync::Arc;
 
@@ -89,12 +92,8 @@ impl<T: Clone + Eq + Send + Sync> Lists<T> {
                     break;
                 }
                 let view = store.snapshot().await.map_err(ReasoningError::Storage)?;
-                let round = Round {
-                    view: &view,
-                    earlier: by_rule,
-                    merged: false,
-                };
-                round.derive(store, &rules, limits, staging, report).await?;
+                let (round, stage) = (Round::new(&view, by_rule, false), Stage::of(&rules));
+                round.derive(store, &stage, limits, staging, report).await?;
             }
         }
         Ok(())
