@@ -1,7 +1,7 @@
 //! The complete engine: the store that spills to disk, and the findings (ADR 0024).
 //!
 //! It knows no command line, no file format and no metadata of a run. A caller says with
-//! [`Settings`] what the run needs, and takes the facts with a [`Delivery`].
+//! `Settings` what the run needs, and takes the facts with a `Delivery`.
 pub(crate) mod choice;
 pub(crate) mod combined;
 pub(crate) mod datatypes;
