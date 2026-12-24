@@ -19,7 +19,7 @@ test('complete RDFS closure through the profile and the native CLI', () => {
       encoding: 'utf8', input: `<urn:s> <urn:p> "${text}"^^<http://www.w3.org/2001/XMLSchema#byte> .\n`, timeout: 30000,
     });
     assert.equal(result.status, status, result.stderr);
-    assert.equal(result.stderr.includes('1 data quality findings'), text === '300' && status === 0);
+    assert.equal(result.stderr.includes('1 data quality finding;'), text === '300' && status === 0);
     assert.equal(result.stdout.includes('shacl#ValidationReport'), status === 0);
     assert.equal(result.stdout.includes('shacl#ValidationResult'), text === '300' && status === 0);
   }
