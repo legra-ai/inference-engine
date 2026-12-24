@@ -206,19 +206,6 @@ impl IgnoredDatatype {
             selected.filter(|datatype| !ignored.iter().any(|ignored| ignored.covers(*datatype))),
         )
     }
-    /// The datatypes among `mentioned` that are recognized. The mandatory ones are
-    /// always recognized and are not part of a selection.
-    pub fn selection(ignored: &[Self], mentioned: Mentions) -> LiteralRuleSelection {
-        mentioned
-            .0
-            .iter()
-            .filter_map(|datatype| match datatype {
-                RdfMappedDatatype::Default(_) => None,
-                RdfMappedDatatype::Selected(datatype) => Some(datatype),
-            })
-            .filter(|datatype| !ignored.iter().any(|ignored| ignored.covers(*datatype)))
-            .fold(LiteralRuleSelection::default(), LiteralRuleSelection::with)
-    }
 }
 impl FromStr for IgnoredDatatype {
     type Err = DatatypeError;

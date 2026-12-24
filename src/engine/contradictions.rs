@@ -12,24 +12,49 @@ use crate::reasoning::{
 };
 use std::io;
 
-/// Prints why a graph has no strict result.
-pub(super) struct Printer {
-    storage: Handle,
+/// Gets the descriptions of the contradictions that end a strict run.
+pub(crate) trait Announce: Sync {
+    fn contradiction(&self, description: &str);
+    /// There are more contradictions than those that were described.
+    fn others(&self);
+}
+/// Writes terms and graphs in sentences.
+pub(crate) struct Words(pub Handle);
+impl Words {
+    pub async fn term(&self, term: Id) -> io::Result<String> {
+        Ok(Short(&self.0.text(term).await?).to_string())
+    }
+    pub async fn graph(&self, graph: GraphId) -> io::Result<String> {
+        Ok(match graph.name() {
+            None => "the default graph".to_owned(),
+            Some(name) => format!("graph {}", self.term(name).await?),
+        })
+    }
+}
+
+/// Describes why a graph has no strict result.
+pub(super) struct Contradictions {
+    words: Words,
     graph: GraphId,
+    announce: &'static dyn Announce,
     /// The first of the contradictions between facts, in the order of a report. The
     /// workers find them in any order.
     first: Option<Finding>,
     /// Whether there are others.
     several: bool,
 }
-impl Printer {
-    pub const fn new(storage: Handle, graph: GraphId) -> Self {
+impl Contradictions {
+    pub const fn new(storage: Handle, graph: GraphId, announce: &'static dyn Announce) -> Self {
         Self {
-            storage,
+            words: Words(storage),
             graph,
+            announce,
             first: None,
             several: false,
         }
+    }
+    pub const fn words(&self) -> &Words {
+        &self.words
     }
     fn remember(&mut self, violation: &OwlViolation<Id>) {
         let finding = Finding::of_violation(self.graph, violation);
@@ -39,17 +64,15 @@ impl Printer {
             *first = finding;
         }
     }
-    /// Print a contradiction between facts, if there is one, and answer whether.
+    /// Describe a contradiction between facts, if there is one, and answer whether.
     pub async fn finish(&self) -> io::Result<bool> {
         let Some(finding) = &self.first else {
             return Ok(false);
         };
-        eprintln!(
-            "inconsistent: {}",
-            self.contradiction_of_facts(finding).await?
-        );
+        let description = self.contradiction_of_facts(finding).await?;
+        self.announce.contradiction(&description);
         if self.several {
-            eprintln!("there are more contradictions; without --strict all are reported");
+            self.announce.others();
         }
         Ok(true)
     }
@@ -86,14 +109,8 @@ impl Printer {
             kind => unreachable!("no inconsistency rule finds {}", kind.title()),
         })
     }
-    pub async fn text(&self, term: Id) -> io::Result<String> {
-        Ok(Short(&self.storage.text(term).await?).to_string())
-    }
-    pub async fn graph(&self, graph: GraphId) -> io::Result<String> {
-        Ok(match graph.name() {
-            None => "the default graph".to_owned(),
-            Some(name) => format!("graph {}", self.text(name).await?),
-        })
+    async fn text(&self, term: Id) -> io::Result<String> {
+        self.words.term(term).await
     }
     async fn equality(&self, conflict: EqualityConflict<Id>) -> io::Result<String> {
         use EqualityConflictReason as R;
@@ -164,9 +181,9 @@ impl Printer {
         })
     }
 }
-/// Prints each contradiction of a strict run to stderr as it is found, except for those
-/// of [`Printer::finish`].
-impl Rdf12SourceDiagnosticSink for Printer {
+/// Describes each contradiction of a strict run as it is found, except for those
+/// of [`Contradictions::finish`].
+impl Rdf12SourceDiagnosticSink for Contradictions {
     type Term = Id;
     type Error = io::Error;
     async fn record(&mut self, diagnostic: Rdf12SourceDiagnostic<Id>) -> io::Result<()> {
@@ -174,23 +191,24 @@ impl Rdf12SourceDiagnosticSink for Printer {
             self.remember(violation);
             return Ok(());
         }
-        eprintln!("inconsistent: {}", self.contradiction(diagnostic).await?);
+        let description = self.contradiction(diagnostic).await?;
+        self.announce.contradiction(&description);
         Ok(())
     }
 }
-impl EqualityConflicts<Store> for Printer {
+impl EqualityConflicts<Store> for Contradictions {
     async fn record(
         &mut self,
         _: &mut Store,
         conflict: EqualityConflict<Id>,
     ) -> Result<(), ReasoningError<io::Error>> {
         let diagnostic = Rdf12SourceDiagnostic::EqualityConflict(conflict);
-        let printed = Rdf12SourceDiagnosticSink::record(self, diagnostic).await;
-        printed.map_err(ReasoningError::Storage)?;
+        let described = Rdf12SourceDiagnosticSink::record(self, diagnostic).await;
+        described.map_err(ReasoningError::Storage)?;
         Err(ReasoningError::Inconsistent)
     }
 }
-impl OwlViolationSink for Printer {
+impl OwlViolationSink for Contradictions {
     type Term = Id;
     type Error = io::Error;
     async fn record(&mut self, violation: OwlViolation<Id>) -> io::Result<()> {

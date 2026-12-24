@@ -1,5 +1,6 @@
 //! The message for a `NOT` that a later fact made false.
-use super::{id::GraphId, printer::Printer, rule_files::RuleFiles, store::Handle};
+use super::{id::GraphId, rule_files::RuleFiles, store::Handle};
+use crate::engine::Words;
 use std::io;
 
 /// A run that ended with an error, and what is known about it.
@@ -22,18 +23,18 @@ impl EndedRun<'_> {
         let (Some(negation), Some(files)) = (self.storage.overturned(), self.files) else {
             return Ok(None);
         };
-        let printer = Printer::new(self.storage.clone(), self.graph);
+        let words = Words(self.storage.clone());
         // bounded: the patterns of one `NOT`.
         let mut facts = String::new();
         for fact in negation.facts.iter() {
             facts.push_str("\n ");
             for term in fact {
                 facts.push(' ');
-                facts.push_str(&printer.text(*term).await?);
+                facts.push_str(&words.term(*term).await?);
             }
         }
         let rule = files.place(negation.rule);
-        let graph = printer.graph(self.graph).await?;
+        let graph = words.graph(self.graph).await?;
         Ok(Some(format!(
             "in {graph}, {rule} used a NOT that is no longer true. When the rule ran, nothing \
              matched the NOT. Later the other rules of --rules led to this:{facts}\nSo a \
