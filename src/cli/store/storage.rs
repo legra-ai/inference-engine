@@ -2,6 +2,7 @@
 use super::{
     budget::Budget,
     disk::{Disk, ScratchFile},
+    tuples::TupleNames,
 };
 use sort_governor::{ColumnSegment, ColumnSession, ColumnStorage, ColumnWriter, SorterError};
 use std::{fmt, io, sync::Arc};
@@ -11,6 +12,8 @@ use tokio::sync::{Mutex, MutexGuard};
 pub(super) struct Env {
     pub budget: Budget,
     pub disk: Arc<Disk>,
+    /// Names rows of the relations that only a program knows.
+    pub tuples: TupleNames,
     /// Whoever has it can sort with every worker during a round.
     all_workers: Mutex<()>,
 }
@@ -19,6 +22,7 @@ impl Env {
         Self {
             budget,
             disk: Arc::new(disk),
+            tuples: TupleNames::new(),
             all_workers: Mutex::default(),
         }
     }

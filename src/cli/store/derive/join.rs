@@ -5,6 +5,7 @@ use super::{
         key::{KeyRange, Order},
         run::Keys,
     },
+    gathered::Gathered,
     presence::{Runs, Sources},
     rule::{Projection, Step},
     triangle::{Driving, Triangle},
@@ -20,13 +21,16 @@ pub(super) struct Join {
     pub rule: Rule<Id>,
     // bounded: one per premise of a finite rule.
     pub steps: Vec<Step>,
-    pub conclusion: Projection,
+    /// The fact that follows. `None` if the rule defines a relation of the program.
+    pub conclusion: Option<Projection>,
     /// The premises that can have the same row as the conclusion.
     // bounded: as `steps`.
     pub restated: Vec<Projection>,
     /// The runs that each step reads. The first are the driving ones.
     pub sources: Vec<Sources>,
     pub role: Role,
+    /// What happens once every value is known, if the last premise is not enough.
+    pub gathered: Option<Gathered>,
 }
 /// Whether a join has work of its own.
 pub(super) enum Role {
@@ -60,6 +64,13 @@ impl Join {
             } else {
                 1
             };
+            if rule.premises.is_empty() {
+                // Its only match does not depend on any fact, so it comes once.
+                if !runs.has_old() {
+                    joins.push(Self::new(rule, Vec::new(), &runs, 0));
+                }
+                continue;
+            }
             for added in 0..driven {
                 let Some(join) = Self::over(rule, &mut runs, added).await? else {
                     continue;
@@ -92,7 +103,8 @@ impl Join {
         Ok(Some(Self::new(rule, steps, runs, added)))
     }
     pub fn new(rule: &Rule<Id>, steps: Vec<Step>, runs: &Runs, added: usize) -> Self {
-        let last = &steps[steps.len() - 1];
+        let gathered = Gathered::new(rule, runs);
+        let last = steps.last().filter(|_| gathered.is_none());
         let restated = rule
             .premises
             .iter()
@@ -103,17 +115,28 @@ impl Join {
         };
         Self {
             rule: rule.clone(),
-            conclusion: Projection::new(&rule.head, last),
+            conclusion: rule
+                .defines()
+                .is_none()
+                .then(|| Projection::new(&rule.head, last)),
             restated: restated.map(|atom| Projection::new(atom, last)).collect(),
             sources: steps.iter().map(source).collect(),
             steps,
             role: Role::Alone,
+            gathered,
         }
     }
     /// The rows in `Pos` order that can have some constants. An object without a
     /// predicate is looked at row by row.
     pub fn covered([_, predicate, object]: [Option<Id>; 3]) -> KeyRange {
         Order::Pos.range(&[None, predicate, predicate.and(object)])
+    }
+    /// The fact that a match derives.
+    #[inline]
+    pub fn conclude(&self, row: &[Id; 3], earlier: &[Id]) -> [Id; 3] {
+        let conclusion = self.conclusion.as_ref();
+        let conclusion = conclusion.expect("other rules conclude no fact");
+        conclusion.row(row, earlier)
     }
     /// Reflexive schema facts make many rules restate one of their premises.
     pub fn restates(&self, triple: &[Id; 3], row: &[Id; 3], earlier: &[Id]) -> bool {
@@ -122,16 +145,16 @@ impl Join {
     }
     /// The facts that a match uses, in the order of the rule.
     pub fn premises(&self, row: &[Id; 3], earlier: &[Id]) -> Vec<[Id; 3]> {
-        let last = &self.steps[self.steps.len() - 1];
+        let last = self.steps.last().filter(|_| self.gathered.is_none());
         let premises = self.rule.premises.iter();
         let facts = premises.filter(|atom| atom.relation == Relation::Triple);
         facts
             .map(|atom| Projection::new(atom, last).row(row, earlier))
             .collect()
     }
-    /// Whether the premise at `depth` completes a match.
+    /// Whether the rule concludes from the rows of the premise at `depth`.
     pub fn is_last(&self, depth: usize) -> bool {
-        depth + 1 == self.steps.len()
+        depth + 1 == self.steps.len() && self.gathered.is_none()
     }
     /// The premise whose rows drive the join.
     fn driving(&self) -> &Atom<Id> {
@@ -142,6 +165,9 @@ impl Join {
     pub fn parts(&self, join: usize, env: &Env) -> Vec<Part> {
         /// Rows that are worth a part of their own.
         const LEAST: u64 = 4096;
+        if self.steps.is_empty() {
+            return Vec::new();
+        }
         let covered = Self::covered(self.driving().constants());
         let own = self.sources[0].iter().map(|run| run.keys.clone());
         let (keys, order, range) = match &self.role {

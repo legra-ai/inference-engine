@@ -1,188 +1,43 @@
-//! Random positive rules through the command, against an evaluation that tries every match.
+//! Random rules through the command, against an evaluation that tries every match.
 #![cfg(feature = "cli")]
 use std::collections::{BTreeMap, BTreeSet};
 
 mod sparql_rl_command_support;
+mod sparql_rl_naive;
 use sparql_rl_command_support::{PREFIXES, Scene};
-
-/// A term of the data or of a rule.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
-enum Term {
-    Name(String),
-    Variable(String),
-    Triple(Box<Triple>),
-}
-type Triple = [Term; 3];
-type Facts = BTreeSet<Triple>;
-type Bindings = BTreeMap<String, Term>;
-
-impl Term {
-    fn text(&self) -> String {
-        match self {
-            Self::Name(name) => format!(":{name}"),
-            Self::Variable(name) => format!("?{name}"),
-            Self::Triple(triple) => format!("<<( {} )>>", Self::texts(triple)),
-        }
-    }
-    fn texts(triple: &Triple) -> String {
-        triple.each_ref().map(Self::text).join(" ")
-    }
-    fn with(&self, change: &impl Fn(&Self) -> Self) -> Self {
-        match self {
-            Self::Triple(triple) => {
-                Self::Triple(Box::new(triple.each_ref().map(|term| term.with(change))))
-            }
-            term => change(term),
-        }
-    }
-    fn matches(&self, term: &Self, bindings: &mut Bindings) -> bool {
-        match (self, term) {
-            (Self::Variable(name), term) => {
-                bindings.entry(name.clone()).or_insert_with(|| term.clone()) == term
-            }
-            (Self::Triple(pattern), Self::Triple(triple)) => {
-                let mut parts = pattern.iter().zip(triple.iter());
-                parts.all(|(pattern, term)| pattern.matches(term, bindings))
-            }
-            (pattern, term) => pattern == term,
-        }
-    }
-}
-struct Rule {
-    head: Triple,
-    body: Vec<Triple>,
-}
-impl Rule {
-    fn text(&self) -> String {
-        let body = self.body.iter().map(Term::texts);
-        let body: Vec<_> = body.collect();
-        format!(
-            "RULE {{ {} }} WHERE {{ {} }}\n",
-            Term::texts(&self.head),
-            body.join(" . ")
-        )
-    }
-    fn solutions(&self, facts: &Facts) -> Vec<Bindings> {
-        let mut solutions = vec![Bindings::new()];
-        for pattern in &self.body {
-            let mut next = Vec::new();
-            for bindings in &solutions {
-                for fact in facts {
-                    let mut bindings = bindings.clone();
-                    let mut parts = pattern.iter().zip(fact);
-                    if parts.all(|(pattern, term)| pattern.matches(term, &mut bindings)) {
-                        next.push(bindings);
-                    }
-                }
-            }
-            solutions = next;
-        }
-        solutions
-    }
-    fn fixpoint(rules: &[Self], facts: &mut Facts) {
-        loop {
-            let before = facts.len();
-            for rule in rules {
-                for bindings in rule.solutions(facts) {
-                    let value = |term: &Term| match term {
-                        Term::Variable(name) => bindings[name].clone(),
-                        term => term.clone(),
-                    };
-                    facts.insert(rule.head.each_ref().map(|term| term.with(&value)));
-                }
-            }
-            if facts.len() == before {
-                return;
-            }
-        }
-    }
-}
-
-/// Repeatable random choices.
-struct Choices(u64);
-impl Choices {
-    fn below(&mut self, end: u64) -> u64 {
-        self.0 = self
-            .0
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        (self.0 >> 33) % end
-    }
-    fn name(&mut self) -> Term {
-        Term::Name(format!("n{}", self.below(6)))
-    }
-    fn property(&mut self) -> Term {
-        Term::Name(["p", "q"][self.below(2) as usize].to_owned())
-    }
-    /// A triple with a triple term in it now and then. Each property has either names or
-    /// triple terms as objects, so that no variable stands for a triple term.
-    fn triple(&mut self, depth: u64, term: &mut impl FnMut(&mut Self) -> Term) -> Triple {
-        let subject = term(self);
-        if depth < 2 && self.below(3) == 0 {
-            let property = Term::Name(["says", "nests"][depth as usize].to_owned());
-            return [
-                subject,
-                property,
-                Term::Triple(Box::new(self.triple(depth + 1, term))),
-            ];
-        }
-        [subject, self.property(), term(self)]
-    }
-    fn rule(&mut self) -> Rule {
-        // bounded: at most three patterns of a test.
-        let mut used = BTreeSet::new();
-        let mut body = Vec::new();
-        for _ in 0..=self.below(2) {
-            body.push(self.triple(0, &mut |choices| {
-                if choices.below(12) == 0 {
-                    return choices.name();
-                }
-                let name = ["a", "b", "c", "d"][choices.below(4) as usize];
-                used.insert(name);
-                Term::Variable(name.to_owned())
-            }));
-        }
-        let used: Vec<_> = used.into_iter().collect();
-        let mut term = || match used.len() as u64 {
-            0 => self.name(),
-            count => Term::Variable(used[self.below(count) as usize].to_owned()),
-        };
-        let (subject, object) = (term(), term());
-        Rule {
-            head: [subject, self.property(), object],
-            body,
-        }
-    }
-}
-
-/// Reads the output, whose terms all have short names.
-fn read(facts: &BTreeSet<String>) -> Facts {
-    fn term<'a>(words: &mut impl Iterator<Item = &'a str>) -> Term {
-        match words.next().unwrap() {
-            "(" => {
-                let parts = std::array::from_fn(|_| term(words));
-                assert_eq!(words.next(), Some(")"));
-                Term::Triple(Box::new(parts))
-            }
-            word => Term::Name(word.trim_start_matches(':').to_owned()),
-        }
-    }
-    let facts = facts.iter().map(|fact| {
-        let mut words = fact.split_whitespace();
-        std::array::from_fn(|_| term(&mut words))
-    });
-    facts.collect()
-}
+use sparql_rl_naive::{Choices, Facts, Part, Rule, Term, Triple, read};
 
 #[test]
 fn random_rules_match_a_naive_evaluation() {
-    let mut choices = Choices(20_261_224);
+    compare(20_261_224, 40, |choices| {
+        vec![(0..=choices.below(4)).map(|_| choices.rule()).collect()]
+    });
+}
+
+/// Rules in up to three layers, of which each `NOT` reads earlier ones.
+#[test]
+fn random_rules_with_not_match_a_naive_evaluation() {
+    compare(20_261_225, 40, |choices| {
+        let mut layers: Vec<Vec<_>> = vec![(0..choices.below(3)).map(|_| choices.rule()).collect()];
+        for layer in 1..=1 + choices.below(3) {
+            let rules = 1 + choices.below(2);
+            layers.push((0..rules).map(|_| choices.layered_rule(layer)).collect());
+        }
+        layers
+    });
+}
+
+/// Compare the results for random data and rules. The rules come in layers, which are
+/// complete one after the other.
+fn compare(seed: u64, rounds: usize, rules: impl Fn(&mut Choices) -> Vec<Vec<Rule>>) {
+    let rounds = Choices::rounds(rounds);
+    let mut choices = Choices(seed);
     let mut productive = 0;
-    for round in 0..40 {
+    for round in 0..rounds {
         let data: Facts = (0..24)
             .map(|_| choices.triple(0, &mut Choices::name))
             .collect();
-        let rules: Vec<_> = (0..=choices.below(4)).map(|_| choices.rule()).collect();
+        let layers = rules(&mut choices);
         let equal: Vec<_> = (0..choices.below(3))
             .map(|_| [choices.name(), choices.name()])
             .collect();
@@ -195,11 +50,14 @@ fn random_rules_match_a_naive_evaluation() {
             lines.swap(place, choices.below(place as u64 + 1) as usize);
         }
         scene.write("shuffled.ttl", &format!("{PREFIXES}{}", lines.concat()));
-        let text: String = rules.iter().map(Rule::text).collect();
+        // The order of the rules in the text says nothing about the layers.
+        let text: String = layers.iter().rev().flatten().map(Rule::text).collect();
         scene.write("r.srl", &format!("{PREFIXES}{text}"));
 
         let mut expected = data.clone();
-        Rule::fixpoint(&rules, &mut expected);
+        for rules in &layers {
+            Rule::fixpoint(rules, &mut expected);
+        }
         productive += usize::from(expected.len() > data.len());
         let without = |facts: &BTreeSet<String>| {
             let facts = facts.iter().filter(|fact| !fact.contains("owl:sameAs"));
@@ -226,14 +84,10 @@ fn random_rules_match_a_naive_evaluation() {
         };
         let merged = |facts: &Facts| -> Facts { facts.iter().map(&in_classes).collect() };
         let mut expected = merged(&data);
-        let own: Vec<_> = rules
-            .iter()
-            .map(|rule| Rule {
-                head: in_classes(&rule.head),
-                body: rule.body.iter().map(&in_classes).collect(),
-            })
-            .collect();
-        Rule::fixpoint(&own, &mut expected);
+        for rules in &layers {
+            let own: Vec<_> = rules.iter().map(|rule| rule.map(in_classes)).collect();
+            Rule::fixpoint(&own, &mut expected);
+        }
         for input in ["d.ttl", "shuffled.ttl"] {
             let found = scene.facts(&["--rules", "owl-equality,r.srl", input]);
             assert_eq!(
@@ -244,7 +98,77 @@ fn random_rules_match_a_naive_evaluation() {
         }
     }
     assert!(
-        productive >= 25,
+        productive * 8 >= rounds * 5,
         "only {productive} rule sets derive something"
     );
+}
+
+/// Rules with `NOT` together with a named rule that can make a `NOT` wrong. A run that ends
+/// well has a result that follows from itself, and another one says so.
+#[test]
+fn random_rules_with_not_and_named_rules_have_a_right_result_or_none() {
+    let rounds = Choices::rounds(40);
+    let mut choices = Choices(20_261_226);
+    let mut ended = [0; 2];
+    let layer = |layer: u64| Term::Name(format!("layer{layer}"));
+    for round in 0..rounds {
+        let data: Facts = (0..24)
+            .map(|_| choices.triple(0, &mut Choices::name))
+            .collect();
+        // What a layer concludes can so be a fact of an earlier one.
+        let upper = |choices: &mut Choices| match choices.below(4) {
+            0 => Term::Name("p".to_owned()),
+            1 => Term::Name("q".to_owned()),
+            number => layer(number - 1),
+        };
+        let inclusions: Vec<_> = (0..=choices.below(2))
+            .map(|_| [layer(1 + choices.below(3)), upper(&mut choices)])
+            .collect();
+        let mut rules: Vec<_> = (2..8)
+            .map(|number| choices.layered_rule(number / 2))
+            .collect();
+        let text: String = rules.iter().map(Rule::text).collect();
+        let mut lines: String = data.iter().map(|fact| Term::texts(fact) + " .\n").collect();
+        for [lower, upper] in &inclusions {
+            let (lower, upper) = (lower.text(), upper.text());
+            lines.push_str(&format!("{lower} rdfs:subPropertyOf {upper} .\n"));
+        }
+        let scene = Scene::new(&[("d.ttl", &lines), ("r.srl", &text)]);
+        // What rdfs7 and rdfs5 say of these properties, for the evaluation of the test.
+        let variable = |name: &str| Term::Variable(name.to_owned());
+        for [lower, upper] in inclusions {
+            rules.push(Rule {
+                head: [variable("s"), upper, variable("o")],
+                body: vec![Part::Match([variable("s"), lower, variable("o")])],
+            });
+        }
+        let arguments = ["--rules", "rdfs-core,r.srl", "--no-metadata", "-q", "d.ttl"];
+        let output = scene.run(&arguments);
+        ended[usize::from(output.status.success())] += 1;
+        if !output.status.success() {
+            let message = String::from_utf8(output.stderr).unwrap();
+            assert!(
+                message.contains("used a NOT that is no longer true"),
+                "{message}"
+            );
+            continue;
+        }
+        let plain = |facts: &Facts| -> Facts {
+            let is_plain = |fact: &&Triple| !fact[1].text().contains("rdf");
+            facts.iter().filter(is_plain).cloned().collect()
+        };
+        let found = read(
+            &scene.facts(
+                &arguments[..2]
+                    .iter()
+                    .chain(&["d.ttl"])
+                    .copied()
+                    .collect::<Vec<_>>(),
+            ),
+        );
+        let found = plain(&found);
+        let expected = Rule::supported(&rules, data.clone(), &found);
+        assert_eq!(found, expected, "round {round}: {lines}{text}");
+    }
+    assert!(ended.iter().all(|count| count * 10 >= rounds), "{ended:?}");
 }

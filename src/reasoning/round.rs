@@ -3,7 +3,7 @@ use super::{
     Evidence, Inference, Premises, ReasoningError, ReasoningStore, RuleRound, RunLimits, RunReport,
     Staging, TripleSource,
     join::{Joins, Matches},
-    program::{Bindings, Relation, Rule},
+    program::{Bindings, Relation, Rule, Stage},
 };
 use std::sync::Arc;
 
@@ -11,17 +11,28 @@ use std::sync::Arc;
 pub(super) struct Round<'a, P> {
     /// Every tuple known at the start of the round.
     pub view: &'a P,
-    /// A view on which every rule was applied before.
+    /// A view on which every rule was applied before, but for those that are new.
     pub earlier: Option<&'a P>,
+    /// A view on which the new rules of the stage were applied before.
+    pub earlier_of_new: Option<&'a P>,
     /// Whether the store gives equal terms one representative.
     pub merged: bool,
 }
-impl<P: TripleSource> Round<'_, P> {
+impl<'a, P: TripleSource> Round<'a, P> {
+    /// A round in which all rules have read the same.
+    pub const fn new(view: &'a P, earlier: Option<&'a P>, merged: bool) -> Self {
+        Self {
+            view,
+            earlier,
+            earlier_of_new: earlier,
+            merged,
+        }
+    }
     /// Apply every rule once.
     pub async fn derive<S>(
         &self,
         store: &mut S,
-        rules: &[Rule<P::Term>],
+        stage: &Stage<'_, P::Term>,
         limits: RunLimits,
         staging: &mut Staging,
         report: &mut RunReport,
@@ -29,22 +40,67 @@ impl<P: TripleSource> Round<'_, P> {
     where
         S: ReasoningStore<Term = P::Term, Error = P::Error, Snapshot = P>,
     {
-        if !self.in_bulk(store, rules, limits, staging, report).await? {
-            for rule in rules {
-                if self.merged && rule.reads_triple_terms() {
-                    // Terms that became equal can make a rule match without a new fact.
-                    return Err(ReasoningError::UnknownTripleTerm);
-                }
-                let mut joins = Joins {
-                    store,
-                    matches: staging,
-                    examined: &mut report.matches,
-                    limit: limits.matches,
-                };
-                self.apply(rule, &mut joins).await?;
+        for group in [&stage.defining, &stage.concluding] {
+            // All rules have mostly read the same, and then take one round in bulk.
+            let is_same = match (self.earlier, self.earlier_of_new) {
+                (Some(one), Some(other)) => std::ptr::eq(one, other),
+                (one, other) => one.is_none() && other.is_none(),
+            };
+            let parts = match is_same {
+                true => [(group.all, self.earlier), (&[], None)],
+                false => [
+                    (group.settled, self.earlier),
+                    (group.new, self.earlier_of_new),
+                ],
+            };
+            for (rules, earlier) in parts.into_iter().filter(|(rules, _)| !rules.is_empty()) {
+                let part = Self { earlier, ..*self };
+                let definitions = stage.definitions;
+                part.derive_part(store, [rules, definitions], limits, staging, report)
+                    .await?;
             }
         }
         staging.settle(store).await
+    }
+    /// Apply some rules that have read the same. The second list defines the relations of
+    /// the program.
+    async fn derive_part<S>(
+        &self,
+        store: &mut S,
+        [rules, definitions]: [&[Rule<P::Term>]; 2],
+        limits: RunLimits,
+        staging: &mut Staging,
+        report: &mut RunReport,
+    ) -> Result<(), ReasoningError<S::Error>>
+    where
+        S: ReasoningStore<Term = P::Term, Error = P::Error, Snapshot = P>,
+    {
+        if self.in_bulk(store, rules, limits, staging, report).await? {
+            return Ok(());
+        }
+        // The rows of other relations are never stored here, but looked for when needed.
+        for rule in rules.iter().filter(|rule| rule.defines().is_none()) {
+            if self.merged && rule.reads_triple_terms() {
+                // Terms that became equal can make a rule match without a new fact.
+                return Err(ReasoningError::UnknownTripleTerm);
+            }
+            if rule.has_negation() {
+                if self.merged {
+                    return Err(ReasoningError::UnsupportedNegation);
+                }
+                let rule = (rule, definitions);
+                Box::pin(self.derive_negating(store, rule, limits, staging, report)).await?;
+                continue;
+            }
+            let mut joins = Joins {
+                store,
+                matches: staging,
+                examined: &mut report.matches,
+                limit: limits.matches,
+            };
+            self.apply(rule, &mut joins).await?;
+        }
+        Ok(())
     }
     /// Let the store evaluate a round by itself, if it can.
     async fn in_bulk<S>(

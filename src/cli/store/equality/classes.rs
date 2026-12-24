@@ -46,6 +46,14 @@ impl Classes {
         let known = rows.fill().await?.map(|rows| rows[0][1]);
         Ok(Id::from_number(known.unwrap_or(term)))
     }
+    /// Replace terms by their representatives, in one pass over all of them.
+    pub async fn rename_all(&self, terms: &mut [u64]) -> io::Result<()> {
+        let names = self.representatives(terms.to_vec()).await?;
+        for term in terms {
+            *term = names.of(*term);
+        }
+        Ok(())
+    }
     /// The representatives of some terms, in one pass over all of them.
     pub(super) async fn representatives(&self, terms: Vec<u64>) -> io::Result<Table> {
         match &self.renames {

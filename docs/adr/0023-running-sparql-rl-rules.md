@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0023: Running SPARQL 1.2 RL rules
 
-Status: Accepted. Slice 1 is implemented; the table below has the others.
+Status: Accepted. Slices 1 and 2 are implemented; the table below has the others.
 
 ## Context
 
@@ -21,7 +21,7 @@ slices:
 | Slice | What it adds | State |
 | --- | --- | --- |
 | 1 | Positive rules: patterns, paths, triple terms, `DATA`, heads with several triples | Implemented |
-| 2 | `NOT` | Planned |
+| 2 | `NOT` | Implemented |
 | 3 | `FILTER` and `SET` | Planned |
 | 4 | Rules that run once; new blank nodes and triple terms | Planned |
 | 5 | `GROUP` | Planned |
@@ -68,20 +68,27 @@ of these facts, it stays hidden like the others, and `--include-axioms` shows it
 A rule that states an ill-typed literal is refused in a run with `rdfs`. The closure would report
 it once for each graph, although the mistake is in the rule.
 
-**Slice 2, negation.** The specification gives an order in which a `NOT` reads only complete
+**Negation.** The specification gives an order in which a `NOT` reads only complete
 facts. Named rules break this order: `rdfs9` can conclude any `rdf:type`, so a conclusion of a
 late layer can bring a fact that an earlier `NOT` has already found to be absent. No order of the
 rules avoids that, and refusing each `NOT` in a run with `rdfs` would refuse useful rules. So:
 
 - The rules of earlier layers stay in the fixpoint of the later ones, since a named rule can bring
   them new premises.
+- Within a layer, the rules without `NOT` finish before those with one start. So a `NOT` is
+  evaluated as late as possible, and fewer runs fail.
 - When all layers are done, the run looks for solutions that it used and that a fact added
   later would have excluded. If there is one, the run fails, and names the rule, its line and the
-  fact. A result that does not fail is one in which every `NOT` is true.
+  facts. A result that does not fail is one in which every `NOT` is true.
 
-The same check covers equality, since a merge can make a pattern match, and groups, whose
-solutions must not change after they were counted. Without named rules it finds nothing and
-is left out.
+For the check, each round writes down for which values a rule used a `NOT`. These rows are sorted,
+kept once and spilled to disk like all others. At the end one pass looks up whether the `NOT` still
+finds nothing for them, with terms that became equal replaced by their representatives. So the
+check covers equality too, since a merge can make a pattern match. An executor without such
+storage looks in each round for a new fact that excludes an earlier solution.
+
+Without named rules the order of the layers holds, and nothing is written down or checked. From
+slice 5 on, the check is also for groups, whose solutions must not change after they were counted.
 
 ### Where relations are stored
 
@@ -96,10 +103,20 @@ known subject does not read all triple terms. The structure has a name of its ow
 does not touch. If two triple terms become equal, their components are not mixed. A component that
 is equal to another term matches it, since triple terms are referentially transparent.
 
-**Slices 2 and 5, relations of the translation.** A `NOT` or `GROUP` can need a relation that only
-the program knows. With one or two positions it is one row. With more, each of its rows
-gets an entry in the dictionary, like a triple term, and has one row for each position. Equal
-rows are then one entry, and no second kind of storage is needed.
+**Relations of the translation.** A `NOT` with several patterns, or with a variable or triple term of
+its own, needs a relation that only the program knows. It has the values from outside for which the
+inside matches, and its rules run first in each round. A row has the relation and a name for the
+values. Up to two values are their own name. More of them are named by 80 bits of two keyed hashes,
+as the dictionary identifies texts. So each worker names a row by itself, and nothing has
+to be looked up. No proof has these rows, and they do not count as inferred. After a merge, the rules
+make new rows for the facts that it changes. The old ones have names that nothing asks for
+any more.
+
+A store of a caller does not keep such rows. The executor then searches for a match of the inside
+each time that it needs to know.
+
+**Slice 5, groups.** A `GROUP` reads its solutions with all their values, sorted. If they have more
+than two, the name has a row for each position beside it, as the check for negation has now.
 
 **Slice 6, the base graph.** `GROUND` reads the rows of the input. These are runs of their own
 already, before the facts of `DATA` blocks are stated.
@@ -147,4 +164,6 @@ pass the arguments on and so accept the same values.
   with an error.
 - A run without rule files does what it did before.
 - Whoever combines `NOT` with named rules can get an error that depends on the data. The message
-  has to say which rule to move out of the way.
+  says which rule and which facts it is about, and what to do.
+- `Reasoner::run_with_representatives` refuses a `NOT`, since its stores do not say what a merge
+  changes.

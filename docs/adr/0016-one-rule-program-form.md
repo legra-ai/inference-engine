@@ -50,7 +50,7 @@ store with its conclusion and is not kept by the engine.
 
 ### Where further features go
 
-- Negation: a negated premise is checked when all its variables are bound. Its
+- Negation, implemented: a negated premise is checked when all its variables are bound. Its
   relation is complete then, because stratification puts it in an earlier stratum.
 - Aggregation: like negation, it reads complete relations of earlier strata, and
   binds its result as a premise binds variables.

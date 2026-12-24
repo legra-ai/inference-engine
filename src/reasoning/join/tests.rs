@@ -24,6 +24,7 @@ fn rule(variables: usize, premises: &[[Slot<u64>; 3]]) -> Rule<u64> {
         id: RuleReference::Program(RuleIndex::new(0)),
         head: atom(&premises[0]),
         premises: premises.iter().map(atom).collect(),
+        negations: Vec::new(),
         creations: Vec::new(),
         variables,
     }

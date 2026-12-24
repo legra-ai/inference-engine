@@ -5,10 +5,12 @@
 //! rule that it cannot apply. The result is independent of a store; resolving its
 //! constants in one gives the rules as terms of that store.
 //!
+//! A **negated premise** is checked once every variable is bound. Its relation is
+//! complete by then, because it belongs to an earlier [stratum](RuleProgram::strata). If the
+//! rules of a stratum go on in the later ones, that is not certain, and the run watches it.
+//!
 //! # Where further features belong
 //!
-//! - A **negated premise** is checked once every variable is bound. Its relation is
-//!   complete by then, because it belongs to an earlier [stratum](RuleProgram::strata).
 //! - An **aggregate** reads complete relations too, and binds its result as a premise
 //!   does. It starts a stratum in the same way.
 //! - A **created term** is a variable that gets its value after the
@@ -22,18 +24,22 @@ mod compile;
 mod compiler;
 mod constant;
 mod error;
+mod own;
 mod relation;
 mod resolved;
 mod rule;
 mod signature;
+mod stages;
 mod union;
 
 pub(crate) use atom::{Atom, Bindings, Slot};
 pub use compile::RuleProgram;
 pub use constant::RuleConstant;
 pub use error::ProgramError;
+pub(super) use own::OwnRelations;
 pub(crate) use relation::Relation;
 pub(crate) use resolved::ResolvedProgram;
 pub use rule::RuleReference;
-pub(crate) use rule::{Creation, Rule};
+pub(crate) use rule::{Creation, Negation, Rule};
 pub(super) use signature::Signature;
+pub(crate) use stages::{Stage, Stages};

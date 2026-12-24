@@ -59,7 +59,9 @@ async fn check(program: &Program, store: &mut Store) -> RunReport {
 fn a_refusal_names_the_rule_and_the_feature() {
     let known = rule("?x p ?y", &["?x q ?y"]);
     let mut negated = rule("?x p ?y", &["?x q ?y"]);
-    negated.body.push(Literal::Negative(triple("?x r ?y")));
+    let mut absent = triple("?x r ?y");
+    absent.terms[0] = Term::TripleTerm(Box::new(triple("?x q ?y")));
+    negated.body.push(Literal::Negative(absent));
     let mut created = rule("?x p ?y", &["?x q ?y"]);
     created.head = Rule::positive(
         Atom {
@@ -74,7 +76,7 @@ fn a_refusal_names_the_rule_and_the_feature() {
     )
     .head;
     for (rule, feature) in [
-        (negated, DatalogFeature::StratifiedNegation),
+        (negated, DatalogFeature::TripleTerms),
         (created, DatalogFeature::TripleTerms),
     ] {
         let error = RuleProgram::try_new(&program(vec![known.clone(), rule])).unwrap_err();

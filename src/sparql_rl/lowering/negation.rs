@@ -2,12 +2,12 @@ use super::conjunction::Conjunction;
 use super::rule::{RuleLowering, Step};
 use super::symbols::Atoms;
 use crate::sparql_rl::{Element, MatchedGraph, RuleElement};
-use datalog_structural_model::{Literal, Rule, VariableSymbol};
+use datalog_structural_model::{Literal, Rule, Term, VariableSymbol};
 use std::collections::HashSet;
 
 impl RuleLowering {
-    /// `NOT`: a negated atom if its body is one pattern without variables of its own, and
-    /// otherwise a negated relation that has the values for which the body matches.
+    /// `NOT`: a negated atom if its body is one pattern without triple terms and variables of
+    /// its own, and otherwise a negated relation that has the values for which the body matches.
     pub fn negation(
         &mut self,
         elements: &[RuleElement],
@@ -19,7 +19,11 @@ impl RuleLowering {
         {
             let atom = Atoms::pattern(graph).atom(pattern);
             let atom = atom.map_err(|reason| (part.position, reason))?;
-            if atom.variables().iter().all(|name| body.is_bound(name)) {
+            let is_plain = |term: &Term| !matches!(term, Term::TripleTerm(_));
+            // A pattern that looks into triple terms needs more than one lookup.
+            if atom.terms.iter().all(is_plain)
+                && atom.variables().iter().all(|name| body.is_bound(name))
+            {
                 body.literals.push(Literal::Negative(atom));
                 return Ok(());
             }

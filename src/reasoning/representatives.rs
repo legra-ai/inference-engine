@@ -1,12 +1,8 @@
 //! The rounds of a program over a store that keeps representatives of equal terms.
 use super::{
     EqualityConflicts, EqualityRound, Limit, Reasoner, ReasoningError, ReasoningStore, RoundStep,
-    RuleProgram, RunLimits, RunReport, Staging,
-    engine::Closed,
-    equality::EqualityVocabulary,
-    lists::ListRules,
-    program::{ResolvedProgram, Rule},
-    round::Round,
+    RuleProgram, RunLimits, RunReport, Staging, engine::Closed, equality::EqualityVocabulary,
+    lists::ListRules, program::ResolvedProgram, round::Round,
 };
 
 /// Applies the rules of a program to a common fixpoint with equality.
@@ -42,11 +38,6 @@ impl<T: Clone + Eq> Constants<T> {
             vocabulary: EqualityVocabulary::resolve(store, apart).await?,
         })
     }
-    /// The rules, which are positive and so in one stratum.
-    fn rules(&self) -> &[Rule<T>] {
-        debug_assert!(self.program.strata.len() <= 1);
-        self.program.strata.first().map_or(&[], Vec::as_slice)
-    }
 }
 impl<'a, C> Representatives<'a, C> {
     pub const fn new(
@@ -79,6 +70,9 @@ impl<'a, C> Representatives<'a, C> {
         let mut report = RunReport::default();
         let mut previous: Option<S::Snapshot> = None;
         let mut closed = closed;
+        // What the rules that are new in this stage have read, if that differs.
+        let mut read_by_new = Some(closed);
+        let mut place = 0;
         let mut lists = self.lists.map(ListRules::start);
         loop {
             Reasoner::check_cancelled(store)?;
@@ -98,35 +92,54 @@ impl<'a, C> Representatives<'a, C> {
                 // A rule now also means facts that it has read, and so has equality.
                 constants = now;
                 (previous, closed) = (None, None);
+                read_by_new = Some(None);
                 continue;
             }
             report.rounds += 1;
             report.inferred = staging.inferred();
             let view = store.snapshot().await.map_err(ReasoningError::Storage)?;
+            let earlier = previous.as_ref().or(closed);
             let round = Round {
                 view: &view,
-                earlier: previous.as_ref().or(closed),
+                earlier,
+                earlier_of_new: read_by_new.unwrap_or(earlier),
                 merged: true,
             };
-            let rules = constants.rules();
-            round
-                .derive(store, rules, self.limits, staging, &mut report)
-                .await?;
+            let stages = &constants.program.stages;
+            if place < stages.len() {
+                round
+                    .derive(
+                        store,
+                        &stages.stage(place),
+                        self.limits,
+                        staging,
+                        &mut report,
+                    )
+                    .await?;
+            }
             if let Some(lists) = &mut lists {
                 lists
                     .derive(store, &round, self.limits, staging, &mut report)
                     .await?;
             }
             Reasoner::check_cancelled(store)?;
-            if staging.inferred() == report.inferred {
+            let is_closed = staging.inferred() == report.inferred;
+            report.inferred = staging.inferred();
+            read_by_new = None;
+            previous = Some(view);
+            if !is_closed {
+                continue;
+            }
+            place += 1;
+            if place >= constants.program.stages.len() {
                 return Ok(Some(Closed {
                     report,
                     merged: true,
                     malformed: lists.is_some_and(|lists| lists.is_malformed()),
                 }));
             }
-            report.inferred = staging.inferred();
-            previous = Some(view);
+            // The rules of the next stage have read what was closed before this run.
+            read_by_new = Some(closed);
         }
     }
     /// Let the store make terms equal.

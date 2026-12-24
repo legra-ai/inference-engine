@@ -4,6 +4,7 @@ use super::{
         key::{Key, Order},
         run::{KeyCursor, KeySession, Keys},
     },
+    gathered::{Sorting, Writing},
     join::{Join, Part, Role},
     lookup::{Cursors, Lookup, Wanted},
     round::{Round, Work},
@@ -27,30 +28,32 @@ pub(super) struct Worker {
     // bounded: GROUP_ROWS rows.
     buffer: Vec<Key>,
     seen: Seen,
-    cursors: Cursors,
-    matches: u64,
+    pub(super) cursors: Cursors,
+    pub(super) matches: u64,
+    /// What this adds beside facts, if a rule of the round has any.
+    pub(super) writing: Option<Writing>,
 }
 /// What became of the conclusion of a match.
 #[derive(PartialEq)]
-enum Derived {
+pub(super) enum Derived {
     Done,
     /// It needs [`Worker::deliver`], which can suspend.
     Waiting,
 }
 /// Rows seen lately; rules derive the same row many times in a row.
-struct Seen {
+pub(super) struct Seen {
     // bounded: at most `Seen::MOST` slots.
     slots: Box<[Key]>,
 }
 impl Seen {
     const MOST: u64 = 1 << 15;
-    fn new(rows: u64) -> Self {
+    pub fn new(rows: u64) -> Self {
         let slots = (4 * rows).next_power_of_two().clamp(256, Self::MOST);
         Self {
             slots: vec![Key::MAX; slots as usize].into(),
         }
     }
-    fn is_new(&mut self, key: Key) -> bool {
+    pub fn is_new(&mut self, key: Key) -> bool {
         let slot = &mut self.slots[key.slot(self.slots.len())];
         std::mem::replace(slot, key) != key
     }
@@ -63,10 +66,14 @@ impl Worker {
             seen: Seen::new(round.driving),
             cursors: Cursors::default(),
             matches: 0,
+            writing: round
+                .aside
+                .as_ref()
+                .map(|aside| Writing::new(aside.fork(), round.driving)),
             round,
         }
     }
-    pub async fn run(mut self) -> io::Result<KeySession> {
+    pub async fn run(mut self) -> io::Result<(KeySession, Option<Sorting>)> {
         let round = self.round.clone();
         while let Some(work) = round.take().await {
             let result = self.perform(&round, work).await;
@@ -76,11 +83,21 @@ impl Worker {
         self.derived.extend(&self.buffer).await?;
         self.derived.flush().await?;
         round.count(self.matches);
-        Ok(self.derived)
+        let aside = match self.writing {
+            Some(writing) => Some(writing.flush().await?),
+            None => None,
+        };
+        Ok((self.derived, aside))
     }
     async fn perform(&mut self, round: &Round, work: Work) -> io::Result<()> {
         match work {
             Work::Drive(part) => self.drive(round, part).await,
+            Work::Conclude(number) => {
+                let variables = round.joins[number].rule.variables;
+                let mut group = Table::new(variables);
+                group.push(&vec![Id::MIN; variables]);
+                self.look_up(round, (number, 0), &mut group).await
+            }
             Work::Probe {
                 join,
                 depth,
@@ -176,6 +193,9 @@ impl Worker {
         group: &mut Table,
     ) -> io::Result<()> {
         while group.len() > 0 {
+            if depth == round.joins[number].steps.len() {
+                return self.complete(round, number, group).await;
+            }
             *group = self.look_up_at(round, (number, depth), group).await?;
             depth += 1;
         }
@@ -301,11 +321,17 @@ impl Worker {
     }
     /// Keep the conclusion of a match, unless it is known or something has to happen
     /// first.
-    fn concludes(&mut self, round: &Round, join: &Join, row: &[Id; 3], earlier: &[Id]) -> Derived {
+    pub(super) fn concludes(
+        &mut self,
+        round: &Round,
+        join: &Join,
+        row: &[Id; 3],
+        earlier: &[Id],
+    ) -> Derived {
         if self.buffer.len() == GROUP_ROWS {
             return Derived::Waiting;
         }
-        let triple = join.conclusion.row(row, earlier);
+        let triple = join.conclude(row, earlier);
         if round.needs_review(&triple) {
             return Derived::Waiting;
         }
@@ -316,7 +342,7 @@ impl Worker {
         Derived::Done
     }
     /// Make room for the conclusion of a match, or hand it to the caller to review.
-    async fn deliver(
+    pub(super) async fn deliver(
         &mut self,
         round: &Round,
         join: &Join,
@@ -327,7 +353,7 @@ impl Worker {
             self.derived.extend(&self.buffer).await?;
             self.buffer.clear();
         }
-        let triple = join.conclusion.row(row, earlier);
+        let triple = join.conclude(row, earlier);
         if !round.needs_review(&triple) {
             self.concludes(round, join, row, earlier);
             return Ok(());

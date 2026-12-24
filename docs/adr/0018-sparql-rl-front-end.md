@@ -81,7 +81,7 @@ they find nothing new. A rule becomes one Datalog rule with all its head triples
 | Path | Atoms with a new variable for each step |
 | `FILTER` | A filter. If an operand has to be calculated, a Boolean binding and a filter on it, so that `\|\|` and `&&` handle errors as SPARQL defines |
 | `SET` | A binding. A later pattern with the variable gets a new one and a `sameTerm` filter |
-| `NOT` with one pattern and no variable of its own | A negated atom |
+| `NOT` with one pattern, no variable of its own and no triple term | A negated atom |
 | Other `NOT` | A negated relation with a rule of its own |
 | `GROUP` | An aggregate. Without `BY` it has one group even without matches |
 | Blank node in the head | A binding to a new blank node |

@@ -5,7 +5,7 @@ use super::{
     consistency::{Checks, FirstViolation},
     join::Matches,
     lists::{ListRules, Lists},
-    program::Rule,
+    program::Stage,
     representatives::Representatives,
     round::Round,
     singles::{SingleRules, Singles},
@@ -91,10 +91,18 @@ impl Reasoner {
     /// Apply the rules of another program as well, to a common fixpoint. With equality,
     /// equal terms are one term for these rules too.
     ///
+    /// The other rules can bring a fact that a negated premise already found to be absent.
+    /// The run then fails with [`ReasoningError::NegationOverturned`], since a result in
+    /// which a rule used a false premise is wrong.
+    ///
     /// [`Self::run_with_representatives`] refuses such a program if its rules look into
-    /// triple terms.
+    /// triple terms or negate a premise.
     #[must_use]
     pub fn with_program(mut self, program: &RuleProgram) -> Self {
+        if self.is_empty() {
+            self.program = Arc::new(program.clone());
+            return self;
+        }
         for named in [
             Some(&mut self.program),
             self.others.as_mut(),
@@ -103,10 +111,23 @@ impl Reasoner {
         .into_iter()
         .flatten()
         {
-            *named = Arc::new(program.with_rules(named));
+            *named = Arc::new(named.extended_by(program));
         }
         self.profile = None;
         self
+    }
+    /// The rules of a run in which the store kept representatives, or did not.
+    pub(super) fn applied(&self, merged: bool) -> &RuleProgram {
+        let others = self.others.as_ref().filter(|_| merged);
+        others.unwrap_or(&self.program)
+    }
+    /// Whether there is no rule at all.
+    fn is_empty(&self) -> bool {
+        self.program.rules() == 0
+            && self.others.is_none()
+            && self.lists.is_none()
+            && self.singles.is_none()
+            && self.checks.is_none()
     }
     /// The rules that this executor applies.
     #[must_use]
@@ -178,6 +199,7 @@ impl Reasoner {
         closed: &mut Closed,
         violations: &mut impl OwlViolations<S>,
     ) -> Result<(), ReasoningError<S::Error>> {
+        self.check_negations(store, closed.merged).await?;
         // Nobody has looked at the lists of keys if a store keeps representatives.
         let unread = self.lists.as_ref().filter(|_| closed.merged);
         let lists = match closed.malformed {
@@ -241,20 +263,17 @@ impl Reasoner {
             None => None,
         };
         let singles = singles.as_ref();
-        for rules in &program.strata {
-            let lists = lists.as_mut();
-            self.close(
-                store,
-                Stratum {
-                    rules,
-                    singles,
-                    lists,
-                },
-                closed,
-                &mut staging,
-                &mut report,
-            )
-            .await?;
+        // What the rules that go on have read.
+        let mut read: Option<S::Snapshot> = None;
+        for stage in program.stages.iter() {
+            let stratum = Stratum {
+                stage,
+                singles,
+                lists: lists.as_mut(),
+            };
+            let views = [read.as_ref().or(closed), closed];
+            let close = self.close(store, stratum, views, &mut staging, &mut report);
+            read = Some(close.await?);
         }
         Self::check_cancelled(store)?;
         Ok(Closed {
@@ -279,17 +298,19 @@ impl Reasoner {
         }
         staging.settle(store).await
     }
-    /// Apply the rules of one stratum until they derive nothing new.
+    /// Apply the rules of one stratum until they derive nothing new. The first view has what
+    /// the rules that go on from the last stratum have read, and the second one what the new
+    /// ones have. Returns a view of the result.
     async fn close<S: ReasoningStore>(
         &self,
         store: &mut S,
         stratum: Stratum<'_, S::Term>,
-        closed: Option<&S::Snapshot>,
+        [read, closed]: [Option<&S::Snapshot>; 2],
         staging: &mut Staging,
         report: &mut RunReport,
-    ) -> Result<(), ReasoningError<S::Error>> {
+    ) -> Result<S::Snapshot, ReasoningError<S::Error>> {
         let Stratum {
-            rules,
+            stage,
             singles,
             mut lists,
         } = stratum;
@@ -303,11 +324,12 @@ impl Reasoner {
             let view = store.snapshot().await.map_err(ReasoningError::Storage)?;
             let round = Round {
                 view: &view,
-                earlier: previous.as_ref().or(closed),
+                earlier: previous.as_ref().or(read),
+                earlier_of_new: previous.as_ref().or(closed),
                 merged: false,
             };
             round
-                .derive(store, rules, self.limits, staging, report)
+                .derive(store, &stage, self.limits, staging, report)
                 .await?;
             if let Some(singles) = singles {
                 singles
@@ -321,7 +343,7 @@ impl Reasoner {
             }
             Self::check_cancelled(store)?;
             if staging.inferred() == report.inferred {
-                return Ok(());
+                return Ok(view);
             }
             report.inferred = staging.inferred();
             previous = Some(view);
@@ -341,7 +363,7 @@ impl Reasoner {
 
 /// Rules that are applied until none derives anything new.
 struct Stratum<'a, T> {
-    rules: &'a [Rule<T>],
+    stage: Stage<'a, T>,
     /// Those for restrictions to one value.
     singles: Option<&'a Singles<T>>,
     /// Those about lists.

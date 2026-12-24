@@ -2,6 +2,7 @@
 use super::{
     Cardinality, ReasoningError, ReasoningStore, RuleProgram, RunLimits, RunReport, Staging,
     counting::{CountingRule, Literals},
+    program::Stage,
     round::Round,
 };
 use rdf_reasoning::OwlCardinalityRuleId;
@@ -64,7 +65,8 @@ impl<T: Clone + Eq + Send + Sync> Singles<T> {
                 if rules.is_empty() {
                     break;
                 }
-                round.derive(store, &rules, limits, staging, report).await?;
+                let stage = Stage::of(&rules);
+                round.derive(store, &stage, limits, staging, report).await?;
             }
         }
         Ok(())

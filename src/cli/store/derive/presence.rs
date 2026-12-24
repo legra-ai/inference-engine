@@ -66,16 +66,20 @@ impl Aged {
 pub(super) struct Runs {
     triples: Aged,
     structures: Aged,
+    /// The rows of the relations of the program, as they are now.
+    // bounded: the runs of a relation.
+    own: Vec<Keys>,
     /// About how many rows of these ages are in a range: zero only if there is none.
     // bounded: three for each premise of the finite rules.
     known: HashMap<(bool, Age, [u128; 2]), u64>,
     cursors: Cursors,
 }
 impl Runs {
-    pub fn new(view: &View, earlier: Option<&View>) -> Self {
+    pub fn new(view: &View, earlier: Option<&View>, own: Vec<Keys>) -> Self {
         Self {
             triples: Aged::new(view, earlier),
             structures: Aged::structures(view, earlier),
+            own,
             known: HashMap::new(),
             cursors: Cursors::default(),
         }
@@ -104,6 +108,16 @@ impl Runs {
     }
     pub fn of(&self, relation: Relation, premise: usize, added: usize) -> &Sources {
         self.relation(relation).of(self.age(premise, added))
+    }
+    /// Every row that says that a negated premise is false.
+    pub fn excluding(&self, relation: Relation) -> Vec<Keys> {
+        match relation {
+            Relation::Own(_) => self.own.clone(),
+            relation => {
+                let runs = self.relation(relation).current.iter();
+                runs.map(|run| run.keys.clone()).collect()
+            }
+        }
     }
     /// About how many rows of a range a premise reads, and `None` if there is none.
     /// A rule with such a premise has no match in this round, whatever its other

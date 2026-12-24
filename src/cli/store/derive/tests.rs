@@ -7,7 +7,7 @@ use super::{
         relation::Relation,
         run::Keys,
     },
-    Derivation, Event, Reservations,
+    Derivation, Event, Reading, Reservations,
 };
 use crate::{
     cli::id::{Id, TermClass},
@@ -33,6 +33,7 @@ pub(super) fn rule(head: Atom<Id>, premises: Vec<Atom<Id>>) -> Rule<Id> {
         id: RuleReference::Program(RuleIndex::new(0)),
         head,
         premises,
+        negations: Vec::new(),
         creations: Vec::new(),
         variables: 4,
     }
@@ -68,11 +69,12 @@ async fn round(
         review: None,
         reports: false,
     };
-    let round = Derivation::start(env, rules, view, earlier, nothing).await;
-    let Event::Done(keys, examined) = round.unwrap().next().await.unwrap() else {
+    let reading = Reading::of(rules, view, earlier);
+    let round = Derivation::start(env, reading, nothing).await;
+    let Event::Done(found) = round.unwrap().next().await.unwrap() else {
         unreachable!("nothing is reviewed");
     };
-    (keys, examined)
+    (found.keys, found.matches)
 }
 async fn add(env: &Arc<Env>, relation: &mut Relation, rows: &[Triple]) {
     let mut session = env.sort();
