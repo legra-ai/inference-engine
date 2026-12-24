@@ -349,7 +349,7 @@ impl Rdf12WitnessStore for ClosureStore {
         let blank = self
             .store
             .storage
-            .resolve(EncodedTerm::witness(&label)?)
+            .resolve(EncodedTerm::witness(&label))
             .await?;
         self.blanks.insert(id, blank);
         Ok(blank)

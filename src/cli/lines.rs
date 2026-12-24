@@ -10,100 +10,14 @@ use super::{
 use iri_rfc3987::Iri;
 use rdf_line_codec::{LineSyntax, RdfVersion};
 use rdf_reasoning::RdfMappedDatatypeSet;
-use rdf_structural_model as model;
+use rdf_structural_model::{GraphName, XSD_STRING};
 use std::{collections::HashMap, io, sync::Arc};
-
-struct Terms<'a> {
-    scope: &'a Iri<String>,
-}
-impl Terms<'_> {
-    fn blank(&self, node: &model::BlankNodeId) -> io::Result<oxrdf::BlankNode> {
-        if node.scope() != self.scope {
-            return Err(io::Error::other(
-                "line value escaped its document blank-node scope",
-            ));
-        }
-        oxrdf::BlankNode::new(node.label()).map_err(io::Error::other)
-    }
-    fn subject(&self, subject: &model::Subject) -> io::Result<oxrdf::NamedOrBlankNode> {
-        Ok(match subject {
-            model::Subject::Iri(iri) => oxrdf::NamedNode::new(iri.as_str())
-                .map_err(io::Error::other)?
-                .into(),
-            model::Subject::BlankNode(node) => self.blank(node)?.into(),
-            model::Subject::Extension(never) => match *never {},
-        })
-    }
-    fn object(&self, object: &model::Term) -> io::Result<oxrdf::Term> {
-        Ok(match object {
-            model::Term::Iri(iri) => oxrdf::NamedNode::new(iri.as_str())
-                .map_err(io::Error::other)?
-                .into(),
-            model::Term::BlankNode(node) => self.blank(node)?.into(),
-            model::Term::Triple(triple) => oxrdf::Term::Triple(Box::new(self.triple(triple)?)),
-            model::Term::Literal(literal) => {
-                let metadata = literal.metadata();
-                let value = literal.lexical();
-                match metadata.facets() {
-                    model::LiteralFacets::None => oxrdf::Literal::new_typed_literal(
-                        value,
-                        oxrdf::NamedNode::new(metadata.datatype().as_str())
-                            .map_err(io::Error::other)?,
-                    ),
-                    model::LiteralFacets::Language(language) => {
-                        oxrdf::Literal::new_language_tagged_literal(value, language.as_str())
-                            .map_err(io::Error::other)?
-                    }
-                    model::LiteralFacets::Directional {
-                        language,
-                        direction,
-                    } => oxrdf::Literal::new_directional_language_tagged_literal(
-                        value,
-                        language.as_str(),
-                        match direction {
-                            model::BaseDirection::Ltr => oxrdf::BaseDirection::Ltr,
-                            model::BaseDirection::Rtl => oxrdf::BaseDirection::Rtl,
-                        },
-                    )
-                    .map_err(io::Error::other)?,
-                }
-                .into()
-            }
-            model::Term::Extension(never) => match *never {},
-        })
-    }
-    fn triple(&self, triple: &model::Triple) -> io::Result<oxrdf::Triple> {
-        Ok(oxrdf::Triple::new(
-            self.subject(triple.subject())?,
-            oxrdf::NamedNode::new(triple.predicate().as_str()).map_err(io::Error::other)?,
-            self.object(triple.object())?,
-        ))
-    }
-    fn quad(&self, quad: &model::Quad) -> io::Result<oxrdf::Quad> {
-        let graph = match quad.graph() {
-            model::GraphName::Default => oxrdf::GraphName::DefaultGraph,
-            model::GraphName::Iri(iri) => oxrdf::NamedNode::new(iri.as_str())
-                .map_err(io::Error::other)?
-                .into(),
-            model::GraphName::BlankNode(node) => self.blank(node)?.into(),
-            model::GraphName::Extension(never) => match *never {},
-        };
-        let triple = self.triple(quad.triple())?;
-        Ok(oxrdf::Quad::new(
-            triple.subject,
-            triple.predicate,
-            triple.object,
-            graph,
-        ))
-    }
-}
 
 /// Parses parts of one line document, on any worker.
 pub(super) struct LineParser {
     args: Arc<Args>,
     format: Format,
     scope: usize,
-    scope_iri: Iri<String>,
     syntax: LineSyntax,
     limits: TermLimits,
 }
@@ -113,12 +27,11 @@ impl LineParser {
             .map_err(|(error, _)| error)?;
         let depth = args.max_depth.get() as usize;
         Ok(Self {
-            syntax: LineSyntax::new(scope_iri.clone(), RdfVersion::V12, depth),
+            syntax: LineSyntax::new(scope_iri, RdfVersion::V12, depth),
             limits: args.term_limits(),
             args,
             format,
             scope,
-            scope_iri,
         })
     }
     /// Parse complete lines. An error ends the batch after the lines before it.
@@ -191,18 +104,13 @@ impl Part<'_> {
             return Ok(());
         }
         let parser = self.parser;
-        let quad = match parser.format {
-            Format::Nt => parser
-                .syntax
-                .parse_ntriple(line)?
-                .map(|triple| model::Quad::new(triple, model::GraphName::Default)),
-            _ => parser.syntax.parse_nquad(line)?,
-        };
-        let terms = Terms {
-            scope: &parser.scope_iri,
-        };
-        if let Some(quad) = quad {
-            self.statements.state(terms.quad(&quad)?)?;
+        let mut record = line.to_vec();
+        if parser.format == Format::Nt {
+            if let Some(triple) = parser.syntax.parse_ntriple_in_place(&mut record)? {
+                self.statements.state(&triple, &GraphName::Default)?;
+            }
+        } else if let Some(quad) = parser.syntax.parse_nquad_in_place(&mut record)? {
+            self.statements.state(quad.triple(), quad.graph())?;
         }
         Ok(())
     }
@@ -243,8 +151,7 @@ impl Part<'_> {
         }
         let iri = |token: &str| {
             let iri = token.strip_prefix('<').and_then(|t| t.strip_suffix('>'));
-            iri.filter(|iri| Iri::parse(iri).is_ok() && oxrdf::NamedNode::new(*iri).is_ok())
-                .map(str::to_owned)
+            iri.filter(|iri| Iri::parse(iri).is_ok()).map(str::to_owned)
         };
         let term = if let Some(label) = token.strip_prefix("_:") {
             let simple = |byte: u8| byte.is_ascii_alphanumeric();
@@ -276,7 +183,7 @@ impl Part<'_> {
                     _ => return Ok(None),
                 },
                 None => {
-                    let string = oxrdf::vocab::xsd::STRING.as_str().to_owned();
+                    let string = XSD_STRING.to_owned();
                     (token.trim_end_matches('"'), string)
                 }
             };

@@ -2,8 +2,8 @@
 macro_rules! terms {
     ($($module:ident $ns:literal { $($name:ident = $local:literal),* $(,)? })*) => {
         $(pub(in crate::cli) mod $module {
-            $(pub const $name: ::oxrdf::NamedNodeRef<'static> =
-                ::oxrdf::NamedNodeRef::new_unchecked(concat!($ns, $local));)*
+            use crate::cli::rdf::NamedNode;
+            $(pub const $name: NamedNode = NamedNode::known(concat!($ns, $local));)*
         })*
     };
 }

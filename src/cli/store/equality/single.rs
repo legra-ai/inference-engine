@@ -11,10 +11,9 @@ use crate::{
     cli::id::{Id, TermClass},
     reasoning::{Cardinality, SingleName, TripleCursor, TripleSource},
 };
-use oxrdf::Term;
 use rdf_reasoning::RdfMappedDatatype;
 use sort_governor::ColumnSession;
-use std::{io, str::FromStr, sync::Arc};
+use std::{io, sync::Arc};
 
 impl Handle {
     /// What number a term is as the maximum of a restriction.
@@ -22,10 +21,9 @@ impl Handle {
         let TermClass::Literal(Some(RdfMappedDatatype::Selected(datatype))) = term.class() else {
             return Ok(Cardinality::Other);
         };
-        match Term::from_str(&self.text(term).await?).map_err(io::Error::other)? {
-            Term::Literal(literal) => Ok(Cardinality::of(literal.value(), datatype)),
-            _ => Err(io::Error::other("scratch literal is malformed")),
-        }
+        let mut text = self.text(term).await?.into_bytes();
+        let literal = self.syntax().literal(&mut text)?;
+        Ok(Cardinality::of(literal.lexical(), datatype))
     }
 }
 

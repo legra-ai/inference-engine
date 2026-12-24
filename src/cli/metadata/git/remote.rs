@@ -4,8 +4,8 @@ use crate::cli::metadata::{
     describe::Statements,
     vocab::{prov, raw},
 };
+use crate::cli::rdf::{Literal, NamedNode};
 use gix::url::Scheme;
-use oxrdf::{Literal, NamedNode};
 use std::io;
 
 /// A remote without the user, password or HTTP query and fragment of its URL,
@@ -72,11 +72,7 @@ impl GitRemote {
     }
     pub fn describe(&self, input: &NamedNode, out: &mut Statements<'_, '_>) -> io::Result<()> {
         let text = self.text();
-        out.state(
-            input,
-            raw::GIT_REPOSITORY,
-            Literal::new_simple_literal(&text),
-        )?;
+        out.state(input, raw::GIT_REPOSITORY, Literal::string(&text))?;
         if let Some(iri) = self.iri() {
             out.state(input, prov::WAS_DERIVED_FROM, iri)?;
         }

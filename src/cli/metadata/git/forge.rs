@@ -1,5 +1,5 @@
 //! Download URLs of a file at a commit, on the forges whose URL scheme is known.
-use oxrdf::NamedNode;
+use crate::cli::rdf::NamedNode;
 use std::io;
 
 /// A forge whose raw-file URLs are known.
@@ -78,7 +78,7 @@ impl ForgeUrl {
         self.0.as_str()
     }
     pub fn iri(&self) -> io::Result<NamedNode> {
-        NamedNode::new(self.0.as_str()).map_err(io::Error::other)
+        NamedNode::new(self.0.as_str())
     }
 }
 

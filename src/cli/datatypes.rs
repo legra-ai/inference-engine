@@ -1,6 +1,6 @@
 //! Sets of mapped datatypes: in terms, and as stored.
-use oxrdf::{NamedOrBlankNode, Term, Triple};
 use rdf_reasoning::{Rdf12Datatype, RdfMappedDatatype, RdfMappedDatatypeSet, RdfSelectedDatatype};
+use rdf_structural_model::{RDF_DIR_LANG_STRING, RDF_LANG_STRING, Subject, Term, XSD_STRING};
 
 const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
 const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
@@ -24,29 +24,29 @@ impl Mentions {
     }
     /// Whether literals of the datatype are written without or with other syntax.
     pub fn is_default(iri: &str) -> bool {
-        use oxrdf::vocab::{rdf, xsd};
-        [xsd::STRING, rdf::LANG_STRING, rdf::DIR_LANG_STRING]
-            .iter()
-            .any(|datatype| datatype.as_str() == iri)
+        [XSD_STRING, RDF_LANG_STRING, RDF_DIR_LANG_STRING].contains(&iri)
     }
-    pub fn of(term: &Term) -> Self {
-        let iri = match term {
-            Term::NamedNode(iri) => iri.as_str(),
-            Term::Literal(literal) => literal.datatype().as_str(),
-            Term::BlankNode(_) => return Self::default(),
-            Term::Triple(triple) => return Self::of_triple(triple),
-        };
-        Self(Self::datatype(iri).into_iter().collect())
-    }
-    fn of_triple(triple: &Triple) -> Self {
-        let subject = match &triple.subject {
-            NamedOrBlankNode::NamedNode(iri) => Self::datatype(iri.as_str()),
-            NamedOrBlankNode::BlankNode(_) => None,
-        };
-        let named = subject
-            .into_iter()
-            .chain(Self::datatype(triple.predicate.as_str()));
-        Self(named.collect()).with(Self::of(&triple.object))
+    pub fn of(term: &Term<&str>) -> Self {
+        let mut mentions = Self::default();
+        let mut term = term;
+        // Without recursion, as triple terms can be deep.
+        loop {
+            let iri = match term {
+                Term::Iri(iri) => iri.as_str(),
+                Term::Literal(literal) => literal.metadata().datatype().as_str(),
+                Term::BlankNode(_) => return mentions,
+                Term::Triple(triple) => {
+                    if let Subject::Iri(iri) = triple.subject() {
+                        mentions = mentions.with(Self::of_iri(iri.as_str()));
+                    }
+                    mentions = mentions.with(Self::of_iri(triple.predicate().as_str()));
+                    term = triple.object();
+                    continue;
+                }
+                Term::Extension(never) => match *never {},
+            };
+            return mentions.with(Self::of_iri(iri));
+        }
     }
     pub fn with(self, other: Self) -> Self {
         if other.0.is_subset_of(self.0) {
@@ -112,7 +112,7 @@ impl Mentions {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::str::FromStr;
+    use crate::cli::rdf::TermSyntax;
     #[test]
     fn consequences_include_wider_datatypes_and_common_values() {
         let set = |names: &[&str]| {
@@ -139,7 +139,11 @@ mod tests {
         let nested =
             format!("<<( <{XSD}byte> <urn:p> <<( <urn:a> <urn:q> \"1\"^^<{XSD}integer> )>> )>>");
         let names = |text: &str| {
-            let mentions = Mentions::of(&Term::from_str(text).unwrap());
+            let mentions = Mentions::of(
+                &TermSyntax::new()
+                    .term(&mut text.to_owned().into_bytes())
+                    .unwrap(),
+            );
             let names = mentions.0.iter().map(|d| d.iri().to_owned());
             names.collect::<Vec<_>>()
         };

@@ -6,16 +6,16 @@ use super::{
     timestamp::Timestamp,
     vocab::{dcat, dqv, prov},
 };
+use crate::cli::rdf::{
+    Literal, NamedNode, Term,
+    vocab::{rdf, rdfs},
+};
 use crate::cli::{
     args::{Args, SameAs},
     check::Purpose,
     format::Format,
     output::Output,
     profile::Rules,
-};
-use oxrdf::{
-    Literal, NamedNode, NamedNodeRef, Term,
-    vocab::{rdf, rdfs},
 };
 use rdf_reasoning::NumericIdentityPolicy;
 use std::{collections::HashSet, io};
@@ -139,7 +139,7 @@ impl Metadata {
         let label = concat!("inference-engine ", env!("CARGO_PKG_VERSION"));
         out.state(&run, prov::WAS_ASSOCIATED_WITH, agent.clone())?;
         out.state(&agent, rdf::TYPE, prov::SOFTWARE_AGENT)?;
-        out.state(&agent, rdfs::LABEL, Literal::new_simple_literal(label))?;
+        out.state(&agent, rdfs::LABEL, Literal::string(label))?;
         let association = self.run.id.child("association");
         out.state(&run, prov::QUALIFIED_ASSOCIATION, association.clone())?;
         out.state(&association, rdf::TYPE, prov::ASSOCIATION)?;
@@ -153,7 +153,7 @@ impl Metadata {
         let mut plans = Vec::new();
         for name in rules.chain(same_as).chain(identity) {
             let plan = format!("urn:inference-engine:{name}");
-            plans.push(NamedNode::new(plan).map_err(io::Error::other)?);
+            plans.push(NamedNode::new(plan)?);
         }
         plans.extend(self.rule_files.iter().map(Input::iri));
         for plan in plans {
@@ -249,12 +249,12 @@ impl Statements<'_, '_> {
     pub fn state(
         &mut self,
         subject: &NamedNode,
-        predicate: NamedNodeRef<'_>,
+        predicate: NamedNode,
         object: impl Into<Term>,
     ) -> io::Result<()> {
         let object = object.into();
         if let Some(sightings) = &mut self.sightings {
-            sightings.observe(subject, predicate, &object);
+            sightings.observe(subject, &predicate, &object);
         }
         self.state_text(subject, predicate, &object.to_string())
     }
@@ -262,7 +262,7 @@ impl Statements<'_, '_> {
     pub fn state_text(
         &mut self,
         subject: &NamedNode,
-        predicate: NamedNodeRef<'_>,
+        predicate: NamedNode,
         object: &str,
     ) -> io::Result<()> {
         let triple = format!("{subject} {predicate} {object}");

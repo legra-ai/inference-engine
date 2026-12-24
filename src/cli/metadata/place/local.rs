@@ -1,5 +1,5 @@
 //! The canonical path of a local file.
-use oxrdf::NamedNode;
+use crate::cli::rdf::NamedNode;
 use sha2::{Digest, Sha256};
 #[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
@@ -28,7 +28,7 @@ impl LocalPath {
     pub fn iri(&self) -> io::Result<NamedNode> {
         let url = url::Url::from_file_path(&self.0)
             .map_err(|()| io::Error::other("the input path cannot be written as a file IRI"))?;
-        NamedNode::new(url.as_str()).map_err(io::Error::other)
+        NamedNode::new(url.as_str())
     }
     /// SHA-256 over the bytes of the path: on Unix its raw bytes, elsewhere UTF-8.
     pub fn digest(&self) -> PathDigest {

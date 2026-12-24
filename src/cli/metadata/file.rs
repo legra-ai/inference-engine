@@ -7,7 +7,7 @@ use super::{
     timestamp::Timestamp,
     vocab::{dcat, dcterms, raw},
 };
-use oxrdf::{Literal, NamedNode, vocab::rdf};
+use crate::cli::rdf::{Literal, NamedNode, vocab::rdf};
 use std::{io, path::Path};
 
 /// What is known about a file before and after it is read.
@@ -62,7 +62,7 @@ impl SourceFile {
     }
     pub fn describe(&self, input: &NamedNode, out: &mut Statements<'_, '_>) -> io::Result<()> {
         out.state(input, rdf::TYPE, raw::FILE)?;
-        let name = Literal::new_simple_literal(self.name.as_str());
+        let name = Literal::string(self.name.as_str());
         out.state(input, raw::FILE_NAME, name.clone())?;
         out.state(input, dcterms::TITLE, name)?;
         if let Some(modified) = self.modified {

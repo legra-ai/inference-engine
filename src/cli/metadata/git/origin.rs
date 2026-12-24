@@ -9,8 +9,8 @@ use crate::cli::metadata::{
     place::{LocalPath, PathRecording},
     vocab::raw,
 };
+use crate::cli::rdf::{Literal, NamedNode};
 use gix::{ObjectId, hash::Kind, remote::Direction};
-use oxrdf::{Literal, NamedNode};
 use std::io;
 
 /// The work tree that a file is in, as of its `HEAD` commit.
@@ -97,7 +97,7 @@ impl GitOrigin {
         if let Some(remote) = &self.remote {
             remote.describe(input, out)?;
         }
-        let text = Literal::new_simple_literal;
+        let text = Literal::string;
         out.state(input, raw::GIT_COMMIT, text(self.commit.to_string()))?;
         out.state(input, raw::GIT_PATH, text(self.path.clone()))?;
         out.state(

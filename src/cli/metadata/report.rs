@@ -4,19 +4,19 @@ use super::{
     personal::Sighting,
     vocab::{dcterms, issue, sh},
 };
+use crate::cli::rdf::{Literal, NamedNode, vocab::rdf};
 use crate::cli::{
     finding::{Finding, FindingKind, FindingPath},
     id::Id,
     output::Output,
 };
-use oxrdf::{Literal, NamedNode, NamedNodeRef, vocab::rdf};
 use rdf_reasoning::RdfMappedDatatypeSet;
 use std::io;
 
 impl FindingKind {
     /// The kind of issue. SHACL defines the first, and the EKGF Data Quality Ontology
     /// the others.
-    const fn issue(self) -> NamedNodeRef<'static> {
+    const fn issue(self) -> NamedNode {
         match self {
             Self::IllTypedLiteral => sh::DATATYPE_CONSTRAINT_COMPONENT,
             Self::LiteralOutsideDatatype => issue::VALUE_OUTSIDE_DATATYPE,
@@ -38,7 +38,7 @@ impl FindingKind {
             Self::UncheckedLiteral => issue::UNCHECKED_LITERAL,
         }
     }
-    const fn severity(self) -> NamedNodeRef<'static> {
+    const fn severity(self) -> NamedNode {
         if self.is_violation() {
             sh::VIOLATION
         } else {
@@ -135,7 +135,7 @@ impl<'m> Report<'m> {
             sh::SOURCE_CONSTRAINT_COMPONENT,
             issue::UNDECLARED_PERSONAL_DATA,
         )?;
-        let message = Literal::new_simple_literal(sighting.kind.message());
+        let message = Literal::string(sighting.kind.message());
         out.state(&result, sh::RESULT_MESSAGE, message)
     }
     /// Add statements that the selected rules do not use: the first subject, their term of
@@ -157,7 +157,7 @@ impl<'m> Report<'m> {
         out.state(&result, sh::RESULT_SEVERITY, sh::INFO)?;
         let kind = issue::STATEMENT_WITHOUT_EFFECT;
         out.state(&result, sh::SOURCE_CONSTRAINT_COMPONENT, kind)?;
-        let message = Literal::new_simple_literal(message);
+        let message = Literal::string(message);
         out.state(&result, sh::RESULT_MESSAGE, message)?;
         if let Some(graph) = graph {
             out.state_text(&result, dcterms::SOURCE, graph)?;
@@ -197,7 +197,7 @@ impl<'m> Report<'m> {
         if let Some(contradicted) = finding.contradicted() {
             out.state_text(&result, sh::SOURCE_CONSTRAINT, text(contradicted))?;
         }
-        let message = Literal::new_simple_literal(finding.kind.message(finding.datatypes));
+        let message = Literal::string(finding.kind.message(finding.datatypes));
         out.state(&result, sh::RESULT_MESSAGE, message)?;
         if let Some(graph) = finding.graph.name() {
             out.state_text(&result, dcterms::SOURCE, text(graph))?;

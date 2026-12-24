@@ -1,5 +1,5 @@
+use crate::cli::rdf::{Literal, vocab::xsd};
 use chrono::{DateTime, SecondsFormat, Utc};
-use oxrdf::{Literal, vocab::xsd};
 use std::time::SystemTime;
 
 /// A point in time, written as an `xsd:dateTime` in UTC.
@@ -12,7 +12,7 @@ impl Timestamp {
     pub fn literal(self) -> Literal {
         let time = DateTime::<Utc>::from(self.0);
         let text = time.to_rfc3339_opts(SecondsFormat::AutoSi, true);
-        Literal::new_typed_literal(text, xsd::DATE_TIME)
+        Literal::typed(text, &xsd::DATE_TIME)
     }
 }
 impl From<SystemTime> for Timestamp {

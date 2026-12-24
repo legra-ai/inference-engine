@@ -1,5 +1,5 @@
 //! `--distribution <PATH>=<IRI>`: the user's own IRI for an input.
-use oxrdf::NamedNode;
+use crate::cli::rdf::NamedNode;
 use std::{
     fmt,
     path::{Path, PathBuf},

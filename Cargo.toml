@@ -31,10 +31,9 @@ anyhow = { version = "1", optional = true }
 chrono = { version = "0.4", default-features = false, features = ["std"], optional = true }
 clap = { version = "4.6", features = ["derive"], optional = true }
 iri-rfc3987 = "0.3.22"
-rdf-line-codec = { version = "0.0.20", optional = true }
+rdf-line-codec = { version = "0.0.28", optional = true }
+rdf-turtle-codec = { version = "0.0.26", optional = true }
 fs4 = { version = "1.1.1", default-features = false, optional = true }
-oxrdf = { version = "0.3.5", features = ["rdf-12"], optional = true }
-oxrdfio = { version = "0.2.7", features = ["rdf-12"], optional = true }
 sha2 = { version = "0.11", optional = true }
 tempfile = { version = "3", optional = true }
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "sync", "time"], optional = true }
@@ -42,7 +41,7 @@ url = { version = "2.5", optional = true }
 uuid = { version = "1", features = ["v7", "v8"], optional = true }
 datalog-structural-model = "3.2.43"
 rdf-reasoning = "2.23.29"
-rdf-structural-model = "0.7.31"
+rdf-structural-model = "0.7.40"
 serde = { version = "1", features = ["derive"] }
 shacl-structural-model = "6.5.23"
 sort-governor = { version = "0.4.23", optional = true }
@@ -60,6 +59,7 @@ postcard = { version = "1", features = ["alloc"] }
 tokio = { version = "1.54.1", features = ["macros", "rt", "fs", "sync"] }
 oxttl = { version = "0.2.5", features = ["rdf-12"] }
 oxrdf = { version = "0.3.5", features = ["rdf-12"] }
+oxrdfio = { version = "0.2.7", features = ["rdf-12"] }
 sha2 = "0.11"
 oxigraph = { version = "0.5.13", default-features = false, features = ["rdf-12"] }
 
@@ -70,7 +70,7 @@ required-features = ["cli"]
 
 [features]
 default = ["cli"]
-cli = ["dep:anyhow", "dep:chrono", "dep:clap", "dep:libc", "dep:rdf-line-codec", "dep:fs4", "dep:oxrdf", "dep:oxrdfio", "dep:sha2", "dep:sort-governor", "dep:sysinfo", "dep:tempfile", "dep:tokio", "dep:url", "dep:uuid", "dep:gix", "dep:gethostname"]
+cli = ["dep:anyhow", "dep:chrono", "dep:clap", "dep:libc", "dep:rdf-line-codec", "dep:rdf-turtle-codec", "dep:fs4", "dep:sha2", "dep:sort-governor", "dep:sysinfo", "dep:tempfile", "dep:tokio", "dep:url", "dep:uuid", "dep:gix", "dep:gethostname"]
 oxigraph-disk-tests = ["oxigraph/rocksdb"]
 
 [package.metadata.binstall]

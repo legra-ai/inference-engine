@@ -158,7 +158,7 @@ impl Taken {
         for (number, _) in row.iter().zip(last).filter(|(new, old)| *new != old) {
             let id = Id::from_number(*number);
             let mentions = match id.class() {
-                TermClass::Triple => Mentions::of(&lexicon.triple(id).await?.into()),
+                TermClass::Triple => lexicon.mentions(id).await?,
                 TermClass::Iri => datatypes.get(&id).copied().unwrap_or_default(),
                 class => match class.datatype() {
                     Some(datatype) => Mentions([datatype].into_iter().collect()),

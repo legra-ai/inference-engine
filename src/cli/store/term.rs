@@ -4,34 +4,17 @@ use crate::{
         datatypes::Mentions,
         finding::{Finding, FindingCounts},
         id::TermClass,
+        rdf::{BlankLabels, TermText},
         unused::UnusedOwl,
     },
     entailment::LiteralDatatypes,
 };
-use oxrdf::Term;
+use iri_rfc3987::Iri;
 use rdf_reasoning::RdfMappedDatatypeSet;
-use std::{
-    fmt::{self, Write as _},
-    io,
-    num::NonZeroUsize,
-};
+use rdf_structural_model::{Subject, Term};
+use std::{io, num::NonZeroUsize};
 
 const CONTAINER_PREFIX: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#_";
-
-/// Text that refuses to grow beyond a cap.
-struct Capped {
-    text: String,
-    cap: usize,
-}
-impl fmt::Write for Capped {
-    fn write_str(&mut self, part: &str) -> fmt::Result {
-        if part.len() > self.cap.saturating_sub(self.text.len()) {
-            return Err(fmt::Error);
-        }
-        self.text.push_str(part);
-        Ok(())
-    }
-}
 
 impl TermClass {
     pub fn of_iri(iri: &str) -> Self {
@@ -86,48 +69,75 @@ pub(in crate::cli) struct EncodedTerm {
 impl EncodedTerm {
     /// An IRI of a vocabulary.
     pub fn iri(iri: &str) -> io::Result<Self> {
-        let node = oxrdf::NamedNode::new(iri).map_err(io::Error::other)?;
-        Ok(Self {
+        let iri = Iri::parse(iri).map_err(io::Error::other)?;
+        Self::of_iri(iri, usize::MAX)
+    }
+    /// An IRI of a statement.
+    pub fn of_iri(iri: Iri<&str>, cap: usize) -> io::Result<Self> {
+        let text = TermText::of_iri(iri.as_str(), cap)?;
+        Ok(Self::named(iri.as_str(), text))
+    }
+    fn named(iri: &str, text: TermText) -> Self {
+        Self {
             class: TermClass::of_iri(iri),
-            text: node.to_string(),
+            text: text.into_string(),
             mentions: Mentions::of_iri(iri),
             members: RdfMappedDatatypeSet::EMPTY,
+        }
+    }
+    fn blank(text: TermText) -> Self {
+        Self {
+            class: TermClass::Blank,
+            text: text.into_string(),
+            mentions: Mentions::default(),
+            members: RdfMappedDatatypeSet::EMPTY,
+        }
+    }
+    /// The subject of a statement.
+    pub fn of_subject(
+        subject: &Subject<&str>,
+        labels: BlankLabels,
+        cap: usize,
+    ) -> io::Result<Self> {
+        let text = TermText::of_subject(subject, labels, cap)?;
+        Ok(match subject {
+            Subject::Iri(iri) => Self::named(iri.as_str(), text),
+            Subject::BlankNode(_) => Self::blank(text),
+            Subject::Extension(never) => match *never {},
         })
     }
-    pub fn new(term: &Term, limits: TermLimits) -> io::Result<Self> {
-        let mut members = RdfMappedDatatypeSet::EMPTY;
-        let class = match term {
-            Term::NamedNode(iri) => TermClass::of_iri(iri.as_str()),
-            Term::BlankNode(_) => TermClass::Blank,
-            Term::Triple(_) => TermClass::Triple,
+    pub fn new(term: &Term<&str>, labels: BlankLabels, limits: TermLimits) -> io::Result<Self> {
+        let text = TermText::new(term, labels, limits.text)?;
+        Ok(match term {
+            Term::Iri(iri) => Self::named(iri.as_str(), text),
+            Term::BlankNode(_) => Self::blank(text),
+            Term::Triple(_) => Self {
+                class: TermClass::Triple,
+                text: text.into_string(),
+                mentions: Mentions::of(term),
+                members: RdfMappedDatatypeSet::EMPTY,
+            },
             Term::Literal(literal) => {
-                let datatype = literal.datatype();
-                let literal = LiteralTerm::new(datatype.as_str(), literal.value(), limits.value);
-                members = literal.members;
-                literal.class
+                let datatype = literal.metadata().datatype().as_str();
+                let value = LiteralTerm::new(datatype, literal.lexical(), limits.value);
+                Self {
+                    class: value.class,
+                    text: text.into_string(),
+                    mentions: Mentions::of_iri(datatype),
+                    members: value.members,
+                }
             }
-        };
-        let mut text = Capped {
-            text: String::new(),
-            cap: limits.text,
-        };
-        write!(text, "{term}").map_err(|_| io::Error::other("term byte limit exceeded"))?;
-        Ok(Self {
-            class,
-            text: text.text,
-            mentions: Mentions::of(term),
-            members,
+            Term::Extension(never) => match *never {},
         })
     }
     /// A blank node made by a closure.
-    pub fn witness(label: &str) -> io::Result<Self> {
-        let blank = oxrdf::BlankNode::new(label).map_err(io::Error::other)?;
-        Ok(Self {
+    pub fn witness(label: &str) -> Self {
+        Self {
             class: TermClass::Witness,
-            text: blank.to_string(),
+            text: format!("_:{label}"),
             mentions: Mentions::default(),
             members: RdfMappedDatatypeSet::EMPTY,
-        })
+        }
     }
 }
 

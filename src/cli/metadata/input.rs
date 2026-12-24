@@ -7,7 +7,7 @@ use super::{
     vocab::{dcat, prov, raw, spdx},
 };
 use crate::cli::format::Format;
-use oxrdf::{
+use crate::cli::rdf::{
     Literal, NamedNode,
     vocab::{rdf, xsd},
 };
@@ -100,12 +100,8 @@ impl Input {
             "https://www.iana.org/assignments/media-types/{}",
             self.kind.media_type()
         );
-        out.state(
-            &input,
-            dcat::MEDIA_TYPE,
-            NamedNode::new_unchecked(media_type),
-        )?;
-        let size = Literal::new_typed_literal(self.bytes.to_string(), xsd::NON_NEGATIVE_INTEGER);
+        out.state(&input, dcat::MEDIA_TYPE, NamedNode::trusted(media_type))?;
+        let size = Literal::typed(self.bytes.to_string(), &xsd::NON_NEGATIVE_INTEGER);
         out.state(&input, dcat::BYTE_SIZE, size)?;
         if let Some(file) = &self.file {
             file.describe(&input, out)?;
@@ -114,7 +110,7 @@ impl Input {
         out.state(&input, spdx::CHECKSUM, checksum.clone())?;
         out.state(&checksum, rdf::TYPE, spdx::CHECKSUM_CLASS)?;
         out.state(&checksum, spdx::ALGORITHM, spdx::SHA256)?;
-        let value = Literal::new_typed_literal(self.digest.to_string(), xsd::HEX_BINARY);
+        let value = Literal::typed(self.digest.to_string(), &xsd::HEX_BINARY);
         out.state(&checksum, spdx::CHECKSUM_VALUE, value)
     }
 }

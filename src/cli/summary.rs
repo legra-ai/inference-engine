@@ -5,7 +5,7 @@ use super::{
     metadata::PersonalData,
     store::Handle,
 };
-use oxrdf::vocab::rdf;
+use crate::cli::rdf::vocab::rdf;
 use std::io;
 
 /// Prints findings without what looks like personal data. Many people can read the log

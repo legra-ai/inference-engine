@@ -19,6 +19,7 @@ mod output;
 mod overturned;
 mod printer;
 mod profile;
+mod rdf;
 mod rule_files;
 mod source;
 mod spelled;

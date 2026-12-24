@@ -2,6 +2,10 @@
 use super::{
     finding::{Finding, FindingKind},
     id::{GraphId, Id},
+    rdf::{
+        NamedNode,
+        vocab::{rdf, rdfs},
+    },
     source::Store,
     store::Handle,
 };
@@ -26,13 +30,13 @@ impl Findings {
         &self,
         kind: FindingKind,
         subject: RdfMappedDatatype,
-        predicate: &str,
+        predicate: &NamedNode,
         object: RdfMappedDatatype,
     ) -> io::Result<Finding> {
         let member = self.storage.resolve_iri(subject.iri()).await?;
         let statement = [
             member,
-            self.storage.resolve_iri(predicate).await?,
+            self.storage.resolve_iri(predicate.as_str()).await?,
             self.storage.resolve_iri(object.iri()).await?,
         ];
         Ok(Finding {
@@ -112,14 +116,13 @@ impl Findings {
             F::EqualityConflict(conflict) => self.equality(&conflict),
             F::OwlViolation(violation) => Finding::of_violation(self.graph, &violation),
             F::DatatypeAsValue { member, datatype } => {
-                let predicate = oxrdf::vocab::rdf::TYPE.as_str();
-                self.datatypes(FindingKind::DatatypeAsValue, member, predicate, datatype)
+                self.datatypes(FindingKind::DatatypeAsValue, member, &rdf::TYPE, datatype)
                     .await?
             }
             F::FalseDatatypeInclusion { subset, superset } => {
-                let predicate = oxrdf::vocab::rdfs::SUB_CLASS_OF.as_str();
                 let kind = FindingKind::FalseDatatypeInclusion;
-                self.datatypes(kind, subset, predicate, superset).await?
+                self.datatypes(kind, subset, &rdfs::SUB_CLASS_OF, superset)
+                    .await?
             }
         })
     }
