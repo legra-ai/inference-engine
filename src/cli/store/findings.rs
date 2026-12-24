@@ -1,6 +1,7 @@
 //! The data quality findings of all graphs, sorted outside of memory.
 use super::{
     Env,
+    owl_uses::{OwlUse, OwlUseRun, OwlUses},
     texts::{TextReader, Texts},
     writer::Writer,
 };
@@ -10,6 +11,7 @@ use crate::cli::{
     id::{GraphId, Id},
     metadata::{Metadata, Report},
     output::{Output, Style, Written},
+    unused::UnusedTerm,
 };
 use sort_governor::{ColumnRow, ColumnRun};
 use std::{collections::HashMap, io, sync::Arc};
@@ -84,7 +86,12 @@ pub(super) struct Description<'a> {
     pub texts: &'a Arc<Texts>,
 }
 impl Description<'_> {
-    pub async fn write(&self, metadata: &Metadata, findings: &FindingRun) -> io::Result<Written> {
+    pub async fn write(
+        &self,
+        metadata: &Metadata,
+        findings: &FindingRun,
+        unused: &OwlUseRun,
+    ) -> io::Result<Written> {
         const PART: usize = 64 * 1024;
         let mut output = Output::new(self.style);
         let mut statements = metadata.statements(&mut output);
@@ -117,9 +124,46 @@ impl Description<'_> {
                     }
                 }
             }
+            self.unused(&mut report, &mut output, unused).await?;
         }
         self.writer.write(output.bytes).await?;
         Ok(output.written)
+    }
+    /// What the rules do not use, after all problems.
+    async fn unused(
+        &self,
+        report: &mut Report<'_>,
+        output: &mut Output,
+        unused: &OwlUseRun,
+    ) -> io::Result<()> {
+        const TOGETHER: usize = 1024;
+        let mut reader = TextReader::new(self.texts);
+        let mut uses = OwlUses::new(unused);
+        loop {
+            // bounded: `TOGETHER`.
+            let mut some = Vec::new();
+            while some.len() < TOGETHER
+                && let Some(next) = uses.next().await?
+            {
+                some.push(next);
+            }
+            if some.is_empty() {
+                return Ok(());
+            }
+            reader.fetch(some.iter().flat_map(OwlUse::terms)).await?;
+            for one in some {
+                let term = reader.get(one.term).await?.to_owned();
+                let subject = reader.get(one.subject).await?.to_owned();
+                let graph = match one.graph {
+                    Some(graph) => Some(reader.get(graph).await?),
+                    None => None,
+                };
+                let message = UnusedTerm::new(&term, one.value, one.statements).message();
+                report.unused(output, [&subject, &term], graph, &message)?;
+            }
+            let bytes = std::mem::take(&mut output.bytes);
+            self.writer.write(bytes).await?;
+        }
     }
     fn terms(finding: &Finding) -> impl Iterator<Item = Id> {
         let statement = finding.statement.into_iter().flatten();

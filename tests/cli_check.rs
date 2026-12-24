@@ -48,6 +48,8 @@ fn results(output: &Output) -> (BTreeSet<Vec<String>>, bool) {
         let (statement, _graph) = rest.rsplit_once(" <urn:uuid:").unwrap_or((rest, ""));
         if statement.contains("shacl#conforms> ") {
             conforms = Some(statement.contains("\"true\""));
+        } else if statement.contains("shacl#conformanceDisallows> ") {
+            // It is about the report, and names severities that no result has to have.
         } else if statement.contains(SHACL) && !statement.contains("shacl#result> ")
             || statement.contains("terms/source> ")
         {

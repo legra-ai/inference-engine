@@ -28,6 +28,13 @@ impl Named {
     pub fn triple_terms(&self) -> Vec<Id> {
         self.of(|class| class == TermClass::Triple)
     }
+    /// The IRIs, as the rule files have them.
+    pub fn iris(&self) -> impl Iterator<Item = &str> {
+        self.terms.keys().filter_map(|constant| match constant {
+            RuleConstant::Iri(iri) => Some(iri.as_str()),
+            _ => None,
+        })
+    }
     pub fn literals(&self) -> Vec<Id> {
         self.of(TermClass::is_literal)
     }

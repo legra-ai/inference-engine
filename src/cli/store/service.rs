@@ -11,7 +11,9 @@ use super::{
     lists::UnusedLists,
     load::Loaded,
     named::Named,
+    owl_uses::{OwlUse, OwlUseSession},
     term::{EncodedTerm, Statistics},
+    texts::TextReader,
     writer::Writer,
 };
 use crate::cli::{
@@ -20,8 +22,10 @@ use crate::cli::{
     id::Id,
     metadata::Metadata,
     output::{Style, Written},
+    profile::Rules,
+    unused::OwlReading,
 };
-use crate::reasoning::Roots;
+use crate::reasoning::{Roots, RuleSelection};
 use sort_governor::{ColumnRow, ColumnRun, ColumnSession};
 use std::{
     io,
@@ -74,6 +78,11 @@ impl Service {
             loaded: Mutex::default(),
             findings: Mutex::new(env.sort_few()),
             combined: Mutex::new(CombinedCounts::new(&env)),
+            checked: Some(args.rules())
+                .filter(Rules::checks)
+                .map(|rules| rules.selection().clone()),
+            reading: OnceLock::new(),
+            owl_uses: Mutex::new(env.sort_few()),
             unused_lists: Mutex::new(UnusedLists::new(args.strict)),
             env,
         };
@@ -113,6 +122,12 @@ pub(super) struct Shared {
     findings: Mutex<ColumnSession<FindingRow, { FindingRow::COLUMNS }, Env>>,
     /// How many names were made equal, and why.
     pub combined: Mutex<CombinedCounts>,
+    /// The rules of a run that reports problems.
+    pub checked: Option<RuleSelection>,
+    /// Which terms of OWL the rules read.
+    pub reading: OnceLock<OwlReading>,
+    /// The statements of OWL that the rules do not use.
+    pub owl_uses: Mutex<OwlUseSession>,
     pub unused_lists: Mutex<UnusedLists>,
 }
 /// Rows of all graphs together.
@@ -314,6 +329,9 @@ impl Handle {
         let mut findings = shared.findings.lock().await;
         let findings = std::mem::replace(&mut *findings, shared.env.sort_few());
         let findings = findings.finish().await?;
+        let mut unused = shared.owl_uses.lock().await;
+        let unused = std::mem::replace(&mut *unused, shared.env.sort_few());
+        let unused = unused.finish().await?;
         if let Some(metadata) = metadata {
             let (style, writer) = match &shared.metadata {
                 Some((style, writer)) => (*style, writer),
@@ -325,7 +343,7 @@ impl Handle {
                 writer,
                 texts,
             };
-            let written = written.write(&metadata, &findings).await?;
+            let written = written.write(&metadata, &findings, &unused).await?;
             shared.totals().written.add(written);
         }
         if let Some((_, writer)) = &shared.metadata {
@@ -333,6 +351,8 @@ impl Handle {
         }
         shared.facts.finish().await?;
         let (counts, first_findings) = FindingRow::overview(&findings).await?;
+        let texts = TextReader::new(shared.lexicon.texts());
+        let unused = OwlUse::overview(&unused, texts).await?;
         let totals = shared.totals();
         Ok(Statistics {
             asserted: totals.asserted,
@@ -343,6 +363,7 @@ impl Handle {
             metadata: totals.written.metadata,
             findings: counts,
             first_findings,
+            unused,
             scratch: shared.env.disk.peak(),
         })
     }

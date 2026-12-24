@@ -37,8 +37,9 @@ terms! {
         CHECKSUM_VALUE = "checksumValue", SHA256 = "checksumAlgorithm_sha256",
     }
     sh "http://www.w3.org/ns/shacl#" {
-        CONFORMS = "conforms", DATATYPE_CONSTRAINT_COMPONENT = "DatatypeConstraintComponent",
-        FOCUS_NODE = "focusNode", RESULT = "result", RESULT_MESSAGE = "resultMessage",
+        CONFORMANCE_DISALLOWS = "conformanceDisallows", CONFORMS = "conforms",
+        DATATYPE_CONSTRAINT_COMPONENT = "DatatypeConstraintComponent",
+        FOCUS_NODE = "focusNode", INFO = "Info", RESULT = "result", RESULT_MESSAGE = "resultMessage",
         RESULT_PATH = "resultPath", RESULT_SEVERITY = "resultSeverity",
         SOURCE_CONSTRAINT = "sourceConstraint",
         SOURCE_CONSTRAINT_COMPONENT = "sourceConstraintComponent",
@@ -63,6 +64,7 @@ terms! {
         DENIED_STATEMENT_HOLDS = "DeniedStatementHolds",
         VALUE_WHERE_NONE_ALLOWED = "ValueWhereNoneAllowed",
         UNCHECKED_LITERAL = "UncheckedLiteral",
+        STATEMENT_WITHOUT_EFFECT = "StatementWithoutEffect",
         UNDECLARED_PERSONAL_DATA = "UndeclaredPersonalData",
     }
 }

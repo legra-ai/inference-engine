@@ -24,6 +24,7 @@ mod spelled;
 mod store;
 mod summary;
 mod terms;
+mod unused;
 mod work;
 use crate::reasoning::{Reasoner, RunLimits};
 use args::{Args, Emit};
@@ -306,6 +307,9 @@ async fn execute(
         }
     } else if args.purpose == Purpose::Check && !args.quiet {
         eprintln!("no data quality findings");
+    }
+    if !args.quiet {
+        eprint!("{}", statistics.unused);
     }
     Ok(Outcome::Complete {
         violations: statistics.findings.violations(),

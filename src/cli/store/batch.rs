@@ -59,7 +59,7 @@ impl Batch {
     pub fn explain(&mut self, change: impl FnOnce(anyhow::Error) -> anyhow::Error) {
         self.failure = self.failure.take().map(change);
     }
-    fn text(&self, index: u32) -> &str {
+    pub(super) fn text(&self, index: u32) -> &str {
         let start = index.checked_sub(1);
         let start = start.map_or(0, |before| self.terms[before as usize].end);
         &self.texts[start as usize..self.terms[index as usize].end as usize]
