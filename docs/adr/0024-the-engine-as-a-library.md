@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0024: The engine as a library
 
-Status: Accepted. Steps 1 and 2 are done; there is no public API yet.
+Status: Accepted. Steps 1 to 3 are done; there is no public API yet.
 
 ## Context
 
@@ -208,7 +208,7 @@ code:
 
 So the feature adds about 5 MiB of code, and 6 to 7 with the tables that belong to it, some of
 which GraphArch has already. The GraphArch 0.3.14 executable has 153 MiB, so that is about 4%. The
-whole command, with parsers and Git, has 12.7 MiB. The real number is measured when step 3 is done.
+whole command, with parsers and Git, has 12.7 MiB. The real number is measured when step 4 is done.
 
 ### Steps
 
@@ -219,9 +219,11 @@ whole command, with parsers and Git, has 12.7 MiB. The real number is measured w
    they are in `src/engine`. The store gets its settings as values and gives facts to a trait, so
    it knows no option, format or metadata. The module stays private, and behind `cli`, until the
    runner is there.
-3. The feature `engine`, the runner, its limits and the end of a run. The command uses it. The RDFS
-   closure and the texts of messages, which are still in `src/cli`, move with it.
-4. GraphArch uses it with findings alone. The Python API and rdflib-turbo follow, each with a
+3. The evaluation moves too: the RDFS closure, the plan of the rules, and the order of the graphs.
+   It has typed errors, and prints nothing. Done.
+4. The feature `engine`, the runner, its limits and the end of a run. The command uses it. The texts
+   of the messages in a report, which are still in `src/cli`, move with it.
+5. GraphArch uses it with findings alone. The Python API and rdflib-turbo follow, each with a
    design of its own.
 
 ## Tests

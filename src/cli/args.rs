@@ -6,10 +6,14 @@ use super::{
     check::Purpose,
     format::Format,
     metadata::{DistributionName, PathRecording},
+    notes::Stderr,
     profile::{IgnoredDatatype, LiteralMeaning, RuleSet, Rules},
     rule_files::RuleChoice,
 };
-use crate::{engine::Settings, reasoning::RuleBlock};
+use crate::{
+    engine::{self, Limits, Program, Settings},
+    reasoning::RuleBlock,
+};
 use clap::Parser;
 use rdf_reasoning::{NumericIdentityPolicy, RdfMappedDatatypeSet, RdfSelectedDatatype};
 use std::{
@@ -219,6 +223,26 @@ impl Args {
             strict: self.strict,
         }
     }
+    /// What the run derives, with the rules of the rule files.
+    pub fn evaluated(&self, program: Option<Program>) -> engine::Rules {
+        let rules = self.rules();
+        engine::Rules {
+            selection: rules.selection().clone(),
+            closure: rules.closure(),
+            program,
+            datatypes: self.recognized_datatypes(),
+            include_axioms: self.include_axioms,
+            strict: self.strict.then_some(&Stderr as _),
+            limits: Limits {
+                rounds: self.max_rounds,
+                inferred: self.max_inferred,
+                steps: self.max_steps,
+                scratch_bytes: self.max_scratch_bytes,
+                term_bytes: self.max_term_bytes,
+                depth: self.max_depth,
+            },
+        }
+    }
     /// How large a term may be.
     pub fn term_limits(&self) -> super::store::TermLimits {
         const MOST_INTERPRETED: NonZeroUsize =
@@ -244,7 +268,7 @@ impl Args {
     /// The datatypes that the map leaves out: `rdf:PlainLiteral` too, unless there are rules
     /// of OWL 2 RL that have it.
     // bounded: one per command-line argument, and one more.
-    pub fn uninterpreted(&self) -> Vec<IgnoredDatatype> {
+    fn uninterpreted(&self) -> Vec<IgnoredDatatype> {
         let plain = IgnoredDatatype::One(RdfSelectedDatatype::PlainLiteral);
         let is_known = self.rules().selection().contains(RuleBlock::OwlRelational);
         let ignored = self.ignored_datatypes.iter().copied();

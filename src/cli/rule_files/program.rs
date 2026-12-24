@@ -3,6 +3,7 @@ use super::{literal::Unvalued, read::RuleFile};
 use crate::cli::{
     args::Args, base::InputRoot, datatypes::Mentions, metadata::Input, named_term::NamedTerm,
 };
+use crate::engine::Program;
 use crate::reasoning::{RuleProgram, RuleReference};
 use crate::sparql_rl::{ExecutableRuleSet, RuleLimits, RuleSet};
 use anyhow::Context;
@@ -14,7 +15,7 @@ pub(in crate::cli) struct RuleFiles {
     /// The same with the names of the rules.
     executable: ExecutableRuleSet,
     /// The datatypes that they mention.
-    pub mentions: Mentions,
+    mentions: Mentions,
     /// What the metadata says about each file.
     // bounded: one per command-line argument.
     pub described: Vec<Input>,
@@ -89,6 +90,13 @@ impl RuleFiles {
     fn place_in(executable: &ExecutableRuleSet, reference: RuleReference) -> String {
         let rule = executable.rule(reference);
         rule.map_or_else(|| "a DATA block".to_owned(), ToString::to_string)
+    }
+    /// The rules, as the engine takes them.
+    pub fn program(&self) -> Program {
+        Program {
+            rules: self.program.clone(),
+            mentions: self.mentions,
+        }
     }
     /// Which rule of the files this is, and where it stands.
     pub fn place(&self, reference: RuleReference) -> String {

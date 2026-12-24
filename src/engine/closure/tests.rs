@@ -1,20 +1,15 @@
 //! What the closure passes on to the scratch store.
 use super::*;
 use crate::{
-    cli::{outputs::Outputs, work::Work},
+    engine::{Settings, delivery::tests::Nowhere, store::Handle, work::Work},
     reasoning::{EqualityVocabulary, Kept, PairNames},
 };
-use clap::Parser;
 use rdf_reasoning::OwlListRuleId;
 
 /// This store wraps another one, and the defaults of the trait are slow and silent.
 #[tokio::test]
 async fn the_scratch_store_does_everything_in_bulk() {
-    let directory = tempfile::tempdir().unwrap();
-    let output = directory.path().join("out.nq");
-    let args = ["inference-engine", "-o", output.to_str().unwrap()];
-    let args = Args::parse_from(args.iter().chain(&["--rules", "rdfs,owl-equality"]));
-    let (outputs, storage) = Outputs::open(&args).unwrap();
+    let storage = Handle::open(Settings::default(), || Ok(Arc::new(Nowhere))).unwrap();
     let graph = storage.empty_graph();
     let mut store = ClosureStore {
         store: Store::new(storage.clone(), graph, Arc::new(Work::new(100_000))),
@@ -72,7 +67,4 @@ async fn the_scratch_store_does_everything_in_bulk() {
     assert_eq!(store.begin_lists(round).await.unwrap(), Some(vec![0]));
     let done = store.next_step().await.unwrap();
     assert!(matches!(done, RoundStep::Done { .. }));
-
-    drop((view, store, storage));
-    outputs.join().unwrap();
 }

@@ -46,7 +46,7 @@ impl EntailmentTerms for Terms {
     }
 }
 
-/// One literal, held whole: the CLI caps each term before storing it.
+/// One literal, held whole: the store caps each term.
 pub(super) struct Reader {
     literal: Literal<String>,
     offset: usize,

@@ -1,4 +1,5 @@
 //! Sets of mapped datatypes: in terms, and as stored.
+use crate::reasoning::LiteralRuleSelection;
 use rdf_reasoning::{Rdf12Datatype, RdfMappedDatatype, RdfMappedDatatypeSet, RdfSelectedDatatype};
 use rdf_structural_model::{RDF_DIR_LANG_STRING, RDF_LANG_STRING, Subject, Term, XSD_STRING};
 
@@ -53,6 +54,19 @@ impl Mentions {
             return self;
         }
         Self(self.0.iter().chain(other.0.iter()).collect())
+    }
+    /// Those among `recognized`. The mandatory ones are always recognized and are not part
+    /// of a selection.
+    pub fn selected_among(self, recognized: RdfMappedDatatypeSet) -> LiteralRuleSelection {
+        let both = self
+            .0
+            .iter()
+            .filter(|datatype| recognized.contains(*datatype));
+        let selected = both.filter_map(|datatype| match datatype {
+            RdfMappedDatatype::Default(_) => None,
+            RdfMappedDatatype::Selected(datatype) => Some(datatype),
+        });
+        selected.fold(LiteralRuleSelection::default(), LiteralRuleSelection::with)
     }
 
     /// These datatypes and every other that they have consequences for: those that
