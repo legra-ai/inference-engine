@@ -1,10 +1,12 @@
 use super::{Shape, ShapeError, ShapeIndex, ShapesGraph, reader::Reader};
+use iri_rfc3987::Iri;
 
 /// All shapes of a shapes graph that are not deactivated.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shapes {
     // bounded: by the statements of the shapes graph.
     pub(super) shapes: Vec<Shape>,
+    pub(super) hierarchy: Vec<[Iri<String>; 2]>,
 }
 impl Shapes {
     /// Find the shapes of a graph, and check them.
@@ -28,6 +30,12 @@ impl Shapes {
     /// All of them, in the order of the graph.
     pub fn iter(&self) -> impl ExactSizeIterator<Item = &Shape> {
         self.shapes.iter()
+    }
+    /// Each class that the shapes graph calls a subclass, with the class above it. They count
+    /// in addition to those of the data.
+    #[must_use]
+    pub fn hierarchy(&self) -> &[[Iri<String>; 2]] {
+        &self.hierarchy
     }
     /// The shape at a place that one of these shapes refers to.
     ///

@@ -25,6 +25,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod borrowed;
 mod count;
 mod discovery;
 mod error;
@@ -37,11 +38,12 @@ mod recursion;
 mod shape;
 mod shapes;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod value_test;
 mod values;
 mod vocabulary;
 
+pub(crate) use borrowed::Borrowed;
 pub use count::Count;
 pub use error::{IllFormed, ShapeError, ShapeName, ShapeProblem};
 pub use graph::{GraphTooLarge, ShapesGraph};

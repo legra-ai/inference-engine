@@ -1,3 +1,4 @@
+use super::vocabulary::SUBCLASS;
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
 use std::{
@@ -84,6 +85,22 @@ impl ShapesGraph {
         self.places
             .get(subject)
             .map_or(&[], |place| &self.subjects[*place].1)
+    }
+    /// Each class with a class above it.
+    pub(super) fn hierarchy(&self) -> Vec<[Iri<String>; 2]> {
+        // bounded: by the statements of the graph.
+        let mut hierarchy = Vec::new();
+        for (below, about) in &self.subjects {
+            let Term::Iri(below) = below else { continue };
+            for (property, above) in about {
+                if property.as_str() == SUBCLASS
+                    && let Term::Iri(above) = above
+                {
+                    hierarchy.push([below.clone(), above.clone()]);
+                }
+            }
+        }
+        hierarchy
     }
     pub(super) fn objects<'a, 'p>(
         &'a self,

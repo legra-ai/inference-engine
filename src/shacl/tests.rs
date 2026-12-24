@@ -1,22 +1,23 @@
 use super::{
-    Count, IllFormed, Shape, ShapeError, ShapeProblem, ShapeTarget, Shapes, ShapesGraph, ValueTest,
+    Borrowed as _, Count, IllFormed, Shape, ShapeError, ShapeProblem, ShapeTarget, Shapes,
+    ShapesGraph, ValueTest,
 };
 use oxttl::TurtleParser;
-use rdf_structural_model::{BlankNodeId, LanguageTag, Literal, Term};
+use rdf_structural_model::{BlankNodeId, LanguageTag, Literal, Term, Triple};
 use shacl_structural_model::{Component, Severity};
 
-const PREFIXES: &str = "@prefix sh: <http://www.w3.org/ns/shacl#> .
+pub(crate) const PREFIXES: &str = "@prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 @prefix : <http://example.org/> .
 ";
 
-fn iri(text: &str) -> Term {
+pub(crate) fn iri(text: &str) -> Term {
     Term::iri(text.parse().unwrap())
 }
-fn term(term: oxrdf::Term) -> Term {
-    match term {
+pub(crate) fn term(node: oxrdf::Term) -> Term {
+    match node {
         oxrdf::Term::NamedNode(node) => iri(node.as_str()),
         oxrdf::Term::BlankNode(node) => blank(&node),
         oxrdf::Term::Literal(literal) => Term::literal(literal.language().map_or_else(
@@ -31,22 +32,26 @@ fn term(term: oxrdf::Term) -> Term {
                 )
             },
         )),
-        oxrdf::Term::Triple(_) => iri("http://example.org/a-triple-term"),
+        oxrdf::Term::Triple(triple) => {
+            let subject = match triple.subject {
+                oxrdf::NamedOrBlankNode::NamedNode(node) => iri(node.as_str()),
+                oxrdf::NamedOrBlankNode::BlankNode(node) => blank(&node),
+            };
+            let predicate = triple.predicate.as_str().parse().unwrap();
+            let subject = subject.try_into().unwrap();
+            Term::Triple(Box::new(Triple::new(
+                subject,
+                predicate,
+                term(triple.object),
+            )))
+        }
     }
 }
-fn borrowed(term: &Term) -> Term<&str> {
-    match term {
-        Term::Iri(iri) => Term::Iri(iri.borrow()),
-        Term::BlankNode(node) => Term::BlankNode(node.as_ref()),
-        Term::Literal(literal) => Term::Literal(literal.as_ref()),
-        other => panic!("{other:?}"),
-    }
-}
-fn blank(node: &oxrdf::BlankNode) -> Term {
+pub(crate) fn blank(node: &oxrdf::BlankNode) -> Term {
     let scope = "http://example.org/file".parse().unwrap();
     Term::BlankNode(BlankNodeId::try_new(scope, node.as_str().to_owned()).unwrap())
 }
-fn graph(turtle: &str) -> ShapesGraph {
+pub(crate) fn graph(turtle: &str) -> ShapesGraph {
     let mut graph = ShapesGraph::default();
     for triple in TurtleParser::new().for_slice(&format!("{PREFIXES}{turtle}")) {
         let triple = triple.unwrap();
@@ -368,7 +373,7 @@ fn values_are_tested_as_sparql_compares_them() {
             let values = graph(&format!(":s :p {values} ."));
             for (_, value) in values.about(&iri("http://example.org/s")) {
                 assert_eq!(
-                    test.accepts(&borrowed(value)),
+                    test.accepts(&value.borrowed()),
                     expected,
                     "{constraint}: {value:?}"
                 );

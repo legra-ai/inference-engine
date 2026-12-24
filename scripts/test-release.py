@@ -78,7 +78,8 @@ class ReleaseTests(unittest.TestCase):
     def test_windows_checkout_preserves_pinned_w3c_fixture_bytes(self):
         for fixture in ('tests/fixtures/rdf12-semantics/manifest.ttl',
                         'tests/fixtures/shacl12-inference/same-order.ttl',
-                        'tests/fixtures/sparql12-rl/syntax/syntax-data-01.srl'):
+                        'tests/fixtures/sparql12-rl/syntax/syntax-data-01.srl',
+                        'tests/fixtures/shacl-core/1.2/property/datatype-001.ttl'):
             with self.subTest(fixture=fixture):
                 original = (ROOT / fixture).read_bytes()
                 with tempfile.TemporaryDirectory() as directory:

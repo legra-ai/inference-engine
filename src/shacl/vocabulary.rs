@@ -72,7 +72,7 @@ pub(super) const SUPPORTED: [&str; 21] = [
     "path",
 ];
 /// The same, but not supported yet. A shape that has one is refused.
-pub(super) const UNSUPPORTED: [&str; 48] = [
+pub(super) const UNSUPPORTED: [&str; 47] = [
     "targetWhere",
     "target",
     "condition",
@@ -120,10 +120,11 @@ pub(super) const UNSUPPORTED: [&str; 48] = [
     "ask",
     "construct",
     "entailment",
-    "shape",
 ];
 /// What says something about a shape without an effect on the validation.
-pub(super) const DESCRIPTIVE: [&str; 13] = [
+pub(super) const DESCRIPTIVE: [&str; 14] = [
+    // A statement of the data, by which a node asks to be checked with a shape.
+    "shape",
     "name",
     "description",
     "order",

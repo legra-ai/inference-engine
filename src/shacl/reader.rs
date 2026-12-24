@@ -84,7 +84,10 @@ impl<'g> Reader<'g> {
             let values = self.values(self.active[index.0]);
             return Err(values.error(v::PROPERTY, ShapeProblem::Recursive));
         }
-        Ok(Shapes { shapes })
+        Ok(Shapes {
+            shapes,
+            hierarchy: self.graph.hierarchy(),
+        })
     }
     fn shape(&self, id: &'g Term) -> Result<Shape, ShapeError> {
         let values = self.values(id);

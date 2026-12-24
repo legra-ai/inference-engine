@@ -46,7 +46,7 @@ regex = "1.12"
 serde = { version = "1", features = ["derive"] }
 shacl-structural-model = "6.5.23"
 sort-governor = { version = "0.4.23", optional = true }
-xsd-datatypes = "0.1.0-alpha.5"
+xsd-datatypes = "0.1.0-alpha.12"
 gix = { version = "0.91", default-features = false, features = ["sha1", "revision"], optional = true }
 gethostname = { version = "1.1.0", optional = true }
 

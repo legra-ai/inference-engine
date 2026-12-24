@@ -169,6 +169,11 @@ impl Lexicon {
         batch.encoded(term)?;
         Ok(self.resolve(&[batch.seal()]).await?[0][0])
     }
+    /// The identifiers of the terms of a batch that the input has. No term is added.
+    #[cfg_attr(not(test), expect(dead_code, reason = "no command validates yet"))]
+    pub async fn known(&self, batch: Batch) -> io::Result<Vec<Option<Id>>> {
+        self.dictionary.known(&batch.seal()).await
+    }
     /// The datatypes of all literals so far. `None` if no literal has any.
     pub async fn members(&self) -> io::Result<Option<ColumnRun<MemberRow, 2, Env>>> {
         let mut added = self.added.lock().await;

@@ -37,6 +37,8 @@ mod tests;
 mod texts;
 mod tiers;
 mod tuples;
+#[cfg_attr(not(test), expect(dead_code, reason = "no command validates yet"))]
+pub(crate) mod validation;
 mod volume;
 pub(crate) use batch::{Batch, BoxedError};
 use budget::Budget;
