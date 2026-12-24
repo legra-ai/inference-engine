@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0025: SHACL validation
 
-Status: Proposed. Not implemented.
+Status: Accepted. Not implemented.
 
 ## Context
 
@@ -28,19 +28,30 @@ which contains SHACL 1.0. The draft still changes, so each slice starts by readi
 ### On the command line
 
 ```sh
-inference-engine check data.ttl --shapes shapes.ttl
+inference-engine check data.ttl shapes.ttl
 ```
 
-`--shapes FILE` can be repeated, and all files together are one shapes graph. It works with
-`check` and with a normal run, which then writes its facts as before. Results go into the one
-validation report that a run already has, after the findings of the rules.
+**Shapes among the inputs are used**, whichever file or named graph has them. Those of all graphs
+together are the shapes graph, and it applies to the data of every graph. This works with `check`
+and with a normal run, which then writes its facts as before. Results go into the one validation
+report that a run already has, after the findings of the rules. The summary says how many shapes
+were used, so that a file without any is noticed. A run whose inputs have no shapes does no work
+for this.
 
-`--shapes` counts as a check. So `--rules rdfs-core --shapes shapes.ttl` is accepted, and so is
-`check` with it.
+An input is also data: its statements are reasoned over, checked and written. `--shapes FILE`,
+which can be repeated, reads shapes that are not. If it is given, the shapes graph comes from these
+files alone, and shapes among the inputs are data. That is for
 
-The shapes graph comes from these files alone. Shapes among the data are data. `sh:shapesGraph`
-in the data and `owl:imports` in the shapes are not followed, as the engine loads nothing that
-it was not given. The report says so, with severity `sh:Info`.
+- output without the shapes;
+- data that is not trusted, which could bring shapes of its own or switch others off with
+  `sh:deactivated`;
+- shapes that are themselves the data to check.
+
+Shapes are a reason to check: `check` accepts `--rules rdfs-core` if `--shapes` is given or the
+inputs have shapes. If they turn out to have none, it ends with status 2, as nothing was checked.
+
+`sh:shapesGraph` in the data and `owl:imports` in the shapes are not followed, as the engine loads
+nothing that it was not given. The report says so, with severity `sh:Info`.
 
 ### What the shapes are checked against
 
@@ -69,21 +80,27 @@ regime, or if `--shapes-on stated` was given. Any other regime is refused.
 
 ### Each graph by itself
 
-The default graph and each named graph are validated separately, like everything else in the
-engine. A class hierarchy in another graph is not seen. Turtle files all go to the default graph,
-so an ontology given as a second input is used.
+The data of the default graph and of each named graph is validated separately, like everything else
+in the engine. A class hierarchy in another graph of the data is not seen, but one in the shapes graph
+is, as SHACL allows. Turtle files all go to the default graph.
 
 ### All of the shapes graph or nothing
 
-The shapes are read, checked and compiled before the run opens an output, as rule files are. The
-command ends with status 2, and names the shape and the part, for
+The shapes are read, checked and compiled as a whole. Problems are
 
 - a shapes graph that is not well-formed;
 - a construct that the engine does not have yet;
 - a shape that refers to itself, directly or through others, for which SHACL defines no result;
 - a `sh:pattern` that needs a back-reference, which has no bounded running time.
 
-Nothing is skipped in silence. Deactivated shapes are left out, as SHACL says.
+| Shapes from | `check` | A normal run |
+| --- | --- | --- |
+| `--shapes` | Status 2, before an output is opened | The same |
+| The inputs | Status 2 | Goes on without validation, with one `sh:Warning` that names the shape and the part |
+
+A normal run over data that happens to have such a shape worked before, so it still does. It does not
+validate with the other shapes, as a report from half of them could be taken for all. Nothing is
+skipped in silence. Deactivated shapes are left out, as SHACL says.
 
 ### Shapes become passes over the store
 
@@ -136,7 +153,7 @@ not change: it ends on none of these results.
 
 | Slice | What it adds |
 | --- | --- |
-| 1 | The options, reading and checking shapes, targets by node, class and property, one property as path; class, datatype, node kind, counts, ranges, lengths, pattern, `sh:in`, `sh:hasValue` |
+| 1 | Shapes among the inputs, `--shapes`, reading and checking shapes, targets by node, class and property, one property as path; class, datatype, node kind, counts, ranges, lengths, pattern, `sh:in`, `sh:hasValue` |
 | 2 | The rest of SHACL 1.0 Core: all paths, languages, pairs of properties, `sh:closed`, logic, nested and qualified shapes, `--shapes-on inferred`, `sh:entailment` |
 | 3 | What SHACL 1.2 Core adds: `sh:targetWhere`, `sh:condition`, lists, `sh:subsetOf`, `sh:someValue`, reifiers, `sh:rootClass`, `sh:uniqueValuesFor`, closing by types |
 | 4 | SPARQL constraints and components. They need `FILTER`, `SET` and `GROUP` of [ADR 0023](0023-running-sparql-rl-rules.md), and an evaluator for `SELECT` on top |
@@ -166,7 +183,11 @@ reference. Its code is not copied: it is built around one node at a time and typ
   pyshacl-turbo, apart from the wording of messages and known differences.
 - The same results with 1 worker and many, and with 1 MiB of memory and much.
 - The example with the building: a result with `stated`, none with `inferred`.
-- Every refused construct ends with status 2 before anything is written.
+- Every refused construct ends with status 2: with `--shapes` before anything is written. In a normal
+  run over inputs that have it, the facts are complete and the warning is there.
+- The same shapes as an input, in a named graph and with `--shapes` have the same results for the same
+  data. With `--shapes`, none of their statements is in the output, and a shape in the data that
+  deactivates another has no effect.
 - `check` and a normal run have the same results.
 
 ## Alternatives
@@ -174,6 +195,8 @@ reference. Its code is not copied: it is built around one node at a time and typ
 - **Use the validator of pyshacl-turbo.** It needs unpublished, modified copies of Oxigraph crates, so
   a published crate cannot depend on it. It would also be a second engine, with a copy of the
   graph in memory.
+- **Only use shapes from `--shapes`.** People would have to know the option, and a shapes file given as
+  an input would be ignored without a sign.
 - **Check inferred facts by default.** Mistakes would be hidden without a sign, as shown above.
 - **Validate one node at a time.** Simple, and good for a few nodes. For millions it is a random
   read for each, which is what ADR 0015 did away with.
@@ -181,7 +204,7 @@ reference. Its code is not copied: it is built around one node at a time and typ
 ## Consequences
 
 - One command finds missing data and contradictions, and writes one report.
-- A run with `--shapes` can have results in one part that the other part contradicts: a building that is
+- A run with shapes can have results in one part that the other part contradicts: a building that is
   an owner is wrong for the shape and a person for the rules. Both are true of what they look at.
 - The store has to keep the statements of the input apart from inferred facts and from
   representatives of equal terms, up to the validation.
