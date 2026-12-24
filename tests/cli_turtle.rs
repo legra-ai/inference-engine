@@ -42,6 +42,9 @@ fn triple_terms_that_are_too_deep_are_an_error() {
         assert_eq!(status, Some(0), "{error}");
         assert_eq!(facts.matches("<<(").count(), levels);
     }
+    let (status, facts, _) = run(&nested("<<( :a :b ", " )>>", 128), &["--max-depth", "128"]);
+    assert_eq!(status, Some(0));
+    assert_eq!(facts.matches("<<(").count(), 128);
     let (status, _, error) = run(&nested("<<( :a :b ", " )>>", 3), &["--max-depth", "2"]);
     assert_eq!(status, Some(1));
     assert!(error.contains("2 levels"), "{error}");
@@ -62,7 +65,7 @@ fn property_lists_and_collections_can_be_deep() {
 #[test]
 fn errors_have_the_line() {
     for (document, expected) in [
-        (":a :b :c .\n:a :b .\n", "line 3: "),
+        (":a :b :c .\n:a :b .\n", "line 3: expected an object"),
         (":a :b :c .\n\n:a x:b :c .\n", "line 4: prefix \"x\""),
     ] {
         let (status, _, error) = run(document, &[]);

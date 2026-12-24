@@ -32,7 +32,7 @@ chrono = { version = "0.4", default-features = false, features = ["std"], option
 clap = { version = "4.6", features = ["derive"], optional = true }
 iri-rfc3987 = "0.3.22"
 rdf-line-codec = { version = "0.0.28", optional = true }
-rdf-turtle-codec = { version = "0.0.23", optional = true }
+rdf-turtle-codec = { version = "0.0.26", optional = true }
 fs4 = { version = "1.1.1", default-features = false, optional = true }
 sha2 = { version = "0.11", optional = true }
 tempfile = { version = "3", optional = true }
