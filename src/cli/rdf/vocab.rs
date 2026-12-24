@@ -15,8 +15,7 @@ names!(
 names!(
     rdfs,
     "http://www.w3.org/2000/01/rdf-schema#",
-    LABEL = "label",
-    SUB_CLASS_OF = "subClassOf"
+    LABEL = "label"
 );
 names!(
     xsd,

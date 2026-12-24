@@ -3,44 +3,39 @@ mod allocator;
 mod args;
 mod base;
 mod check;
-mod choice;
 mod closure;
 mod codec_io;
-mod combined;
-mod datatypes;
-mod finding;
-mod findings;
 mod format;
-mod id;
 mod input;
 mod lines;
 mod metadata;
 mod output;
+mod outputs;
 mod overturned;
 mod printer;
 mod profile;
 mod rdf;
 mod rule_files;
-mod source;
-mod spelled;
-mod store;
 mod summary;
 mod terms;
-mod unused;
-mod work;
+mod writer;
+use crate::engine::{
+    Short, choice, datatypes, finding, findings, id, named_term, source, spelled, store, work,
+};
 use crate::reasoning::{Reasoner, RunLimits};
 use args::{Args, Emit};
 use check::{Outcome, Purpose};
 use closure::Closures;
 use findings::Findings;
 use metadata::{DatasetMarking, EarlierRuns, Metadata, Run};
+use outputs::Outputs;
 use overturned::EndedRun;
 use printer::Printer;
 use profile::Rules;
 use rule_files::RuleFiles;
 use spelled::SpelledValues;
 use std::{ffi::OsString, io, sync::Arc};
-use store::{Handle, Service};
+use store::Handle;
 use summary::Summary;
 use work::Work;
 
@@ -73,7 +68,7 @@ pub fn run(args: Vec<OsString>) -> u8 {
             let args = Arc::new(cli);
             // Before any output exists, since most files that cannot run are found here.
             let files = RuleFiles::read(&args)?;
-            let (service, storage) = Service::start(&args)?;
+            let (outputs, storage) = Outputs::open(&args)?;
             let mut runtime = match storage.workers() {
                 1 => tokio::runtime::Builder::new_current_thread(),
                 workers => {
@@ -83,10 +78,9 @@ pub fn run(args: Vec<OsString>) -> u8 {
                 }
             };
             let runtime = runtime.enable_time().build()?;
-            // Every handle is dropped with this future, which ends the service.
-            let result = runtime.block_on(execute(args, storage, files));
+            let result = runtime.block_on(execute(args, storage, &outputs, files));
             drop(runtime);
-            service.join()?;
+            outputs.join()?;
             result
         });
     let result = match worker {
@@ -186,6 +180,7 @@ impl Plan {
 async fn execute(
     args: Arc<Args>,
     storage: Handle,
+    outputs: &Outputs,
     files: Option<RuleFiles>,
 ) -> anyhow::Result<Outcome> {
     let run = Run::start();
@@ -203,7 +198,7 @@ async fn execute(
         biased;
         loaded = loader.load() => loaded?,
         // The output can fail while the parser waits for a pipe.
-        error = storage.stopped() => return Err(error.into()),
+        error = outputs.stopped() => return Err(error.into()),
     };
     storage.settle_equality(args.rules().selection()).await?;
     let mut plan = Plan::new(&args, &storage, files.as_ref())?;
@@ -255,19 +250,20 @@ async fn execute(
         let files = files.map(|files| files.described).unwrap_or_default();
         Metadata::new(&args, run, inputs, files, earlier.runs, &marking)
     });
-    let statistics = storage.finish(metadata).await?;
+    let results = storage.finish().await?;
+    let described = outputs.finish(metadata.as_ref(), &results).await?;
+    let statistics = results.statistics().await?;
     if !args.quiet {
         let (rules, asserted) = (args.rules_name(), statistics.asserted);
         match args.purpose {
             Purpose::Infer => eprintln!(
                 "rules={rules}; asserted={asserted}; inferred={}; emitted={}; metadata={}",
-                statistics.inferred, statistics.emitted, statistics.metadata
+                statistics.inferred, statistics.emitted, described
             ),
             // Not every fact that follows is counted if none is written.
-            Purpose::Check => eprintln!(
-                "rules={rules}; asserted={asserted}; metadata={}",
-                statistics.metadata
-            ),
+            Purpose::Check => {
+                eprintln!("rules={rules}; asserted={asserted}; metadata={described}");
+            }
         }
         if statistics.scratch > 0 {
             let mebibytes = statistics.scratch.div_ceil(1 << 20);

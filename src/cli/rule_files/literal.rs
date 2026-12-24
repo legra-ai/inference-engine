@@ -1,6 +1,5 @@
 //! Literals that rules state although they have no value.
-use super::NamedTerm;
-use crate::cli::{args::Args, id::TermClass, store::TermLimits};
+use crate::cli::{args::Args, id::TermClass, named_term::NamedTerm, store::TermLimits};
 use crate::reasoning::{RuleConstant, RuleProgram, RuleReference};
 use rdf_reasoning::RdfMappedDatatypeSet;
 use std::io;

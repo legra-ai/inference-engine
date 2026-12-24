@@ -9,7 +9,7 @@ use super::{
     profile::{IgnoredDatatype, LiteralMeaning, RuleSet, Rules},
     rule_files::RuleChoice,
 };
-use crate::reasoning::RuleBlock;
+use crate::{engine::Settings, reasoning::RuleBlock};
 use clap::Parser;
 use rdf_reasoning::{NumericIdentityPolicy, RdfMappedDatatypeSet, RdfSelectedDatatype};
 use std::{
@@ -200,9 +200,24 @@ pub(super) struct Args {
 }
 
 impl Args {
-    pub fn budget(&self) -> super::store::Budget {
-        let memory = self.max_memory.map(|mib| mib.get().saturating_mul(1 << 20));
-        super::store::Budget::new(memory, self.workers)
+    /// What the store needs to know of the run.
+    pub fn settings(&self) -> Settings {
+        let rules = self.rules();
+        Settings {
+            memory: self.max_memory.map(|mib| mib.get().saturating_mul(1 << 20)),
+            workers: self.workers,
+            scratch: self.scratch_dir.clone(),
+            max_scratch_bytes: self.max_scratch_bytes.get(),
+            max_inferred: self.max_inferred.get(),
+            terms: self.term_limits(),
+            emit: self.emit,
+            same_as: rules.equality().then(|| self.same_as()),
+            numeric_identity: self.numeric_identity(),
+            datatypes: self.recognized_datatypes(),
+            checked: rules.checks().then(|| rules.selection().clone()),
+            hides_axioms: self.hides_axioms(),
+            strict: self.strict,
+        }
     }
     /// How large a term may be.
     pub fn term_limits(&self) -> super::store::TermLimits {

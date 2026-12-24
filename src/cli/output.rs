@@ -1,10 +1,8 @@
 //! Records in the output format, and where they go.
 use super::codec_io::{Blocking, complete};
-use super::id::{Id, TermClass};
-use super::{
-    args::{Args, Emit},
-    format::Format,
-};
+use super::id::TermClass;
+use super::{args::Args, format::Format};
+use crate::engine::delivery::{Record, Term};
 use rdf_line_codec::{LineSyntax, LineWriter, RdfVersion};
 use std::num::NonZeroUsize;
 use std::{
@@ -14,24 +12,6 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
-/// One term in the dictionary's N-Triples syntax.
-#[derive(Clone, Copy)]
-pub(super) struct Term<'a> {
-    pub class: TermClass,
-    pub text: &'a str,
-}
-impl TermClass {
-    // Only an IRI or a blank can be the subject of an RDF triple, or name a graph.
-    const fn is_resource(self) -> bool {
-        matches!(
-            self,
-            TermClass::Iri | TermClass::ContainerIri | TermClass::Blank | TermClass::Witness
-        )
-    }
-    const fn is_iri(self) -> bool {
-        matches!(self, TermClass::Iri | TermClass::ContainerIri)
-    }
-}
 impl Term<'_> {
     /// Whether the line syntax writes the text exactly as the dictionary has it.
     fn is_plain(self) -> bool {
@@ -40,20 +20,6 @@ impl Term<'_> {
                 .text
                 .bytes()
                 .all(|byte| (0x20..0x7f).contains(&byte) && byte != b'\\')
-    }
-}
-/// One tuple only; strings are bounded by the CLI term-size limit.
-#[derive(Clone, Copy)]
-pub(super) struct Record<'a> {
-    pub subject: Term<'a>,
-    pub predicate: Term<'a>,
-    pub object: Term<'a>,
-    pub graph: Option<Term<'a>>,
-}
-impl Record<'_> {
-    /// Whether RDF has a place for each term where it is. Rules also derive others.
-    pub fn is_rdf([subject, predicate, _]: &[Id; 3]) -> bool {
-        subject.class().is_resource() && predicate.class().is_iri()
     }
 }
 pub(super) enum Destination {
@@ -131,26 +97,10 @@ impl OutputLimit {
     }
 }
 
-/// What a part of an output holds.
-#[derive(Clone, Copy, Debug, Default)]
-pub(super) struct Written {
-    pub facts: u64,
-    /// Generalized tuples that RDF cannot express.
-    pub omitted: u64,
-    pub metadata: u64,
-}
-impl Written {
-    pub fn add(&mut self, other: Self) {
-        self.facts += other.facts;
-        self.omitted += other.omitted;
-        self.metadata += other.metadata;
-    }
-}
 /// How records are written.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Style {
     format: Format,
-    emit: Emit,
     depth: usize,
 }
 impl Style {
@@ -172,23 +122,7 @@ impl Style {
     fn new(args: &Args, format: Format) -> Self {
         Self {
             format,
-            emit: args.emit,
             depth: args.max_depth.get() as usize,
-        }
-    }
-    /// The same style, for rows that are written whatever their origin.
-    pub const fn for_everything(self) -> Self {
-        Self {
-            emit: Emit::All,
-            ..self
-        }
-    }
-    pub fn accepts(self, inferred: bool) -> bool {
-        match self.emit {
-            Emit::All => true,
-            Emit::Asserted => !inferred,
-            Emit::Inferred => inferred,
-            Emit::Nothing => false,
         }
     }
 }
@@ -196,14 +130,15 @@ impl Style {
 pub(super) struct Output {
     style: Style,
     pub bytes: Vec<u8>,
-    pub written: Written,
+    /// Statements of metadata.
+    pub metadata: u64,
 }
 impl Output {
     pub fn new(style: Style) -> Self {
         Self {
             style,
             bytes: Vec::new(),
-            written: Written::default(),
+            metadata: 0,
         }
     }
     pub fn record(&mut self, record: Record<'_>) -> io::Result<()> {
@@ -213,10 +148,6 @@ impl Output {
             object,
             graph,
         } = record;
-        if !subject.class.is_resource() || !predicate.class.is_iri() {
-            self.written.omitted += 1;
-            return Ok(());
-        }
         let format = self.style.format;
         if graph.is_some() && matches!(format, Format::Nt | Format::Ttl) {
             return Err(io::Error::other(
@@ -244,12 +175,11 @@ impl Output {
         if is_line && !terms.clone().all(Term::is_plain) {
             self.recode(start)?;
         }
-        self.written.facts += 1;
         Ok(())
     }
     /// Write one metadata triple, in N-Triples syntax without its full stop. A
     /// format without named graphs merges it with the facts.
-    pub fn metadata(&mut self, triple: &str, graph: &str) -> io::Result<()> {
+    pub fn state(&mut self, triple: &str, graph: &str) -> io::Result<()> {
         let start = self.bytes.len();
         // bounded: one triple with at most one capped serialized term.
         let line = match self.style.format {
@@ -261,7 +191,7 @@ impl Output {
         if matches!(self.style.format, Format::Nt | Format::Nq) {
             self.recode(start)?;
         }
-        self.written.metadata += 1;
+        self.metadata += 1;
         Ok(())
     }
     /// Pass the last line through the shared line syntax.

@@ -1,5 +1,6 @@
 //! Descriptions of contradictions for people.
 use super::{
+    Short,
     finding::{Finding, FindingKind},
     id::{GraphId, Id},
     source::Store,
@@ -10,9 +11,6 @@ use crate::reasoning::{
     Rdf12SourceDiagnostic, Rdf12SourceDiagnosticSink, ReasoningError,
 };
 use std::io;
-
-/// Printed prefix of one term, whose whole text can take a mebibyte.
-const PRINTED_CHARACTERS: usize = 200;
 
 /// Prints why a graph has no strict result.
 pub(super) struct Printer {
@@ -89,14 +87,7 @@ impl Printer {
         })
     }
     pub async fn text(&self, term: Id) -> io::Result<String> {
-        Ok(Self::shortened(&self.storage.text(term).await?))
-    }
-    /// The start of a text that is too long to print.
-    pub fn shortened(text: &str) -> String {
-        match text.char_indices().nth(PRINTED_CHARACTERS) {
-            Some((end, _)) => format!("{}...", &text[..end]),
-            None => text.to_owned(),
-        }
+        Ok(Short(&self.storage.text(term).await?).to_string())
     }
     pub async fn graph(&self, graph: GraphId) -> io::Result<String> {
         Ok(match graph.name() {

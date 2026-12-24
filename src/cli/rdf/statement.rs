@@ -1,5 +1,6 @@
 //! Terms of the statements that the command makes itself.
-use super::{TermText, vocab::xsd};
+use super::vocab::xsd;
+use crate::engine::rdf::TermText;
 use iri_rfc3987::Iri;
 use rdf_structural_model as model;
 use std::{borrow::Cow, fmt, io};
@@ -35,7 +36,7 @@ impl fmt::Display for NamedNode {
 }
 
 /// A literal without a language.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub(in crate::cli) struct Literal(model::Literal);
 impl Literal {
     pub fn string(value: impl Into<String>) -> Self {
@@ -51,11 +52,6 @@ impl Literal {
     }
     pub fn value(&self) -> &str {
         self.0.lexical()
-    }
-    #[cfg(test)]
-    pub fn tagged(value: &str, language: &str) -> Self {
-        let language = model::LanguageTag::try_new(language.to_owned()).unwrap();
-        Self(model::Literal::language_tagged(value, language))
     }
 }
 impl From<bool> for Literal {

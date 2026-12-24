@@ -42,7 +42,7 @@ negation, new terms and an order between rules.
 ### 1. `owl:sameAs` through representatives
 
 The command does not evaluate equality by rules. When the block `owl-equality` is
-selected, a component beside the rules (`src/cli/store/equality`) keeps one
+selected, a component beside the rules (`src/engine/store/equality`) keeps one
 representative for each class of equal terms, over the immutable runs of ADR 0015.
 The rules only ever read representatives.
 
@@ -433,7 +433,7 @@ less than the runs do.
 
 **Members of lists.** `eq-diff2`, `eq-diff3`, `prp-adp` and `cax-adc` hold for each pair of
 members of a list. A list of `n` classes has `n²/2` pairs, and a thing in `k` of them is in
-`k²/2`. The store makes none of these pairs (`src/cli/store/pairs`). It sorts the facts about
+`k²/2`. The store makes none of these pairs (`src/engine/store/pairs`). It sorts the facts about
 the members of all lists by the list, by what they are about, and by the place of the member.
 Two members that share something are then next to each other. So the time grows with the
 facts about the members of each list, and the sort spills as any other does.

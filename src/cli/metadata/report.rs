@@ -6,9 +6,9 @@ use super::{
 };
 use crate::cli::rdf::{Literal, NamedNode, vocab::rdf};
 use crate::cli::{
-    finding::{Finding, FindingKind, FindingPath},
-    id::Id,
+    finding::{FindingKind, FindingPath},
     output::Output,
+    store::{ReportedFinding, ReportedUse},
 };
 use rdf_reasoning::RdfMappedDatatypeSet;
 use std::io;
@@ -98,7 +98,7 @@ impl FindingKind {
 }
 
 /// Writes one report, result by result.
-pub(in crate::cli) struct Report<'m> {
+pub(super) struct Report<'m> {
     metadata: &'m Metadata,
     report: NamedNode,
     results: u64,
@@ -138,39 +138,29 @@ impl<'m> Report<'m> {
         let message = Literal::string(sighting.kind.message());
         out.state(&result, sh::RESULT_MESSAGE, message)
     }
-    /// Add statements that the selected rules do not use: the first subject, their term of
-    /// OWL and their graph, in N-Triples syntax.
-    pub fn unused(
-        &mut self,
-        output: &mut Output,
-        [subject, term]: [&str; 2],
-        graph: Option<&str>,
-        message: &str,
-    ) -> io::Result<()> {
+    /// Add statements that the selected rules do not use.
+    pub fn unused(&mut self, output: &mut Output, one: &ReportedUse) -> io::Result<()> {
         let result = self.metadata.part("result", self.results);
         self.results += 1;
         let out = &mut Statements::new(&self.metadata.run, output);
         out.state(&self.report, sh::RESULT, result.clone())?;
         out.state(&result, rdf::TYPE, sh::VALIDATION_RESULT)?;
-        out.state_text(&result, sh::FOCUS_NODE, subject)?;
-        out.state_text(&result, sh::VALUE, term)?;
+        out.state_text(&result, sh::FOCUS_NODE, &one.subject)?;
+        out.state_text(&result, sh::VALUE, &one.term)?;
         out.state(&result, sh::RESULT_SEVERITY, sh::INFO)?;
         let kind = issue::STATEMENT_WITHOUT_EFFECT;
         out.state(&result, sh::SOURCE_CONSTRAINT_COMPONENT, kind)?;
-        let message = Literal::string(message);
+        let message = Literal::string(one.unused.message());
         out.state(&result, sh::RESULT_MESSAGE, message)?;
-        if let Some(graph) = graph {
+        if let Some(graph) = &one.graph {
             out.state_text(&result, dcterms::SOURCE, graph)?;
         }
         Ok(())
     }
-    /// Add the result of one finding. `text` gives the N-Triples form of a term.
-    pub fn result<'t>(
-        &mut self,
-        output: &mut Output,
-        finding: &Finding,
-        text: impl Fn(Id) -> &'t str,
-    ) -> io::Result<()> {
+    /// Add the result of one finding.
+    pub fn result(&mut self, output: &mut Output, reported: &ReportedFinding) -> io::Result<()> {
+        let finding = &reported.finding;
+        let text = |term| reported.text(term);
         let result = self.metadata.part("result", self.results);
         self.results += 1;
         let report = &self.report;

@@ -154,7 +154,7 @@ only evaluation.
   every position, between one and several workers and between memory and disk. It
   also compares the default output with `--include-axioms`, which does not start
   from a shared closure.
-- `src/cli/store/tests.rs` covers a full disk, a failed write, no disk at all and a
+- `src/engine/store/tests.rs` covers a full disk, a failed write, no disk at all and a
   round that is abandoned. No case leaves a file or counted memory behind.
 - `tests/cli_memory.rs` measures the memory of a run with more literals than
   the budget has room for.

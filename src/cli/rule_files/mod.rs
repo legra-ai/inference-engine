@@ -3,7 +3,5 @@ mod choice;
 mod literal;
 mod program;
 mod read;
-mod terms;
 pub(super) use choice::RuleChoice;
 pub(super) use program::RuleFiles;
-pub(super) use terms::NamedTerm;
