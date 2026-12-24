@@ -30,8 +30,8 @@ inference-engine ages.ttl -o checked.nq
 The command finishes as usual, and tells you:
 
 ```text
-1 data quality findings; conflicting facts were not derived
-1 literals without a valid lexical form
+1 data quality finding; conflicting facts were not derived
+1 literal without a valid lexical form
 - Invalid literal: <https://example.org/Fido> <https://example.org/age> "seven"^^<http://www.w3.org/2001/XMLSchema#integer>
 ```
 

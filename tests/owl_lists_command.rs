@@ -161,7 +161,7 @@ fn an_intersection_that_is_a_datatype_gives_findings() {
     assert!(output.status.success(), "{output:?}");
     let errors = errors(&output);
     assert!(
-        errors.contains("1 literals outside a datatype required of them"),
+        errors.contains("1 literal outside a required datatype"),
         "{errors}"
     );
 }

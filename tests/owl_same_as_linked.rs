@@ -80,7 +80,7 @@ fn the_linked_output_is_the_input_and_the_compact_output() {
             let output = command(&input, &[&RULES[..], &["--emit", emit]].concat());
             assert_eq!(found(&output.stdout, &mut names), expected, "seed {seed}");
         }
-        if errors.contains("data quality findings") {
+        if errors.contains("data quality finding") {
             // Which equalities are made then follows the order of the input.
             contradictions += 1;
             continue;
@@ -242,8 +242,8 @@ fn people_described_with_foaf() {
     let output = run(&[]);
     let errors = String::from_utf8_lossy(&output.stderr).into_owned();
     assert!(errors.contains("2 data quality findings"), "{errors}");
-    assert!(errors.contains("1 equalities of terms stated to be different"));
-    assert!(errors.contains("1 equalities of literals with different values"));
+    assert!(errors.contains("1 equality of terms stated to be different"));
+    assert!(errors.contains("1 equality of literals with different values"));
     let all = lines(&output);
     let foaf = |name: &str| format!("<http://xmlns.com/foaf/0.1/{name}>");
     let has = |s: &str, p: &str, o: &str| all.contains(&format!("{s} {p} {o} ."));

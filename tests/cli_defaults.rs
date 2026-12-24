@@ -212,7 +212,7 @@ fn every_datatype_is_recognized_unless_ignored() {
         [
             facts.contains(&wider),
             facts.contains(&widest),
-            messages.contains("1 data quality findings"),
+            messages.contains("1 data quality finding"),
         ]
     };
     assert_eq!(has(&[]), [true, true, true]);
