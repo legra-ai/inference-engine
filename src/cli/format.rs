@@ -1,5 +1,6 @@
 //! The RDF formats that the command reads and writes.
 use clap::ValueEnum;
+use rdf_turtle_codec::Syntax;
 use std::path::Path;
 
 #[derive(Clone, Copy, Debug, ValueEnum, PartialEq)]
@@ -27,12 +28,12 @@ impl Format {
             ),
         }
     }
-    pub fn rdf(self) -> oxrdfio::RdfFormat {
+    /// The grammar of a document, or none for a format with a statement on each line.
+    pub const fn document(self) -> Option<Syntax> {
         match self {
-            Self::Nt => oxrdfio::RdfFormat::NTriples,
-            Self::Nq => oxrdfio::RdfFormat::NQuads,
-            Self::Ttl => oxrdfio::RdfFormat::Turtle,
-            Self::Trig => oxrdfio::RdfFormat::TriG,
+            Self::Nt | Self::Nq => None,
+            Self::Ttl => Some(Syntax::Turtle),
+            Self::Trig => Some(Syntax::TriG),
         }
     }
 }

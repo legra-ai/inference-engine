@@ -351,7 +351,7 @@ Its version announcements are document hints, rather than an implicit change
 to the selected grammar. Literal lexical forms are preserved: for example,
 `"+01"^^xsd:integer` and `"1"^^xsd:integer` remain distinct RDF terms, which
 [have the same value](#equal-terms).
-Turtle and TriG input continue to use `oxrdfio`.
+Turtle and TriG input uses `rdf-turtle-codec`.
 
 ## Graph boundaries
 
@@ -548,7 +548,8 @@ is full, everything stays in memory. The run then stops with an error when the
 budget is used up, before the system ends the process.
 
 For N-Triples and N-Quads, the shared codec retains one physical record, with
-8 KiB of read-ahead. A record can have 16 times the bytes of the largest term.
+8 KiB of read-ahead. A record can have 16 times the bytes of the largest term. For Turtle and
+TriG the codec reads 64 KiB ahead, and keeps the prefixes and the open brackets.
 A full queue of parsed statements suspends the parser, and a full output queue
 suspends the workers. Blocking OS I/O runs on the command's own threads, including
 when Python or Node embeds the command.
@@ -560,7 +561,9 @@ Two limits always apply, because they bound memory whatever the size of the inpu
 | Option | Default | Limits |
 | --- | --- | --- |
 | `--max-term-bytes` | 16 MiB | One serialized term. |
-| `--max-depth` | 64 | Nesting of triple terms. |
+| `--max-depth` | 64 | Nesting of triple terms. It can be set to 128 at most. |
+
+In Turtle and TriG, `[ … ]` and `( … )` can be 10,000 levels deep.
 
 The others are off until you set them:
 

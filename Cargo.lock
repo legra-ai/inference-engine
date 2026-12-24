@@ -1656,6 +1656,7 @@ dependencies = [
  "rdf-line-codec",
  "rdf-reasoning",
  "rdf-structural-model",
+ "rdf-turtle-codec",
  "redb",
  "rhusky",
  "serde",
@@ -1693,9 +1694,9 @@ dependencies = [
 
 [[package]]
 name = "iri-namespace"
-version = "0.2.36"
+version = "0.2.43"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5bc116c6b6ca0874eee73d6dfe584029232f5a81e55bb588214c0c2b14a6a8db"
+checksum = "2c800ed2a2d2a111c7cc3fbd1fcca6f43399b88d9d3baab0543664e13f06c689"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
@@ -2436,9 +2437,9 @@ checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
 name = "rdf-line-codec"
-version = "0.0.20"
+version = "0.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c9c892fb29b0a6c6ff18741103a6c133bed1a7928a4bcc61444686d5d4428f49"
+checksum = "e251333b9bf6683a4af1138654c2d8816e3b80d0aa7d316cbc5be4b9ae6b728e"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
@@ -2468,15 +2469,31 @@ dependencies = [
 
 [[package]]
 name = "rdf-structural-model"
-version = "0.7.36"
+version = "0.7.40"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0584e98994ff626bb7dc9618514c56748f724fcb2c00031056ae767c203335fc"
+checksum = "20ed0152f9fdcd3cbacadf2c8ac7819ef0d9fe15635d7ce4c2bb8f750f620552"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
  "rhusky",
  "serde",
  "thiserror",
+]
+
+[[package]]
+name = "rdf-turtle-codec"
+version = "0.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "945b86a423dfec14bcab1aeb1919d395fc5e3e763dca2d78b42cd33107892ff4"
+dependencies = [
+ "borrow-or-share",
+ "iri-namespace",
+ "iri-rfc3987",
+ "memchr",
+ "memory-budget",
+ "rdf-structural-model",
+ "rdf-winnow",
+ "tokio",
 ]
 
 [[package]]

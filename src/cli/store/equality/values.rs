@@ -4,16 +4,16 @@ use crate::cli::{
     args::Args,
     datatypes::Mentions,
     id::{Id, TermClass},
+    rdf::TermSyntax,
 };
-use oxrdf::{BaseDirection, Literal, Term};
 use rdf_reasoning::{
     NumericIdentityPolicy, Rdf12Datatype, RdfMappedDatatype, RdfMappedDatatypeSet,
     RdfSelectedDatatype, RdfSelectedValue, RdfValueIdentity, RdfValueSpace, XsdDatatype,
 };
+use rdf_structural_model::{BaseDirection, Literal, LiteralFacets};
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
     io,
-    str::FromStr,
 };
 
 /// The predicate of an edge between two literals with one value. No term has this number.
@@ -58,18 +58,26 @@ pub(super) enum Value {
     Directed(String, String, BaseDirection),
 }
 impl Value {
-    fn of(literal: &Literal, policy: NumericIdentityPolicy) -> Option<Self> {
-        let lexical = literal.value();
-        if let Some(language) = literal.language() {
-            if let Some(direction) = literal.direction() {
-                let language = language.to_ascii_lowercase();
-                return Some(Self::Directed(lexical.to_owned(), language, direction));
+    fn of(literal: &Literal<&str>, policy: NumericIdentityPolicy) -> Option<Self> {
+        let lexical = literal.lexical();
+        match literal.metadata().facets() {
+            LiteralFacets::None => {}
+            LiteralFacets::Language(language) => {
+                let language = language.as_str();
+                let value = RdfSelectedValue::interpret_language_string(lexical, language).ok()?;
+                let datatype = RdfSelectedDatatype::PlainLiteral;
+                return Some(Self::Datatype(value.into_identity(datatype, policy)));
             }
-            let value = RdfSelectedValue::interpret_language_string(lexical, language).ok()?;
-            let datatype = RdfSelectedDatatype::PlainLiteral;
-            return Some(Self::Datatype(value.into_identity(datatype, policy)));
+            LiteralFacets::Directional {
+                language,
+                direction,
+            } => {
+                let language = language.as_str().to_ascii_lowercase();
+                return Some(Self::Directed(lexical.to_owned(), language, *direction));
+            }
         }
-        let (datatype, value) = match Mentions::datatype(literal.datatype().as_str())? {
+        let datatype = literal.metadata().datatype().as_str();
+        let (datatype, value) = match Mentions::datatype(datatype)? {
             RdfMappedDatatype::Default(Rdf12Datatype::String) => (
                 RdfSelectedDatatype::Xsd(XsdDatatype::String),
                 RdfSelectedValue::interpret_string(lexical).ok(),
@@ -113,6 +121,9 @@ impl<'a> Digits<'a> {
 pub(super) struct Values {
     identity: Identity,
     reader: TextReader,
+    syntax: TermSyntax,
+    /// The text of the literal that is read.
+    text: Vec<u8>,
     last: Option<(u64, Option<Value>)>,
 }
 impl Values {
@@ -120,6 +131,8 @@ impl Values {
         Self {
             identity: lexicon.identity(),
             reader: TextReader::new(lexicon.texts()),
+            syntax: TermSyntax::new(),
+            text: Vec::new(),
             last: None,
         }
     }
@@ -151,12 +164,6 @@ impl Values {
         let valid = matches!(id.class(), TermClass::Literal(_));
         self.identity.datatype(id).filter(|_| valid)
     }
-    fn literal(text: &str) -> io::Result<Literal> {
-        match Term::from_str(text).map_err(io::Error::other)? {
-            Term::Literal(literal) => Ok(literal),
-            _ => Err(Self::malformed()),
-        }
-    }
     fn malformed() -> io::Error {
         io::Error::other("scratch literal is malformed")
     }
@@ -167,7 +174,9 @@ impl Values {
         if self.datatype(id).is_none() {
             return Ok(None);
         }
-        let literal = Self::literal(self.reader.get(id).await?)?;
+        self.text.clear();
+        self.text.extend(self.reader.get(id).await?.bytes());
+        let literal = self.syntax.literal(&mut self.text)?;
         Ok(Value::of(&literal, self.identity.policy))
     }
     /// Whether two different literals are known to have the same value. `kept` is

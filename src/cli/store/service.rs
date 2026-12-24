@@ -23,6 +23,7 @@ use crate::cli::{
     metadata::Metadata,
     output::{Style, Written},
     profile::Rules,
+    rdf::TermSyntax,
     unused::OwlReading,
 };
 use crate::reasoning::{OverturnedNegation, Roots, RuleSelection};
@@ -308,6 +309,9 @@ impl Handle {
     /// Whether some graph can have rows that a phase needs.
     pub fn may_have(&self, roots: Roots) -> bool {
         self.0.lexicon.may_have(roots)
+    }
+    pub fn syntax(&self) -> &TermSyntax {
+        self.0.lexicon.syntax()
     }
     pub async fn text(&self, id: Id) -> io::Result<String> {
         self.0.lexicon.text(id).await

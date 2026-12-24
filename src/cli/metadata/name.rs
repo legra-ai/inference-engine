@@ -4,7 +4,7 @@
 //! B.2: the first 16 bytes of `SHA-256(namespace ‖ name)`. A run is an event and
 //! has a time-ordered UUIDv7. Names below a run use its UUID as their namespace.
 use super::vocab::raw;
-use oxrdf::NamedNode;
+use crate::cli::rdf::NamedNode;
 use sha2::{Digest, Sha256};
 use std::fmt;
 use uuid::Uuid;
@@ -29,7 +29,7 @@ impl Namespace {
     }
 }
 fn urn(uuid: Uuid) -> NamedNode {
-    NamedNode::new_unchecked(uuid.urn().to_string())
+    NamedNode::trusted(uuid.urn().to_string())
 }
 
 /// The identity of one run.

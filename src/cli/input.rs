@@ -2,14 +2,17 @@
 use super::{
     args::Args,
     base::{DocumentBase, InputRoot},
+    codec_io::{Blocking, complete},
     format::Format,
     lines::LineParser,
     metadata::{DocumentKind, Fingerprint, Input, SourceFile},
+    rdf::BlankLabels,
     store::{Batch, EncodedTerm, Handle},
     work::Work,
 };
-use oxrdf::{BlankNode, GraphName, NamedOrBlankNode, Quad, Term};
-use oxrdfio::RdfParser;
+use iri_rfc3987::Iri;
+use rdf_structural_model::{DatasetItem, GraphName, Subject, Triple};
+use rdf_turtle_codec::{MemoryBudget, RdfVersion, ReadLimits, Syntax, TurtleReader};
 use std::{
     cell::RefCell,
     fs::File,
@@ -18,6 +21,7 @@ use std::{
     sync::Arc,
 };
 use tokio::{
+    io::AsyncRead,
     runtime::Handle as Runtime,
     sync::{mpsc, oneshot},
     task::JoinHandle,
@@ -71,38 +75,6 @@ impl Read for LimitedReader<'_> {
         Ok(n)
     }
 }
-fn blank(b: BlankNode, scope: usize) -> io::Result<BlankNode> {
-    BlankNode::new(format!("input{scope}_{}", b.as_str())).map_err(io::Error::other)
-}
-fn subject(s: NamedOrBlankNode, scope: usize) -> io::Result<NamedOrBlankNode> {
-    Ok(match s {
-        NamedOrBlankNode::NamedNode(n) => n.into(),
-        NamedOrBlankNode::BlankNode(b) => blank(b, scope)?.into(),
-    })
-}
-fn object(t: Term, scope: usize, depth: u32, max: u32) -> io::Result<Term> {
-    Ok(match t {
-        Term::BlankNode(b) => blank(b, scope)?.into(),
-        Term::Triple(mut t) => {
-            if depth == max {
-                return Err(io::Error::other("triple-term depth limit exceeded"));
-            }
-            t.subject = subject(t.subject, scope)?;
-            t.object = object(t.object, scope, depth + 1, max)?;
-            Term::Triple(t)
-        }
-        t => t,
-    })
-}
-fn scoped(mut q: Quad, scope: usize, max: u32) -> io::Result<Quad> {
-    q.subject = subject(q.subject, scope)?;
-    q.object = object(q.object, scope, 0, max)?;
-    if let GraphName::BlankNode(b) = q.graph_name {
-        q.graph_name = blank(b, scope)?.into();
-    }
-    Ok(q)
-}
-
 /// Collects the statements of one input.
 pub(super) struct Statements<'a> {
     pub args: &'a Args,
@@ -110,23 +82,26 @@ pub(super) struct Statements<'a> {
     pub batch: Batch,
 }
 impl Statements<'_> {
-    pub fn state(&mut self, quad: Quad) -> io::Result<()> {
-        let quad = scoped(quad, self.scope, self.args.max_depth.get())?;
-        let graph = match quad.graph_name {
-            GraphName::DefaultGraph => None,
-            GraphName::NamedNode(n) => Some(Term::from(n)),
-            GraphName::BlankNode(b) => Some(Term::from(b)),
-        };
-        let mut encode = |term: Term| {
-            let term = EncodedTerm::new(&term, self.args.term_limits())?;
-            self.batch.encoded(&term)
-        };
+    pub fn state(&mut self, triple: &Triple<&str>, graph: &GraphName<&str>) -> io::Result<()> {
+        let labels = BlankLabels::Input(self.scope);
+        let limits = self.args.term_limits();
+        let subject = EncodedTerm::of_subject(triple.subject(), labels, limits.text)?;
+        let predicate = EncodedTerm::of_iri(*triple.predicate(), limits.text)?;
+        let object = EncodedTerm::new(triple.object(), labels, limits)?;
         let triple = [
-            encode(quad.subject.into())?,
-            encode(quad.predicate.into())?,
-            encode(quad.object)?,
+            self.batch.encoded(&subject)?,
+            self.batch.encoded(&predicate)?,
+            self.batch.encoded(&object)?,
         ];
-        let graph = graph.map(encode).transpose()?;
+        let graph = match graph {
+            GraphName::Default => None,
+            GraphName::Iri(iri) => Some(Subject::Iri(*iri)),
+            GraphName::BlankNode(node) => Some(Subject::BlankNode(node.clone())),
+            GraphName::Extension(never) => match *never {},
+        };
+        let graph = graph.map(|name| EncodedTerm::of_subject(&name, labels, limits.text));
+        let graph = graph.transpose()?;
+        let graph = graph.map(|name| self.batch.encoded(&name)).transpose()?;
         self.batch.state(triple, graph);
         Ok(())
     }
@@ -218,7 +193,20 @@ impl Loader {
         let limit = self.args.max_document_bytes.get();
         let fingerprint = Fingerprint::new(file.as_ref());
         let mut reader = LimitedReader::new(reader, limit, total, fingerprint);
-        if matches!(format, Format::Nt | Format::Nq) {
+        if let Some(syntax) = format.document() {
+            let base = self.args.base.as_ref();
+            let base = match stdin {
+                true => DocumentBase::stdin(base),
+                false => DocumentBase::of(path, root, base, self.args.record_paths)?,
+            };
+            let document = Document {
+                base,
+                syntax,
+                scope,
+                is_file: file.is_some(),
+            };
+            self.read_document(&mut reader, &document, batches, runtime)?;
+        } else {
             let parser = LineParser::new(self.args.clone(), format, scope)?;
             let parts = Parts {
                 loader: self,
@@ -228,15 +216,6 @@ impl Loader {
                 runtime,
             };
             parts.read(&mut reader)?;
-        } else {
-            let base = self.args.base.as_ref();
-            let base = match stdin {
-                true => DocumentBase::stdin(base),
-                false => DocumentBase::of(path, root, base, self.args.record_paths)?,
-            };
-            let is_file = file.is_some();
-            let document = Document { base, is_file };
-            self.read_document(&mut reader, &document, format, scope, batches, runtime)?;
         }
         // The checksum covers every byte, also those after the last statement.
         io::copy(&mut reader, &mut io::sink())?;
@@ -246,19 +225,16 @@ impl Loader {
     }
     fn read_document(
         &self,
-        reader: impl Read,
+        source: impl Read + Unpin,
         document: &Document,
-        format: Format,
-        scope: usize,
         batches: &Batches,
         runtime: &Runtime,
     ) -> anyhow::Result<()> {
-        let parser = document.base.apply(RdfParser::from_format(format.rdf()))?;
         // A pipe can stay silent for long; what was read before then goes on.
         let is_file = document.is_file;
         let statements = || Statements {
             args: &self.args,
-            scope,
+            scope: document.scope,
             batch: self.storage.batch(),
         };
         let shared = RefCell::new(statements());
@@ -271,18 +247,28 @@ impl Loader {
             let sent = batches.blocking_send(runtime.spawn(async { batch }));
             sent.map_err(|_| io::Error::other("the run has stopped"))
         };
-        let reader = Announced {
-            reader,
+        let source = Announced {
+            reader: source,
             before: || pass_on(if is_file { Self::ROWS } else { 1 }),
         };
-        // No rename_blank_nodes HashMap: scope labels directly, including nested/graph blanks.
-        let read = || -> anyhow::Result<()> {
-            for quad in parser.for_reader(reader) {
-                let quad = quad.map_err(|error| document.base.explain(error))?;
-                shared.borrow_mut().state(quad)?;
-                pass_on(Self::ROWS)?;
+        let mut reader = document.reader(Blocking(source), &self.args)?;
+        let mut read = || -> anyhow::Result<()> {
+            loop {
+                let item = match complete(reader.lend_item())? {
+                    Ok(Some(item)) => item.item(),
+                    Ok(None) => return Ok(()),
+                    Err(error) => {
+                        return Err(document.base.explain(error, reader.error_position()));
+                    }
+                };
+                // A graph without statements has nothing to reason over.
+                if let DatasetItem::Quad(quad) = item {
+                    let mut statements = shared.borrow_mut();
+                    statements.state(quad.triple(), quad.graph())?;
+                    drop(statements);
+                    pass_on(Self::ROWS)?;
+                }
             }
-            Ok(())
         };
         let result = read();
         pass_on(1)?;
@@ -292,8 +278,37 @@ impl Loader {
 /// How to parse one Turtle or TriG document.
 struct Document {
     base: DocumentBase,
+    syntax: Syntax,
+    /// The place of the input on the command line.
+    scope: usize,
     /// A regular file, as opposed to a pipe that can stay silent for long.
     is_file: bool,
+}
+impl Document {
+    /// Bytes that are read together.
+    const WINDOW: MemoryBudget = MemoryBudget::new(64 * 1024);
+    /// Prefixes that a document can declare. It bounds memory, as the other limits do.
+    const PREFIXES: usize = 1024 * 1024;
+
+    fn reader<R: AsyncRead + Unpin>(
+        &self,
+        source: R,
+        args: &Args,
+    ) -> anyhow::Result<TurtleReader<R>> {
+        let scope = Iri::parse_owned(format!("urn:inference-engine:input:{}", self.scope))
+            .map_err(|(error, _)| error)?;
+        let limits = ReadLimits {
+            token_bytes: args.max_term_bytes,
+            prefixes: Self::PREFIXES,
+        };
+        let reader = TurtleReader::new(source, self.syntax, RdfVersion::V12, scope, limits)
+            .with_memory_budget(Self::WINDOW)?
+            .with_triple_nesting_limit(args.max_depth.get() as usize);
+        Ok(match self.base.parsed()? {
+            Some(base) => reader.with_base(base)?,
+            None => reader,
+        })
+    }
 }
 /// Calls a function before each read, which can wait.
 struct Announced<R, F> {

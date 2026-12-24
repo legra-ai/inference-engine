@@ -8,10 +8,9 @@ use crate::{
     entailment::EntailmentTerms,
     reasoning::{LiteralReader, LiteralTermAccess, Rdf12ContainerAccess},
 };
-use iri_rfc3987::Iri;
 use rdf_reasoning::{Rdf12ContainerProperty, RdfMappedDatatypeSet};
-use rdf_structural_model::{BaseDirection, LanguageTag, Literal, LiteralMetadata};
-use std::{io, num::NonZeroU32, str::FromStr, sync::Arc};
+use rdf_structural_model::{Literal, LiteralMetadata};
+use std::{io, num::NonZeroU32, sync::Arc};
 
 /// Reads one capped term at a time; nothing is cached.
 ///
@@ -52,30 +51,6 @@ pub(super) struct Reader {
     literal: Literal<String>,
     offset: usize,
 }
-impl Reader {
-    fn new(literal: &oxrdf::Literal) -> io::Result<Self> {
-        let lexical = literal.value();
-        let literal = if let Some(language) = literal.language() {
-            let tag = LanguageTag::try_new(language.to_owned()).map_err(io::Error::other)?;
-            match literal.direction() {
-                None => Literal::language_tagged(lexical, tag),
-                Some(direction) => Literal::directional(
-                    lexical,
-                    tag,
-                    match direction {
-                        oxrdf::BaseDirection::Ltr => BaseDirection::Ltr,
-                        oxrdf::BaseDirection::Rtl => BaseDirection::Rtl,
-                    },
-                ),
-            }
-        } else {
-            let datatype = Iri::parse_owned(literal.datatype().as_str().to_owned())
-                .map_err(|(error, _)| io::Error::other(error))?;
-            Literal::typed(lexical, datatype).map_err(io::Error::other)?
-        };
-        Ok(Self { literal, offset: 0 })
-    }
-}
 impl LiteralReader for Reader {
     type Error = io::Error;
     fn metadata(&self) -> LiteralMetadata<&str> {
@@ -99,12 +74,8 @@ impl LiteralTermAccess for Terms {
             return Ok(None);
         }
         let text = self.text(*term).await?;
-        let oxrdf::Term::Literal(literal) =
-            oxrdf::Term::from_str(&text).map_err(io::Error::other)?
-        else {
-            return Err(io::Error::other("scratch literal is malformed"));
-        };
-        Reader::new(&literal).map(Some)
+        let literal = self.storage.syntax().owned_literal(&text)?;
+        Ok(Some(Reader { literal, offset: 0 }))
     }
     async fn has_datatype_in(
         &self,

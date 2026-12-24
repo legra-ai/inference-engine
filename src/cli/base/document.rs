@@ -2,7 +2,7 @@
 use super::{option::BaseIri, root::InputRoot};
 use crate::cli::metadata::{LocalPath, PathRecording};
 use iri_rfc3987::Iri;
-use oxrdfio::{RdfParseError, RdfParser};
+use rdf_turtle_codec::{DocumentPosition, ReadError};
 use std::{io, path::Path};
 
 /// A base IRI, or none for stdin without `--base`.
@@ -27,31 +27,31 @@ impl DocumentBase {
     ) -> io::Result<Self> {
         let iri = match (base, recording) {
             (Some(base), _) => root.base_of(path, base)?,
-            (None, Some(PathRecording::Full)) => LocalPath::canonical(path)?.iri()?.into_string(),
+            (None, Some(PathRecording::Full)) => {
+                LocalPath::canonical(path)?.iri()?.as_str().to_owned()
+            }
             (None, _) => root.base_of(path, &BaseIri::file_root())?,
         };
         Ok(Self { iri: Some(iri) })
     }
-    /// The same for a rule file.
+    /// As an IRI.
     pub fn parsed(&self) -> anyhow::Result<Option<Iri<String>>> {
         let iri = self.iri.clone().map(Iri::parse_owned).transpose();
         iri.map_err(|(error, iri)| anyhow::anyhow!("{iri:?} is no base IRI: {error}"))
     }
-    pub fn apply(&self, parser: RdfParser) -> anyhow::Result<RdfParser> {
-        match &self.iri {
-            Some(iri) => Ok(parser.with_base_iri(iri.as_str())?),
-            None => Ok(parser),
-        }
-    }
-    /// Say how a relative IRI on stdin can resolve.
-    pub fn explain(&self, error: RdfParseError) -> anyhow::Error {
-        let relative = error.to_string().contains("No scheme found");
-        match &self.iri {
-            None if relative => anyhow::anyhow!(
-                "{error}\nstdin has a relative IRI and no base IRI to resolve it against; \
+    /// Say where a document is wrong, and how a relative IRI on stdin can resolve.
+    pub fn explain(&self, error: ReadError, position: Option<DocumentPosition>) -> anyhow::Error {
+        let place = position.map_or_else(String::new, |place| format!("line {}: ", place.line()));
+        if self.iri.is_none() && matches!(error, ReadError::RelativeIri { .. }) {
+            return anyhow::anyhow!(
+                "{place}{error}\nstdin has a relative IRI and no base IRI to resolve it against; \
                  --base <IRI> gives it one."
-            ),
-            _ => error.into(),
+            );
+        }
+        match error {
+            // The source says what went wrong with it.
+            ReadError::Io(error) => error.into(),
+            error => anyhow::anyhow!("{place}{error}"),
         }
     }
 }

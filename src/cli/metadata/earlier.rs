@@ -1,10 +1,10 @@
 //! Finds the metadata of earlier runs in the input.
 use super::{name::RunId, vocab::prov};
+use crate::cli::rdf::vocab::rdf;
 use crate::{
     cli::{id::TermClass, source::Store},
     reasoning::{ReasoningStore, TripleCursor, TripleSource},
 };
-use oxrdf::vocab::rdf;
 use std::io;
 
 /// The runs whose metadata graphs the input contains.

@@ -8,7 +8,7 @@ use crate::cli::metadata::{
     name::Namespace,
     vocab::{prov, spdx},
 };
-use oxrdf::{
+use crate::cli::rdf::{
     Literal, NamedNode,
     vocab::{rdf, xsd},
 };
@@ -37,7 +37,7 @@ impl RecordedLocation {
         out.state(&self.iri, spdx::CHECKSUM, checksum.clone())?;
         out.state(&checksum, rdf::TYPE, spdx::CHECKSUM_CLASS)?;
         out.state(&checksum, spdx::ALGORITHM, spdx::SHA256)?;
-        let value = Literal::new_typed_literal(self.digest.to_string(), xsd::HEX_BINARY);
+        let value = Literal::typed(self.digest.to_string(), &xsd::HEX_BINARY);
         out.state(&checksum, spdx::CHECKSUM_VALUE, value)
     }
 }

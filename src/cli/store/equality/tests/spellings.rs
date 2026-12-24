@@ -2,10 +2,10 @@
 use super::super::Spellings;
 use crate::cli::{
     args::Args,
+    rdf::{BlankLabels, Literal, NamedNode, TermSyntax},
     store::{EncodedTerm, Handle, Service},
 };
 use clap::Parser;
-use oxrdf::{Literal, NamedNode, Term};
 use rdf_reasoning::{NumericIdentityCase, NumericIdentityPolicy};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,8 +18,14 @@ struct Input {
     storage: Handle,
     names: BTreeMap<u64, Literal>,
 }
+fn encoded(literal: &Literal, args: &Args) -> EncodedTerm {
+    let mut text = literal.to_string().into_bytes();
+    let syntax = TermSyntax::new();
+    let term = syntax.term(&mut text).unwrap();
+    EncodedTerm::new(&term, BlankLabels::Kept, args.term_limits()).unwrap()
+}
 fn typed(datatype: &str, lexical: &str) -> Literal {
-    Literal::new_typed_literal(lexical, NamedNode::new(datatype).unwrap())
+    Literal::typed(lexical, &NamedNode::new(datatype).unwrap())
 }
 fn xsd(datatype: &str, lexical: &str) -> Literal {
     typed(&format!("{XSD}{datatype}"), lexical)
@@ -35,8 +41,7 @@ impl Input {
         let mut batch = storage.batch();
         for literal in literals {
             let iri = EncodedTerm::iri("urn:p").unwrap();
-            let term = Term::from(literal.clone());
-            let term = EncodedTerm::new(&term, args.term_limits()).unwrap();
+            let term = encoded(literal, &args);
             let [iri, term] = [iri, term].map(|term| batch.encoded(&term).unwrap());
             batch.state([iri, iri, term], None);
         }
@@ -46,8 +51,7 @@ impl Input {
         storage.load(batches).await.unwrap();
         let mut names = BTreeMap::new();
         for literal in literals {
-            let term = Term::from(literal.clone());
-            let term = EncodedTerm::new(&term, args.term_limits()).unwrap();
+            let term = encoded(literal, &args);
             let id = storage.resolve(term).await.unwrap();
             names.insert(id.number(), literal.clone());
         }
@@ -182,14 +186,8 @@ async fn some_literals_are_only_equal_to_themselves() {
         [typed("urn:length", "1"), typed("urn:length", "01")],
         [xsd("string", "1"), xsd("integer", "1")],
         [xsd("string", "a"), xsd("string", "a ")],
-        [
-            Literal::new_language_tagged_literal("a", "en").unwrap(),
-            Literal::new_language_tagged_literal("a", "de").unwrap(),
-        ],
-        [
-            Literal::new_simple_literal("a"),
-            Literal::new_language_tagged_literal("a", "en").unwrap(),
-        ],
+        [Literal::tagged("a", "en"), Literal::tagged("a", "de")],
+        [Literal::string("a"), Literal::tagged("a", "en")],
     ];
     for policy in NumericIdentityPolicy::ALL {
         let options = ["--numeric-identity", policy.name()];

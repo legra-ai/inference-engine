@@ -1,6 +1,6 @@
 //! Where the metadata of the run holds personal data.
 use super::{detector::PersonalData, kind::PersonalKind};
-use oxrdf::{NamedNode, NamedNodeRef, Term};
+use crate::cli::rdf::{NamedNode, Term};
 use std::collections::HashSet;
 
 /// One statement whose subject or object holds personal data.
@@ -31,11 +31,10 @@ impl<'d> Sightings<'d> {
         }
     }
     /// Look at one statement that the run writes about itself.
-    pub fn observe(&mut self, subject: &NamedNode, predicate: NamedNodeRef<'_>, object: &Term) {
+    pub fn observe(&mut self, subject: &NamedNode, predicate: &NamedNode, object: &Term) {
         let object = match object {
             Term::NamedNode(node) => Some(node.as_str()),
             Term::Literal(literal) => Some(literal.value()),
-            _ => None,
         };
         let kind = [Some(subject.as_str()), object]
             .into_iter()
@@ -46,7 +45,7 @@ impl<'d> Sightings<'d> {
         };
         let sighting = Sighting {
             focus: subject.clone(),
-            path: predicate.into_owned(),
+            path: predicate.clone(),
             kind,
         };
         if self.found.len() < Self::MAXIMUM && self.seen.insert(sighting.clone()) {

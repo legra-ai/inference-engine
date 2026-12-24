@@ -9,14 +9,18 @@ use super::{
     tiers::Tiers,
 };
 use crate::{
-    cli::id::{Id, TermClass},
+    cli::{
+        datatypes::Mentions,
+        id::{Id, TermClass},
+        rdf::{BlankLabels, TermSyntax},
+    },
     reasoning::Roots,
 };
+use rdf_structural_model::Triple;
 use sort_governor::{ColumnCursor, ColumnRun, ColumnSession};
 use std::{
     collections::HashMap,
     io,
-    str::FromStr,
     sync::{
         Arc, Mutex as StdMutex, PoisonError,
         atomic::{AtomicBool, Ordering},
@@ -33,6 +37,7 @@ pub(super) struct Lexicon {
     env: Arc<Env>,
     dictionary: Arc<Dictionary>,
     limits: TermLimits,
+    syntax: TermSyntax,
     identity: Identity,
     /// Whoever has it can add terms.
     added: Mutex<Added>,
@@ -68,6 +73,7 @@ impl Lexicon {
             env: env.clone(),
             dictionary: Arc::new(Dictionary::new(env)),
             limits,
+            syntax: TermSyntax::new(),
             identity,
             added: Mutex::new(Added {
                 next: 1,
@@ -87,6 +93,9 @@ impl Lexicon {
     }
     pub const fn limits(&self) -> TermLimits {
         self.limits
+    }
+    pub const fn syntax(&self) -> &TermSyntax {
+        &self.syntax
     }
     pub fn texts(&self) -> &Arc<Texts> {
         &self.dictionary.texts
@@ -172,11 +181,10 @@ impl Lexicon {
         let mut reader = TextReader::new(self.texts());
         reader.get(id).await.map(str::to_owned)
     }
-    pub async fn triple(&self, id: Id) -> io::Result<oxrdf::Triple> {
-        if id.class() != TermClass::Triple {
-            return Err(Self::malformed());
-        }
-        Self::triple_in(&self.text(id).await?)
+    /// What a term mentions, by its text.
+    pub async fn mentions(&self, id: Id) -> io::Result<Mentions> {
+        let mut text = self.text(id).await?.into_bytes();
+        Ok(Mentions::of(&self.syntax.term(&mut text)?))
     }
     /// Remember the triple terms from now on, for [`Self::enter_components`].
     pub async fn watch_triple_terms(&self) {
@@ -225,8 +233,9 @@ impl Lexicon {
         // bounded: the given terms.
         let mut places = Vec::with_capacity(terms.len());
         for term in terms {
-            let triple = Self::triple_in(reader.get(*term).await?)?;
-            places.push(self.entries(&mut batch, triple)?);
+            let mut text = reader.get(*term).await?.as_bytes().to_vec();
+            let triple = self.syntax.triple(&mut text)?;
+            places.push(self.entries(&mut batch, &triple)?);
         }
         let ids = self.resolve(&[batch.seal()]).await?;
         let components = places.into_iter();
@@ -235,36 +244,25 @@ impl Lexicon {
             .collect())
     }
     /// Add the components of a triple term to a batch.
-    fn entries(&self, batch: &mut Batch, triple: oxrdf::Triple) -> io::Result<[u32; 3]> {
-        let terms: [oxrdf::Term; 3] = [
-            triple.subject.into(),
-            triple.predicate.into(),
-            triple.object,
-        ];
-        let mut places = [0; 3];
-        for (place, term) in places.iter_mut().zip(terms) {
-            *place = batch.encoded(&EncodedTerm::new(&term, self.limits)?)?;
-        }
-        Ok(places)
-    }
-    /// The triple in the text of a triple term.
-    fn triple_in(text: &str) -> io::Result<oxrdf::Triple> {
-        match oxrdf::Term::from_str(text).map_err(io::Error::other)? {
-            oxrdf::Term::Triple(triple) => Ok(*triple),
-            _ => Err(Self::malformed()),
-        }
-    }
-    fn malformed() -> io::Error {
-        io::Error::other("scratch triple term is malformed")
+    fn entries(&self, batch: &mut Batch, triple: &Triple<&str>) -> io::Result<[u32; 3]> {
+        let (labels, limits) = (BlankLabels::Kept, self.limits);
+        let subject = EncodedTerm::of_subject(triple.subject(), labels, limits.text)?;
+        let predicate = EncodedTerm::of_iri(*triple.predicate(), limits.text)?;
+        let object = EncodedTerm::new(triple.object(), labels, limits)?;
+        Ok([
+            batch.encoded(&subject)?,
+            batch.encoded(&predicate)?,
+            batch.encoded(&object)?,
+        ])
     }
     /// The components of a triple term, as dictionary entries of their own.
     pub async fn components(&self, id: Id) -> io::Result<[Id; 3]> {
         if let Some(known) = self.added.lock().await.components.get(&id) {
             return Ok(*known);
         }
-        let triple = self.triple(id).await?;
         let mut batch = self.batch();
-        let places = self.entries(&mut batch, triple)?;
+        let mut text = self.text(id).await?.into_bytes();
+        let places = self.entries(&mut batch, &self.syntax.triple(&mut text)?)?;
         let ids = self.resolve(&[batch.seal()]).await?;
         let components = places.map(|place| ids[0][place as usize]);
         let known = &mut self.added.lock().await.components;
