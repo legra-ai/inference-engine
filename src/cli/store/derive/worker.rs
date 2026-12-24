@@ -321,6 +321,7 @@ impl Worker {
     }
     /// Keep the conclusion of a match, unless it is known or something has to happen
     /// first.
+    #[inline]
     pub(super) fn concludes(
         &mut self,
         round: &Round,
