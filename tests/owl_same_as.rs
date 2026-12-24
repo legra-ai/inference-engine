@@ -9,13 +9,13 @@ use naive::Triple;
 use owl_support::Numbers;
 use rdf_reasoning::RuleId;
 use same_as_support::{
-    EXPANDED, Generator, Names, ONES, OPTIONS, Statements, all_rules, blocks, close, command,
-    contradicts, equalities, found, naive, program,
+    EQUALITIES, EXPANDED, Generator, Names, ONES, OPTIONS, Statements, all_rules, blocks, close,
+    command, contradicts, equalities, found, naive, program,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Two names of RDF would be equal.
-const FIXED: &str = "equalities of terms with a fixed meaning";
+const FIXED: &str = " of terms with a fixed meaning";
 
 #[test]
 fn random_graphs_have_the_closure_of_the_plain_rules() {
@@ -46,7 +46,7 @@ fn random_graphs_have_the_closure_of_the_plain_rules() {
                 break;
             }
             assert_eq!(
-                errors.contains("equalities of"),
+                EQUALITIES.iter().any(|some| errors.contains(some)),
                 contradiction,
                 "seed {seed}: {errors}"
             );
@@ -258,7 +258,9 @@ fn contradicting_equalities_are_left_out_and_nothing_else() {
             let output = command(&input, &[&EXPANDED, options].concat());
             let errors = String::from_utf8_lossy(&output.stderr).into_owned();
             assert!(output.status.success(), "{errors}");
-            let findings = errors.lines().filter(|line| line.contains("equalities of"));
+            let findings = errors
+                .lines()
+                .filter(|line| EQUALITIES.iter().any(|some| line.contains(some)));
             let findings: Vec<_> = findings.map(str::to_owned).collect();
             outputs.insert((found(&output.stdout, &mut names), findings));
         }

@@ -105,7 +105,7 @@ fn a_malformed_key_is_reported_and_not_used() {
     let output = input.run(&graph.text(), &["--rules", "owl-equality"]);
     assert!(output.status.success());
     let notice = errors(&output);
-    assert!(notice.contains("1 OWL lists are malformed"), "{notice}");
+    assert!(notice.contains("1 OWL list is malformed"), "{notice}");
     assert!(!String::from_utf8_lossy(&output.stdout).contains("#sameAs"));
     let strict = input.run(&graph.text(), &["--strict", "--rules", "owl-equality"]);
     assert!(!strict.status.success());

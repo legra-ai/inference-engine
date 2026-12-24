@@ -231,7 +231,8 @@ impl fmt::Display for UnusedOwl {
             writeln!(f, "  {term}")?;
         }
         if self.others > 0 {
-            writeln!(f, "  and others, with {} more terms", self.others)?;
+            let terms = if self.others == 1 { "term" } else { "terms" };
+            writeln!(f, "  and others, with {} more {terms}", self.others)?;
         }
         Ok(())
     }

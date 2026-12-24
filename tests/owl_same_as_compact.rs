@@ -5,8 +5,8 @@ mod owl_support;
 mod same_as_support;
 use naive::Triple;
 use same_as_support::{
-    EXPANDED, Names, OPTIONS, Statements, all_rules, blocks, classes, close, command, equalities,
-    found, shuffled, spellings::Spellings,
+    EQUALITIES, EXPANDED, Names, OPTIONS, Statements, all_rules, blocks, classes, close, command,
+    equalities, found, shuffled, spellings::Spellings,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -31,7 +31,7 @@ fn the_compact_output_says_the_same_and_does_not_depend_on_the_order() {
         std::fs::write(&input, graph.text()).unwrap();
         let expanded = command(&input, &EXPANDED);
         let errors = String::from_utf8_lossy(&expanded.stderr);
-        if !expanded.status.success() || errors.contains("equalities of") {
+        if !expanded.status.success() || EQUALITIES.iter().any(|some| errors.contains(some)) {
             continue;
         }
         let mut names = Names::default();
