@@ -301,7 +301,7 @@ fn members_of_a_list_of_different_terms_stay_apart() {
             assert!(!is_same(&output, "ann", "bea"), "{output:?}");
             assert!(is_same(&output, "cas", "dan"), "{output:?}");
             assert!(
-                errors(&output).contains("1 data quality findings"),
+                errors(&output).contains("1 data quality finding"),
                 "{output:?}"
             );
             assert_eq!(report.matches("SameAndDifferent").count(), 1);
@@ -325,7 +325,7 @@ fn members_of_a_list_of_different_terms_stay_apart() {
         assert!(!is_same(&output, "ann", "bea"), "{output:?}");
         assert!(is_same(&output, "cas", "eva"), "{output:?}");
         assert!(
-            errors(&output).contains("1 data quality findings"),
+            errors(&output).contains("1 data quality finding"),
             "{output:?}"
         );
     }
@@ -374,7 +374,7 @@ fn a_list_that_is_none_is_a_notice_and_not_a_finding() {
     let (output, report) = turtle(text, &[]);
     assert!(output.status.success(), "{output:?}");
     assert!(
-        errors(&output).contains("1 OWL lists are malformed"),
+        errors(&output).contains("1 OWL list is malformed"),
         "{output:?}"
     );
     assert_eq!(report.matches("MemberOfDisjointClasses").count(), 1);

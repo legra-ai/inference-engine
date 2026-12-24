@@ -1,5 +1,5 @@
 //! A program over the terms of one store.
-use super::{Atom, Creation, Rule, RuleProgram, Slot};
+use super::{Atom, Creation, Negation, Rule, RuleProgram, Slot, Stages};
 use crate::reasoning::{ReasoningError, ReasoningStore};
 
 /// The rules of a [`RuleProgram`], with the terms that a store has for its constants.
@@ -7,14 +7,15 @@ use crate::reasoning::{ReasoningError, ReasoningStore};
 pub(crate) struct ResolvedProgram<T> {
     // bounded: as those of the program.
     pub facts: Vec<Rule<T>>,
-    // bounded: as those of the program.
-    pub strata: Vec<Vec<Rule<T>>>,
+    pub stages: Stages<T>,
 }
 impl<T: Clone> ResolvedProgram<T> {
     /// Every constant, once for each place where a rule has it.
     pub fn constants(&self) -> impl Iterator<Item = T> + '_ {
-        let rules = self.strata.iter().flatten();
-        let atoms = rules.flat_map(|rule| rule.premises.iter().chain([&rule.head]));
+        let atoms = self.stages.rules().flat_map(|rule| {
+            let negated = rule.negations.iter().map(|negation| &negation.atom);
+            rule.premises.iter().chain(negated).chain([&rule.head])
+        });
         let slots = atoms.flat_map(|atom| &atom.slots);
         slots.filter_map(|slot| match slot {
             Slot::Constant(term) => Some(term.clone()),
@@ -23,8 +24,7 @@ impl<T: Clone> ResolvedProgram<T> {
     }
     /// All rules, whatever their stratum.
     pub fn into_rules(self) -> impl Iterator<Item = Rule<T>> {
-        let strata = self.strata.into_iter().flatten();
-        self.facts.into_iter().chain(strata)
+        self.facts.into_iter().chain(self.stages.into_rules())
     }
 }
 impl RuleProgram {
@@ -42,7 +42,7 @@ impl RuleProgram {
         let resolved = |rules: &Vec<Rule<usize>>| rules.iter().map(|r| r.with(&terms)).collect();
         Ok(ResolvedProgram {
             facts: resolved(&self.facts),
-            strata: self.strata.iter().map(resolved).collect(),
+            stages: Stages::new(self.strata.iter().map(resolved), self.goes_on),
         })
     }
 }
@@ -54,6 +54,14 @@ impl Rule<usize> {
             given: Vec::new(),
             head: self.head.with(terms),
             premises: self.premises.iter().map(|atom| atom.with(terms)).collect(),
+            negations: self
+                .negations
+                .iter()
+                .map(|negation| Negation {
+                    atom: negation.atom.with(terms),
+                    watched: negation.watched,
+                })
+                .collect(),
             creations: self
                 .creations
                 .iter()

@@ -1,5 +1,6 @@
 //! Scratch storage: compressed sorted runs in memory, and on disk when memory is
 //! short.
+mod absent;
 mod axioms;
 mod batch;
 mod budget;
@@ -22,6 +23,7 @@ mod owl_uses;
 mod pairs;
 mod pattern;
 mod relation;
+mod rounds;
 mod run;
 mod service;
 mod storage;
@@ -32,6 +34,7 @@ mod term;
 mod tests;
 mod texts;
 mod tiers;
+mod tuples;
 mod volume;
 mod writer;
 pub(super) use batch::Batch;

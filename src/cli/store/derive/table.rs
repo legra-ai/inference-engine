@@ -23,6 +23,9 @@ impl Table {
     pub const fn len(&self) -> usize {
         self.rows
     }
+    pub const fn width(&self) -> usize {
+        self.width
+    }
     pub fn row(&self, row: usize) -> &[Id] {
         &self.values[row * self.width..][..self.width]
     }

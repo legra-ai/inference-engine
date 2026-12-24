@@ -3,15 +3,17 @@ use super::{
     super::{
         Env,
         key::Order,
+        relation::View,
         run::{KeySession, Keys},
     },
     Bounds,
+    gathered::Sorting,
     join::{Join, Part},
     table::Table,
 };
 use crate::{
     cli::id::Id,
-    reasoning::{Inference, bulk::Review},
+    reasoning::{Inference, bulk::Review, program::Rule},
 };
 use std::{
     collections::VecDeque,
@@ -25,6 +27,8 @@ use tokio::sync::{Notify, mpsc};
 pub(super) enum Work {
     /// Some of the driving rows of a join.
     Drive(Part),
+    /// The one match of a rule without premises.
+    Conclude(usize),
     /// A part of one large probe, for partial matches that all look for the same rows.
     Probe {
         join: usize,
@@ -42,6 +46,32 @@ struct Queue {
     work: VecDeque<Work>,
     /// Workers that can still add work.
     busy: usize,
+}
+
+/// What the rules of a round read.
+pub(in crate::cli::store) struct Reading<'a> {
+    pub rules: &'a [Rule<Id>],
+    pub view: &'a View,
+    pub earlier: Option<&'a View>,
+    /// The rows of the graph now. Another round can have read the same view.
+    // bounded: the runs of a relation.
+    pub known: Vec<Keys>,
+    /// The rows of the relations of the program.
+    // bounded: as `known`.
+    pub own: Vec<Keys>,
+}
+impl<'a> Reading<'a> {
+    /// All of a graph that has not changed since the view, by rules without `NOT`.
+    pub fn of(rules: &'a [Rule<Id>], view: &'a View, earlier: Option<&'a View>) -> Self {
+        let runs = view.runs();
+        Self {
+            rules,
+            view,
+            earlier,
+            known: runs.iter().map(|run| run.keys.clone()).collect(),
+            own: Vec::new(),
+        }
+    }
 }
 
 /// What the caller keeps for itself.
@@ -63,6 +93,8 @@ pub(super) struct Round {
     pub matches: AtomicU64,
     /// Empty; each worker sorts its rows by the same rules.
     pub session: KeySession,
+    /// The same for what a round has beside facts, if a rule has any.
+    pub aside: Option<Sorting>,
     /// Rows that drive the round: more than this are not worth remembering.
     pub driving: u64,
     queue: Mutex<Queue>,
@@ -72,16 +104,19 @@ impl Round {
     pub fn new(
         env: &Arc<Env>,
         joins: Vec<Join>,
-        session: KeySession,
+        (session, aside): (KeySession, Option<Sorting>),
         reviewed: mpsc::Sender<Inference<Id>>,
         rules: Reservations,
     ) -> Self {
         let parts = joins.iter().enumerate();
         let parts = parts.flat_map(|(number, join)| join.parts(number, env));
         let mut driving = 0;
+        let alone = joins.iter().enumerate();
+        let alone = alone.filter(|(_, join)| join.steps.is_empty());
         let work = parts
             .inspect(|part| driving += part.keys.estimate(part.range))
             .map(Work::Drive)
+            .chain(alone.map(|(number, _)| Work::Conclude(number)))
             .collect();
         Self {
             env: env.clone(),
@@ -89,6 +124,7 @@ impl Round {
             reviewed,
             matches: AtomicU64::new(0),
             session,
+            aside,
             driving,
             queue: Mutex::new(Queue { work, busy: 0 }),
             changed: Notify::new(),

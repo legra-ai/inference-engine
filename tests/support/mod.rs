@@ -1,8 +1,9 @@
 //! Capped, test-only graph adapter; never used by production execution.
 
 use inference_engine::reasoning::{
-    Cardinality, Inference, MalformedList, Rdf12TripleTermStore, Rdf12WitnessStore, ReasoningStore,
-    RuleConstant, RunLimits, TripleCursor, TripleSource, TripleTermParts,
+    Cardinality, Inference, MalformedList, OverturnedNegation, Rdf12TripleTermStore,
+    Rdf12WitnessStore, ReasoningStore, RuleConstant, RunLimits, TripleCursor, TripleSource,
+    TripleTermParts,
 };
 use rdf_reasoning::Rdf12ExistentialAxiomId;
 use std::{
@@ -122,6 +123,8 @@ pub struct Store {
     pub iris: BTreeMap<String, u64>,
     /// The triple terms, if the store knows what they consist of.
     pub structure: Structure,
+    /// A `NOT` that a later fact made wrong.
+    pub overturned: Option<OverturnedNegation<u64>>,
 }
 
 impl Store {
@@ -219,6 +222,10 @@ impl ReasoningStore for Store {
     }
     async fn malformed_list(&mut self, fact: Triple, reason: MalformedList) -> io::Result<()> {
         self.malformed.push((fact, reason));
+        Ok(())
+    }
+    async fn overturned(&mut self, negation: OverturnedNegation<u64>) -> io::Result<()> {
+        assert!(self.overturned.replace(negation).is_none());
         Ok(())
     }
     fn is_cancelled(&self) -> bool {

@@ -9,6 +9,8 @@ use std::{path::Path, sync::Arc};
 /// The rules of the files that `--rules` names, read and checked before anything runs.
 pub(in crate::cli) struct RuleFiles {
     pub program: Arc<RuleProgram>,
+    /// The same with the names of the rules.
+    executable: ExecutableRuleSet,
     /// The datatypes that they mention.
     pub mentions: Mentions,
     /// What the metadata says about each file.
@@ -68,6 +70,7 @@ impl RuleFiles {
             rules: checked.rule_set().labels().len(),
             data,
             program,
+            executable,
         })
     }
     fn refuse_unvalued(executable: &ExecutableRuleSet, args: &Args) -> anyhow::Result<()> {
@@ -75,15 +78,19 @@ impl RuleFiles {
         let Some((reference, literal)) = found else {
             return Ok(());
         };
-        let place = Self::place(executable, reference);
+        let place = Self::place_in(executable, reference);
         anyhow::bail!(
             "{place} states {literal}, which is not a valid literal of its datatype, or too long \
              to tell; --ignore-datatype leaves the datatype out of the reasoning"
         );
     }
-    fn place(executable: &ExecutableRuleSet, reference: RuleReference) -> String {
+    fn place_in(executable: &ExecutableRuleSet, reference: RuleReference) -> String {
         let rule = executable.rule(reference);
         rule.map_or_else(|| "a DATA block".to_owned(), ToString::to_string)
+    }
+    /// Which rule of the files this is, and where it stands.
+    pub fn place(&self, reference: RuleReference) -> String {
+        Self::place_in(&self.executable, reference)
     }
     /// How many rules there are, in words.
     pub fn summary(&self) -> String {

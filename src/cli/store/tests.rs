@@ -2,7 +2,7 @@
 use super::{
     Budget, Env, View,
     budget::MemoryExhausted,
-    derive::{Derivation, Reservations, chain},
+    derive::{Derivation, Reading, Reservations, chain},
     disk::Disk,
     key::Key,
     relation::Relation,
@@ -97,7 +97,7 @@ async fn an_abandoned_round_ends_its_tasks_and_returns_its_space() {
             review: None,
             reports: false,
         };
-        let mut round = Derivation::start(&env, &rules, &view, None, nothing)
+        let mut round = Derivation::start(&env, Reading::of(&rules, &view, None), nothing)
             .await
             .unwrap();
         let result = tokio::time::timeout(Duration::from_millis(wait), round.next()).await;

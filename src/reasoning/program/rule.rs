@@ -36,6 +36,16 @@ pub(crate) struct Creation<T> {
     pub triple: Atom<T>,
 }
 
+/// A row that must not exist for a match.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Negation<T> {
+    /// Of a triple, or of a relation of the program. The premises bind every variable.
+    pub atom: Atom<T>,
+    /// Its number in the program, if a fact that comes later can make it wrong. The run
+    /// then has to find out.
+    pub watched: Option<usize>,
+}
+
 /// A rule: what follows, and the premises that must all match.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Rule<T> {
@@ -46,6 +56,8 @@ pub(crate) struct Rule<T> {
     pub head: Atom<T>,
     // bounded: the premises of one finite rule, as the shared model limits them.
     pub premises: Vec<Atom<T>>,
+    // bounded: as `premises`.
+    pub negations: Vec<Negation<T>>,
     /// Terms to make for each match, before the head.
     // bounded: the positions of one head.
     pub creations: Vec<Creation<T>>,
@@ -64,18 +76,34 @@ impl<T> Rule<T> {
         let mut premises = self.premises.iter();
         premises.any(|premise| premise.relation == Relation::TripleTerm)
     }
+    /// The rows of a relation of the program itself, for a rule that concludes some.
+    pub fn defines(&self) -> Option<Relation> {
+        let relation = self.head.relation;
+        matches!(relation, Relation::Own(_)).then_some(relation)
+    }
     /// The order in which to read the premises, from a first one. Each next one has
     /// the lowest rank, given which variables the ones before it bind; of equals,
     /// the first of the rule.
     pub fn order<R: PartialOrd>(
         &self,
         first: usize,
-        mut rank: impl FnMut(usize, &[bool]) -> R,
+        rank: impl FnMut(usize, &[bool]) -> R,
     ) -> Vec<usize> {
         let mut known = vec![false; self.variables];
         self.premises[first].learn(&mut known);
+        let left = (0..self.premises.len()).filter(|i| *i != first).collect();
         let mut order = vec![first];
-        let mut left: Vec<_> = (0..self.premises.len()).filter(|i| *i != first).collect();
+        order.extend(self.order_of(left, known, rank));
+        order
+    }
+    /// The same for some premises, when some variables are known.
+    pub fn order_of<R: PartialOrd>(
+        &self,
+        mut left: Vec<usize>,
+        mut known: Vec<bool>,
+        mut rank: impl FnMut(usize, &[bool]) -> R,
+    ) -> Vec<usize> {
+        let mut order = Vec::with_capacity(left.len());
         while !left.is_empty() {
             let mut best = (0, rank(left[0], &known));
             for (place, premise) in left.iter().enumerate().skip(1) {

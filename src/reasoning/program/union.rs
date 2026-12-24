@@ -1,6 +1,7 @@
 //! Programs from parts that were compiled on their own.
 use super::{
-    ProgramError, Rule, RuleConstant, RuleProgram, RuleReference, Slot, compiler::Constants,
+    ProgramError, Relation, Rule, RuleConstant, RuleProgram, RuleReference, Slot,
+    compiler::Constants,
 };
 use datalog_structural_model::GroundAtom;
 
@@ -22,56 +23,68 @@ impl RuleProgram {
     }
     /// This program, and another one that starts when this one is complete.
     pub(crate) fn then(mut self, later: &Self) -> Self {
-        let mut constants = Constants::of(self.constants);
-        let moved = later.in_terms_of(&mut constants);
+        let moved = self.take_in(later);
         self.facts.extend(moved.facts);
         self.strata.extend(moved.strata);
-        self.constants = constants.into_terms();
         self
     }
-    /// The same rules, with the positions that some constants have. The new ones are
-    /// added.
-    fn in_terms_of(&self, constants: &mut Constants) -> Self {
+    /// The same rules, with the positions that some constants and relations have here. New
+    /// ones are added.
+    fn take_in(&mut self, other: &Self) -> Parts {
+        let mut constants = Constants::of(std::mem::take(&mut self.constants));
         // bounded: the constants of one finite program.
-        let positions: Vec<_> = self
+        let positions: Vec<_> = other
             .constants
             .iter()
             .map(|term| constants.position(term.clone()))
             .collect();
-        let moved =
-            |rules: &Vec<Rule<usize>>| rules.iter().map(|rule| rule.with(&positions)).collect();
-        Self {
-            constants: Vec::new(),
-            facts: moved(&self.facts),
-            strata: self.strata.iter().map(moved).collect(),
+        self.constants = constants.into_terms();
+        let relations = self.relations.include(&other.relations);
+        let moved = |rules: &Vec<Rule<usize>>| {
+            let rules = rules.iter().map(|rule| {
+                let mut rule = rule.with(&positions);
+                rule.move_relations(&relations);
+                rule
+            });
+            rules.collect()
+        };
+        Parts {
+            facts: moved(&other.facts),
+            strata: other.strata.iter().map(moved).collect(),
         }
     }
-    /// The rules of both programs, for one common fixpoint. `self` keeps its strata, and
-    /// the rules of `other` belong to each of them, since a conclusion of any stratum can
-    /// be a premise of theirs. They are positive and so in one stratum.
-    pub(in crate::reasoning) fn with_rules(&self, other: &Self) -> Self {
-        debug_assert!(
-            other.strata.len() <= 1,
-            "rules that many programs share are positive"
-        );
-        let mut constants = Constants::of(self.constants.clone());
-        let other = other.in_terms_of(&mut constants);
-        let facts = [other.facts, self.facts.clone()].concat();
-        // bounded: the rules of two finite programs.
-        let mut strata = self.strata.clone();
-        if let Some(rules) = other.strata.first() {
-            if strata.is_empty() {
-                strata.push(Vec::new());
+    /// This program, and the rules of another one, for one common fixpoint. The other one is
+    /// ordered into strata, but a conclusion of any stratum can be a premise of rules here.
+    /// So the rules of each stratum go on in the later ones, and the run watches each `NOT`.
+    ///
+    /// A rule with a `NOT` starts after the others of its stratum. What these conclude is
+    /// then no surprise for it.
+    pub(in crate::reasoning) fn extended_by(&self, other: &Self) -> Self {
+        let mut program = self.clone();
+        let moved = program.take_in(other);
+        program.facts.extend(moved.facts);
+        program.goes_on = true;
+        for rules in moved.strata {
+            let (negating, others): (Vec<_>, Vec<_>) =
+                rules.into_iter().partition(Rule::has_negation);
+            // Also a run without other rules can have facts to state and lists to read.
+            let is_first = program.strata.is_empty();
+            let last = program.strata.last_mut();
+            match last.filter(|rules| !rules.iter().any(Rule::has_negation)) {
+                Some(last) => last.extend(others),
+                None if is_first || !others.is_empty() => program.strata.push(others),
+                None => {}
             }
-            for stratum in &mut strata {
-                stratum.splice(0..0, rules.iter().cloned());
+            if !negating.is_empty() {
+                program.strata.push(negating);
             }
         }
-        Self {
-            constants: constants.into_terms(),
-            facts,
-            strata,
+        let rules = program.strata.iter_mut().flatten();
+        let negations = rules.flat_map(|rule| &mut rule.negations);
+        for (number, negation) in negations.enumerate() {
+            negation.watched = Some(number);
         }
+        program
     }
     /// The terms that the program names and that a fact can get from it, each with the rule
     /// that states the fact.
@@ -92,9 +105,34 @@ impl RuleProgram {
     pub(in crate::reasoning) const fn has_facts(&self) -> bool {
         !self.facts.is_empty()
     }
+    /// Whether a fact that comes later can make a `NOT` wrong.
+    pub(in crate::reasoning) fn is_watched(&self) -> bool {
+        self.goes_on && self.strata.iter().flatten().any(Rule::has_negation)
+    }
     /// Whether a rule looks into triple terms.
     #[must_use]
     pub fn reads_triple_terms(&self) -> bool {
         self.strata.iter().flatten().any(Rule::reads_triple_terms)
+    }
+}
+/// Rules of one program in terms of another one.
+struct Parts {
+    // bounded: as those of the program.
+    facts: Vec<Rule<usize>>,
+    // bounded: as those of the program.
+    strata: Vec<Vec<Rule<usize>>>,
+}
+impl<T> Rule<T> {
+    pub(crate) const fn has_negation(&self) -> bool {
+        !self.negations.is_empty()
+    }
+    /// Give the relations of the program new places.
+    fn move_relations(&mut self, places: &[usize]) {
+        let negated = self.negations.iter_mut().map(|negation| &mut negation.atom);
+        for atom in negated.chain([&mut self.head]) {
+            if let Relation::Own(place) = &mut atom.relation {
+                *place = places[*place];
+            }
+        }
     }
 }

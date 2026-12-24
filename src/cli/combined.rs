@@ -83,14 +83,15 @@ impl Combined {
 impl fmt::Display for Combined {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for CombinedNames { by, names } in &self.reasons {
-            writeln!(f, "{names} names combined because of {by}")?;
+            let noun = if *names == 1 { "name" } else { "names" };
+            writeln!(f, "{names} {noun} combined because of {by}")?;
         }
         if self.others > 0 {
-            writeln!(
-                f,
-                "  and names combined because of {} more properties, restrictions or keys",
-                self.others
-            )?;
+            let causes = match self.others {
+                1 => "1 more property, restriction or key".to_owned(),
+                many => format!("{many} more properties, restrictions or keys"),
+            };
+            writeln!(f, "  and names combined because of {causes}")?;
         }
         if !self.reasons.is_empty() {
             writeln!(

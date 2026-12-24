@@ -7,6 +7,7 @@
 //! does not depend on which worker did what.
 #[cfg(test)]
 mod cyclic;
+mod gathered;
 mod join;
 mod lookup;
 mod presence;
@@ -21,17 +22,18 @@ mod worker;
 use super::{
     Env,
     key::Key,
-    relation::View,
     run::{KeySession, Keys},
 };
 use crate::{
     cli::id::Id,
-    reasoning::{Inference, program::Rule},
+    reasoning::{Evidence, Inference, Premises, program::Rule},
 };
+pub(super) use gathered::{Aside, UsedRow};
+use gathered::{Gathered, Sorting};
 use join::Join;
 use presence::Runs;
-pub(super) use round::Reservations;
 use round::Round;
+pub(super) use round::{Reading, Reservations};
 use sort_governor::ColumnSession;
 use std::{
     io,
@@ -50,13 +52,22 @@ pub(super) type Bounds = (Bound<Key>, Bound<Key>);
 pub(in crate::cli) struct Derivation {
     round: Arc<Round>,
     reviewed: mpsc::Receiver<Inference<Id>>,
-    workers: JoinSet<io::Result<KeySession>>,
+    workers: JoinSet<io::Result<(KeySession, Option<Sorting>)>>,
     derived: KeySession,
+    aside: Option<Sorting>,
 }
 pub(super) enum Event {
     Review(Inference<Id>),
-    /// The new rows, and how many rows were examined.
-    Done(Keys, u64),
+    Done(Found),
+}
+/// What a round found.
+pub(super) struct Found {
+    /// The new facts.
+    pub keys: Keys,
+    /// How many rows were examined.
+    pub matches: u64,
+    /// What it found beside facts, if a rule has any.
+    pub aside: Option<Aside>,
 }
 impl Derivation {
     /// Rows for the caller to review that can wait.
@@ -66,27 +77,57 @@ impl Derivation {
 
     pub(super) async fn start(
         env: &Arc<Env>,
-        rules: &[Rule<Id>],
-        view: &View,
-        earlier: Option<&View>,
+        reading: Reading<'_>,
         reservations: Reservations,
     ) -> io::Result<Self> {
-        let mut derived = ColumnSession::with_storage(env.budget.plan(), env.clone()).distinct();
-        for run in view.runs() {
-            derived = derived.without(run.keys.clone());
-        }
-        let rows: u64 = view.runs().iter().map(|run| run.keys.rows()).sum();
+        let rows: u64 = reading.known.iter().map(Keys::rows).sum();
         let workers = if rows > Self::SMALL {
             env.budget.workers()
         } else {
             1
         };
+        Self::with(env, reading, reservations, workers).await
+    }
+    /// The facts of one match of a rule. It is the same one each time.
+    pub(super) async fn first(
+        env: &Arc<Env>,
+        reading: Reading<'_>,
+        hidden: Arc<[[Id; 3]]>,
+    ) -> io::Result<Option<Premises<Id>>> {
+        let reservations = Reservations {
+            hidden,
+            review: None,
+            reports: true,
+        };
+        let mut search = Self::with(env, reading, reservations, 1).await?;
+        Ok(match search.next().await? {
+            Event::Review(Inference {
+                evidence: Evidence::Rule { premises, .. },
+                ..
+            }) => Some(premises),
+            _ => None,
+        })
+    }
+    async fn with(
+        env: &Arc<Env>,
+        reading: Reading<'_>,
+        reservations: Reservations,
+        workers: usize,
+    ) -> io::Result<Self> {
+        let mut derived = ColumnSession::with_storage(env.budget.plan(), env.clone()).distinct();
+        for keys in &reading.known {
+            derived = derived.without(keys.clone());
+        }
         let (sender, reviewed) = mpsc::channel(Self::REVIEWS);
         // bounded: the rules of one finite program.
-        let rules: Vec<_> = rules.iter().map(Rule::over_rows).collect();
-        let joins = Join::all(env, &rules, Runs::new(view, earlier), reservations.reports).await?;
-        let round = Round::new(env, joins, derived.fork(), sender, reservations);
-        let round = Arc::new(round);
+        let rules: Vec<_> = reading.rules.iter().map(Rule::over_rows).collect();
+        let runs = Runs::new(reading.view, reading.earlier, reading.own.clone());
+        let joins = Join::all(env, &rules, runs, reservations.reports).await?;
+        let mut gathered = joins.iter().filter_map(|join| join.gathered.as_ref());
+        let writes = gathered.any(Gathered::writes);
+        let aside = writes.then(|| Sorting::new(env, &reading.own));
+        let sessions = (derived.fork(), aside.as_ref().map(Sorting::fork));
+        let round = Arc::new(Round::new(env, joins, sessions, sender, reservations));
         let count = workers.min(round.waiting().max(1));
         let mut workers = JoinSet::new();
         for _ in 0..count {
@@ -97,6 +138,7 @@ impl Derivation {
             reviewed,
             workers,
             derived: derived.with_workers(count),
+            aside: aside.map(|aside| aside.with_workers(count)),
         })
     }
     pub(super) async fn next(&mut self) -> io::Result<Event> {
@@ -104,8 +146,12 @@ impl Derivation {
             tokio::select! {
                 Some(inference) = self.reviewed.recv() => return Ok(Event::Review(inference)),
                 worker = self.workers.join_next() => match worker {
-                    Some(derived) => {
-                        self.derived.join(derived.map_err(io::Error::other)??).await?;
+                    Some(ended) => {
+                        let (derived, aside) = ended.map_err(io::Error::other)??;
+                        self.derived.join(derived).await?;
+                        if let (Some(all), Some(aside)) = (&mut self.aside, aside) {
+                            all.join(aside).await?;
+                        }
                     }
                     None => break,
                 },
@@ -117,9 +163,14 @@ impl Derivation {
         }
         let fork = self.derived.fork();
         let keys = std::mem::replace(&mut self.derived, fork).finish().await?;
-        Ok(Event::Done(
+        let aside = match self.aside.take() {
+            Some(aside) => Some(aside.finish().await?),
+            None => None,
+        };
+        Ok(Event::Done(Found {
             keys,
-            self.round.matches.load(Ordering::Relaxed),
-        ))
+            matches: self.round.matches.load(Ordering::Relaxed),
+            aside,
+        }))
     }
 }

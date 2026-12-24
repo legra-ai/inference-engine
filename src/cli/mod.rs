@@ -16,6 +16,7 @@ mod input;
 mod lines;
 mod metadata;
 mod output;
+mod overturned;
 mod printer;
 mod profile;
 mod rule_files;
@@ -32,6 +33,7 @@ use check::{Outcome, Purpose};
 use closure::Closures;
 use findings::Findings;
 use metadata::{DatasetMarking, EarlierRuns, Metadata, Run};
+use overturned::EndedRun;
 use printer::Printer;
 use profile::Rules;
 use rule_files::RuleFiles;
@@ -212,12 +214,18 @@ async fn execute(
         let store = source::Store::new(storage.clone(), empty, work.clone());
         plan.run(store).await?;
     }
+    let ended = |graph| EndedRun {
+        storage: &storage,
+        files: files.as_ref(),
+        graph,
+    };
     let mut earlier = EarlierRuns::default();
     let mut marking = DatasetMarking::default();
     let mut after = None;
     let mut graphs = 0_u64;
     while let Some(graph) = storage.next_graph(after).await? {
-        after = Some(graph.name);
+        let name = graph.name;
+        after = Some(name);
         let mut store = source::Store::new(storage.clone(), graph, work.clone());
         marking.observe(&mut store).await?;
         // What an earlier run stated about itself is passed on, not reasoned over.
@@ -226,7 +234,9 @@ async fn execute(
                 EarlierRuns::publish(&mut store).await?;
             }
         } else {
-            plan.run(store).await?;
+            if let Err(error) = plan.run(store).await {
+                return Err(ended(name).explain(error).await);
+            }
             graphs += 1;
         }
     }
@@ -234,7 +244,10 @@ async fn execute(
         // An empty input is one empty default graph, with a nonempty closure, or with the
         // facts that rules state.
         let store = source::Store::new(storage.clone(), storage.empty_graph(), work.clone());
-        plan.run(store).await?;
+        let name = store.graph.name;
+        if let Err(error) = plan.run(store).await {
+            return Err(ended(name).explain(error).await);
+        }
     }
     let summary = files.as_ref().map(RuleFiles::summary);
     let metadata = args.metadata().then(|| {
@@ -264,11 +277,11 @@ async fn execute(
             eprintln!("{rules}");
         }
         if statistics.hidden > 0 && args.purpose == Purpose::Infer {
-            eprintln!(
-                "{} inferred triples hold in every graph and are not listed; \
-                 --include-axioms adds them",
-                statistics.hidden
-            );
+            let triples = match statistics.hidden {
+                1 => "1 inferred triple holds in every graph and is".to_owned(),
+                many => format!("{many} inferred triples hold in every graph and are"),
+            };
+            eprintln!("{triples} not listed; --include-axioms adds them");
         }
         if statistics.omitted > 0 && args.purpose == Purpose::Infer {
             let conclusions = match statistics.omitted {
@@ -290,15 +303,18 @@ async fn execute(
     if statistics.findings.total() > 0 {
         let merged = args.rules().equality();
         eprintln!(
-            "{} data quality findings{}",
-            statistics.findings.total(),
+            "{}{}",
+            match statistics.findings.total() {
+                1 => "1 data quality finding".to_owned(),
+                many => format!("{many} data quality findings"),
+            },
             match args.purpose {
                 Purpose::Infer => statistics.findings.effect(merged),
                 Purpose::Check => "",
             }
         );
         for (kind, count) in statistics.findings.iter() {
-            eprintln!("  {count} {}", kind.counted());
+            eprintln!("  {}", kind.counted(count));
         }
         if !args.quiet {
             let summary = Summary::new(storage);

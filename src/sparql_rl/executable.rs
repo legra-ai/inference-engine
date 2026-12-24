@@ -1,4 +1,6 @@
-use super::{CheckedRuleSet, Element, LoweringError, MatchedGraph, Rule, RuleLabel, RuleLimits};
+use super::{
+    CheckedRuleSet, Element, LoweringError, MatchedGraph, Rule, RuleElement, RuleLabel, RuleLimits,
+};
 use crate::reasoning::{ProgramError, RuleProgram, RuleReference};
 use crate::sparql_syntax::{Position, TermPattern};
 use serde::Serialize;
@@ -80,18 +82,23 @@ impl Rule {
         if self.graph == MatchedGraph::Base {
             return Some((self.position, UnsupportedConstruct::Ground));
         }
-        let mut body = self.body.iter();
-        let in_body = body.find_map(|part| {
-            let construct = match part.element {
+        let in_body = Self::unsupported_in(&self.body);
+        in_body.or_else(|| Some((self.position, self.new_term()?)))
+    }
+    fn unsupported_in(elements: &[RuleElement]) -> Option<(Position, UnsupportedConstruct)> {
+        elements.iter().find_map(|part| {
+            let construct = match &part.element {
                 Element::Triple(_) => return None,
+                Element::Not(negation) if negation.graph == MatchedGraph::Everything => {
+                    return Self::unsupported_in(&negation.body);
+                }
+                Element::Not(_) => UnsupportedConstruct::Ground,
                 Element::Filter(_) => UnsupportedConstruct::Filter,
-                Element::Not(_) => UnsupportedConstruct::Not,
                 Element::Set(_) => UnsupportedConstruct::Set,
                 Element::Group(_) => UnsupportedConstruct::Group,
             };
             Some((part.position, construct))
-        });
-        in_body.or_else(|| Some((self.position, self.new_term()?)))
+        })
     }
     /// What the head makes for each solution.
     fn new_term(&self) -> Option<UnsupportedConstruct> {
@@ -115,15 +122,13 @@ impl Rule {
 /// A part of the language that can be read, checked and translated, but not run yet.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 pub enum UnsupportedConstruct {
-    /// `NOT { ... }`
-    Not,
     /// `FILTER`
     Filter,
     /// `SET`
     Set,
     /// `GROUP`
     Group,
-    /// `GROUND { ... }` around the whole body.
+    /// `GROUND { ... }` around the whole body, or in a `NOT`.
     Ground,
     /// A blank node in the head, which is another one for each solution.
     NewBlankNode,
@@ -133,7 +138,6 @@ pub enum UnsupportedConstruct {
 impl fmt::Display for UnsupportedConstruct {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Not => "NOT",
             Self::Filter => "FILTER",
             Self::Set => "SET",
             Self::Group => "GROUP",

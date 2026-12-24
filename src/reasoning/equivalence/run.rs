@@ -80,6 +80,9 @@ impl Reasoner {
             return Ok(self.run(store).await?);
         };
         Self::check_cancelled(store)?;
+        if program.is_watched() {
+            return Err(ReasoningError::UnsupportedNegation.into());
+        }
         let program = program.resolve(store).await?;
         let mut checked = match &self.checks {
             Some(checks) => checks.constants(store).await?,
@@ -126,14 +129,10 @@ impl Reasoner {
                 )
                 .await?;
             report.inferred = staging.inferred();
-            let round = Round {
-                view: &view,
-                earlier: previous.as_ref(),
-                merged: true,
-            };
-            for rules in &names.program.strata {
+            let round = Round::new(&view, previous.as_ref(), true);
+            for stage in names.program.stages.iter() {
                 round
-                    .derive(store, rules, self.limits, &mut staging, &mut report)
+                    .derive(store, &stage, self.limits, &mut staging, &mut report)
                     .await?;
             }
             if let Some(lists) = &mut lists {

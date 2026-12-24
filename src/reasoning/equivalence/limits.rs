@@ -79,11 +79,7 @@ impl<S: RepresentativeStore> Merging<'_, '_, S> {
                 merged |= self.unite_by(&rules, self.earlier).await?;
             }
         }
-        let round = Round {
-            view: self.view,
-            earlier: self.earlier,
-            merged: true,
-        };
+        let round = Round::new(self.view, self.earlier, true);
         let mut report = RunReport::default();
         let read = rules
             .keys
@@ -117,11 +113,7 @@ impl<S: RepresentativeStore> Merging<'_, '_, S> {
             constants: self.links.constants,
             merged: false,
         };
-        let round: Round<'_, <S as ReasoningStore>::Snapshot> = Round {
-            view: self.view,
-            earlier,
-            merged: true,
-        };
+        let round = Round::<<S as ReasoningStore>::Snapshot>::new(self.view, earlier, true);
         for rule in rules {
             let mut joins = Joins {
                 store: self.links.store,

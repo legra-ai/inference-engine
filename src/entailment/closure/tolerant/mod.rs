@@ -1,5 +1,6 @@
 //! The closure of a graph whose datatype errors are reported instead of refused.
 mod engine;
+mod facts;
 mod finding;
 mod guard;
 mod literals;

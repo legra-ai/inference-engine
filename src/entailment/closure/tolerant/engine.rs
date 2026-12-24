@@ -1,6 +1,7 @@
 use super::{
     Rdfs12Finding, Rdfs12FindingSink, Rdfs12TolerantReport,
-    guard::{DatatypeFacts, Guard, Reported},
+    facts::DatatypeFacts,
+    guard::{Guard, Reported},
     literals::Unvalued as UnvaluedLiterals,
     view::SoundView,
 };

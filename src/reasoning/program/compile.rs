@@ -1,6 +1,6 @@
 //! From portable Datalog to rules over numbered variables and constants.
 use super::{
-    ProgramError, Relation, Rule, RuleConstant, RuleReference,
+    OwnRelations, ProgramError, Relation, Rule, RuleConstant, RuleReference,
     compiler::{Compiler, Constants},
     signature::{Head, Signature},
 };
@@ -17,6 +17,9 @@ use std::num::NonZeroUsize;
 /// constant names a term. Rules can depend on their own conclusions. A rule without
 /// premises is a fact. A rule can conclude several triples. Its premises can look into
 /// triple terms, but it cannot make a new one.
+///
+/// A premise can be negated if it is one triple without triple terms in it, and if the
+/// program is stratified. The proof of a conclusion has only the other premises.
 ///
 /// ```
 /// use datalog_structural_model::Program;
@@ -38,6 +41,10 @@ pub struct RuleProgram {
     /// The other rules. Each stratum is complete before the next one starts.
     // bounded: as the shared model limits the rules of a program.
     pub(super) strata: Vec<Vec<Rule<usize>>>,
+    /// Whether the rules of a stratum go on in the later ones, since these can bring them
+    /// new premises.
+    pub(super) goes_on: bool,
+    pub(super) relations: OwnRelations,
 }
 
 impl RuleProgram {
@@ -59,7 +66,7 @@ impl RuleProgram {
         origin: impl Fn(RuleIndex) -> RuleIndex,
     ) -> Result<Self, ProgramError> {
         let name = |rule| RuleReference::Program(origin(rule));
-        Self::compile(program, name, &Signature::GRAPH)
+        Self::compile(program, name, &Signature::TRANSLATION)
     }
     /// Compile some definitions of the shared catalogue over other relations.
     pub(in crate::reasoning) fn native(
@@ -76,6 +83,7 @@ impl RuleProgram {
         let signature = Signature {
             premises: &[Relation::Triple, Relation::ZeroCardinality],
             head: Head::Violation(rule.witness_relation()),
+            is_translation: false,
         };
         Self::compile(&program, |_| RuleReference::Contradiction(rule), &signature)
             .expect("every inconsistency rule has only supported premises")
@@ -88,6 +96,7 @@ impl RuleProgram {
         let signature = Signature {
             premises: &[Relation::Triple, Relation::OneCardinality],
             head: Head::Triple,
+            is_translation: false,
         };
         Self::compile(&program, |_| RuleReference::Cardinality(rule), &signature)
             .expect("every rule about one value has only supported premises")
@@ -108,8 +117,8 @@ impl RuleProgram {
     pub fn rules(&self) -> usize {
         self.facts.len() + self.strata.iter().map(Vec::len).sum::<usize>()
     }
-    /// How many groups of rules are completed one after the other. Without negation
-    /// or aggregation all rules are in one.
+    /// How many groups of rules are completed one after the other. Without negation all
+    /// rules are in one.
     #[must_use]
     pub fn strata(&self) -> usize {
         self.strata.len()
@@ -123,13 +132,18 @@ impl RuleProgram {
         program.validate().map_err(ProgramError::Invalid)?;
         let order = program.stratify().map_err(ProgramError::Invalid)?;
         let mut constants = Constants::default();
+        let relations = match signature.is_translation {
+            true => OwnRelations::of(program),
+            false => OwnRelations::default(),
+        };
         let mut facts = Vec::new();
         let mut strata = vec![Vec::new(); order.strata.len()];
         for (index, rule) in program.rules.iter().enumerate() {
             let id = RuleIndex::new(index);
-            let compiler = Compiler::new(id, signature, &mut constants);
+            let compiler = Compiler::new(id, signature, &mut constants, &relations);
             let rules = compiler.rules(name(id), rule)?;
-            if rule.body.is_empty() {
+            let is_fact = |rule: &Rule<usize>| rule.defines().is_none();
+            if rule.body.is_empty() && rules.iter().all(is_fact) {
                 facts.extend(rules);
             } else {
                 strata[order.rule_stratum[index]].extend(rules);
@@ -140,6 +154,8 @@ impl RuleProgram {
             constants: constants.into_terms(),
             facts,
             strata,
+            goes_on: false,
+            relations,
         })
     }
 }

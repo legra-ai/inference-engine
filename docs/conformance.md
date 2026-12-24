@@ -45,8 +45,8 @@ for snapshot identity, on-demand reads and bounded working state.
 | Run metadata (`tests/cli_metadata.rs`) | All pass | The SHACL report, PROV and DCAT of [ADR 0013](adr/0013-run-metadata.md) in all four formats, through pipes and with each option; `tests/cli_quality_link.rs` covers `dqv:hasQualityMetadata` and `--distribution`. |
 | Command-line defaults (`tests/cli_defaults.rs`) | All agree | On 60 generated graphs, the default output is the complete closure without the triples that [ADR 0014](adr/0014-command-line-defaults.md) leaves out. |
 | Pinned W3C SPARQL 1.2 RL cases, reading (`tests/sparql12_rl_w3c.rs`) | 319 of 319 pass: 212 syntax, 86 well-formedness and 21 stratification | [Rules](sparql-rl.md) of the pinned working draft are read and checked as expected. |
-| Pinned W3C SPARQL 1.2 RL cases, evaluation (`tests/sparql12_rl_evaluation.rs`) | 17 of 75 pass | The command runs positive rules. The other 58 cases need negation (4), `FILTER` or `SET` (9), rules that run once (3), `GROUP` (30) or `GROUND` (12), and the command refuses their rules. The test has each case by name. |
-| Random positive rules (`tests/sparql_rl_random.rs`) | All agree | On 40 generated rule sets the command gives the facts of an evaluation that tries every match, also with 1 MiB of memory, with the input shuffled, and with equal names. |
+| Pinned W3C SPARQL 1.2 RL cases, evaluation (`tests/sparql12_rl_evaluation.rs`) | 21 of 75 pass | The command runs rules with patterns and `NOT`. The other 54 cases need `FILTER` or `SET` (9), rules that run once (3), `GROUP` (30) or `GROUND` (12), and the command refuses their rules. The test has each case by name. |
+| Random rules (`tests/sparql_rl_random.rs`, `tests/sparql_rl_not_library.rs`) | All agree | On 40 generated positive rule sets and 40 in layers with `NOT` the command gives the facts of an evaluation that tries every match, also with 1 MiB of memory, with the input shuffled, and with equal names. The library does so for 60 sets with `NOT`. Together with a named rule, each run either has a result that follows from itself, or ends with the error for a `NOT` that became wrong. |
 | Persisted Oxigraph/RocksDB fixtures | 29 pass | Selected-graph isolation, durable reopen, and changes after inserting or deleting relevant source facts in the test adapter, including numeric, float/double and int/XMLLiteral consistency, RDF-regime decisions, boolean value exhaustion, fixed-datatype declarations, RDFS value cases, reification checks over frozen sources and a closure read back after reopening. |
 
 The W3C harness dispatches by each manifest entry's regime and datatype-map
@@ -143,8 +143,8 @@ Aggregate names are explicit: use `CountAll` or `CountDistinct`, for example;
 unqualified JSON names such as `Count` are rejected. Termination certificates
 and violations must identify law version 6 and the producing equality mode.
 Old unlabelled evidence must be recomputed, not relabelled as current evidence.
-The engine executes positive Datalog over the triples of a graph through
-`reasoning::RuleProgram`; programs with negation, aggregation, other relations or
+The engine executes stratified Datalog over the triples of a graph through
+`reasoning::RuleProgram`; programs with aggregation, other relations or
 created terms are refused by name. See [ADR 0016](adr/0016-one-rule-program-form.md).
 
 The shared dependency also provides JSON and XML helpers and a model for ordered

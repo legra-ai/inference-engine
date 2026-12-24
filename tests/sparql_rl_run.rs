@@ -280,11 +280,30 @@ async fn rules_of_a_text_and_named_rules_share_a_fixpoint() {
 fn what_cannot_run_yet_is_refused_by_name_and_place() {
     use UnsupportedConstruct as U;
     let cases = [
+        // A NOT hides nothing that cannot run.
         (
-            "RULE { ?x :p 1 } WHERE { ?x :q 1\n NOT { ?x :r 1 } }",
-            U::Not,
-            "NOT",
+            "RULE { ?x :p 1 } WHERE { ?x :q 1 NOT { ?x :r ?y\n FILTER(?y > 1) } }",
+            U::Filter,
+            "FILTER",
             5,
+        ),
+        (
+            "RULE { ?x :p 1 } WHERE { ?x :q 1\n NOT GROUND { ?x :r 1 } }",
+            U::Ground,
+            "GROUND",
+            5,
+        ),
+        (
+            "RULE { [] :p ?x } WHERE { ?x :q 1\n NOT { ?x :r 1 } }",
+            U::NewBlankNode,
+            "a blank node in the head",
+            4,
+        ),
+        (
+            "RULE { :a :p <<( ?x :p 1 )>> } WHERE { ?x :q 1\n NOT { ?x :r 1 } }",
+            U::NewTripleTerm,
+            "a triple term with a variable in the head",
+            4,
         ),
         (
             "RULE { ?x :p 1 } WHERE { ?x :q ?y\n FILTER(?y > 1) }",

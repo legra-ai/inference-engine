@@ -1,19 +1,17 @@
 //! One graph while it is reasoned over.
 use super::{
-    derive::{Derivation, Event, Reservations},
+    derive::UsedRow,
     equality::{Classes, Expansion},
     key::{Key, Order},
     pattern::PatternCursor,
     relation::{Relation, View},
     run::Keys,
     service::Handle,
+    tiers::Tiers,
 };
-use crate::{
-    cli::{
-        datatypes::Mentions,
-        id::{GraphId, Id, TermClass},
-    },
-    reasoning::{Inference, bulk::RuleRound},
+use crate::cli::{
+    datatypes::Mentions,
+    id::{GraphId, Id, TermClass},
 };
 use std::{io, sync::Arc};
 
@@ -37,6 +35,10 @@ pub(in crate::cli) struct Graph {
     pub(super) relation: Relation,
     /// What its triple terms are made of, once a program asks for that.
     pub(super) structures: Option<Relation>,
+    /// The rows of the relations that only the program knows.
+    pub(super) own: Relation,
+    /// What rules required to be absent, for a check at the end.
+    pub(super) used: Tiers<UsedRow, 5>,
     purpose: Purpose,
     /// Inferred rows that are not written yet.
     waiting: u64,
@@ -104,6 +106,8 @@ impl Handle {
         Graph {
             classes,
             structures: None,
+            own: Relation::default(),
+            used: Tiers::default(),
             waiting: 0,
             handle: self.clone(),
             name,
@@ -293,33 +297,6 @@ impl Graph {
     /// what holds in every graph.
     pub fn is_output(&self) -> bool {
         self.purpose == Purpose::Output
-    }
-    /// Start to apply rules to a view on every worker.
-    pub async fn derive(&self, round: &RuleRound<'_, impl AsView>) -> io::Result<Derivation> {
-        let reservations = Reservations {
-            hidden: round.hidden.clone(),
-            review: round.review.clone(),
-            reports: round.reports,
-        };
-        let earlier = round.earlier.map(AsView::as_view);
-        Derivation::start(
-            self.env(),
-            round.rules,
-            round.view.as_view(),
-            earlier,
-            reservations,
-        )
-        .await
-    }
-    /// The next tuple to review, or the number of new rows and of examined ones.
-    pub async fn advance(
-        &mut self,
-        derivation: &mut Derivation,
-    ) -> io::Result<Result<Inference<Id>, [u64; 2]>> {
-        match derivation.next().await? {
-            Event::Review(inference) => Ok(Ok(inference)),
-            Event::Done(keys, matches) => Ok(Err([self.infer(keys).await?, matches])),
-        }
     }
     /// Write all rows to the output, whatever their origin.
     pub async fn publish(&mut self) -> io::Result<()> {

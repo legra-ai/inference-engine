@@ -18,8 +18,9 @@ use crate::{
     },
     reasoning::{
         Cardinality, EqualityRound, Inference, ListRound, LiteralTyping, LiteralTypingLimits,
-        MalformedList, OccurrenceLimits, PairRound, Rdf12WitnessStore, ReasoningStore, RoundStep,
-        RuleConstant, RuleRound, RuleSelection, RunLimits, SourceLiteralLimits,
+        MalformedList, NegationCheck, OccurrenceLimits, OverturnedNegation, PairRound,
+        Rdf12WitnessStore, ReasoningStore, RoundStep, RuleConstant, RuleRound, RuleSelection,
+        RunLimits, SourceLiteralLimits,
     },
 };
 use rdf_reasoning::{Rdf12ExistentialAxiomId, RdfMappedDatatypeSet, RdfSelectedDatatype};
@@ -322,6 +323,15 @@ impl ReasoningStore for ClosureStore {
         reason: MalformedList,
     ) -> io::Result<()> {
         self.store.malformed_list(statement, reason).await
+    }
+    async fn find_overturned(
+        &mut self,
+        check: NegationCheck<'_, Snapshot>,
+    ) -> io::Result<Option<OverturnedNegation<Id>>> {
+        self.store.find_overturned(check).await
+    }
+    async fn overturned(&mut self, negation: OverturnedNegation<Id>) -> io::Result<()> {
+        self.store.overturned(negation).await
     }
     fn is_cancelled(&self) -> bool {
         self.store.is_cancelled()
