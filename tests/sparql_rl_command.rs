@@ -1,4 +1,5 @@
 //! `--rules` with files of SPARQL 1.2 RL rules.
+#![cfg(feature = "cli")]
 use std::collections::BTreeSet;
 
 mod sparql_rl_command_support;

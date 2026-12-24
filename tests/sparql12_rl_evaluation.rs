@@ -1,4 +1,5 @@
 //! The evaluation tests of the W3C SPARQL 1.2 RL test suite, through the command.
+#![cfg(feature = "cli")]
 use oxrdf::Graph;
 use oxrdf::graph::CanonicalizationAlgorithm;
 use oxttl::{NTriplesParser, TurtleParser};

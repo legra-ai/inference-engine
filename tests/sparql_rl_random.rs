@@ -1,4 +1,5 @@
 //! Random positive rules through the command, against an evaluation that tries every match.
+#![cfg(feature = "cli")]
 use std::collections::{BTreeMap, BTreeSet};
 
 mod sparql_rl_command_support;

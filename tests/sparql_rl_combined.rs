@@ -1,4 +1,5 @@
 //! Rule files together with the named rules: one fixpoint, and one term for equal ones.
+#![cfg(feature = "cli")]
 mod sparql_rl_command_support;
 use sparql_rl_command_support::{Scene, about, set};
 
