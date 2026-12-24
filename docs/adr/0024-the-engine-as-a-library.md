@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0024: The engine as a library
 
-Status: Proposed. Not implemented.
+Status: Accepted. Not implemented.
 
 ## Context
 
@@ -77,6 +77,9 @@ pub trait ResultSink: Send {
   documents keeps their labels apart.
 - **Graphs** are reasoned over one by one, as in the command. A contradiction between two graphs
   is only found if the caller gives both as one graph.
+- **Rules** are named sets, rule files (`sparql_rl::ExecutableRuleSet`), or both, as with `--rules`.
+  How numbers are compared, which datatypes are ignored and how the output has equal terms are part
+  of `Engine` too, with the defaults of the command.
 - **What to deliver** is part of `Engine`: findings alone, or facts as well. Without facts, the
   run resolves none to text, as `check` does.
 
@@ -135,12 +138,22 @@ engine does not sort them: that would cost every caller a sort by text that few 
 | --- | --- |
 | `RunEnd::Complete` | Everything was derived and checked. Has the counts. |
 | `RunEnd::Limit(limit)` | A limit was reached, and which one. Has the counts so far. |
-| `Err(EngineError)` | The source, the sink or the scratch storage failed, or a statement is refused. Says which. |
+| `Err(EngineError)` | The source, the sink or the scratch storage failed, a statement is refused, or a `NOT` or group became wrong. Says which. |
 
-A violation is about facts that hold, so it stays true when a run stops early. A run that reaches a
+Without `NOT` and `GROUP`, rules only add facts. A violation is then about facts that hold, so it
+stays true when a run stops early. A run that reaches a
 limit therefore delivers the problems that it has found until then, and the end says that there can be
 more. The same holds for facts. Statements without effect are only delivered if all input was read,
 since their counts would be wrong otherwise.
+
+**With `NOT` or `GROUP`** in a rule file, a later fact can make an earlier conclusion wrong, and only
+the check at the end of a graph finds that ([ADR 0023](0023-running-sparql-rl-rules.md)). For such a
+run:
+
+- No fact and no finding of a graph goes to the sink before the graph has passed that check.
+- `RunEnd::Limit` delivers nothing for a graph that is not finished.
+- A `NOT` or group that became wrong is an `EngineError` of its own, with the rule, its line and the
+  fact.
 
 A caller must not take a run without violations and warnings as clean unless its end is
 `Complete`. Information does not make data unclean. `Complete` does not mean that every OWL
@@ -218,6 +231,8 @@ whole command, with parsers and Git, has 12.7 MiB. The real number is measured w
 - A run in a runtime with one thread, in which another task still makes progress.
 - Every limit gives its own `Limit`, after the problems that were found until then. One that is
   reached while reading gives no statements without effect.
+- With a `NOT` that a later fact makes wrong, the run ends with that error, and the sink got nothing
+  of the graph. With a limit in such a run, it got nothing of the graph that was not finished.
 - The future is dropped while reading, while deriving and while delivering: the threads end, the
   scratch files are gone.
 - An error of the source and one of the sink come back as such.
