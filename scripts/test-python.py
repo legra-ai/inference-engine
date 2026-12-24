@@ -73,7 +73,7 @@ class NativeTests(unittest.TestCase):
             result = subprocess.run([sys.executable, '-m', 'inference_engine', *options],
                 input=f'<urn:s> <urn:p> "{text}"^^<http://www.w3.org/2001/XMLSchema#byte> .\n', capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, status, result.stderr)
-            self.assertEqual('1 data quality findings' in result.stderr, text == '300' and status == 0)
+            self.assertEqual('1 data quality finding;' in result.stderr, text == '300' and status == 0)
             self.assertEqual('shacl#ValidationReport' in result.stdout, status == 0)
             self.assertEqual('shacl#ValidationResult' in result.stdout, text == '300' and status == 0)
 
