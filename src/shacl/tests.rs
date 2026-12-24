@@ -159,6 +159,7 @@ fn what_is_not_supported_is_refused() {
         ":S sh:targetNode [ sh:nodes :a ] .",
         ":S sh:targetNode :a ; sh:deactivated :expression .",
         ":C a sh:ConstraintComponent . :S sh:targetNode :a .",
+        ":S sh:targetNode :a ; sh:parameter [ sh:path :p ] .",
         ":G sh:entailment <http://www.w3.org/ns/entailment/RDFS> .",
         ":S sh:targetNode :a . [] rdf:reifies :t ; sh:severity sh:Info .",
     ] {

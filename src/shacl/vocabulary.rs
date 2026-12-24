@@ -72,7 +72,7 @@ pub(super) const SUPPORTED: [&str; 21] = [
     "path",
 ];
 /// The same, but not supported yet. A shape that has one is refused.
-pub(super) const UNSUPPORTED: [&str; 45] = [
+pub(super) const UNSUPPORTED: [&str; 48] = [
     "targetWhere",
     "target",
     "condition",
@@ -111,6 +111,9 @@ pub(super) const UNSUPPORTED: [&str; 45] = [
     "expression",
     "js",
     "rule",
+    "parameter",
+    "prefixes",
+    "labelTemplate",
     "filterShape",
     "nodes",
     "select",
