@@ -84,9 +84,10 @@ pub trait ResultSink: Send {
 
 | Part | Contents |
 | --- | --- |
-| kind | One of a closed list, with its IRI, title and message. The IRI is one of the [Data Quality Ontology](https://github.com/EKGF/ekg-ontologies/blob/main/docs/data-quality.md), or of SHACL where that has one. |
-| severity | Violation, warning or information. |
-| focus, path, value | As in the validation report. |
+| kind | One of a closed list, with its IRI, title and severity: violation, warning or information. The IRI is one of the [Data Quality Ontology](https://github.com/EKGF/ekg-ontologies/blob/main/docs/data-quality.md), or of SHACL where that has one. |
+| message | A sentence about this finding. |
+| details | What the message is made of, as values: the datatypes, or for a statement without effect the count and the reason. |
+| focus, path, value | As in the validation report, each if there is one. |
 | contradicts | The class, property, restriction or assertion that the statement contradicts, if there is one. |
 | statement | The triple that shows the problem, if there is one, and whether the input has that triple in that graph. |
 | graph | The graph, if it has a name. |
@@ -96,15 +97,23 @@ A triple that the input has can be looked up there. One that was derived, or tha
 name of an equal term, cannot, and naming a file would then blame it for something it does not say.
 The engine knows the rows of the input, so it answers this when it delivers the finding.
 
+**Statements without effect** ([ADR 0020](0020-statements-without-effect.md)) are one finding for
+each term, reason and graph, with a count. The focus is the subject of the first such statement and
+the value is the term. There is no path and no statement, and all that are counted are in the input.
+
+**Personal data** in the metadata of a run is a finding of the command, about its own output. It
+stays in `cli` and is not one of the kinds here.
+
 **No proofs.** The engine keeps none, so a finding does not say which statements led to it.
 
-**One place for the words.** Kinds, IRIs, titles and messages are in one module, which the report
+**One place for the words.** Kinds, IRIs, titles and the texts of messages are in one module, which the report
 and the summary of the command use too. A message does not name an option of the command, such as
 `--max-memory`; the command adds that itself.
 
 ### Order
 
-Findings come sorted: by graph, then kind, then statement. Terms sort by their first occurrence
+Problems come first, sorted by graph, then kind, then statement. Statements without effect come
+after all of them, sorted by term, reason and graph. Terms sort by their first occurrence
 in the input. The number of workers, the memory and spilling change nothing in this, except that a
 contradiction among more equal terms than fit in memory is reported as a kind of its own.
 
@@ -128,10 +137,14 @@ engine does not sort them: that would cost every caller a sort by text that few 
 | `RunEnd::Limit(limit)` | A limit was reached, and which one. Has the counts so far. |
 | `Err(EngineError)` | The source, the sink or the scratch storage failed, or a statement is refused. Says which. |
 
-A finding is a contradiction between facts that hold, so it stays true when a run stops early.
-A run that reaches a limit therefore delivers what it has found until then, and the end says that
-there can be more. The same holds for facts. A caller must not take a run without findings as clean
-unless its end is `Complete`.
+A violation is about facts that hold, so it stays true when a run stops early. A run that reaches a
+limit therefore delivers the problems that it has found until then, and the end says that there can be
+more. The same holds for facts. Statements without effect are only delivered if all input was read,
+since their counts would be wrong otherwise.
+
+A caller must not take a run without violations and warnings as clean unless its end is
+`Complete`. Information does not make data unclean. `Complete` does not mean that every OWL
+statement had an effect: ADR 0020 says which ones a run can tell.
 
 The limits in the store are errors with only a text today. They become values of their own type.
 The command still ends with status 2 when one is reached.
@@ -189,7 +202,8 @@ whole command, with parsers and Git, has 12.7 MiB. The real number is measured w
 1. The first changes to the store that are in progress land: negation in rule files
    ([ADR 0023](0023-running-sparql-rl-rules.md)), and codecs of our own in place of `oxrdf` and
    `oxrdfio`. Until then `oxrdf` would be a dependency of the feature.
-2. The store and the findings move out of `src/cli`, in a change that does nothing else.
+2. The store and the findings move out of `src/cli`, in a change that does nothing else, after
+   ADR 0020 is implemented.
 3. The runner, its limits and the end of a run. The command uses it.
 4. GraphArch uses it with findings alone. The Python API and rdflib-turbo follow, each with a
    design of its own.
@@ -202,7 +216,8 @@ whole command, with parsers and Git, has 12.7 MiB. The real number is measured w
 - Batches of one statement and of many have the same result.
 - A sink that waits for a long time: memory stays within the limit, and the source is not read on.
 - A run in a runtime with one thread, in which another task still makes progress.
-- Every limit gives its own `Limit`, after the findings that were made until then.
+- Every limit gives its own `Limit`, after the problems that were found until then. One that is
+  reached while reading gives no statements without effect.
 - The future is dropped while reading, while deriving and while delivering: the threads end, the
   scratch files are gone.
 - An error of the source and one of the sink come back as such.
