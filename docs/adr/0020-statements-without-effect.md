@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0020: Statements without effect
 
-Status: Proposed. Not implemented.
+Status: Accepted. Implemented.
 
 ## Context
 
@@ -36,7 +36,8 @@ A statement is reported for one of these causes, each in its own message:
    properties) or the list handling reads it. Examples: `owl:hasSelf`,
    `owl:minCardinality`, `owl:ReflexiveProperty`, `owl:disjointUnionOf`. The set
    is derived from the rules that the run applies, not kept by hand, so a rule
-   that is added is no longer reported.
+   that is added is no longer reported. A term that a rule file of the run names is
+   read too.
 2. **Another rule set would read it.** The same as 1, but a rule block that the run
    did not select reads the term, for example `owl:TransitiveProperty` with
    `--rules rdfs`, or `owl:propertyChainAxiom` and `owl:unionOf`, which the block
@@ -52,6 +53,9 @@ Terms that carry no logic are never reported: ontology headers, `owl:versionInfo
 `owl:versionIRI`, `owl:priorVersion`, `owl:deprecated`, declarations such as
 `owl:Class` and `owl:NamedIndividual`, and annotations.
 
+A run whose rules find no problems in data, such as `--rules rdfs-core`, has no
+validation report and does not count these statements either.
+
 ### What is not reported
 
 A statement whose term a rule reads, but which has no effect where it stands:
@@ -65,7 +69,7 @@ and never that a report without such results means that every statement had effe
 
 One large ontology can have 100,000 such statements. The report has one result per
 graph, cause and term: the focus node is the subject of the first such statement, the
-value is the term, and the message counts the statements. The summary on stderr counts
+value is the term, and the message counts the distinct statements. The summary on stderr counts
 them as well, after the warnings, and is left out by `--quiet`.
 
 The counts are kept outside memory like the other findings, by (graph, cause, term).
@@ -88,5 +92,5 @@ A run whose input has no OWL term that it does not use does no work for this.
   report therefore states `sh:conformanceDisallows sh:Violation, sh:Warning`, and
   `sh:conforms` is `false` only with a result of one of those. A reader that knows only
   SHACL 1.0 reads the stated `sh:conforms` and does not compute it again.
-- The ontology gets one new kind, `StatementWithoutEffect`, in dimension
-  `ldqd:completeness`. It names a limit of the run, not an error in the data.
+- The ontology has one new kind, `StatementWithoutEffect`. Like `UncheckedLiteral` it is
+  a limit of the check and not a flaw of the data, so it has no quality dimension.

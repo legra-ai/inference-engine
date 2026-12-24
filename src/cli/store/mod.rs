@@ -18,6 +18,7 @@ mod lists;
 mod literals;
 mod load;
 mod named;
+mod owl_uses;
 mod pairs;
 mod pattern;
 mod relation;

@@ -33,6 +33,11 @@ pub fn findings(report: &str, names: &mut Names) -> BTreeSet<Finding> {
             continue;
         };
         let constraint = constraint.strip_prefix(ISSUE).unwrap();
+        // What the rules do not use is no inconsistency.
+        if constraint == "StatementWithoutEffect>" {
+            assert_eq!(result["resultSeverity"], format!("<{SHACL}Info>"));
+            continue;
+        }
         let statement = ["focusNode", "resultPath", "value"].map(|name| names.of(result[name]));
         let contradicted = result.get("sourceConstraint").map(|term| names.of(term));
         let finding = (

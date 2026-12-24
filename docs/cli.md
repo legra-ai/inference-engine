@@ -149,7 +149,8 @@ inference-engine check data.ttl --metadata-output report.ttl
 | 2 | The check could not run or finish: wrong usage, or an input, limit or output error. |
 
 A warning, such as a literal that is too large to check, does not change the status.
-`sh:conforms` in the report is `false` with any result, warnings included.
+`sh:conforms` in the report is `false` with any violation or warning. The report states
+so with `sh:conformanceDisallows`.
 
 `check` has to be the first argument. A file with that name is `./check`. Options that
 select or shape facts, or that leave out the report, are refused: `--emit`, `--same-as`,
@@ -169,6 +170,30 @@ replaced, as in `(withheld: e-mail address)`. Other personal data, such as the n
 person, is not recognized. `--quiet` leaves out the list. The report always has the values.
 
 [ADR 0019](adr/0019-check-command.md) states the command exactly.
+
+### Statements that the rules do not use
+
+The rules read a part of OWL. A run that checks data, with or without `check`, counts the
+statements with a term of OWL that no selected rule reads:
+
+```text
+4 OWL statements are not used by the selected rules
+  2 with owl:hasSelf
+  1 with owl:TransitiveProperty, which --rules owl-relational reads
+  1 with owl:imports; imported documents are not loaded
+```
+
+The report has one result for each term and graph, with severity `sh:Info` and the kind
+`StatementWithoutEffect`. It never changes the exit status or `sh:conforms`, also not with
+`--strict`. A maximum cardinality is counted if its value is not 0 or 1, as no rule reads
+other values. Declarations, ontology headers and annotations are not counted.
+
+A misspelled term, such as `owl:transitiveProperty`, is counted as well. A report without
+such results does not mean that every statement had an effect: a rule can read a term, but
+not where the statement has it, such as `owl:someValuesFrom` in a superclass.
+
+`--quiet` leaves out the lines on stderr.
+[ADR 0020](adr/0020-statements-without-effect.md) has the details.
 
 ## Equal terms
 

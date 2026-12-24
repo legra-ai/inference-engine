@@ -4,6 +4,7 @@ use crate::{
         datatypes::Mentions,
         finding::{Finding, FindingCounts},
         id::TermClass,
+        unused::UnusedOwl,
     },
     entailment::LiteralDatatypes,
 };
@@ -144,6 +145,8 @@ pub(in crate::cli) struct Statistics {
     /// The findings to show.
     // bounded: `FirstFindings::COUNT`.
     pub first_findings: Vec<Finding>,
+    /// The statements of OWL that the selected rules do not use.
+    pub unused: UnusedOwl,
     /// The most bytes that the scratch files had together.
     pub scratch: u64,
 }

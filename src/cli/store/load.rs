@@ -95,6 +95,7 @@ impl<'a> Loading<'a> {
         let resolved = self.shared.lexicon.resolve(&group).await?;
         for (batch, ids) in group.into_iter().zip(resolved) {
             self.mention(&batch, &ids);
+            self.shared.count_unused(&batch, &ids).await?;
             // bounded: the rows of one batch.
             let (mut triples, mut quads) = (Vec::new(), Vec::new());
             for row in &batch.rows {

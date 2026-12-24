@@ -110,6 +110,10 @@ impl<'m> Report<'m> {
         let report = metadata.product("report", out)?;
         out.state(&report, rdf::TYPE, sh::VALIDATION_REPORT)?;
         out.state(&report, sh::CONFORMS, Literal::from(conforms))?;
+        // By default a result of any severity would count, also mere information.
+        for severity in [sh::VIOLATION, sh::WARNING] {
+            out.state(&report, sh::CONFORMANCE_DISALLOWS, severity)?;
+        }
         Ok(Self {
             metadata,
             report,
@@ -133,6 +137,32 @@ impl<'m> Report<'m> {
         )?;
         let message = Literal::new_simple_literal(sighting.kind.message());
         out.state(&result, sh::RESULT_MESSAGE, message)
+    }
+    /// Add statements that the selected rules do not use: the first subject, their term of
+    /// OWL and their graph, in N-Triples syntax.
+    pub fn unused(
+        &mut self,
+        output: &mut Output,
+        [subject, term]: [&str; 2],
+        graph: Option<&str>,
+        message: &str,
+    ) -> io::Result<()> {
+        let result = self.metadata.part("result", self.results);
+        self.results += 1;
+        let out = &mut Statements::new(&self.metadata.run, output);
+        out.state(&self.report, sh::RESULT, result.clone())?;
+        out.state(&result, rdf::TYPE, sh::VALIDATION_RESULT)?;
+        out.state_text(&result, sh::FOCUS_NODE, subject)?;
+        out.state_text(&result, sh::VALUE, term)?;
+        out.state(&result, sh::RESULT_SEVERITY, sh::INFO)?;
+        let kind = issue::STATEMENT_WITHOUT_EFFECT;
+        out.state(&result, sh::SOURCE_CONSTRAINT_COMPONENT, kind)?;
+        let message = Literal::new_simple_literal(message);
+        out.state(&result, sh::RESULT_MESSAGE, message)?;
+        if let Some(graph) = graph {
+            out.state_text(&result, dcterms::SOURCE, graph)?;
+        }
+        Ok(())
     }
     /// Add the result of one finding. `text` gives the N-Triples form of a term.
     pub fn result<'t>(
