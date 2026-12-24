@@ -1,6 +1,6 @@
 use super::LoweringErrorReason;
 use super::expressions::Lowered;
-use super::symbols::LiteralText;
+use super::symbols::Atoms;
 use crate::sparql_syntax::{
     BinaryOperator, BuiltInCall, BuiltInFunction as Function, Expression, UnaryOperator,
 };
@@ -16,7 +16,7 @@ impl Truth {
     pub fn constant(value: bool) -> Lowered<Term> {
         let datatype = Iri::<String>::known("http://www.w3.org/2001/XMLSchema#boolean");
         match Literal::typed(value.to_string(), datatype) {
-            Ok(literal) => Ok(LiteralText(&literal).constant()),
+            Ok(literal) => Ok(Atoms::literal(&literal)),
             // Only the datatypes of strings with a language are refused.
             Err(_) => Err(LoweringErrorReason::Function(Function::If)),
         }

@@ -81,17 +81,23 @@ impl Handle {
     /// No rule states a fact with one of these names unless it reads the name in another
     /// fact, and so in the input. What is
     /// left is that each term equals itself, and only an expanded output says so.
+    ///
+    /// Rule files can tell any two terms apart, and their names count as names of the input.
     pub async fn settle_equality(&self, rules: &RuleSelection) -> io::Result<()> {
         let shared = &self.0;
         let Some(same_as) = shared.same_as else {
             return Ok(());
         };
+        shared.lexicon.enter_components().await?;
         let vocabulary = Vocabulary {
             handle: self,
             end: shared.lexicon.next().await,
         };
         // An expanded output has each fact with every spelling, whatever the rules do.
-        if shared.expands() || vocabulary.tells_values(rules).await? {
+        if shared.expands()
+            || shared.named.get().is_some()
+            || vocabulary.tells_values(rules).await?
+        {
             let spelled = Spellings::new(self).find().await?;
             let _ = shared.spelled.set(spelled);
         }

@@ -2,7 +2,7 @@
 
 use inference_engine::reasoning::{
     Cardinality, Inference, MalformedList, Rdf12TripleTermStore, Rdf12WitnessStore, ReasoningStore,
-    RunLimits, TripleCursor, TripleSource,
+    RuleConstant, RunLimits, TripleCursor, TripleSource, TripleTermParts,
 };
 use rdf_reasoning::Rdf12ExistentialAxiomId;
 use std::{
@@ -33,7 +33,10 @@ impl TripleCursor for Cursor {
     }
 }
 
-pub struct Snapshot(BTreeSet<Triple>, bool, bool, bool);
+pub struct Snapshot(BTreeSet<Triple>, bool, bool, bool, Arc<Structure>);
+/// The components of the triple terms that a program names.
+// bounded: the constants of one test program.
+type Structure = Option<BTreeMap<u64, Triple>>;
 
 impl TripleSource for Snapshot {
     type Term = u64;
@@ -69,10 +72,19 @@ impl TripleSource for Snapshot {
         }
         // bounded: a subset of one capped test snapshot.
         let added = self.0.difference(&earlier.0).copied().collect();
-        Snapshot(added, self.1, self.2, false)
+        Snapshot(added, self.1, self.2, false, self.4.clone())
             .scan(pattern)
             .await
             .map(Some)
+    }
+    async fn triple_term(&self, term: &u64) -> io::Result<TripleTermParts<u64>> {
+        Ok(match self.4.as_ref() {
+            None => TripleTermParts::Unknown,
+            Some(terms) => match terms.get(term) {
+                Some(parts) => TripleTermParts::Triple(*parts),
+                None => TripleTermParts::Other,
+            },
+        })
     }
 }
 
@@ -108,6 +120,8 @@ pub struct Store {
     /// The IRIs that a test may use beyond 256.
     pub more_iris: usize,
     pub iris: BTreeMap<String, u64>,
+    /// The triple terms, if the store knows what they consist of.
+    pub structure: Structure,
 }
 
 impl Store {
@@ -128,6 +142,18 @@ impl Store {
         self.iris.insert(iri.to_owned(), value);
         value
     }
+    fn constant(&mut self, constant: &RuleConstant) -> u64 {
+        match constant {
+            RuleConstant::Iri(iri) => self.iri(iri.as_str()),
+            RuleConstant::Triple(parts) => {
+                let parts = parts.each_ref().map(|part| self.constant(part));
+                let term = self.iri(&constant.to_string());
+                self.structure.get_or_insert_default().insert(term, parts);
+                term
+            }
+            constant => self.iri(&constant.to_string()),
+        }
+    }
     #[allow(dead_code, reason = "each test uses some of this")]
     pub fn new(asserted: impl IntoIterator<Item = Triple>) -> Self {
         // bounded: these test fixtures contain at most 4096 tuples, enforced at insertion.
@@ -147,6 +173,10 @@ impl ReasoningStore for Store {
     async fn resolve_iri(&mut self, iri: &str) -> io::Result<u64> {
         Ok(self.iri(iri))
     }
+    async fn resolve_constant(&mut self, constant: &RuleConstant) -> io::Result<Option<u64>> {
+        let is_known = matches!(constant, RuleConstant::Iri(_)) || self.structure.is_some();
+        Ok(is_known.then(|| self.constant(constant)))
+    }
     async fn snapshot(&mut self) -> io::Result<Snapshot> {
         self.snapshot_calls += 1;
         if self.fail_read {
@@ -158,6 +188,7 @@ impl ReasoningStore for Store {
             self.fail_cursor,
             self.mismatched_probe,
             self.hide_additions,
+            Arc::new(self.structure.clone()),
         ))
     }
     async fn contains(&mut self, triple: &Triple) -> io::Result<bool> {

@@ -64,6 +64,11 @@ console.log(facts.trim().split('\n').length, 'facts');
 
 For large results, write to a file with `-o` and read that.
 
+## Rules of your own
+
+The value of `--rules` can also be a file with [SPARQL 1.2 RL rules](../sparql-rl.md), in both
+languages.
+
 ## Rust
 
 Applications in Rust can connect the engine to their own storage. See

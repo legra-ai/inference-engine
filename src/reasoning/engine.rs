@@ -88,6 +88,26 @@ impl Reasoner {
             limits,
         }
     }
+    /// Apply the rules of another program as well, to a common fixpoint. With equality,
+    /// equal terms are one term for these rules too.
+    ///
+    /// [`Self::run_with_representatives`] refuses such a program if its rules look into
+    /// triple terms.
+    #[must_use]
+    pub fn with_program(mut self, program: &RuleProgram) -> Self {
+        for named in [
+            Some(&mut self.program),
+            self.others.as_mut(),
+            self.linking.as_mut(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            *named = Arc::new(program.with_rules(named));
+        }
+        self.profile = None;
+        self
+    }
     /// The rules that this executor applies.
     #[must_use]
     pub fn program(&self) -> &RuleProgram {
@@ -189,6 +209,8 @@ impl Reasoner {
         conflicts: &mut impl EqualityConflicts<S>,
     ) -> Result<Closed, ReasoningError<S::Error>> {
         Self::check_cancelled(store)?;
+        let mut staging = Staging::new(self.limits.inferred);
+        self.state_facts(store, &mut staging).await?;
         if let Some(others) = &self.others {
             let lists = self.lists.as_ref().and_then(ListRules::without_keys);
             let run = Representatives::new(
@@ -198,16 +220,12 @@ impl Reasoner {
                 self.checks.is_some(),
                 conflicts,
             );
-            if let Some(closed) = Box::pin(run.extend(store, closed)).await? {
+            if let Some(closed) = Box::pin(run.extend(store, closed, &mut staging)).await? {
                 return Ok(closed);
             }
         }
         let program = self.program.resolve(store).await?;
         let mut report = RunReport::default();
-        let mut staging = Staging::new(self.limits.inferred);
-        for fact in &program.facts {
-            staging.found(store, fact, fact.unbound()).await?;
-        }
         if self.others.is_some() {
             let vocabulary = EqualityVocabulary::resolve(store, false).await?;
             while let Some(fact) = vocabulary.next_equal_values(store).await? {
@@ -246,6 +264,21 @@ impl Reasoner {
         })
     }
 
+    /// Stage the facts of the program. They are premises like all others, so they come
+    /// first.
+    pub(crate) async fn state_facts<S: ReasoningStore>(
+        &self,
+        store: &mut S,
+        staging: &mut Staging,
+    ) -> Result<(), ReasoningError<S::Error>> {
+        if !self.program.has_facts() {
+            return Ok(());
+        }
+        for fact in &self.program.resolve(store).await?.facts {
+            staging.found(store, fact, fact.unbound()).await?;
+        }
+        staging.settle(store).await
+    }
     /// Apply the rules of one stratum until they derive nothing new.
     async fn close<S: ReasoningStore>(
         &self,
@@ -271,6 +304,7 @@ impl Reasoner {
             let round = Round {
                 view: &view,
                 earlier: previous.as_ref().or(closed),
+                merged: false,
             };
             round
                 .derive(store, rules, self.limits, staging, report)

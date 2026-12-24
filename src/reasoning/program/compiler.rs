@@ -1,0 +1,236 @@
+//! From one rule of portable Datalog to rules over numbered variables and constants.
+use super::{
+    Atom, Creation, ProgramError, Relation, Rule, RuleConstant, RuleReference, Slot,
+    signature::{Head, Signature},
+};
+use datalog_structural_model::{
+    self as datalog, ConstantSymbol, DatalogFeature, GroundAtom, Literal, RuleIndex, Term,
+    VariableSymbol,
+};
+use std::collections::HashMap;
+
+/// The distinct constants of a program.
+#[derive(Default)]
+pub(super) struct Constants {
+    // bounded: the constants of one finite program.
+    terms: Vec<RuleConstant>,
+    // bounded: as `terms`.
+    positions: HashMap<RuleConstant, usize>,
+}
+impl Constants {
+    /// Those of a program, which keep their positions.
+    pub fn of(terms: Vec<RuleConstant>) -> Self {
+        let positions = terms.iter().cloned().zip(0..).collect();
+        Self { terms, positions }
+    }
+    pub fn into_terms(self) -> Vec<RuleConstant> {
+        self.terms
+    }
+    pub fn position(&mut self, term: RuleConstant) -> usize {
+        *self.positions.entry(term).or_insert_with_key(|term| {
+            self.terms.push(term.clone());
+            self.terms.len() - 1
+        })
+    }
+    /// A fact of data that belongs to the program. `None` if it is no triple.
+    pub fn fact(&mut self, fact: &GroundAtom) -> Result<Option<Rule<usize>>, ConstantSymbol> {
+        let signature = Signature::GRAPH.conclusion(fact.predicate.as_str());
+        let (Some(relation), Some(terms)) = (signature, RuleConstant::fact(fact)?) else {
+            return Ok(None);
+        };
+        let slots = terms.map(|term| Slot::Constant(self.position(term)));
+        Ok(Some(Rule {
+            id: RuleReference::Data,
+            given: Vec::new(),
+            head: Atom {
+                relation,
+                slots: slots.into(),
+            },
+            premises: Vec::new(),
+            creations: Vec::new(),
+            variables: 0,
+        }))
+    }
+}
+
+/// Numbers the variables and constants of one rule.
+pub(super) struct Compiler<'a> {
+    rule: RuleIndex,
+    signature: &'a Signature<'a>,
+    constants: &'a mut Constants,
+    /// A variable without a name stands for a triple term that the rule makes or takes
+    /// apart.
+    // bounded: the variables of one finite rule.
+    variables: Vec<Option<VariableSymbol>>,
+}
+impl<'a> Compiler<'a> {
+    pub const fn new(
+        rule: RuleIndex,
+        signature: &'a Signature<'a>,
+        constants: &'a mut Constants,
+    ) -> Self {
+        Self {
+            rule,
+            signature,
+            constants,
+            variables: Vec::new(),
+        }
+    }
+    const fn unsupported(&self, feature: DatalogFeature) -> ProgramError {
+        ProgramError::Unsupported {
+            rule: self.rule,
+            feature,
+        }
+    }
+    const fn invalid(&self, constant: ConstantSymbol) -> ProgramError {
+        ProgramError::InvalidConstant {
+            rule: self.rule,
+            constant,
+        }
+    }
+    /// A rule for each atom of the head, all with the same premises.
+    pub fn rules(
+        mut self,
+        id: RuleReference,
+        rule: &datalog::Rule,
+    ) -> Result<Vec<Rule<usize>>, ProgramError> {
+        // bounded: some per premise of one finite rule.
+        let mut premises = Vec::with_capacity(rule.body.len());
+        for literal in &rule.body {
+            self.premise(literal, &mut premises)?;
+        }
+        if let Some(feature) = rule.head_form().required_feature()
+            && feature != DatalogFeature::ConjunctiveHeads
+        {
+            return Err(self.unsupported(feature));
+        }
+        // bounded: the atoms of the head of one finite rule.
+        let mut rules = Vec::new();
+        for (_, atom) in rule.head.atoms() {
+            let mut creations = Vec::new();
+            let head = self.head(atom, &mut creations)?;
+            rules.push(Rule {
+                id,
+                given: Vec::new(),
+                head,
+                premises: premises.clone(),
+                creations,
+                variables: self.variables.len(),
+            });
+        }
+        Ok(rules)
+    }
+    /// Every kind of literal has its place here, supported or not.
+    fn premise(
+        &mut self,
+        literal: &Literal,
+        premises: &mut Vec<Atom<usize>>,
+    ) -> Result<(), ProgramError> {
+        let feature = match literal {
+            Literal::Positive(atom) => {
+                let relation = self.signature.premise(atom.predicate.as_str());
+                let relation = self.checked(relation, atom)?;
+                return self.pattern(relation, None, atom, premises);
+            }
+            Literal::Negative(_) => DatalogFeature::StratifiedNegation,
+            Literal::Filter(filter) => DatalogFeature::Filter(filter.kind()),
+            Literal::Bind { expr, .. } => DatalogFeature::Binding(expr.kind()),
+            Literal::Aggregate(_) => DatalogFeature::AggregateGroups,
+        };
+        Err(self.unsupported(feature))
+    }
+    /// A pattern, and after it one for each triple term in it. `term` is the variable of
+    /// the triple term that the pattern is about.
+    ///
+    /// A triple term without variables is a pattern too, because terms in it can be equal
+    /// to other terms.
+    fn pattern(
+        &mut self,
+        relation: Relation,
+        term: Option<usize>,
+        atom: &datalog::Atom,
+        premises: &mut Vec<Atom<usize>>,
+    ) -> Result<(), ProgramError> {
+        let mut slots: Vec<_> = term.into_iter().map(Slot::Variable).collect();
+        let mut quoted = Vec::new();
+        for term in &atom.terms {
+            slots.push(match term {
+                Term::TripleTerm(atom) => {
+                    let variable = self.unnamed();
+                    quoted.push((variable, atom));
+                    Slot::Variable(variable)
+                }
+                term => self.slot(term)?,
+            });
+        }
+        premises.push(Atom { relation, slots });
+        for (variable, atom) in quoted {
+            // What it contains is a triple, whatever relation has the term.
+            self.checked(Relation::named(atom.predicate.as_str()), atom)?;
+            self.pattern(Relation::TripleTerm, Some(variable), atom, premises)?;
+        }
+        Ok(())
+    }
+    fn head(
+        &mut self,
+        atom: &datalog::Atom,
+        creations: &mut Vec<Creation<usize>>,
+    ) -> Result<Atom<usize>, ProgramError> {
+        let relation = self.signature.conclusion(atom.predicate.as_str());
+        let relation = self.checked(relation, atom)?;
+        let creates = matches!(self.signature.head, Head::TripleOfNewTerms);
+        let mut slots = Vec::with_capacity(atom.terms.len());
+        for term in &atom.terms {
+            slots.push(match term {
+                Term::TripleTerm(quoted) if creates => {
+                    // A nested term is made before the one that contains it.
+                    let triple = self.head(quoted, creations)?;
+                    let variable = self.unnamed();
+                    creations.push(Creation { variable, triple });
+                    Slot::Variable(variable)
+                }
+                term => self.slot(term)?,
+            });
+        }
+        Ok(Atom { relation, slots })
+    }
+    fn checked(
+        &self,
+        relation: Option<Relation>,
+        atom: &datalog::Atom,
+    ) -> Result<Relation, ProgramError> {
+        relation
+            .filter(|relation| relation.has_arity(atom.arity()))
+            .ok_or_else(|| ProgramError::UnknownRelation {
+                rule: self.rule,
+                relation: atom.predicate.clone(),
+                arity: atom.arity(),
+            })
+    }
+    fn slot(&mut self, term: &Term) -> Result<Slot<usize>, ProgramError> {
+        let constant = match term {
+            Term::Constant(symbol) => RuleConstant::of(symbol).map(Some),
+            Term::Variable(variable) => return Ok(Slot::Variable(self.variable(variable))),
+            Term::TripleTerm(quoted) => RuleConstant::quoted(quoted),
+            Term::Skolem { .. } => {
+                return Err(self.unsupported(DatalogFeature::SkolemGeneration));
+            }
+        };
+        match constant.map_err(|constant| self.invalid(constant))? {
+            Some(constant) => Ok(Slot::Constant(self.constants.position(constant))),
+            None => Err(self.unsupported(DatalogFeature::TripleTerms)),
+        }
+    }
+    fn unnamed(&mut self) -> usize {
+        self.variables.push(None);
+        self.variables.len() - 1
+    }
+    fn variable(&mut self, name: &VariableSymbol) -> usize {
+        let mut known = self.variables.iter();
+        let known = known.position(|known| known.as_ref() == Some(name));
+        known.unwrap_or_else(|| {
+            self.variables.push(Some(name.clone()));
+            self.variables.len() - 1
+        })
+    }
+}

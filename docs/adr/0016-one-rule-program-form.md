@@ -57,6 +57,10 @@ store with its conclusion and is not kept by the engine.
 - Term creation: a variable that gets a value after the premises match and before
   the head is made. Triple terms in the head of `grdfs14` work this way.
 
+[ADR 0023](0023-running-sparql-rl-rules.md) has the design of these for the rules of users. It also
+adds what positive rules there need: constants that are literals, blank nodes or triple terms,
+heads with several triples, and premises that look into triple terms.
+
 ## Consequences
 
 `Premises` is a list, and `Evidence::Rule` names a `RuleReference`. The

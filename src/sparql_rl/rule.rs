@@ -10,6 +10,8 @@ use std::fmt;
 pub struct Rule {
     /// Where it starts in the text.
     pub position: Position,
+    /// The text that it comes from, if that has a name.
+    pub source: Option<RuleSource>,
     /// Its name, if it has one.
     pub name: Option<Iri<String>>,
     /// The triples that each solution of the body gives.
@@ -46,7 +48,25 @@ impl Rule {
             index: RuleIndex::new(index),
             name: self.name.clone(),
             position: self.position,
+            source: self.source.clone(),
         }
+    }
+}
+
+/// The name of a text with rules, such as that of its file.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct RuleSource(String);
+impl RuleSource {
+    /// A name to show in messages.
+    #[must_use]
+    pub fn new(name: &str) -> Self {
+        Self(name.to_owned())
+    }
+}
+impl fmt::Display for RuleSource {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
     }
 }
 
@@ -59,12 +79,18 @@ pub struct RuleLabel {
     pub name: Option<Iri<String>>,
     /// Where it starts in the text.
     pub position: Position,
+    /// The text, if that has a name. See [`RuleSet::union`](super::RuleSet::union).
+    pub source: Option<RuleSource>,
 }
 impl fmt::Display for RuleLabel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.name {
             Some(name) => write!(f, "the rule <{}> at {}", name.as_str(), self.position),
             None => write!(f, "the rule at {}", self.position),
+        }?;
+        match &self.source {
+            Some(source) => write!(f, " of {source}"),
+            None => Ok(()),
         }
     }
 }

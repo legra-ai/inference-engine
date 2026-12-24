@@ -7,8 +7,8 @@ use super::{
 };
 use crate::reasoning::{
     EqualityVocabulary, Limit, Reasoner, ReasoningError, RunReport, Staging,
-    consistency::FirstViolation, engine::Closed, lists::ListRules, program::ResolvedProgram,
-    round::Round,
+    consistency::FirstViolation, engine::Closed, join::Matches, lists::ListRules,
+    program::ResolvedProgram, round::Round,
 };
 
 /// What a run knows beside the facts.
@@ -104,6 +104,10 @@ impl Reasoner {
             constants: &names.constants,
         };
         links.unite_values().await?;
+        for fact in &names.program.facts {
+            staging.found(store, fact, fact.unbound()).await?;
+        }
+        staging.settle(store).await?;
         loop {
             Self::check_cancelled(store)?;
             if report.rounds == self.limits.rounds.get() {
@@ -125,6 +129,7 @@ impl Reasoner {
             let round = Round {
                 view: &view,
                 earlier: previous.as_ref(),
+                merged: true,
             };
             for rules in &names.program.strata {
                 round

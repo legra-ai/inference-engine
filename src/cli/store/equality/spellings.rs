@@ -1,8 +1,8 @@
 //! Finds the literals that write one value in several ways.
 use super::{
     super::{
-        Env, Handle, derive::Bounds, graph::Graph, lexicon::MemberRow, relation::View, run::Keys,
-        tasks::Tasks,
+        Env, Handle, derive::Bounds, graph::Graph, key::Key, lexicon::MemberRow, named::Named,
+        relation::View, run::Keys, tasks::Tasks,
     },
     Classes, Pairs,
     values::Values,
@@ -234,7 +234,11 @@ impl Graph {
         let begins = self.classes_mut().is_some_and(Classes::begin_values);
         let shared = &self.handle.0;
         match shared.spelled.get().filter(|_| begins) {
-            Some(spelled) => spelled.within(&shared.env, view).await,
+            Some(spelled) => {
+                let named = shared.named.get().map(Named::literals);
+                let named = named.unwrap_or_default();
+                spelled.within(&shared.env, view, &named).await
+            }
             None => Ok(shared.env.sort_few().finish().await?),
         }
     }
@@ -243,13 +247,31 @@ impl Spelled {
     pub fn is_empty(&self) -> bool {
         self.literals.is_empty()
     }
-    /// Pairs of literals with one value among those of a graph: each with the first.
-    pub(super) async fn within(&self, env: &Arc<Env>, view: &View) -> io::Result<Pairs> {
+    /// Pairs of literals with one value among those of a graph, those in its triple terms
+    /// that rules look into, and those that rules name: each with the first.
+    pub(super) async fn within(
+        &self,
+        env: &Arc<Env>,
+        view: &View,
+        named: &[Id],
+    ) -> io::Result<Pairs> {
         let mut found = env.sort();
         if self.is_empty() {
             return Ok(found.finish().await?);
         }
-        let known = self.of_graph(env, view).await?;
+        let mut known = env.sort();
+        known.push_run(self.of_graph(env, view).await?);
+        if let Some(structures) = view.structures() {
+            known.push_run(self.of_graph(env, structures).await?);
+        }
+        // bounded: the constants of one finite program.
+        let named: Vec<_> = named
+            .iter()
+            .map(|term| Key::pack([0, term.number(), 0]))
+            .collect();
+        let named_literals = Self::of_rows(&self.literals, &named).await?;
+        known.extend(&named_literals).await?;
+        let known: Pairs = known.finish().await?;
         let mut first: Option<[u64; 2]> = None;
         let mut rows = known.cursor();
         while let Some(rows) = rows.next().await? {
@@ -294,30 +316,34 @@ impl Spelled {
     ) -> io::Result<ColumnSession<[u64; 2], 2, Env>> {
         let mut rows = keys.range(part);
         while let Some(keys) = rows.next().await? {
-            // bounded: one block of rows.
-            let mut objects: Vec<u64> = keys.iter().map(|key| key.fields()[1]).collect();
-            objects.dedup();
-            objects.retain(|object| {
-                matches!(
-                    Id::from_number(*object).class(),
-                    TermClass::Literal(Some(_))
-                )
-            });
-            objects.sort_unstable();
-            objects.dedup();
-            // bounded: one block of rows.
-            let mut new = Vec::new();
-            let mut known = literals.cursor();
-            for object in objects {
-                let Some(rows) = known.seek(&[object, 0]).await? else {
-                    break;
-                };
-                let [literal, name] = rows[0];
-                new.extend((literal == object).then_some([name, literal]));
-            }
-            found.extend(&new).await?;
+            found.extend(&Self::of_rows(&literals, keys).await?).await?;
         }
         found.flush().await?;
         Ok(found)
+    }
+    /// The objects of some rows that others have the value of, each after the first of them.
+    async fn of_rows(literals: &Pairs, keys: &[Key]) -> io::Result<Vec<[u64; 2]>> {
+        // bounded: one block of rows.
+        let mut objects: Vec<u64> = keys.iter().map(|key| key.fields()[1]).collect();
+        objects.dedup();
+        objects.retain(|object| {
+            matches!(
+                Id::from_number(*object).class(),
+                TermClass::Literal(Some(_))
+            )
+        });
+        objects.sort_unstable();
+        objects.dedup();
+        // bounded: one block of rows.
+        let mut new = Vec::new();
+        let mut known = literals.cursor();
+        for object in objects {
+            let Some(rows) = known.seek(&[object, 0]).await? else {
+                break;
+            };
+            let [literal, name] = rows[0];
+            new.extend((literal == object).then_some([name, literal]));
+        }
+        Ok(new)
     }
 }

@@ -82,7 +82,9 @@ impl Derivation {
             1
         };
         let (sender, reviewed) = mpsc::channel(Self::REVIEWS);
-        let joins = Join::all(env, rules, Runs::new(view, earlier), reservations.reports).await?;
+        // bounded: the rules of one finite program.
+        let rules: Vec<_> = rules.iter().map(Rule::over_rows).collect();
+        let joins = Join::all(env, &rules, Runs::new(view, earlier), reservations.reports).await?;
         let round = Round::new(env, joins, derived.fork(), sender, reservations);
         let round = Arc::new(round);
         let count = workers.min(round.waiting().max(1));

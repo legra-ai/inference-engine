@@ -9,7 +9,7 @@ def profiles():
     return _native.profiles()
 
 def rule_sets():
-    """Return every value that the command's --rules option accepts."""
+    """Return every rule set that the command's --rules option accepts by name."""
     return _native.rule_sets()
 
 def default_rule_sets():

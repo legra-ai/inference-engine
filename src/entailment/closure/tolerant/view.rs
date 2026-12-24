@@ -1,4 +1,4 @@
-use crate::reasoning::{TripleCursor, TripleSource};
+use crate::reasoning::{TripleCursor, TripleSource, TripleTermParts};
 use std::sync::Arc;
 
 /// A graph without the assertions that no interpretation satisfies.
@@ -39,6 +39,9 @@ impl<S: TripleSource> TripleSource for SoundView<S> {
     ) -> Result<Option<Self::Cursor>, S::Error> {
         let added = self.graph.scan_added(&earlier.graph, pattern).await?;
         Ok(added.map(|rows| self.cursor(rows)))
+    }
+    async fn triple_term(&self, term: &S::Term) -> Result<TripleTermParts<S::Term>, S::Error> {
+        self.graph.triple_term(term).await
     }
 }
 

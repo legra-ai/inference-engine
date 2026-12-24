@@ -18,6 +18,7 @@ mod metadata;
 mod output;
 mod printer;
 mod profile;
+mod rule_files;
 mod source;
 mod spelled;
 mod store;
@@ -32,6 +33,7 @@ use findings::Findings;
 use metadata::{DatasetMarking, EarlierRuns, Metadata, Run};
 use printer::Printer;
 use profile::Rules;
+use rule_files::RuleFiles;
 use spelled::SpelledValues;
 use std::{ffi::OsString, io, sync::Arc};
 use store::{Handle, Service};
@@ -65,6 +67,8 @@ pub fn run(args: Vec<OsString>) -> u8 {
         .spawn(move || -> anyhow::Result<Outcome> {
             cli.validate()?;
             let args = Arc::new(cli);
+            // Before any output exists, since most files that cannot run are found here.
+            let files = RuleFiles::read(&args)?;
             let (service, storage) = Service::start(&args)?;
             let mut runtime = match storage.workers() {
                 1 => tokio::runtime::Builder::new_current_thread(),
@@ -76,7 +80,7 @@ pub fn run(args: Vec<OsString>) -> u8 {
             };
             let runtime = runtime.enable_time().build()?;
             // Every handle is dropped with this future, which ends the service.
-            let result = runtime.block_on(execute(args, storage));
+            let result = runtime.block_on(execute(args, storage, files));
             drop(runtime);
             service.join()?;
             result
@@ -103,16 +107,19 @@ enum Plan {
     Closure(Box<Closures>),
 }
 impl Plan {
-    fn new(args: &Args, storage: &Handle) -> anyhow::Result<Self> {
+    fn new(args: &Args, storage: &Handle, files: Option<&RuleFiles>) -> anyhow::Result<Self> {
         let rules = args.rules();
         let selection = rules.selection();
         let without = (!storage.has_equality()).then(|| selection.without_equality());
         let selection = without.flatten().unwrap_or_else(|| selection.clone());
         Ok(if rules.closure() {
-            Self::Closure(Box::new(Closures::new(args, &selection)?))
+            Self::Closure(Box::new(Closures::new(args, &selection, files)?))
         } else {
             let limits = RunLimits::new(args.max_rounds, args.max_inferred, args.max_steps);
-            let reasoner = Reasoner::for_rules(&selection, limits);
+            let mut reasoner = Reasoner::for_rules(&selection, limits);
+            if let Some(files) = files {
+                reasoner = reasoner.with_program(&files.program);
+            }
             Self::Rules {
                 rules,
                 reasoner,
@@ -122,7 +129,10 @@ impl Plan {
     }
     /// One graph. The future of a whole run is large, and without a box each caller has
     /// room for it on its stack.
-    async fn run(&mut self, store: source::Store) -> anyhow::Result<()> {
+    async fn run(&mut self, mut store: source::Store) -> anyhow::Result<()> {
+        if store.graph.is_output() {
+            store.graph.open_triple_terms().await?;
+        }
         Box::pin(self.close(store)).await
     }
     async fn close(&mut self, mut store: source::Store) -> anyhow::Result<()> {
@@ -155,6 +165,7 @@ impl Plan {
     }
     fn print_notes(&self) {
         match self {
+            Self::Rules { rules, .. } if rules.is_empty() => {}
             Self::Rules { rules, .. } => eprintln!(
                 "{}: {}; no axioms or datatypes",
                 rules.name(),
@@ -168,9 +179,16 @@ impl Plan {
 ///
 /// Storage and input parsing have their own threads. This future only exchanges
 /// messages with them, so it never blocks its executor.
-async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<Outcome> {
+async fn execute(
+    args: Arc<Args>,
+    storage: Handle,
+    files: Option<RuleFiles>,
+) -> anyhow::Result<Outcome> {
     let run = Run::start();
     let work = Arc::new(Work::new(args.max_steps.get()));
+    if let Some(files) = &files {
+        storage.name_terms(&files.program).await?;
+    }
     let loader = input::Loader {
         storage: storage.clone(),
         work: work.clone(),
@@ -184,10 +202,12 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<Outcome> {
         error = storage.stopped() => return Err(error.into()),
     };
     storage.settle_equality(args.rules().selection()).await?;
-    let mut plan = Plan::new(&args, &storage)?;
-    if args.hides_axioms() && !storage.is_empty().await {
+    let mut plan = Plan::new(&args, &storage, files.as_ref())?;
+    if args.hides_axioms() && (files.is_some() || !storage.is_empty().await) {
         // Learn what holds in every graph, to tell it from facts about the input.
-        let empty = storage.axioms(storage.mentions().await);
+        let mentioned = files.as_ref().map(|files| files.mentions);
+        let mentions = storage.mentions().await.with(mentioned.unwrap_or_default());
+        let empty = storage.axioms(mentions);
         let store = source::Store::new(storage.clone(), empty, work.clone());
         plan.run(store).await?;
     }
@@ -209,17 +229,20 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<Outcome> {
             graphs += 1;
         }
     }
-    if graphs == 0 && args.include_axioms {
-        // An empty input is one empty default graph, with a nonempty closure.
+    if graphs == 0 && (args.include_axioms || files.is_some()) {
+        // An empty input is one empty default graph, with a nonempty closure, or with the
+        // facts that rules state.
         let store = source::Store::new(storage.clone(), storage.empty_graph(), work.clone());
         plan.run(store).await?;
     }
-    let metadata = args
-        .metadata()
-        .then(|| Metadata::new(&args, run, inputs, earlier.runs, &marking));
+    let summary = files.as_ref().map(RuleFiles::summary);
+    let metadata = args.metadata().then(|| {
+        let files = files.map(|files| files.described).unwrap_or_default();
+        Metadata::new(&args, run, inputs, files, earlier.runs, &marking)
+    });
     let statistics = storage.finish(metadata).await?;
     if !args.quiet {
-        let (rules, asserted) = (args.rules().name(), statistics.asserted);
+        let (rules, asserted) = (args.rules_name(), statistics.asserted);
         match args.purpose {
             Purpose::Infer => eprintln!(
                 "rules={rules}; asserted={asserted}; inferred={}; emitted={}; metadata={}",
@@ -236,6 +259,9 @@ async fn execute(args: Arc<Args>, storage: Handle) -> anyhow::Result<Outcome> {
             eprintln!("scratch files took up to {mebibytes} MiB");
         }
         plan.print_notes();
+        if let Some(rules) = summary {
+            eprintln!("{rules}");
+        }
         if statistics.hidden > 0 && args.purpose == Purpose::Infer {
             eprintln!(
                 "{} inferred triples hold in every graph and are not listed; \

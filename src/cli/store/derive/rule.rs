@@ -31,6 +31,7 @@ impl Atom<Id> {
     pub(super) fn is_restated_by(&self, head: &Self) -> bool {
         let mut fields = self.constants().into_iter().zip(head.constants());
         head.relation == Relation::Triple
+            && self.relation == Relation::Triple
             && fields.all(|pair| !matches!(pair, (Some(a), Some(b)) if a != b))
     }
 }
@@ -153,10 +154,13 @@ impl Projection {
 
 impl Rule<Id> {
     /// The premises in the order in which they are read, from the driving one.
-    /// Next comes the premise with the most bound terms; of equals, the smallest.
+    /// Next comes the premise with the most bound terms; of equals, the smallest. One that
+    /// has nothing to do with those before it waits, as each match would read all its rows.
     pub(super) fn steps(&self, driving: usize, rows: &[u64]) -> Vec<Step> {
         self.steps_in(&self.order(driving, |premise, known| {
-            (Reverse(self.premises[premise].bound(known)), rows[premise])
+            let atom = &self.premises[premise];
+            let is_apart = !atom.is_joined(known);
+            (is_apart, Reverse(atom.bound(known)), rows[premise])
         }))
     }
     /// The premises in some order.

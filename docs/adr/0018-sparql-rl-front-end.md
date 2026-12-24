@@ -7,7 +7,8 @@ grapharch:
 ---
 # ADR 0018: SPARQL 1.2 RL front end
 
-Status: Accepted. Evaluation is not part of this decision.
+Status: Accepted. Implemented. [ADR 0023](0023-running-sparql-rl-rules.md) decides how the
+rules run.
 
 ## Context
 
@@ -25,7 +26,7 @@ depends on reads it, or the parts of SPARQL 1.2 in it.
 
 The code follows the Working Draft of 14 December 2026 and the grammar and tests of
 revision `4b7656a19d161089b94f31fe66eaf0519ac6ba9b` of the W3C `data-shapes`
-repository. The rule files and manifests of the suite are stored with the tests,
+repository. The rule files, manifests, data and results of the suite are stored with the tests,
 unchanged, with a hash of each file. A newer draft is a
 change of its own that replaces both.
 
@@ -97,11 +98,33 @@ What the Datalog model cannot say, or says with another meaning, is an error:
 - a `NOT` becomes a rule of its own, which can make a rule that depends on itself
   impossible to order although the specification allows it.
 
+### Where the draft is not clear
+
+The draft leaves these points open or says two things. Each has one reading here, until a later
+draft decides it:
+
+1. **Closed dependencies.** The definition of a dependency that needs a complete relation does not
+   mention the patterns of a `GROUP`, but the algorithm for the layers includes them. They are
+   included here: a group has to wait for all its solutions.
+2. **Literals as subjects.** The grammar allows a literal as the subject of a pattern and of a
+   head triple. Rules accept it, and such a triple can be a premise. RDF does not allow it in a
+   graph, so the command leaves it out of the output and counts it on stderr.
+3. **`COUNT(DISTINCT *)`.** It is not said whether variables that stand for blank nodes and for
+   steps of a path count. They do here: solutions that differ only in such a variable are two.
+4. **Annotations on a path.** An annotation is about a triple, and a path other than a single
+   predicate has none. This is an error here.
+5. **Blank nodes of data blocks.** A label names one node in all `DATA` blocks of a text. In
+   another text it names another node.
+6. **The base for `IRI()`.** The base that holds where the call stands is used, also if a later
+   `BASE` changes it. Without a base the argument has to be absolute.
+7. **Unknown `VERSION` labels.** `VERSION` is a hint. Any label is accepted and changes nothing.
+8. **An empty `GROUP` pattern.** `{ }` has one solution without variables, as in SPARQL, so
+   `COUNT(*)` over it is 1. It is 0 for a pattern that does not match.
+9. **A test that is never used.** In `eval2`, the entry `link-path-2` names the files of
+   `link-path-1`, so no test runs `link-2-path.srl`. It is read, checked and translated here.
+
 ## Consequences
 
-- Users can check rule files before the engine can run them.
-- Evaluation needs, step by step: heads with several triples and literal constants;
-  relations other than the one for triples; negation; calculated values; rules that run
-  once; new terms; aggregates; the relation for the base graph.
-- No test runs a translated program. The rule files of the evaluation tests are
-  translated, but only evaluation can show that their results are right.
+- Users get messages about mistakes in a rule file before anything runs.
+- The engine can add parts of the language one after the other, since the translation is
+  complete and says for each rule what it needs.

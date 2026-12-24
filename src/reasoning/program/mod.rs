@@ -19,16 +19,21 @@
 //! names the feature.
 mod atom;
 mod compile;
+mod compiler;
+mod constant;
 mod error;
 mod relation;
 mod resolved;
 mod rule;
+mod signature;
+mod union;
 
 pub(crate) use atom::{Atom, Bindings, Slot};
 pub use compile::RuleProgram;
-pub(super) use compile::Signature;
+pub use constant::RuleConstant;
 pub use error::ProgramError;
 pub(crate) use relation::Relation;
 pub(crate) use resolved::ResolvedProgram;
 pub use rule::RuleReference;
 pub(crate) use rule::{Creation, Rule};
+pub(super) use signature::Signature;

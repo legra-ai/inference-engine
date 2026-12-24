@@ -1,5 +1,6 @@
 use super::{
     Rdfs12ClosureConfig, Rdfs12ClosureError, Rdfs12ClosureOutcome, Rdfs12ClosureReport,
+    constants::ProgramTerms,
     resources::{MappedLiterals, Survey},
 };
 use crate::{
@@ -12,10 +13,11 @@ use crate::{
         ExecutionProfile, FirstConflict, LiteralRole, LiteralRuleSelection, LiteralTermAccess,
         OwlViolation, OwlViolations, Rdf12ContainerAccess, Rdf12LiteralPreflight,
         Rdf12SourceDiagnostic, Rdf12SourceDiagnosticSink, Rdf12WitnessStore, Reasoner,
-        ReasoningError, ReasoningStore, RuleBlock, RuleSelection,
+        ReasoningError, ReasoningStore, RuleBlock, RuleProgram, RuleSelection, Staging,
     },
 };
 use rdf_reasoning::Rdf12ExistentialAxiomId;
+use std::sync::Arc;
 
 /// Materializes the finite RDFS closure of one RDF 1.2 graph.
 ///
@@ -51,6 +53,8 @@ pub struct Rdfs12Closure {
     /// The blocks that `reasoner` applies.
     pub(super) rules: RuleSelection,
     pub(super) reasoner: Reasoner,
+    /// Further rules and facts, of the caller.
+    pub(super) program: Option<Arc<RuleProgram>>,
     pub(super) selected: Option<Rdf12SelectedMap>,
 }
 impl Rdfs12Closure {
@@ -62,6 +66,7 @@ impl Rdfs12Closure {
             config,
             rules: ExecutionProfile::RdfsCore.selection(),
             reasoner: Reasoner::new(ExecutionProfile::RdfsCore, config.structural),
+            program: None,
             selected: None,
         }
     }
@@ -76,9 +81,40 @@ impl Rdfs12Closure {
             RuleSelection::default().with(RuleBlock::RdfsCore),
             RuleSelection::with,
         );
-        self.reasoner = Reasoner::for_rules(&all, self.config.structural);
         self.rules = all;
+        self.select()
+    }
+    /// Apply the rules of a program too, to a common fixpoint with the rest of the closure.
+    /// Its facts, such as those of the `DATA` blocks of a rule file, count as facts of
+    /// each graph.
+    ///
+    /// Literals, triple terms and container properties that the program can conclude count
+    /// as terms of the graph, even if no rule does so. An ill-typed literal among them
+    /// makes the graph inconsistent, like one in the graph. Its diagnostic then has a
+    /// triple with the literal that is in neither.
+    #[must_use]
+    pub fn with_program(mut self, program: Arc<RuleProgram>) -> Self {
+        self.program = Some(program);
+        self.select()
+    }
+    /// Compile the rules that were chosen.
+    fn select(mut self) -> Self {
+        let reasoner = Reasoner::for_rules(&self.rules, self.config.structural);
+        self.reasoner = match &self.program {
+            Some(program) => reasoner.with_program(program),
+            None => reasoner,
+        };
         self
+    }
+    /// State the facts of the program. From here on they are facts of the graph.
+    pub(super) async fn state_facts<S: ReasoningStore>(
+        &self,
+        store: &mut S,
+        report: &mut Rdfs12ClosureReport,
+    ) -> Result<(), Rdfs12ClosureError<S::Term, S::Error>> {
+        let mut staging = Staging::new(self.config.structural.inferred());
+        self.reasoner.state_facts(store, &mut staging).await?;
+        report.add(|r| &mut r.inferred, staging.inferred())
     }
 
     /// Apply a named profile together with the RDFS rules, under a map with its datatypes
@@ -121,7 +157,7 @@ impl Rdfs12Closure {
     ///
     /// `store` must hold exactly the asserted RDF graph and nothing inferred.
     /// Every literal is read before the first write, so an ill-typed literal
-    /// leaves the store unchanged. Each tuple goes to the store as soon as it is
+    /// leaves the store unchanged, except for the facts of a program. Each tuple goes to the store as soon as it is
     /// derived, and the next one is derived only when that write completes.
     /// No graph-sized relation is held in memory.
     ///
@@ -146,25 +182,31 @@ impl Rdfs12Closure {
         let config = self.config;
         let mut report = Rdfs12ClosureReport::default();
         let mut reads = self.selected.map(SelectedReads::new);
+        self.state_facts(store, &mut report).await?;
+        let named = ProgramTerms::of(store, self.program.as_deref()).await?;
         let source = store.snapshot().await.map_err(ReasoningError::Storage)?;
-        let inspected =
-            Rdf12LiteralPreflight::new(config.traversal, config.inspection, LiteralRole::Source)
-                .run(&source, access, sink)
-                .await?;
+        let preflight =
+            Rdf12LiteralPreflight::new(config.traversal, config.inspection, LiteralRole::Source);
+        let inspected = preflight.run(&source, access, sink).await?;
         report.literals = inspected.literals;
         report.lexical_bytes = inspected.lexical_bytes;
         let mut ill_typed = inspected.diagnostics != 0;
+        ill_typed |= preflight.run(&named, access, sink).await?.diagnostics != 0;
         if let Some(reads) = reads.as_mut() {
+            let (traversal, limits) = (config.traversal, config.inspection);
             ill_typed |= reads
-                .inspect_source(&source, access, sink, config.traversal, config.inspection)
+                .inspect_source(&source, access, sink, traversal, limits)
+                .await?;
+            ill_typed |= reads
+                .inspect_source(&named, access, sink, traversal, limits)
                 .await?;
         }
         let mut axioms = None;
         if !ill_typed {
-            axioms = self.seed(store, access, &mut report).await?;
+            axioms = self.seed(store, &named, access, &mut report).await?;
             self.type_terms(
                 store,
-                &source,
+                (&source, &named),
                 access,
                 reads.as_mut(),
                 Unvalued::Refuse,

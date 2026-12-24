@@ -1,6 +1,6 @@
 use crate::{
     entailment::IriTermAccess,
-    reasoning::{Inference, MalformedList, ReasoningStore},
+    reasoning::{Inference, MalformedList, ReasoningStore, RuleConstant},
 };
 
 /// One borrowed store and accessor; no graph or dictionary is copied.
@@ -18,6 +18,12 @@ where
     type Snapshot = S::Snapshot;
     async fn resolve_iri(&mut self, iri: &str) -> Result<Self::Term, Self::Error> {
         self.store.resolve_iri(iri).await
+    }
+    async fn resolve_constant(
+        &mut self,
+        constant: &RuleConstant,
+    ) -> Result<Option<Self::Term>, Self::Error> {
+        self.store.resolve_constant(constant).await
     }
     async fn snapshot(&mut self) -> Result<Self::Snapshot, Self::Error> {
         self.store.snapshot().await

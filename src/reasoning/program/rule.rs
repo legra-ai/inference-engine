@@ -1,5 +1,5 @@
 //! One rule, over constants of any kind.
-use super::{Atom, Bindings};
+use super::{Atom, Bindings, Relation};
 use datalog_structural_model::RuleIndex;
 use rdf_reasoning::{OwlCardinalityRuleId, OwlContradictionRuleId, OwlListRuleId, RuleId};
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,8 @@ pub enum RuleReference {
     Cardinality(OwlCardinalityRuleId),
     /// The position of a rule in the program that the caller gave.
     Program(RuleIndex),
+    /// No rule, but data that belongs to the program of the caller.
+    Data,
 }
 impl From<RuleId> for RuleReference {
     fn from(id: RuleId) -> Self {
@@ -57,6 +59,11 @@ impl<T> Rule<T> {
             .take(self.variables)
             .collect()
     }
+    /// Whether a premise looks into triple terms.
+    pub fn reads_triple_terms(&self) -> bool {
+        let mut premises = self.premises.iter();
+        premises.any(|premise| premise.relation == Relation::TripleTerm)
+    }
     /// The order in which to read the premises, from a first one. Each next one has
     /// the lowest rank, given which variables the ones before it bind; of equals,
     /// the first of the rule.
@@ -93,9 +100,11 @@ impl<T: Clone + Eq> Rule<T> {
         let bindings = premise.bind(row, self.unbound())?;
         Some(self.head.ground(&bindings))
     }
-    /// The facts that a match uses, in the order of the premises.
+    /// The facts that a match uses, in the order of the premises. That a triple term has
+    /// certain components is no fact.
     pub fn evidence(&self, bindings: &Bindings<T>) -> Vec<[T; 3]> {
         let premises = self.premises.iter();
+        let premises = premises.filter(|premise| premise.relation != Relation::TripleTerm);
         let matched = premises.map(|premise| premise.ground(bindings));
         self.given.iter().cloned().chain(matched).collect()
     }

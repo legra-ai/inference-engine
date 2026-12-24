@@ -1,5 +1,5 @@
 use datalog_structural_model::{
-    DatalogFeature, PredicateSymbol, ProgramValidationError, RuleIndex,
+    ConstantSymbol, DatalogFeature, PredicateSymbol, ProgramValidationError, RuleIndex,
 };
 use serde::{Deserialize, Serialize};
 use std::{error::Error, fmt};
@@ -27,6 +27,30 @@ pub enum ProgramError {
         /// How many positions the rule gives it.
         arity: usize,
     },
+    /// A constant of a rule starts as a literal, but is none in N-Triples.
+    InvalidConstant {
+        /// The first rule that has it.
+        rule: RuleIndex,
+        /// The constant.
+        constant: ConstantSymbol,
+    },
+    /// Data that belongs to a program has something that is no triple of terms.
+    InvalidFact {
+        /// Its position among the facts.
+        fact: usize,
+    },
+}
+impl ProgramError {
+    /// The rule that it is about, if it is about one.
+    #[must_use]
+    pub const fn rule(&self) -> Option<RuleIndex> {
+        match self {
+            Self::Unsupported { rule, .. }
+            | Self::UnknownRelation { rule, .. }
+            | Self::InvalidConstant { rule, .. } => Some(*rule),
+            Self::Invalid(_) | Self::InvalidFact { .. } => None,
+        }
+    }
 }
 impl fmt::Display for ProgramError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -47,6 +71,16 @@ impl fmt::Display for ProgramError {
                 "{rule} uses the relation {} with {arity} positions, which the engine does not have",
                 relation.as_str()
             ),
+            Self::InvalidConstant { rule, constant } => {
+                write!(
+                    f,
+                    "{rule} has a constant that is no term: {}",
+                    constant.as_str()
+                )
+            }
+            Self::InvalidFact { fact } => {
+                write!(f, "the fact at position {fact} is no triple of terms")
+            }
         }
     }
 }

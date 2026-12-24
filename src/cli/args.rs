@@ -1,3 +1,5 @@
+mod validation;
+
 pub(super) use super::choice::{Emit, SameAs};
 use super::{
     base::BaseIri,
@@ -5,6 +7,7 @@ use super::{
     format::Format,
     metadata::{DistributionName, PathRecording},
     profile::{IgnoredDatatype, LiteralMeaning, RuleSet, Rules},
+    rule_files::RuleChoice,
 };
 use crate::reasoning::RuleBlock;
 use clap::Parser;
@@ -41,7 +44,10 @@ owl-lists is for property chains, intersections, unions and enumerations. Malfor
 are not used; stderr tells about them.
 Rule sets combine: --rules rdfs,owl-relational and --rules rdfs --rules owl-relational
 run the union of their rules. rdfs with the four owl- blocks is OWL 2 RL, all 78 rules,
-and owl2-rl is a name for it."
+and owl2-rl is a name for it.
+--rules my-rules.srl runs only the rules of that file, and --rules owl2-rl,my-rules.srl both
+to a common fixpoint. Rules with NOT, FILTER, SET, GROUP, GROUND or new blank nodes or
+triple terms are refused."
 )]
 pub(super) struct Args {
     /// RDF files; no files means stdin. Use - once to mix stdin with files.
@@ -49,7 +55,8 @@ pub(super) struct Args {
     pub inputs: Vec<PathBuf>,
     /// What to infer: owl2-rl, the RDFS closure, rdfs, or the rules of rdfs-subclass,
     /// rdfs-owl-common, rdfs-core, owl-relational, owl-equality, owl-lists or
-    /// owl-consistency. Separate with commas or repeat; the result is the union. The
+    /// owl-consistency, or of a file with SPARQL 1.2 RL rules: its name ends in .srl or has
+    /// a folder, as ./my-rules. Separate with commas or repeat; the result is the union. The
     /// default, rdfs,owl-relational,owl-equality,owl-consistency,owl-lists, is owl2-rl.
     /// Any --rules replaces it.
     #[arg(
@@ -58,7 +65,7 @@ pub(super) struct Args {
         value_delimiter = ',',
         default_values = crate::DEFAULT_RULE_SETS
     )]
-    pub rule_sets: Vec<RuleSet>,
+    pub rule_sets: Vec<RuleChoice>,
     /// Do not interpret a datatype, such as xsd:date, rdf:JSON or a full IRI, or all
     /// of them with "all". Repeat for more. Literals of the datatype stay as they
     /// are. xsd:string, rdf:langString and rdf:dirLangString cannot be ignored.
@@ -228,10 +235,35 @@ impl Args {
         let ignored = self.ignored_datatypes.iter().copied();
         ignored.chain((!is_known).then_some(plain)).collect()
     }
-    /// The union of the rule sets.
+    /// The union of the named rule sets.
     pub fn rules(&self) -> Rules {
         let meaning = LiteralMeaning::new(self.numeric_identity(), &self.ignored_datatypes);
-        Rules::new(&self.rule_sets, meaning)
+        // bounded: one per command-line argument.
+        let named: Vec<RuleSet> = self
+            .rule_sets
+            .iter()
+            .filter_map(|choice| match choice {
+                RuleChoice::Named(set) => Some(*set),
+                RuleChoice::File(_) => None,
+            })
+            .collect();
+        Rules::new(&named, meaning)
+    }
+    /// The rule files, as given.
+    pub fn rule_files(&self) -> impl Iterator<Item = &Path> {
+        self.rule_sets.iter().filter_map(|choice| match choice {
+            RuleChoice::Named(_) => None,
+            RuleChoice::File(path) => Some(path.as_path()),
+        })
+    }
+    /// Every rule set and rule file, for the statistics.
+    pub fn rules_name(&self) -> String {
+        let rules = self.rules();
+        let named = (!rules.is_empty()).then(|| rules.name());
+        let files = self.rule_files().map(|path| path.display().to_string());
+        // bounded: one per command-line argument.
+        let names: Vec<_> = named.into_iter().chain(files).collect();
+        names.join(",")
     }
     /// Whether the run reports the quality of the data; only `rdfs` and equality
     /// check it.
@@ -259,122 +291,8 @@ impl Args {
             .as_deref()
             .filter(|path| *path != Path::new("-"))
     }
-    /// A file that can be written without replacing an input.
-    fn validate_destination(&self, path: &Path) -> anyhow::Result<()> {
-        let parent = path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        if !parent.is_dir() {
-            anyhow::bail!("output parent is not a directory: {}", parent.display());
-        }
-        if path.is_dir() {
-            anyhow::bail!("output is a directory: {}", path.display());
-        }
-        if path.exists() {
-            let target = path.canonicalize()?;
-            for input in &self.inputs {
-                if input.as_os_str() != "-" && input.canonicalize()? == target {
-                    anyhow::bail!("output must not replace an input file");
-                }
-            }
-        }
-        Ok(())
-    }
-    fn same_file(a: &Path, b: &Path) -> anyhow::Result<bool> {
-        let place = |path: &Path| -> anyhow::Result<PathBuf> {
-            if path.exists() {
-                return Ok(path.canonicalize()?);
-            }
-            let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
-            let parent = parent.unwrap_or(Path::new(".")).canonicalize()?;
-            Ok(parent.join(path.file_name().unwrap_or_default()))
-        };
-        Ok(place(a)? == place(b)?)
-    }
     /// The IRI that the user gave the input at `path`, if any.
     pub fn distribution(&self, path: &Path) -> Option<&DistributionName> {
         self.distributions.iter().find(|name| name.names(path))
-    }
-    /// Each `--distribution` names one input, and each input has at most one.
-    fn validate_distributions(&self) -> anyhow::Result<()> {
-        for name in &self.distributions {
-            if !self.inputs.iter().any(|input| name.names(input)) {
-                anyhow::bail!(
-                    "--distribution {name} names no input; give the path as among the inputs"
-                );
-            }
-        }
-        for input in &self.inputs {
-            if self
-                .distributions
-                .iter()
-                .filter(|name| name.names(input))
-                .count()
-                > 1
-            {
-                anyhow::bail!("--distribution is given twice for {}", input.display());
-            }
-        }
-        Ok(())
-    }
-    pub fn validate(&self) -> anyhow::Result<()> {
-        let destination = self.facts();
-        if self.output_format.is_none()
-            && let Some(p) = destination
-        {
-            Format::from_path(p)?;
-        }
-        if !self.rules().closure() {
-            for (used, name) in [
-                (!self.ignored_datatypes.is_empty(), "--ignore-datatype"),
-                (self.include_axioms, "--include-axioms"),
-            ] {
-                if used {
-                    anyhow::bail!("{name} requires --rules rdfs");
-                }
-            }
-        }
-        if !self.rules().checks() && self.strict {
-            anyhow::bail!(
-                "--strict requires --rules rdfs, owl-equality or owl-consistency; \
-                 other rules check nothing"
-            );
-        }
-        if !self.rules().equality() {
-            for (used, name) in [
-                (self.same_as.is_some(), "--same-as"),
-                (self.numeric_identity.is_some(), "--numeric-identity"),
-            ] {
-                if used {
-                    anyhow::bail!("{name} requires --rules owl-equality");
-                }
-            }
-        }
-        if self.inputs.iter().filter(|p| p.as_os_str() == "-").count() > 1 {
-            anyhow::bail!("stdin can be read only once");
-        }
-        self.validate_distributions()?;
-        if let Some(path) = destination {
-            self.validate_destination(path)?;
-        }
-        if let Some(path) = &self.metadata_output {
-            if path == Path::new("-") {
-                anyhow::bail!(
-                    "--metadata-output needs a file; metadata follows the facts by default"
-                );
-            }
-            if !self.metadata() {
-                anyhow::bail!("--metadata-output has nothing to write: all metadata is left out");
-            }
-            Format::from_path(path)?;
-            self.validate_destination(path)?;
-            if let Some(facts) = destination
-                && Self::same_file(path, facts)?
-            {
-                anyhow::bail!("--metadata-output must differ from the output");
-            }
-        }
-        Ok(())
     }
 }

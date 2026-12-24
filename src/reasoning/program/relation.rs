@@ -15,6 +15,9 @@ pub(crate) enum Relation {
     AppearingTerm,
     /// Each triple of a graph and each triple term, at any depth.
     AppearingTriple,
+    /// A triple term, and its subject, predicate and object. No name stands for it: a rule
+    /// has a triple term in the place of a term.
+    TripleTerm,
     /// The literals with the value 0, as maximum cardinalities.
     ZeroCardinality,
     /// A literal that is the number 1.
@@ -41,6 +44,7 @@ impl Relation {
     pub const fn has_arity(self, arity: usize) -> bool {
         match self {
             Self::Triple | Self::AppearingTriple => arity == 3,
+            Self::TripleTerm => arity == 4,
             Self::LiteralDatatype => arity == 2,
             Self::AppearingTerm
             | Self::ZeroCardinality

@@ -32,8 +32,20 @@ pub(in crate::cli) struct View {
     levels: Arc<[Level]>,
     end: Epoch,
     _boundary: Arc<Epoch>,
+    /// What the triple terms of the graph have, if a rule reads that.
+    structures: Option<Arc<Self>>,
 }
 impl View {
+    pub(super) fn with_structures(self, structures: Self) -> Self {
+        Self {
+            structures: Some(Arc::new(structures)),
+            ..self
+        }
+    }
+    /// See [`Structures`](super::structures::Structures).
+    pub(super) fn structures(&self) -> Option<&Self> {
+        self.structures.as_deref()
+    }
     pub(super) fn runs(&self) -> Vec<Arc<Run>> {
         self.levels.iter().map(|level| level.run.clone()).collect()
     }
@@ -162,6 +174,7 @@ impl Relation {
             levels: self.levels.as_slice().into(),
             end: self.next,
             _boundary: boundary,
+            structures: None,
         }
     }
 

@@ -66,6 +66,7 @@ impl<'a> RuleParser<'a> {
         let body = self.body()?;
         Ok(Rule {
             position,
+            source: None,
             name,
             head,
             graph,

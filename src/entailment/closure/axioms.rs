@@ -1,5 +1,5 @@
 //! The axioms of a closure.
-use super::{Rdfs12Closure, Rdfs12ClosureError, Rdfs12ClosureReport};
+use super::{Rdfs12Closure, Rdfs12ClosureError, Rdfs12ClosureReport, constants::ProgramTerms};
 use crate::{
     entailment::Rdf12SelectedMap,
     reasoning::{
@@ -53,6 +53,7 @@ impl Rdfs12Closure {
     pub(super) async fn seed<S, A>(
         &self,
         store: &mut S,
+        named: &ProgramTerms<S::Term, S::Error>,
         access: &A,
         report: &mut Rdfs12ClosureReport,
     ) -> Result<Option<S::Snapshot>, Rdfs12ClosureError<S::Term, S::Error>>
@@ -62,21 +63,22 @@ impl Rdfs12Closure {
     {
         let mut seeds = Rdf12AxiomSeeder::new(self.config.axioms);
         // Rules only rearrange terms: every container property of the closure
-        // already appears in the source.
-        ContainerVocabulary {
+        // already appears in the source, or a rule of the caller names it.
+        let vocabulary = ContainerVocabulary {
             traversal: self.config.traversal,
             iri_bytes: self.config.iri_bytes,
-        }
-        .run(store, access, &mut seeds)
-        .await?;
+        };
+        vocabulary.run(store, access, &mut seeds).await?;
+        vocabulary.of(store, named, access, &mut seeds).await?;
         let closed = store.closed_axioms().await;
         let closed = closed.map_err(ReasoningError::Storage)?;
         if closed.is_none() {
             self.seed_fixed(store, &mut seeds).await?;
         }
         report.seeded = seeds.inferred();
-        report.inferred = seeds.inferred();
-        Ok(closed)
+        report.add(|r| &mut r.inferred, seeds.inferred())?;
+        // The axioms are closed under the named rules, but not under a program.
+        Ok(closed.filter(|_| self.program.is_none()))
     }
 
     /// Stage the axioms that every graph has under this datatype map.

@@ -32,6 +32,7 @@ mod source;
 mod staging;
 mod stores;
 mod target;
+mod triple_terms;
 mod types;
 
 pub use blocks::{RuleBlock, RuleSelection};
@@ -82,7 +83,7 @@ pub use occurrence::{
 };
 pub use occurrence_typing::{OccurrenceTypingError, OccurrenceTypingReport, Rdf12OccurrenceTyper};
 pub use profile::{ExecutionProfile, ProfileError};
-pub use program::{ProgramError, RuleProgram, RuleReference};
+pub use program::{ProgramError, RuleConstant, RuleProgram, RuleReference};
 pub use proposition::{PropositionLimits, PropositionReport, Rdf12PropositionConstructor};
 pub use seeding::Rdf12AxiomSeeder;
 pub(crate) use source::{ConflictSink, ContainerVocabulary, Rdf12LiteralPreflight};
@@ -97,6 +98,7 @@ pub use target::{
     Rdf12TargetConstructor, TargetConstructionError, TargetConstructionLimits,
     TargetConstructionReport,
 };
+pub use triple_terms::TripleTermParts;
 pub use types::{
     AxiomFamily, Evidence, Inference, Limit, Premises, ReasoningError, RunLimits, RunReport,
 };
@@ -170,6 +172,18 @@ pub trait TripleSource: Send + Sync {
         let _ = roots;
         async { Ok(None) }
     }
+    /// What a term consists of, if it is a triple term. Only rules that look into triple
+    /// terms ask. The components are terms of this source, which can be in no triple.
+    ///
+    /// The default is [`TripleTermParts::Unknown`], which ends such a run with
+    /// [`ReasoningError::UnknownTripleTerm`]: no match is missed silently.
+    fn triple_term(
+        &self,
+        term: &Self::Term,
+    ) -> impl Future<Output = Result<TripleTermParts<Self::Term>, Self::Error>> + Send {
+        let _ = term;
+        async { Ok(TripleTermParts::Unknown) }
+    }
 }
 
 /// Backend capabilities for one fresh, isolated inference attempt.
@@ -196,6 +210,22 @@ pub trait ReasoningStore: Send {
         &mut self,
         iri: &str,
     ) -> impl Future<Output = Result<Self::Term, Self::Error>> + Send;
+    /// The term for a constant of a program. A blank node is one of the program itself: the
+    /// same label is the same node, and no node of the asserted graph.
+    ///
+    /// `None` if the store cannot have such a term. That ends the run with
+    /// [`ReasoningError::UnsupportedConstant`]. The default knows only IRIs.
+    fn resolve_constant(
+        &mut self,
+        constant: &RuleConstant,
+    ) -> impl Future<Output = Result<Option<Self::Term>, Self::Error>> + Send {
+        async move {
+            match constant {
+                RuleConstant::Iri(iri) => self.resolve_iri(iri.as_str()).await.map(Some),
+                _ => Ok(None),
+            }
+        }
+    }
     /// Freeze selected assertions plus all currently staged inferred tuples.
     fn snapshot(&mut self) -> impl Future<Output = Result<Self::Snapshot, Self::Error>> + Send;
     /// Indexed membership in the current asserted-plus-staged union.
@@ -259,6 +289,10 @@ pub trait ReasoningStore: Send {
     /// about the representative. Later snapshots and [`Self::resolve_iri`] have
     /// representatives only, and [`TripleSource::scan_added`] has the facts that
     /// changed. Each term of a fact also gets the fact that it equals itself.
+    ///
+    /// Terms inside triple terms count as their representatives too. A rule that looks into
+    /// triple terms can then match without a fact that changed, so the store has to accept
+    /// the rounds of such rules in [`Self::begin_round`].
     ///
     /// After `true`, the executor calls [`Self::next_step`] until the store is done, and
     /// does not apply the rules of the block `owl-equality` any more. The default is

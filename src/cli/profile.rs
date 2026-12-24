@@ -48,7 +48,7 @@ impl RuleSet {
     }
 }
 impl FromStr for RuleSet {
-    type Err = RuleSetError;
+    type Err = ProfileError;
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         if value == Preset::Rdfs.name() {
             return Ok(Self::Rdfs);
@@ -56,31 +56,9 @@ impl FromStr for RuleSet {
         if value == Preset::Owl2Rl.name() {
             return Ok(Self::Owl2Rl);
         }
-        if value.ends_with(".dl") || value.contains('/') {
-            return Err(RuleSetError::File(value.to_owned()));
-        }
-        value
-            .parse()
-            .map(Self::Block)
-            .map_err(RuleSetError::Unknown)
+        value.parse().map(Self::Block)
     }
 }
-
-/// A value of `--rules` that the command cannot run.
-#[derive(Debug)]
-pub(super) enum RuleSetError {
-    Unknown(ProfileError),
-    File(String),
-}
-impl fmt::Display for RuleSetError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unknown(error) => error.fmt(f),
-            Self::File(path) => write!(f, "rule files are not supported yet: {path}"),
-        }
-    }
-}
-impl std::error::Error for RuleSetError {}
 
 /// Whether literals mean what OWL 2 RL says, as far as arguments decide it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -104,7 +82,7 @@ impl LiteralMeaning {
     }
 }
 
-/// The union of every `--rules` value: each rule once, whatever the order, and a
+/// The union of every named `--rules` value: each rule once, whatever the order, and a
 /// set already covered by another changes nothing.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct Rules {
@@ -155,6 +133,10 @@ impl Rules {
     /// Whether the run can find that a graph is inconsistent.
     pub fn checks(&self) -> bool {
         self.closure || self.equality() || self.selection.contains(RuleBlock::OwlConsistency)
+    }
+    /// Whether no rule set is named, so that all rules come from rule files.
+    pub fn is_empty(&self) -> bool {
+        self.requested.is_empty()
     }
     /// Every rule block that the run applies, those needed by others included.
     pub const fn selection(&self) -> &RuleSelection {

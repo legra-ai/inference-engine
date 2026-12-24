@@ -89,6 +89,11 @@ inference-engine pets.ttl --rules owl-relational,owl-equality --no-metadata
 
 `--rules` replaces the default, so name every set you want.
 
+## Add your own
+
+Put the name of a file with [SPARQL 1.2 RL rules](../sparql-rl.md) among the others:
+`--rules owl2-rl,my-rules.srl`.
+
 ## Not there yet
 
-Rules of your own and SHACL come later. [Current capabilities](../alpha-scope.md) has the details.
+SHACL comes later, and so do parts of the language for rules of your own. [Current capabilities](../alpha-scope.md) has the details.

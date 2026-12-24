@@ -1,6 +1,6 @@
 use super::LoweringErrorReason;
 use super::casts::Cast;
-use super::symbols::LiteralText;
+use super::symbols::Atoms;
 use crate::sparql_syntax::{
     BinaryOperator, Expression, PredicatePattern, TermPattern, TriplePattern, UnaryOperator,
 };
@@ -15,7 +15,7 @@ impl Expression {
         Ok(match self {
             Self::Variable(variable) => BindExpr::Term(Term::Variable(variable.into())),
             Self::Iri(iri) => Self::constant(iri),
-            Self::Literal(literal) => BindExpr::Term(LiteralText(literal).constant()),
+            Self::Literal(literal) => BindExpr::Term(Atoms::literal(literal)),
             Self::Triple(triple) => Self::triple(triple)?,
             Self::Unary {
                 operator: UnaryOperator::Plus,
@@ -80,7 +80,7 @@ impl Expression {
         Ok(match term {
             TermPattern::Variable(variable) => BindExpr::Term(Term::Variable(variable.into())),
             TermPattern::Iri(iri) => Self::constant(iri),
-            TermPattern::Literal(literal) => BindExpr::Term(LiteralText(literal).constant()),
+            TermPattern::Literal(literal) => BindExpr::Term(Atoms::literal(literal)),
             // The grammar has no blank nodes in expressions. A body has them as variables.
             TermPattern::BlankNode(node) => BindExpr::Term(Term::Variable(node.into())),
             TermPattern::Triple(triple) => Self::triple(triple)?,

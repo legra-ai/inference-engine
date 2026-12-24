@@ -327,6 +327,7 @@ impl<'a> Naive<'a> {
                 }
                 RuleReference::Cardinality(id) => id.definition(),
                 RuleReference::Contradiction(id) => panic!("{id:?} derives nothing"),
+                RuleReference::Data => panic!("no program here has data"),
             };
             let (body, ones) = Self::split(&rule);
             assert_eq!(body.len(), premises.as_slice().len(), "{proof:?}");

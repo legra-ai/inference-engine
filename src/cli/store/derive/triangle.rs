@@ -61,7 +61,11 @@ impl Triangle {
         let [schema, facts] =
             [self.schema, self.facts[0]].map(|premise| &join.rule.premises[premise]);
         let all = runs
-            .rows((self.facts[0], 0), Join::covered(facts.constants()))
+            .rows(
+                facts.relation,
+                (self.facts[0], 0),
+                Join::covered(facts.constants()),
+            )
             .await?;
         let enough = Self::OFTEN * all.unwrap_or(0);
         let unbound = vec![Id::MIN; join.rule.variables];

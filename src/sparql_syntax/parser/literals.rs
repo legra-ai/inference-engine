@@ -18,7 +18,7 @@ impl Parser<'_> {
             || self.at_word("false")
     }
     /// A string, number or truth value.
-    pub(super) fn literal(&mut self) -> Result<Literal, SyntaxError> {
+    pub fn literal(&mut self) -> Result<Literal, SyntaxError> {
         let position = self.position();
         match self.take()? {
             Token::String { value, .. } => self.string_literal(value),

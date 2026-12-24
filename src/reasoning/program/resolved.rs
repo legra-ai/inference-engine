@@ -35,8 +35,9 @@ impl RuleProgram {
     ) -> Result<ResolvedProgram<S::Term>, ReasoningError<S::Error>> {
         let mut terms = Vec::with_capacity(self.constants.len());
         for constant in &self.constants {
-            let term = store.resolve_iri(constant.as_str()).await;
-            terms.push(term.map_err(ReasoningError::Storage)?);
+            let term = store.resolve_constant(constant).await;
+            let term = term.map_err(ReasoningError::Storage)?;
+            terms.push(term.ok_or(ReasoningError::UnsupportedConstant)?);
         }
         let resolved = |rules: &Vec<Rule<usize>>| rules.iter().map(|r| r.with(&terms)).collect();
         Ok(ResolvedProgram {
@@ -46,7 +47,7 @@ impl RuleProgram {
     }
 }
 impl Rule<usize> {
-    fn with<T: Clone>(&self, terms: &[T]) -> Rule<T> {
+    pub(super) fn with<T: Clone>(&self, terms: &[T]) -> Rule<T> {
         Rule {
             id: self.id,
             // Only a rule over the terms of a store has any.

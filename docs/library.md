@@ -34,7 +34,7 @@ ready, and the [API documentation](https://docs.rs/inference-engine) lists every
 ## Rules in development
 
 - [SHACL 1.2 controller](shacl12.md) runs a schedule of rules that you supply.
-- [SPARQL 1.2 RL rules](sparql-rl.md) reads and checks rules, and cannot run them yet.
+- [SPARQL 1.2 RL rules](sparql-rl.md) reads, checks and runs rules of your own, so far without negation, filters and groups.
 
 ## Design
 

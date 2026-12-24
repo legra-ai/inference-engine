@@ -49,6 +49,7 @@ default features to omit the command's parsing and storage dependencies.
 | `owl-relational` | The thirty-six OWL 2 RL clauses without lists or `owl:sameAs`: inverse, symmetric and transitive properties, equivalent classes and properties, `owl:hasValue`, `owl:someValuesFrom`, `owl:allValuesFrom` and the `scm-*` schema rules. With `rdfs` it also has the facts that OWL 2 RL states (`prp-ap`, `cls-thing`, `cls-nothing1`, `dt-type1`) and the datatype `rdf:PlainLiteral`. Needs `rdfs-owl-common`. |
 | `owl-equality` | `owl:sameAs`, by itself and from functional and inverse functional properties, restrictions to at most one value and keys: what `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`, `prp-fp`, `prp-ifp`, `cls-maxc2`, `cls-maxqc3`, `cls-maxqc4` and `prp-key` derive, with a check for terms that cannot be equal (`eq-diff1`). Literals with the same value are equal as well (`dt-eq`). |
 | `owl-lists` | Seven OWL 2 RL rules about lists: property chains, intersections, unions and `owl:oneOf` (`prp-spo2`, `cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`, `scm-int`, `scm-uni`). Needs `rdfs-owl-common`. |
+| A file, `my-rules.srl` | The rules of the file, written in [SPARQL 1.2 RL](sparql-rl.md), and its `DATA`. A value is a file if it ends in `.srl` or has a folder in it, such as `./my-rules`. |
 | `owl-consistency` | The sixteen OWL 2 RL rules that conclude `false`, all but the one about datatypes, which `rdfs` has. It derives nothing and reports facts that contradict each other: `eq-diff1`, `eq-diff2`, `eq-diff3`, `prp-irp`, `prp-asyp`, `prp-pdw`, `prp-adp`, `prp-npa1`, `prp-npa2`, `cls-nothing2`, `cls-com`, `cls-maxc1`, `cls-maxqc1`, `cls-maxqc2`, `cax-dw`, `cax-adc`. |
 
 Except for `owl2-rl` and `rdfs`, the blocks run only their rules, without axioms or datatypes.
@@ -60,6 +61,13 @@ already holds changes nothing, and each rule runs once. A block brings the block
 it needs: `--rules owl-relational` alone also runs domain, range, subproperty and
 subclass, but no RDFS axioms, `rdfs:Resource` typing, container membership or
 RDFS datatype rules. The run metadata names every selected block.
+
+A rule file combines in the same way: `--rules owl2-rl,my-rules.srl` runs OWL 2 RL and your own
+rules until neither finds anything new, and `--rules my-rules.srl` only your own. [Run a rule
+file](sparql-rl.md#run-a-rule-file) says what it can have. The whole file is read before the run
+starts, and a rule that cannot run yet ends the command. `--max-document-bytes`, `--base` and
+`--record-paths` apply to rule files as they do to inputs. A path with a comma in it cannot be
+given, because a comma separates values.
 
 Without `--rules` the command runs every block that is complete and cannot grow
 quadratically: today `rdfs,owl-relational,owl-equality,owl-consistency,owl-lists`, which is
@@ -77,8 +85,7 @@ One line on stderr says what a run with an `owl-` block is: `all rules of OWL 2 
 selected ones. A run with all rules is still not OWL 2 RL if `--numeric-identity` or
 `--ignore-datatype` change what its values mean. The line says so, and the metadata then has
 the names of the five blocks and not `owl2-rl`. The name `owl-horst` is refused.
-A file of one's own Datalog rules (`--rules my-rules.dl`) is planned; today such a
-value is refused. SHACL execution is not available through this command yet. See [Current capabilities](alpha-scope.md) and
+SHACL execution is not available through this command yet. See [Current capabilities](alpha-scope.md) and
 [Rule sets](rdfs-subclass.md).
 
 ## Facts that contradict each other

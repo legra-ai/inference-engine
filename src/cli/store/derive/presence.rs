@@ -7,6 +7,7 @@ use super::{
     },
     lookup::Cursors,
 };
+use crate::reasoning::program::Relation;
 use std::{collections::HashMap, io, sync::Arc};
 
 /// Some runs of a round, each with rows that no other one has.
@@ -20,38 +21,74 @@ enum Age {
     Added,
     All,
 }
-/// The runs of a round, by when they were added.
-pub(super) struct Runs {
+/// The runs of one relation, by when they were added.
+struct Aged {
     current: Sources,
     /// The runs that every rule has read before, if there are any.
     old: Option<Sources>,
     added: Sources,
-    /// About how many rows of these ages are in a range: zero only if there is none.
-    // bounded: three for each premise of the finite rules.
-    known: HashMap<(Age, [u128; 2]), u64>,
-    cursors: Cursors,
 }
-impl Runs {
-    pub fn new(view: &View, earlier: Option<&View>) -> Self {
+impl Aged {
+    fn new(view: &View, earlier: Option<&View>) -> Self {
         Self {
             current: view.runs().into(),
             old: earlier.map(|earlier| view.before(earlier).into()),
             added: earlier
                 .map_or_else(|| view.runs(), |earlier| view.added(earlier))
                 .into(),
+        }
+    }
+    /// The parts of triple terms. An earlier view can lack them, and then all are new.
+    fn structures(view: &View, earlier: Option<&View>) -> Self {
+        let none = || Sources::from([]);
+        let Some(structures) = view.structures() else {
+            return Self {
+                current: none(),
+                old: earlier.map(|_| none()),
+                added: none(),
+            };
+        };
+        let read = earlier.and_then(View::structures);
+        Self {
+            old: earlier.map(|_| read.map_or_else(none, |read| structures.before(read).into())),
+            ..Self::new(structures, read)
+        }
+    }
+    fn of(&self, age: Age) -> &Sources {
+        match (age, &self.old) {
+            (Age::Added, _) => &self.added,
+            (Age::Old, Some(old)) => old,
+            (Age::Old | Age::All, _) => &self.current,
+        }
+    }
+}
+/// The runs of a round.
+pub(super) struct Runs {
+    triples: Aged,
+    structures: Aged,
+    /// About how many rows of these ages are in a range: zero only if there is none.
+    // bounded: three for each premise of the finite rules.
+    known: HashMap<(bool, Age, [u128; 2]), u64>,
+    cursors: Cursors,
+}
+impl Runs {
+    pub fn new(view: &View, earlier: Option<&View>) -> Self {
+        Self {
+            triples: Aged::new(view, earlier),
+            structures: Aged::structures(view, earlier),
             known: HashMap::new(),
             cursors: Cursors::default(),
         }
     }
     /// Whether every rule has read some rows before.
     pub const fn has_old(&self) -> bool {
-        self.old.is_some()
+        self.triples.old.is_some()
     }
     /// What a premise reads in the join for the added rows of another one: the ones
     /// before that read the earlier rows, and the ones after it all, so that no
     /// combination is found twice.
     const fn age(&self, premise: usize, added: usize) -> Age {
-        if self.old.is_none() || premise > added {
+        if !self.has_old() || premise > added {
             Age::All
         } else if premise == added {
             Age::Added
@@ -59,31 +96,36 @@ impl Runs {
             Age::Old
         }
     }
-    fn aged(&self, age: Age) -> &Sources {
-        match (age, &self.old) {
-            (Age::Added, _) => &self.added,
-            (Age::Old, Some(old)) => old,
-            (Age::Old | Age::All, _) => &self.current,
+    const fn relation(&self, relation: Relation) -> &Aged {
+        match relation {
+            Relation::TripleTerm => &self.structures,
+            _ => &self.triples,
         }
     }
-    pub fn of(&self, premise: usize, added: usize) -> &Sources {
-        self.aged(self.age(premise, added))
+    pub fn of(&self, relation: Relation, premise: usize, added: usize) -> &Sources {
+        self.relation(relation).of(self.age(premise, added))
     }
     /// About how many rows of a range a premise reads, and `None` if there is none.
     /// A rule with such a premise has no match in this round, whatever its other
     /// premises have. This is asked again in each round.
     pub async fn rows(
         &mut self,
+        relation: Relation,
         (premise, added): (usize, usize),
         range: KeyRange,
     ) -> io::Result<Option<u64>> {
         let age = self.age(premise, added);
-        let asked = (age, [range.first.number(), range.last.number()]);
+        let is_structure = relation == Relation::TripleTerm;
+        let asked = (
+            is_structure,
+            age,
+            [range.first.number(), range.last.number()],
+        );
         let rows = match self.known.get(&asked) {
             Some(rows) => *rows,
             None => {
                 let mut rows = 0;
-                for run in self.aged(age).clone().iter() {
+                for run in self.relation(relation).of(age).clone().iter() {
                     rows += self.rows_of(&run.keys, range).await?;
                 }
                 self.known.insert(asked, rows);

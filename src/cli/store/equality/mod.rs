@@ -54,7 +54,7 @@ pub(in crate::cli) use step::Equated;
 pub(super) use values::Identity;
 
 /// Two terms, sorted by the first.
-type Pairs = ColumnRun<[u64; 2], 2, Env>;
+pub(super) type Pairs = ColumnRun<[u64; 2], 2, Env>;
 /// Two terms and the fact that makes them equal: its predicate, object and subject.
 type EdgeRow = [u64; 5];
 type Edges = ColumnRun<EdgeRow, 5, Env>;

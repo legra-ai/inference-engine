@@ -82,6 +82,7 @@ impl<S: RepresentativeStore> Merging<'_, '_, S> {
         let round = Round {
             view: self.view,
             earlier: self.earlier,
+            merged: true,
         };
         let mut report = RunReport::default();
         let read = rules
@@ -119,6 +120,7 @@ impl<S: RepresentativeStore> Merging<'_, '_, S> {
         let round: Round<'_, <S as ReasoningStore>::Snapshot> = Round {
             view: self.view,
             earlier,
+            merged: true,
         };
         for rule in rules {
             let mut joins = Joins {
