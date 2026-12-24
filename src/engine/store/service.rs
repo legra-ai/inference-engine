@@ -16,7 +16,7 @@ use super::{
     term::EncodedTerm,
 };
 use crate::engine::{
-    Delivery, Settings,
+    Delivery, Limit, Settings,
     choice::{Emit, SameAs},
     delivery::Written,
     finding::Finding,
@@ -108,7 +108,7 @@ impl Shared {
     }
     fn check(&self, inferred: u64) -> io::Result<()> {
         if inferred > self.max_inferred {
-            return Err(io::Error::other("aggregate inferred tuple limit exceeded"));
+            return Err(Limit::Inferred.into());
         }
         Ok(())
     }

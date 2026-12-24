@@ -5,7 +5,10 @@ use super::{
 };
 use crate::engine::{datatypes::Mentions, id::TermClass};
 use rdf_reasoning::RdfMappedDatatypeSet;
-use std::{collections::HashMap, hash::RandomState, io, sync::Arc};
+use std::{collections::HashMap, error::Error, hash::RandomState, io, sync::Arc};
+
+/// Why a source of statements has no more of them, in its own words.
+pub(crate) type BoxedError = Box<dyn Error + Send + Sync>;
 
 #[derive(Clone, Copy)]
 struct LocalTerm {
@@ -35,7 +38,7 @@ pub(crate) struct Batch {
     // bounded: `Batch::SETS` entries.
     sets: Vec<(RdfMappedDatatypeSet, u64)>,
     /// Why the input ends after these rows.
-    pub(super) failure: Option<anyhow::Error>,
+    pub(super) failure: Option<BoxedError>,
 }
 impl Batch {
     const SETS: usize = 64;
@@ -53,10 +56,10 @@ impl Batch {
     pub const fn rows(&self) -> usize {
         self.rows.len()
     }
-    pub fn fail(&mut self, error: anyhow::Error) {
-        self.failure = Some(error);
+    pub fn fail(&mut self, error: impl Into<BoxedError>) {
+        self.failure = Some(error.into());
     }
-    pub fn explain(&mut self, change: impl FnOnce(anyhow::Error) -> anyhow::Error) {
+    pub fn explain(&mut self, change: impl FnOnce(BoxedError) -> BoxedError) {
         self.failure = self.failure.take().map(change);
     }
     pub(super) fn text(&self, index: u32) -> &str {

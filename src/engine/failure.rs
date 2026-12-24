@@ -1,5 +1,5 @@
 //! How the evaluation of a graph fails.
-use super::id::Id;
+use super::{id::Id, limit::Limit};
 use crate::{entailment::Rdfs12ClosureError, reasoning::ReasoningError};
 use std::{error::Error, fmt, io};
 
@@ -16,6 +16,17 @@ pub(crate) enum EvaluationError {
         is_described: bool,
     },
     Storage(io::Error),
+}
+impl EvaluationError {
+    /// The limit that ended the evaluation, if one did.
+    pub fn limit(&self) -> Option<Limit> {
+        match self {
+            Self::Rules(error) => Limit::of_rules(error),
+            Self::Closure(error) => Limit::of_closure(error),
+            Self::Storage(error) => Limit::of_storage(error),
+            Self::Inconsistent { .. } => None,
+        }
+    }
 }
 impl From<ReasoningError<io::Error>> for EvaluationError {
     fn from(error: ReasoningError<io::Error>) -> Self {

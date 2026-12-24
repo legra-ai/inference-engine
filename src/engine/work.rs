@@ -1,4 +1,5 @@
-//! The aggregate work budget of one command.
+//! The aggregate work budget of one run.
+use super::Limit;
 use std::{
     io,
     sync::atomic::{AtomicU64, Ordering},
@@ -24,6 +25,6 @@ impl Work {
                 n.checked_add(count).filter(|n| *n <= self.limit)
             })
             .map(|_| ())
-            .map_err(|_| io::Error::other("aggregate work step limit exceeded"))
+            .map_err(|_| Limit::Steps.into())
     }
 }

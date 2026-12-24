@@ -200,7 +200,7 @@ impl fmt::Display for MemoryExhausted {
         write!(
             f,
             "stopped before memory runs out: the graph takes {} MiB of a budget of {} MiB and no \
-             scratch disk is usable; raise --max-memory or give a --scratch-dir",
+             scratch disk is usable",
             self.held / MIB,
             self.total / MIB
         )
@@ -211,6 +211,7 @@ impl std::error::Error for MemoryExhausted {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::Limit;
 
     fn limits(memory: u64, enforced: bool) -> Limits {
         Limits {
@@ -249,7 +250,7 @@ mod tests {
         let error = budget.emergency(10 * MIB).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::OutOfMemory);
         assert!(error.get_ref().unwrap().is::<MemoryExhausted>());
-        assert!(error.to_string().contains("--max-memory"));
+        assert_eq!(Limit::behind(&error), Some(Limit::Memory));
         budget.release(30 * MIB);
         budget.emergency(10 * MIB).unwrap();
     }

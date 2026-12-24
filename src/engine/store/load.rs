@@ -1,7 +1,7 @@
 //! Stores the parsed statements of the input.
 use super::{
     Env,
-    batch::Batch,
+    batch::{Batch, BoxedError},
     emit::QuadRow,
     key::{Key, Order},
     relation::Relation,
@@ -154,12 +154,25 @@ impl<'a> Loading<'a> {
     }
 }
 
+/// Why the input is not stored.
+#[derive(Debug)]
+pub(crate) enum LoadError {
+    /// The source of the statements failed. Those before it are stored.
+    Source(BoxedError),
+    Storage(io::Error),
+}
+impl From<io::Error> for LoadError {
+    fn from(error: io::Error) -> Self {
+        Self::Storage(error)
+    }
+}
+
 impl Handle {
     /// Store parsed statements in the order in which they arrive.
     pub async fn load(
         &self,
         mut batches: mpsc::Receiver<tokio::task::JoinHandle<Batch>>,
-    ) -> anyhow::Result<()> {
+    ) -> Result<(), LoadError> {
         /// How long rows wait for more input before they are written.
         const PATIENCE: Duration = Duration::from_millis(20);
         let mut loaded = self.0.loaded.lock().await;
@@ -188,7 +201,7 @@ impl Handle {
             loading.add(batch).await?;
             if let Some(error) = failure {
                 loading.finish().await?;
-                return Err(error);
+                return Err(LoadError::Source(error));
             }
         }
         Ok(loading.finish().await?)

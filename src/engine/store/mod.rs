@@ -44,6 +44,7 @@ pub(crate) use equality::Equated;
 pub(crate) use graph::{AsView, Base, Graph};
 pub(crate) use intersections::Intersected;
 pub(crate) use literals::Typing;
+pub(crate) use load::LoadError;
 pub(crate) use pairs::Shared;
 pub(crate) use pattern::PatternCursor;
 pub(crate) use relation::View;

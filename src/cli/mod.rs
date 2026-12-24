@@ -83,7 +83,7 @@ pub fn run(args: Vec<OsString>) -> u8 {
         Err(error) => Err(error.into()),
     };
     purpose.status(result.unwrap_or_else(|error| {
-        eprintln!("inference-engine: {error:#}");
+        eprintln!("inference-engine: {error:#}{}", notes::remedy(&error));
         Outcome::Failed
     }))
 }

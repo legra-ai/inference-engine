@@ -1,4 +1,5 @@
 //! Writes terms as N-Triples text, the form of the dictionary.
+use crate::engine::Limit;
 use rdf_line_codec::{
     IriView, LanguageView, LineEncoder, LiteralView, ObjectView, RdfVersion, WriteError,
 };
@@ -84,7 +85,7 @@ impl TermText {
         }
     }
     fn too_long() -> io::Error {
-        io::Error::other("term byte limit exceeded")
+        Limit::TermBytes.into()
     }
     fn subject(&mut self, subject: &Subject<&str>, labels: BlankLabels) -> fmt::Result {
         match subject {
