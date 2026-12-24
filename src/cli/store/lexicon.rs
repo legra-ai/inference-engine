@@ -12,7 +12,7 @@ use crate::{
     cli::id::{Id, TermClass},
     reasoning::Roots,
 };
-use sort_governor::{ColumnRun, ColumnSession};
+use sort_governor::{ColumnCursor, ColumnRun, ColumnSession};
 use std::{
     collections::HashMap,
     io,
@@ -26,6 +26,8 @@ use tokio::sync::Mutex;
 
 /// A literal, and the datatypes that contain its value, one bit each.
 pub(super) type MemberRow = [u64; 2];
+/// Collects terms.
+pub(super) type TermSession = ColumnSession<[u64; 1], 1, Env>;
 
 pub(super) struct Lexicon {
     env: Arc<Env>,
@@ -46,6 +48,8 @@ struct Added {
     next: u64,
     literals: ColumnSession<MemberRow, 2, Env>,
     members: Tiers<MemberRow, 2>,
+    /// The triple terms that nobody took apart, if a rule looks into them.
+    triple_terms: Option<TermSession>,
     // bounded: COMPONENTS entries.
     components: HashMap<Id, [Id; 3]>,
 }
@@ -69,6 +73,7 @@ impl Lexicon {
                 next: 1,
                 literals: env.sort_few(),
                 members: Tiers::default(),
+                triple_terms: None,
                 components: HashMap::new(),
             }),
         }
@@ -79,6 +84,9 @@ impl Lexicon {
     /// When two literals have the same value.
     pub const fn identity(&self) -> Identity {
         self.identity
+    }
+    pub const fn limits(&self) -> TermLimits {
+        self.limits
     }
     pub fn texts(&self) -> &Arc<Texts> {
         &self.dictionary.texts
@@ -96,6 +104,8 @@ impl Lexicon {
         added.next = added.next.max(first);
         // bounded: the new literals of a bounded group of batches.
         let mut literals = Vec::new();
+        // bounded: the new triple terms of the same group.
+        let mut triple_terms = Vec::new();
         for (batch, ids) in batches.iter().zip(&all) {
             for (index, id) in ids.iter().enumerate() {
                 if id.ordinal() < added.next {
@@ -103,6 +113,9 @@ impl Lexicon {
                 }
                 added.next = id.ordinal() + 1;
                 self.note(*id);
+                if id.class() == TermClass::Triple {
+                    triple_terms.push([id.number()]);
+                }
                 let members = batch.members(index);
                 if members != 0 {
                     literals.push([id.number(), members]);
@@ -110,6 +123,9 @@ impl Lexicon {
             }
         }
         added.literals.extend(&literals).await?;
+        if let Some(waiting) = &mut added.triple_terms {
+            waiting.extend(&triple_terms).await?;
+        }
         Ok(all)
     }
     fn note(&self, id: Id) {
@@ -157,15 +173,89 @@ impl Lexicon {
         reader.get(id).await.map(str::to_owned)
     }
     pub async fn triple(&self, id: Id) -> io::Result<oxrdf::Triple> {
-        let malformed = || io::Error::other("scratch triple term is malformed");
         if id.class() != TermClass::Triple {
-            return Err(malformed());
+            return Err(Self::malformed());
         }
-        let text = self.text(id).await?;
-        match oxrdf::Term::from_str(&text).map_err(io::Error::other)? {
+        Self::triple_in(&self.text(id).await?)
+    }
+    /// Remember the triple terms from now on, for [`Self::enter_components`].
+    pub async fn watch_triple_terms(&self) {
+        self.added.lock().await.triple_terms = Some(self.env.sort());
+    }
+    /// Give each component of the watched triple terms an entry, at any depth, so that the
+    /// literals in them are compared with others by their values.
+    pub async fn enter_components(&self) -> io::Result<()> {
+        loop {
+            let mut added = self.added.lock().await;
+            let Some(waiting) = added.triple_terms.take() else {
+                return Ok(());
+            };
+            added.triple_terms = Some(self.env.sort());
+            drop(added);
+            let terms = waiting.finish().await?;
+            if terms.is_empty() {
+                return Ok(());
+            }
+            let mut terms = terms.cursor();
+            while let Some(group) = self.next_group(&mut terms).await? {
+                self.components_of(&group).await?;
+            }
+        }
+    }
+    /// The next terms of a run that are read together. `None` at the end.
+    pub async fn next_group(
+        &self,
+        terms: &mut ColumnCursor<[u64; 1], 1, Env>,
+    ) -> io::Result<Option<Vec<Id>>> {
+        let Some(known) = terms.fill().await? else {
+            return Ok(None);
+        };
+        let count = known.len().min(self.env.budget.texts());
+        // bounded: the texts that the budget has room for.
+        let group = known[..count].iter().map(|[term]| Id::from_number(*term));
+        let group = group.collect();
+        terms.consume(count);
+        Ok(Some(group))
+    }
+    /// The components of some triple terms, as dictionary entries of their own.
+    pub async fn components_of(&self, terms: &[Id]) -> io::Result<Vec<[Id; 3]>> {
+        let mut reader = TextReader::new(self.texts());
+        reader.fetch(terms.iter().copied()).await?;
+        let mut batch = self.batch();
+        // bounded: the given terms.
+        let mut places = Vec::with_capacity(terms.len());
+        for term in terms {
+            let triple = Self::triple_in(reader.get(*term).await?)?;
+            places.push(self.entries(&mut batch, triple)?);
+        }
+        let ids = self.resolve(&[batch.seal()]).await?;
+        let components = places.into_iter();
+        Ok(components
+            .map(|places| places.map(|place| ids[0][place as usize]))
+            .collect())
+    }
+    /// Add the components of a triple term to a batch.
+    fn entries(&self, batch: &mut Batch, triple: oxrdf::Triple) -> io::Result<[u32; 3]> {
+        let terms: [oxrdf::Term; 3] = [
+            triple.subject.into(),
+            triple.predicate.into(),
+            triple.object,
+        ];
+        let mut places = [0; 3];
+        for (place, term) in places.iter_mut().zip(terms) {
+            *place = batch.encoded(&EncodedTerm::new(&term, self.limits)?)?;
+        }
+        Ok(places)
+    }
+    /// The triple in the text of a triple term.
+    fn triple_in(text: &str) -> io::Result<oxrdf::Triple> {
+        match oxrdf::Term::from_str(text).map_err(io::Error::other)? {
             oxrdf::Term::Triple(triple) => Ok(*triple),
-            _ => Err(malformed()),
+            _ => Err(Self::malformed()),
         }
+    }
+    fn malformed() -> io::Error {
+        io::Error::other("scratch triple term is malformed")
     }
     /// The components of a triple term, as dictionary entries of their own.
     pub async fn components(&self, id: Id) -> io::Result<[Id; 3]> {
@@ -173,16 +263,8 @@ impl Lexicon {
             return Ok(*known);
         }
         let triple = self.triple(id).await?;
-        let terms: [oxrdf::Term; 3] = [
-            triple.subject.into(),
-            triple.predicate.into(),
-            triple.object,
-        ];
         let mut batch = self.batch();
-        let mut places = [0; 3];
-        for (place, term) in places.iter_mut().zip(terms) {
-            *place = batch.encoded(&EncodedTerm::new(&term, self.limits)?)?;
-        }
+        let places = self.entries(&mut batch, triple)?;
         let ids = self.resolve(&[batch.seal()]).await?;
         let components = places.map(|place| ids[0][place as usize]);
         let known = &mut self.added.lock().await.components;

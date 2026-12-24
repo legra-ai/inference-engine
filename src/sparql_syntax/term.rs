@@ -28,7 +28,7 @@ impl fmt::Display for Variable {
 #[serde(transparent)]
 pub struct BlankNodeLabel(String);
 impl BlankNodeLabel {
-    pub(super) const fn new(label: String) -> Self {
+    pub(crate) const fn new(label: String) -> Self {
         Self(label)
     }
     /// The label without `_:`.
@@ -162,6 +162,17 @@ impl TriplePattern {
                     visitor(node);
                 }
             });
+        }
+    }
+    /// Replace blank nodes, as often as they occur.
+    pub fn rename_blank_nodes(&mut self, rename: &mut impl FnMut(&mut BlankNode)) {
+        for term in [&mut self.subject, &mut self.object] {
+            match term {
+                TermPattern::BlankNode(node) => rename(node),
+                // At most as deep as the parser allows terms to be.
+                TermPattern::Triple(triple) => triple.rename_blank_nodes(rename),
+                TermPattern::Variable(_) | TermPattern::Iri(_) | TermPattern::Literal(_) => {}
+            }
         }
     }
     /// Visit this triple and all triple terms in it.

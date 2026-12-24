@@ -92,6 +92,7 @@ impl<T: Clone + Eq + Send + Sync> Lists<T> {
                 let round = Round {
                     view: &view,
                     earlier: by_rule,
+                    merged: false,
                 };
                 round.derive(store, &rules, limits, staging, report).await?;
             }

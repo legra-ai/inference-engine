@@ -41,6 +41,15 @@ impl<T> Atom<T> {
             .filter(|slot| slot.is_known(known))
             .count()
     }
+    /// Whether a known variable, or no variable at all, limits the matching rows.
+    pub fn is_joined(&self, known: &[bool]) -> bool {
+        let mut variables = self.slots.iter().filter_map(|slot| match slot {
+            Slot::Constant(_) => None,
+            Slot::Variable(variable) => Some(known[*variable]),
+        });
+        // Without a variable the atom is one row, to look up.
+        variables.clone().next().is_none() || variables.any(|known| known)
+    }
     /// Mark the variables of this atom as known.
     pub fn learn(&self, known: &mut [bool]) {
         for slot in &self.slots {

@@ -9,7 +9,7 @@ use super::{
 };
 use crate::reasoning::{
     Cardinality, EqualityRound, Inference, ListRound, LiteralTyping, MalformedList, PairRound,
-    ReasoningStore, Roots, RoundStep, RuleRound, TripleCursor, TripleSource,
+    ReasoningStore, Roots, RoundStep, RuleConstant, RuleRound, TripleCursor, TripleSource,
 };
 use std::{
     hash::{BuildHasher, BuildHasherDefault, DefaultHasher},
@@ -153,6 +153,15 @@ impl ReasoningStore for Store {
         self.work.step()?;
         let term = self.storage.resolve_iri(iri).await?;
         self.graph.representative(term).await
+    }
+    async fn resolve_constant(&mut self, constant: &RuleConstant) -> io::Result<Option<Id>> {
+        if let RuleConstant::Iri(iri) = constant {
+            return self.resolve_iri(iri.as_str()).await.map(Some);
+        }
+        Ok(match self.storage.named(constant) {
+            Some(term) => Some(self.graph.representative(term).await?),
+            None => None,
+        })
     }
     async fn snapshot(&mut self) -> io::Result<Snapshot> {
         self.work.step()?;

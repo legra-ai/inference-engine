@@ -68,7 +68,7 @@ impl Relation {
     /// runs, and are returned with their new terms if they are new. The others stay as
     /// old as they are. The same happens to `others`. The table has `limit` terms at a time, so with `n` renames each
     /// row is read `n / limit` times.
-    pub(super) async fn rename(
+    pub(in super::super) async fn rename(
         &mut self,
         env: &Arc<Env>,
         renames: &Pairs,

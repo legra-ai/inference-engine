@@ -3,10 +3,11 @@
 mod tests;
 use super::{
     Limit, ReasoningError, ReasoningStore, TripleCursor, TripleSource,
-    program::{Atom, Bindings, Rule},
+    program::{Atom, Bindings, Relation, Rule},
+    triple_terms,
 };
 use crate::lookahead::{AHEAD, Lookahead};
-use std::{cmp::Reverse, collections::VecDeque, future::Future, num::NonZeroU64};
+use std::{collections::VecDeque, future::Future, num::NonZeroU64};
 
 /// Partial matches that share one probe of the next premise.
 const GROUP_ROWS: usize = 256;
@@ -61,7 +62,7 @@ impl<S: ReasoningStore, M: Matches<S>> Joins<'_, S, M> {
     {
         // No statistics exist for a store of any kind, so the form decides.
         let order = rule.order(first, |premise, known| {
-            Reverse(rule.premises[premise].bound(known))
+            triple_terms::rank(&rule.premises[premise], known)
         });
         let steps = order.into_iter().map(|premise| Step {
             premise: &rule.premises[premise],
@@ -100,7 +101,7 @@ impl<S: ReasoningStore, M: Matches<S>> Joins<'_, S, M> {
         }
         Ok(Some(row))
     }
-    async fn examine(&mut self) -> Result<(), ReasoningError<S::Error>> {
+    pub(super) async fn examine(&mut self) -> Result<(), ReasoningError<S::Error>> {
         if *self.examined >= self.limit.get() {
             return Err(ReasoningError::LimitExceeded(Limit::Matches));
         }
@@ -145,9 +146,9 @@ impl<T: Clone + Eq> Iterator for Groups<'_, T> {
 }
 
 /// One premise, and the relation that it reads.
-struct Step<'a, P: TripleSource> {
-    premise: &'a Atom<P::Term>,
-    relation: &'a P,
+pub(super) struct Step<'a, P: TripleSource> {
+    pub premise: &'a Atom<P::Term>,
+    pub relation: &'a P,
 }
 /// One rule, with its premises in the order in which to read them.
 ///
@@ -217,10 +218,13 @@ impl<'a, S: ReasoningStore> Join<'a, S> {
     ) -> Result<(), M::Error> {
         if let Some(step) = self.steps.get(depth) {
             if !found.is_empty() {
+                let reading = match step.premise.relation {
+                    Relation::TripleTerm => Reading::Terms(step, found.into_iter()),
+                    _ => Reading::Rows(Probes::new(step, found), None),
+                };
                 levels.push(Level {
                     depth,
-                    probes: Probes::new(step, found),
-                    open: None,
+                    reading,
                     next: Vec::new(),
                 });
             }
@@ -238,25 +242,44 @@ impl<'a, S: ReasoningStore> Join<'a, S> {
         joins: &mut Joins<'_, S, M>,
     ) -> Result<bool, M::Error> {
         let last = level.depth + 1 == self.steps.len();
+        let (probes, open) = match &mut level.reading {
+            Reading::Rows(probes, open) => (probes, open),
+            Reading::Terms(step, waiting) => {
+                for bindings in waiting {
+                    let Some(bindings) = joins.look_into(step, bindings).await? else {
+                        continue;
+                    };
+                    if last {
+                        joins.found(self.rule, bindings).await?;
+                        continue;
+                    }
+                    level.next.push(bindings);
+                    if level.next.len() >= HELD_ROWS {
+                        return Ok(true);
+                    }
+                }
+                return Ok(false);
+            }
+        };
         loop {
-            if level.open.is_none() {
-                let Some((group, rows)) = level.probes.next().await else {
+            if open.is_none() {
+                let Some((group, rows)) = probes.next().await else {
                     return Ok(false);
                 };
-                level.open = Some((group, rows.map_err(ReasoningError::Storage)?));
+                *open = Some((group, rows.map_err(ReasoningError::Storage)?));
             }
-            let Some((group, rows)) = &mut level.open else {
+            let Some((group, rows)) = open else {
                 unreachable!("a probe was opened");
             };
             let Some(row) = joins.read(rows, &group.probe).await? else {
-                level.open = None;
+                *open = None;
                 continue;
             };
             for (index, bindings) in group.found.iter().enumerate() {
                 if index > 0 {
                     joins.examine().await?;
                 }
-                let premise = level.probes.step.premise;
+                let premise = probes.step.premise;
                 let Some(bindings) = premise.bind(&row, bindings.clone()) else {
                     continue;
                 };
@@ -276,12 +299,23 @@ impl<'a, S: ReasoningStore> Join<'a, S> {
 /// Partial matches on their way through one premise.
 struct Level<'a, P: TripleSource> {
     depth: usize,
-    probes: Probes<'a, P>,
-    /// The probe that is being read, and the matches that it is for.
-    open: Option<(Group<P::Term>, P::Cursor)>,
+    reading: Reading<'a, P>,
     /// Matches for the premise after it.
     // bounded: HELD_ROWS partial matches and those of one row.
     next: Vec<Bindings<P::Term>>,
+}
+
+/// How the matches of one premise are found.
+enum Reading<'a, P: TripleSource> {
+    /// By probes. The second part is the probe that is being read, and the matches that
+    /// it is for.
+    Rows(Probes<'a, P>, Option<(Group<P::Term>, P::Cursor)>),
+    /// By looking into the triple term that each partial match has.
+    Terms(
+        &'a Step<'a, P>,
+        // bounded: HELD_ROWS partial matches and those of one row.
+        std::vec::IntoIter<Bindings<P::Term>>,
+    ),
 }
 
 /// The probes of one premise, a few of them started ahead.

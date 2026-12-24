@@ -4,7 +4,7 @@ use super::{
     base::{DocumentBase, InputRoot},
     format::Format,
     lines::LineParser,
-    metadata::{Fingerprint, Input, SourceFile},
+    metadata::{DocumentKind, Fingerprint, Input, SourceFile},
     store::{Batch, EncodedTerm, Handle},
     work::Work,
 };
@@ -24,11 +24,31 @@ use tokio::{
 };
 type Batches = mpsc::Sender<JoinHandle<Batch>>;
 
-struct LimitedReader<'a> {
+/// Reads one document within the limits, and describes its bytes.
+pub(super) struct LimitedReader<'a> {
     inner: Box<dyn Read>,
     document: u64,
     total: &'a mut u64,
     fingerprint: Fingerprint,
+}
+impl<'a> LimitedReader<'a> {
+    /// At most `document` bytes, which count for the `total` that all have together.
+    pub fn new(
+        inner: Box<dyn Read>,
+        document: u64,
+        total: &'a mut u64,
+        fingerprint: Fingerprint,
+    ) -> Self {
+        Self {
+            inner,
+            document,
+            total,
+            fingerprint,
+        }
+    }
+    pub fn into_fingerprint(self) -> Fingerprint {
+        self.fingerprint
+    }
 }
 impl Read for LimitedReader<'_> {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
@@ -195,12 +215,9 @@ impl Loader {
         } else {
             Box::new(File::open(path)?)
         };
-        let mut reader = LimitedReader {
-            inner: reader,
-            document: self.args.max_document_bytes.get(),
-            total,
-            fingerprint: Fingerprint::new(file.as_ref()),
-        };
+        let limit = self.args.max_document_bytes.get();
+        let fingerprint = Fingerprint::new(file.as_ref());
+        let mut reader = LimitedReader::new(reader, limit, total, fingerprint);
         if matches!(format, Format::Nt | Format::Nq) {
             let parser = LineParser::new(self.args.clone(), format, scope)?;
             let parts = Parts {
@@ -223,9 +240,9 @@ impl Loader {
         }
         // The checksum covers every byte, also those after the last statement.
         io::copy(&mut reader, &mut io::sink())?;
-        let read = reader.fingerprint;
+        let read = reader.into_fingerprint();
         let iri = self.args.distribution(path).map(|name| name.iri().clone());
-        Ok(Input::new(file, format, read, iri)?)
+        Ok(Input::new(file, DocumentKind::Data(format), read, iri)?)
     }
     fn read_document(
         &self,

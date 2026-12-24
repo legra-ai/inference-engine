@@ -1,7 +1,7 @@
 use super::{Rdf12ContainerAccess, Rdfs12SourceError};
 use crate::reasoning::{
     LiteralRole, OccurrenceLimits, Rdf12AxiomSeeder, Rdf12OccurrenceCursor, ReasoningError,
-    ReasoningStore, Roots,
+    ReasoningStore, Roots, TripleSource,
 };
 use std::num::NonZeroU32;
 
@@ -23,7 +23,22 @@ impl ContainerVocabulary {
         A: Rdf12ContainerAccess<Term = S::Term, Error = S::Error>,
     {
         let view = store.snapshot().await.map_err(ReasoningError::Storage)?;
-        let roots = Roots::ContainerProperties.of(&view).await?;
+        self.of(store, &view, access, seeds).await
+    }
+    /// The same for the terms of another source.
+    pub(crate) async fn of<S, G, A>(
+        &self,
+        store: &mut S,
+        source: &G,
+        access: &A,
+        seeds: &mut Rdf12AxiomSeeder,
+    ) -> Result<(), Rdfs12SourceError<S::Term, S::Error>>
+    where
+        S: ReasoningStore,
+        G: TripleSource<Term = S::Term, Error = S::Error>,
+        A: Rdf12ContainerAccess<Term = S::Term, Error = S::Error>,
+    {
+        let roots = Roots::ContainerProperties.of(source).await?;
         let mut cursor =
             Rdf12OccurrenceCursor::new(roots, access, LiteralRole::Source, self.traversal);
         while let Some(occurrence) = cursor.next().await.map_err(Rdfs12SourceError::Traversal)? {

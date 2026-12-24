@@ -10,6 +10,7 @@ use super::{
     lexicon::Lexicon,
     lists::UnusedLists,
     load::Loaded,
+    named::Named,
     term::{EncodedTerm, Statistics},
     writer::Writer,
 };
@@ -69,6 +70,7 @@ impl Service {
             equality: AtomicBool::new(args.rules().equality()),
             ranks: OnceCell::new(),
             spelled: OnceLock::new(),
+            named: OnceLock::new(),
             loaded: Mutex::default(),
             findings: Mutex::new(env.sort_few()),
             combined: Mutex::new(CombinedCounts::new(&env)),
@@ -105,6 +107,8 @@ pub(super) struct Shared {
     ranks: OnceCell<Arc<Ranks>>,
     /// The literals with one value, if somebody can tell.
     pub spelled: OnceLock<Spelled>,
+    /// The terms of the rule files, if there are any.
+    pub named: OnceLock<Named>,
     pub loaded: Mutex<Loaded>,
     findings: Mutex<ColumnSession<FindingRow, { FindingRow::COLUMNS }, Env>>,
     /// How many names were made equal, and why.

@@ -35,6 +35,8 @@ pub(in crate::cli) struct Graph {
     /// The datatypes that its rows mention.
     pub mentions: Mentions,
     pub(super) relation: Relation,
+    /// What its triple terms are made of, once a program asks for that.
+    pub(super) structures: Option<Relation>,
     purpose: Purpose,
     /// Inferred rows that are not written yet.
     waiting: u64,
@@ -101,6 +103,7 @@ impl Handle {
         });
         Graph {
             classes,
+            structures: None,
             waiting: 0,
             handle: self.clone(),
             name,
@@ -276,7 +279,20 @@ impl Graph {
     /// The rows now, and how many of them are new since the last count.
     pub async fn view(&mut self) -> io::Result<(View, u64)> {
         let novel = self.settle().await?;
-        Ok((self.relation.view(), novel))
+        Ok((self.current(), novel))
+    }
+    /// The rows in runs, with what the triple terms are made of.
+    pub(super) fn current(&mut self) -> View {
+        let view = self.relation.view();
+        match &mut self.structures {
+            Some(structures) => view.with_structures(structures.view()),
+            None => view,
+        }
+    }
+    /// Whether this is a graph of the input, and not the empty one that is closed to know
+    /// what holds in every graph.
+    pub fn is_output(&self) -> bool {
+        self.purpose == Purpose::Output
     }
     /// Start to apply rules to a view on every worker.
     pub async fn derive(&self, round: &RuleRound<'_, impl AsView>) -> io::Result<Derivation> {

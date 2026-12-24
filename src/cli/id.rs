@@ -7,7 +7,7 @@ const CLASS_MASK: u64 = (1 << CLASS_BITS) - 1;
 /// Bytes of a stored identifier.
 const ID_BYTES: usize = 5;
 /// First class code of a literal whose datatype can be in a datatype map.
-const DATATYPES: u64 = 6;
+const DATATYPES: u64 = 7;
 
 /// What a term is, as far as it can be told without reading its text again.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -19,6 +19,9 @@ pub(super) enum TermClass {
     /// A blank node that a closure adds for a member that must exist.
     Witness,
     Triple,
+    /// No term: what the storage calls the parts of a triple term. No rule can get it as
+    /// a value, and no output has it.
+    Structure,
     /// A literal, with its datatype if any datatype map can contain it.
     Literal(Option<RdfMappedDatatype>),
     /// A literal of such a datatype that is ill-typed, or too long to check.
@@ -33,6 +36,7 @@ impl TermClass {
             Self::Triple => 3,
             Self::Literal(None) => 4,
             Self::Witness => 5,
+            Self::Structure => 6,
             Self::Literal(Some(datatype)) => DATATYPES + Self::position(datatype),
             Self::UncertainLiteral(datatype) => {
                 DATATYPES + CATALOGUE as u64 + Self::position(datatype)
@@ -77,6 +81,7 @@ impl TermClass {
             3 => Self::Triple,
             4 => Self::Literal(None),
             5 => Self::Witness,
+            6 => Self::Structure,
             _ => {
                 let position = (code - DATATYPES) as usize;
                 match position.checked_sub(CATALOGUE) {
@@ -155,6 +160,7 @@ mod tests {
             TermClass::Blank,
             TermClass::Witness,
             TermClass::Triple,
+            TermClass::Structure,
             TermClass::Literal(None),
         ]
         .into_iter()

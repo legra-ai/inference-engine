@@ -1,6 +1,7 @@
 //! The base of one document.
 use super::{option::BaseIri, root::InputRoot};
 use crate::cli::metadata::{LocalPath, PathRecording};
+use iri_rfc3987::Iri;
 use oxrdfio::{RdfParseError, RdfParser};
 use std::{io, path::Path};
 
@@ -30,6 +31,11 @@ impl DocumentBase {
             (None, _) => root.base_of(path, &BaseIri::file_root())?,
         };
         Ok(Self { iri: Some(iri) })
+    }
+    /// The same for a rule file.
+    pub fn parsed(&self) -> anyhow::Result<Option<Iri<String>>> {
+        let iri = self.iri.clone().map(Iri::parse_owned).transpose();
+        iri.map_err(|(error, iri)| anyhow::anyhow!("{iri:?} is no base IRI: {error}"))
     }
     pub fn apply(&self, parser: RdfParser) -> anyhow::Result<RdfParser> {
         match &self.iri {

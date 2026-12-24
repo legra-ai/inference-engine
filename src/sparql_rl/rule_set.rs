@@ -63,6 +63,11 @@ impl RuleSet {
     pub fn imports(&self) -> &[Import] {
         &self.imports
     }
+    /// How many triples the `DATA` blocks state.
+    #[must_use]
+    pub fn data_triples(&self) -> usize {
+        self.data.iter().map(|block| block.triples.len()).sum()
+    }
     /// Which rules there are, in the order of the text. A
     /// `RuleIndex` counts them from zero.
     pub fn labels(&self) -> impl ExactSizeIterator<Item = RuleLabel> + '_ {

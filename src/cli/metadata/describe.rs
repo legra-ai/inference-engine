@@ -57,6 +57,9 @@ pub(in crate::cli) struct Metadata {
     facts: bool,
     // bounded: one record for each of at most 1024 inputs.
     inputs: Vec<Input>,
+    /// The rule files, which are plans of the run.
+    // bounded: one per command-line argument.
+    rule_files: Vec<Input>,
     // bounded: one per earlier run in the input, at most `EarlierRuns::MAXIMUM`.
     earlier: Vec<RunId>,
     /// Finds personal data in the metadata, unless the input marks it sensitive.
@@ -67,6 +70,7 @@ impl Metadata {
         args: &Args,
         run: Run,
         inputs: Vec<Input>,
+        rule_files: Vec<Input>,
         earlier: Vec<RunId>,
         marking: &DatasetMarking,
     ) -> Self {
@@ -83,6 +87,7 @@ impl Metadata {
             numeric_identity: args.rules().equality().then(|| args.numeric_identity()),
             facts,
             inputs,
+            rule_files,
             earlier,
             personal: (!marking.marked).then(PersonalData::of_this_host),
         }
@@ -116,6 +121,11 @@ impl Metadata {
                 out.state(&run, prov::USED, input.iri())?;
             }
         }
+        for file in &self.rule_files {
+            if self.selection.distribution && described.insert(file.iri()) {
+                file.describe(out)?;
+            }
+        }
         if self.selection.provenance {
             self.provenance(out)?;
         }
@@ -139,9 +149,14 @@ impl Metadata {
         let identity = self
             .numeric_identity
             .map(|policy| format!("numeric-identity:{policy}"));
+        // bounded: one per rule set, option and rule file.
+        let mut plans = Vec::new();
         for name in rules.chain(same_as).chain(identity) {
             let plan = format!("urn:inference-engine:{name}");
-            let plan = NamedNode::new(plan).map_err(io::Error::other)?;
+            plans.push(NamedNode::new(plan).map_err(io::Error::other)?);
+        }
+        plans.extend(self.rule_files.iter().map(Input::iri));
+        for plan in plans {
             out.state(&association, prov::HAD_PLAN, plan.clone())?;
             out.state(&plan, rdf::TYPE, prov::PLAN)?;
         }

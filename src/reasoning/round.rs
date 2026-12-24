@@ -3,7 +3,7 @@ use super::{
     Evidence, Inference, Premises, ReasoningError, ReasoningStore, RuleRound, RunLimits, RunReport,
     Staging, TripleSource,
     join::{Joins, Matches},
-    program::{Bindings, Rule},
+    program::{Bindings, Relation, Rule},
 };
 use std::sync::Arc;
 
@@ -13,6 +13,8 @@ pub(super) struct Round<'a, P> {
     pub view: &'a P,
     /// A view on which every rule was applied before.
     pub earlier: Option<&'a P>,
+    /// Whether the store gives equal terms one representative.
+    pub merged: bool,
 }
 impl<P: TripleSource> Round<'_, P> {
     /// Apply every rule once.
@@ -29,6 +31,10 @@ impl<P: TripleSource> Round<'_, P> {
     {
         if !self.in_bulk(store, rules, limits, staging, report).await? {
             for rule in rules {
+                if self.merged && rule.reads_triple_terms() {
+                    // Terms that became equal can make a rule match without a new fact.
+                    return Err(ReasoningError::UnknownTripleTerm);
+                }
                 let mut joins = Joins {
                     store,
                     matches: staging,
@@ -82,6 +88,10 @@ impl<P: TripleSource> Round<'_, P> {
             return joins.apply(rule, self.view).await;
         };
         for (first, premise) in rule.premises.iter().enumerate() {
+            if premise.relation == Relation::TripleTerm {
+                // What a term consists of never changes, so nothing new starts here.
+                continue;
+            }
             let probe = premise.probe(&rule.unbound());
             let added = self.view.scan_added(earlier, probe).await;
             let Some(rows) = added.map_err(ReasoningError::Storage)? else {

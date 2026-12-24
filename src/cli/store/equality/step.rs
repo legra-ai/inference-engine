@@ -78,7 +78,7 @@ impl Graph {
         let mut vocabulary = round.vocabulary;
         let mut earlier = round.earlier.map(|earlier| earlier.as_view().clone());
         loop {
-            let view = self.relation.view();
+            let view = self.current();
             let added = match &earlier {
                 Some(earlier) => view.added(earlier),
                 None => view.runs(),
@@ -111,6 +111,9 @@ impl Graph {
             }
             let renames = &found.renames;
             let moved = self.relation.rename(&env, renames, reviews, limit).await?;
+            if let Some(structures) = &mut self.structures {
+                structures.rename_structures(&env, renames, limit).await?;
+            }
             if let Some(classes) = self.classes_mut() {
                 classes.add(&env, renames, limit).await?;
             }

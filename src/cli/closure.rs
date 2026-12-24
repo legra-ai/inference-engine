@@ -6,6 +6,7 @@ use super::{
     id::Id,
     printer::Printer,
     profile::IgnoredDatatype,
+    rule_files::RuleFiles,
     source::{Snapshot, Store},
     store::{Base, EncodedTerm},
     terms::Terms,
@@ -18,7 +19,7 @@ use crate::{
     reasoning::{
         Cardinality, EqualityRound, Inference, ListRound, LiteralTyping, LiteralTypingLimits,
         MalformedList, OccurrenceLimits, PairRound, Rdf12WitnessStore, ReasoningStore, RoundStep,
-        RuleRound, RuleSelection, RunLimits, SourceLiteralLimits,
+        RuleConstant, RuleRound, RuleSelection, RunLimits, SourceLiteralLimits,
     },
 };
 use rdf_reasoning::{Rdf12ExistentialAxiomId, RdfMappedDatatypeSet, RdfSelectedDatatype};
@@ -33,6 +34,10 @@ use xsd_datatypes::XSD_NUMERIC_INTERPRETATION_MAX_BYTES;
 /// Closes graphs one at a time and sums their notes for the final statistics.
 pub(super) struct Closures {
     closure: Rdfs12Closure,
+    /// The same with the rules of the rule files, for the graphs of the input.
+    programmed: Option<Rdfs12Closure>,
+    /// The datatypes that the rule files mention.
+    mentioned: Mentions,
     /// Which datatypes to leave out, and the limits of reading the others.
     // bounded: one per command-line argument, and one more.
     ignored: Vec<IgnoredDatatype>,
@@ -51,7 +56,11 @@ pub(super) struct Closures {
     empty: Vec<(Mentions, Option<Arc<ClosedEmpty>>)>,
 }
 impl Closures {
-    pub fn new(args: &Args, rules: &RuleSelection) -> anyhow::Result<Self> {
+    pub fn new(
+        args: &Args,
+        rules: &RuleSelection,
+        files: Option<&RuleFiles>,
+    ) -> anyhow::Result<Self> {
         // `max_steps` also bounds every storage operation of the whole command.
         let (steps, inferred) = (args.max_steps, args.max_inferred);
         let bytes = args.max_scratch_bytes.get();
@@ -64,8 +73,12 @@ impl Closures {
             literals: LiteralTypingLimits::new(steps, inferred, bytes),
             iri_bytes: NonZeroU32::try_from(args.max_term_bytes).unwrap_or(NonZeroU32::MAX),
         };
+        let closure = Rdfs12Closure::new(config).with_rules(rules);
+        let programmed = files.map(|files| closure.clone().with_program(files.program.clone()));
         Ok(Self {
-            closure: Rdfs12Closure::new(config).with_rules(rules),
+            closure,
+            programmed,
+            mentioned: files.map(|files| files.mentions).unwrap_or_default(),
             ignored: args.uninterpreted(),
             standard: args.rules().standard(),
             include_axioms: args.include_axioms,
@@ -90,15 +103,18 @@ impl Closures {
         })
     }
 
-    /// The closure under a map of the recognized datatypes among `mentioned`.
-    fn under(&self, mentioned: Mentions) -> Rdfs12Closure {
+    /// The closure under a map of the recognized datatypes among `mentioned`. What holds in
+    /// every graph does not depend on the rule files.
+    fn under(&self, mentioned: Mentions, is_output: bool) -> Rdfs12Closure {
+        let programmed = self.programmed.as_ref().filter(|_| is_output);
         let map = Rdf12SelectedMap::new(
             IgnoredDatatype::selection(&self.ignored, mentioned),
             self.values,
             self.steps,
             self.models,
         );
-        self.closure.clone().with_selected(map)
+        let closure = programmed.unwrap_or(&self.closure);
+        closure.clone().with_selected(map)
     }
     /// The datatypes to interpret in one graph. Those without consequences for the
     /// terms of the graph are needed for the complete closure only.
@@ -108,7 +124,8 @@ impl Closures {
                 RdfSelectedDatatype::ALL,
             ))
         } else {
-            store.graph.mentions.consequential()
+            let mentions = store.graph.mentions.with(self.mentioned);
+            mentions.consequential()
         }
     }
 
@@ -167,7 +184,7 @@ impl Closures {
             storage: storage.clone(),
             work: store.store.work.clone(),
         };
-        let closure = self.under(mentions);
+        let closure = self.under(mentions, store.store.graph.is_output());
         let report = if self.strict {
             let mut printer = Printer::new(storage, graph);
             let outcome = Box::pin(closure.run(&mut store, &terms, &mut printer))
@@ -247,6 +264,9 @@ impl ReasoningStore for ClosureStore {
     type Snapshot = Snapshot;
     async fn resolve_iri(&mut self, iri: &str) -> io::Result<Id> {
         self.store.resolve_iri(iri).await
+    }
+    async fn resolve_constant(&mut self, constant: &RuleConstant) -> io::Result<Option<Id>> {
+        self.store.resolve_constant(constant).await
     }
     async fn snapshot(&mut self) -> io::Result<Self::Snapshot> {
         self.store.snapshot().await

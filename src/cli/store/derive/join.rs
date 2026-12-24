@@ -11,9 +11,9 @@ use super::{
 };
 use crate::{
     cli::id::Id,
-    reasoning::program::{Atom, Rule},
+    reasoning::program::{Atom, Relation, Rule},
 };
-use std::{io, sync::Arc};
+use std::{borrow::Cow, io, sync::Arc};
 
 /// One rule driven by the rows of one premise.
 pub(super) struct Join {
@@ -48,12 +48,12 @@ impl Join {
     /// The joins that can have a match in this round, in which `checks` derive nothing.
     pub async fn all(
         env: &Arc<Env>,
-        rules: &[Rule<Id>],
+        rules: &[Cow<'_, Rule<Id>>],
         mut runs: Runs,
         checks: bool,
     ) -> io::Result<Vec<Self>> {
         let mut joins = Vec::new();
-        for rule in rules {
+        for rule in rules.iter().map(AsRef::as_ref) {
             // Without an earlier view, one join reads everything.
             let driven = if runs.has_old() {
                 rule.premises.len()
@@ -79,7 +79,7 @@ impl Join {
         let mut rows = Vec::with_capacity(rule.premises.len());
         for (premise, atom) in rule.premises.iter().enumerate() {
             let range = Self::covered(atom.constants());
-            match runs.rows((premise, added), range).await? {
+            match runs.rows(atom.relation, (premise, added), range).await? {
                 Some(count) => rows.push(count),
                 None => return Ok(None),
             }
@@ -97,7 +97,10 @@ impl Join {
             .premises
             .iter()
             .filter(|atom| atom.is_restated_by(&rule.head));
-        let source = |step: &Step| runs.of(step.premise, added).clone();
+        let source = |step: &Step| {
+            let relation = rule.premises[step.premise].relation;
+            runs.of(relation, step.premise, added).clone()
+        };
         Self {
             rule: rule.clone(),
             conclusion: Projection::new(&rule.head, last),
@@ -117,11 +120,12 @@ impl Join {
         let mut premises = self.restated.iter();
         premises.any(|premise| premise.row(row, earlier) == *triple)
     }
-    /// The rows of all premises of a match, in the order of the rule.
+    /// The facts that a match uses, in the order of the rule.
     pub fn premises(&self, row: &[Id; 3], earlier: &[Id]) -> Vec<[Id; 3]> {
         let last = &self.steps[self.steps.len() - 1];
         let premises = self.rule.premises.iter();
-        premises
+        let facts = premises.filter(|atom| atom.relation == Relation::Triple);
+        facts
             .map(|atom| Projection::new(atom, last).row(row, earlier))
             .collect()
     }

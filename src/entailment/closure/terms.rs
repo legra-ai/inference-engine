@@ -1,5 +1,5 @@
 //! The typings that follow from the terms of a graph alone.
-use super::{Rdfs12Closure, Rdfs12ClosureError, Rdfs12ClosureReport};
+use super::{Rdfs12Closure, Rdfs12ClosureError, Rdfs12ClosureReport, constants::ProgramTerms};
 use crate::{
     entailment::{
         Rdf12SelectedMap,
@@ -15,13 +15,14 @@ use crate::{
 
 impl Rdfs12Closure {
     // GrdfD1 with the datatype iff-condition, rdfD2 and rdfs4. No rule creates a
-    // literal or a triple term, so one pass before the rules is enough.
+    // literal or a triple term, and those that a program of the caller names are known,
+    // so one pass before the rules is enough.
     pub(super) async fn type_terms<S, A>(
         &self,
         store: &mut S,
-        source: &S::Snapshot,
+        (source, named): (&S::Snapshot, &ProgramTerms<S::Term, S::Error>),
         access: &A,
-        reads: Option<&mut SelectedReads>,
+        mut reads: Option<&mut SelectedReads>,
         unvalued: Unvalued,
         report: &mut Rdfs12ClosureReport,
     ) -> Result<(), Rdfs12ClosureError<S::Term, S::Error>>
@@ -29,6 +30,12 @@ impl Rdfs12Closure {
         S: ReasoningStore,
         A: LiteralTermAccess<Term = S::Term, Error = S::Error>,
     {
+        if !named.is_empty() {
+            let reads = reads.as_deref_mut();
+            self.read_literals(store, named, access, reads, unvalued, report)
+                .await?;
+            self.type_occurrences(store, named, access, report).await?;
+        }
         if let Some(inferred) = self.type_known_literals(store, source, unvalued).await? {
             report.add(|r| &mut r.inferred, inferred)?;
         } else {
@@ -38,7 +45,22 @@ impl Rdfs12Closure {
         // The rules type every term that is not in a triple term. The union includes
         // the axioms, whose terms appear in the closure too.
         let view = store.snapshot().await.map_err(ReasoningError::Storage)?;
-        let roots = Roots::TripleTerms.of(&view).await?;
+        self.type_occurrences(store, &view, access, report).await
+    }
+    /// Type the terms inside triple terms.
+    async fn type_occurrences<S, G, A>(
+        &self,
+        store: &mut S,
+        graph: &G,
+        access: &A,
+        report: &mut Rdfs12ClosureReport,
+    ) -> Result<(), Rdfs12ClosureError<S::Term, S::Error>>
+    where
+        S: ReasoningStore,
+        G: TripleSource<Term = S::Term, Error = S::Error>,
+        A: LiteralTermAccess<Term = S::Term, Error = S::Error>,
+    {
+        let roots = Roots::TripleTerms.of(graph).await?;
         let limits = self.config.traversal;
         let mut terms = Rdf12OccurrenceCursor::new(roots, access, LiteralRole::Source, limits);
         let inferred = self.config.structural.inferred();

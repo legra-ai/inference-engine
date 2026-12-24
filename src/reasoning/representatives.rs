@@ -44,7 +44,7 @@ impl<T: Clone + Eq> Constants<T> {
     }
     /// The rules, which are positive and so in one stratum.
     fn rules(&self) -> &[Rule<T>] {
-        debug_assert!(self.program.facts.is_empty() && self.program.strata.len() <= 1);
+        debug_assert!(self.program.strata.len() <= 1);
         self.program.strata.first().map_or(&[], Vec::as_slice)
     }
 }
@@ -69,6 +69,7 @@ impl<'a, C> Representatives<'a, C> {
         mut self,
         store: &mut S,
         closed: Option<&S::Snapshot>,
+        staging: &mut Staging,
     ) -> Result<Option<Closed>, ReasoningError<S::Error>>
     where
         S: ReasoningStore,
@@ -76,7 +77,6 @@ impl<'a, C> Representatives<'a, C> {
     {
         let mut constants = Constants::resolve(store, self.program, self.apart).await?;
         let mut report = RunReport::default();
-        let mut staging = Staging::new(self.limits.inferred);
         let mut previous: Option<S::Snapshot> = None;
         let mut closed = closed;
         let mut lists = self.lists.map(ListRules::start);
@@ -90,7 +90,7 @@ impl<'a, C> Representatives<'a, C> {
                 earlier: previous.as_ref().or(closed),
                 review: None,
             };
-            if !self.equate(store, round, &mut staging, &mut report).await? {
+            if !self.equate(store, round, staging, &mut report).await? {
                 return Ok(None);
             }
             let now = Constants::resolve(store, self.program, self.apart).await?;
@@ -106,14 +106,15 @@ impl<'a, C> Representatives<'a, C> {
             let round = Round {
                 view: &view,
                 earlier: previous.as_ref().or(closed),
+                merged: true,
             };
             let rules = constants.rules();
             round
-                .derive(store, rules, self.limits, &mut staging, &mut report)
+                .derive(store, rules, self.limits, staging, &mut report)
                 .await?;
             if let Some(lists) = &mut lists {
                 lists
-                    .derive(store, &round, self.limits, &mut staging, &mut report)
+                    .derive(store, &round, self.limits, staging, &mut report)
                     .await?;
             }
             Reasoner::check_cancelled(store)?;

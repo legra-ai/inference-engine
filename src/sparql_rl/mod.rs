@@ -1,7 +1,12 @@
 //! SPARQL 1.2 RL, the rule language of the W3C Data Shapes working group.
 //!
 //! Reads the text of a rule set, checks it, orders its rules into layers and
-//! translates it to Datalog. It cannot run rules yet. Experimental: it follows a
+//! translates it to Datalog. [`CheckedRuleSet::executable`] gives the program that
+//! [`Reasoner`](crate::reasoning::Reasoner) and
+//! [`Rdfs12Closure`](crate::entailment::Rdfs12Closure) run. It accepts positive rules:
+//! triple patterns with paths and triple terms, `DATA` blocks, and heads of several
+//! triples. It refuses `NOT`, `FILTER`, `SET`, `GROUP`, `GROUND` and new terms, which
+//! the engine cannot run yet. Experimental: it follows a
 //! working draft, and every type here can change in any release. The types for SPARQL
 //! syntax will move to a crate of their own.
 //!
@@ -23,23 +28,26 @@ mod checked;
 mod dependency;
 mod element;
 mod error;
+mod executable;
 mod limits;
 mod lowering;
 mod parser;
 mod rule;
 mod rule_set;
 mod stratification;
+mod union;
 mod well_formed;
 
 pub use checked::CheckedRuleSet;
 pub use dependency::{Dependency, DependencyGraph, DependencyKind};
 pub use error::{CheckError, ParseError, UnstratifiableRules};
+pub use executable::{ExecutableRuleSet, ExecutionError, UnsupportedConstruct};
 pub use limits::RuleLimits;
 pub use lowering::{
     BASE_TRIPLE_RELATION, LoweredLayer, LoweredRuleSet, LoweredRules, LoweringError,
     LoweringErrorReason,
 };
-pub use rule::RuleLabel;
+pub use rule::{RuleLabel, RuleSource};
 pub use rule_set::{Import, RuleSet};
 pub use stratification::Layer;
 pub use well_formed::{WellFormednessError, WellFormednessProblem};

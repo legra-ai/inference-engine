@@ -210,6 +210,12 @@ pub enum ReasoningError<E> {
     /// The store does not say what number a maximum cardinality is, and a rule needs it.
     /// See [`super::ReasoningStore::cardinality`].
     UnknownCardinality,
+    /// The store has no term for a constant of the program that is no IRI, and a rule
+    /// needs it. See [`super::ReasoningStore::resolve_constant`].
+    UnsupportedConstant,
+    /// The store does not say what a triple term consists of, and a rule needs it. See
+    /// [`super::TripleSource::triple_term`].
+    UnknownTripleTerm,
     /// A shared axiom is not an empty-body ground triple of IRI constants.
     UnsupportedAxiom,
     /// A shared definition of another phase uses something that this phase cannot do.
@@ -231,6 +237,12 @@ impl<E: fmt::Display> fmt::Display for ReasoningError<E> {
             Self::Inconsistent => f.write_str("the facts contradict each other"),
             Self::UnknownCardinality => {
                 f.write_str("the store does not interpret the literal of a maximum cardinality")
+            }
+            Self::UnsupportedConstant => {
+                f.write_str("the store has no term for a literal, blank node or triple term")
+            }
+            Self::UnknownTripleTerm => {
+                f.write_str("the store does not say what a triple term consists of")
             }
             Self::LimitExceeded(limit) => write!(
                 f,

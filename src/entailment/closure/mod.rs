@@ -1,5 +1,6 @@
 //! The finite RDFS closure of one RDF 1.2 graph under a datatype map.
 mod axioms;
+mod constants;
 mod engine;
 mod error;
 mod proposition;

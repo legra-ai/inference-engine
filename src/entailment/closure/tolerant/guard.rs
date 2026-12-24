@@ -8,7 +8,7 @@ use crate::{
         Cardinality, EqualityConflict, EqualityConflicts, EqualityRound, Evidence, Inference,
         ListRound, LiteralError, LiteralRuleSelection, LiteralTermAccess, MalformedList,
         OwlViolation, OwlViolations, PairRound, Rdf12LiteralValidator, ReasoningError,
-        ReasoningStore, Review, RoundStep, RuleRound,
+        ReasoningStore, Review, RoundStep, RuleConstant, RuleRound,
     },
 };
 use rdf_reasoning::RdfMappedDatatypeSet;
@@ -264,6 +264,12 @@ where
     type Snapshot = SoundView<S::Snapshot>;
     async fn resolve_iri(&mut self, iri: &str) -> Result<S::Term, S::Error> {
         self.store.resolve_iri(iri).await
+    }
+    async fn resolve_constant(
+        &mut self,
+        constant: &RuleConstant,
+    ) -> Result<Option<S::Term>, S::Error> {
+        self.store.resolve_constant(constant).await
     }
     async fn snapshot(&mut self) -> Result<Self::Snapshot, S::Error> {
         Ok(SoundView {

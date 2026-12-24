@@ -38,11 +38,28 @@ impl Fingerprint {
     }
 }
 
-/// One input document.
+/// What is in a document.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::cli) enum DocumentKind {
+    /// Statements in one of the formats.
+    Data(Format),
+    /// SPARQL 1.2 RL rules.
+    Rules,
+}
+impl DocumentKind {
+    const fn media_type(self) -> &'static str {
+        match self {
+            Self::Data(format) => format.media_type(),
+            Self::Rules => "application/sparql-rl",
+        }
+    }
+}
+
+/// One document that the run read.
 pub(in crate::cli) struct Input {
     digest: ContentDigest,
     bytes: u64,
-    format: Format,
+    kind: DocumentKind,
     file: Option<SourceFile>,
     /// The IRI that the user gave it, instead of the one from its checksum.
     named: Option<NamedNode>,
@@ -51,7 +68,7 @@ impl Input {
     /// Describe what was read from a file, or from stdin or a pipe.
     pub fn new(
         mut file: Option<SourceFile>,
-        format: Format,
+        kind: DocumentKind,
         read: Fingerprint,
         named: Option<NamedNode>,
     ) -> io::Result<Self> {
@@ -61,7 +78,7 @@ impl Input {
         Ok(Self {
             digest: ContentDigest(read.hash.finalize().into()),
             bytes: read.bytes,
-            format,
+            kind,
             file,
             named,
         })
@@ -81,7 +98,7 @@ impl Input {
         }
         let media_type = format!(
             "https://www.iana.org/assignments/media-types/{}",
-            self.format.media_type()
+            self.kind.media_type()
         );
         out.state(
             &input,

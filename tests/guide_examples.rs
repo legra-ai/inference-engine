@@ -2,7 +2,7 @@
 //!
 //! In a page, `sh` is a command that runs here, and what follows it has to be its result:
 //! `turtle` is the exact output, `text` is part of the messages or the rows of a query.
-//! `turtle` after a line such as "`pets.ttl`:" is a file. Blocks of `bash`, such as
+//! `turtle` or `sparql` after a line such as "`pets.ttl`:" is a file. Blocks of `bash`, such as
 //! an installation, and programs in other languages are only shown.
 #![cfg(feature = "cli")]
 use oxigraph::{
@@ -22,7 +22,7 @@ const PREFIXES: &str = "@prefix ex: <https://example.org/> .\n\
     @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
     @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n";
 /// The languages of blocks that are only shown.
-const SHOWN: [&str; 4] = ["bash", "javascript", "python", "yaml"];
+const SHOWN: [&str; 5] = ["bash", "javascript", "python", "rust", "yaml"];
 
 /// A code block of the page, with the line of text before it.
 struct Example<'a> {
@@ -52,7 +52,8 @@ impl<'a> Example<'a> {
     /// The file that the text says it is, as in "`pets.ttl`:" or "Save this as `pets.ttl`:".
     fn file(&self) -> Option<&str> {
         let (_, name) = self.before.strip_suffix("`:")?.rsplit_once('`')?;
-        name.ends_with(".ttl").then_some(name)
+        let is_file = name.ends_with(".ttl") || name.ends_with(".srl");
+        is_file.then_some(name)
     }
 }
 
@@ -100,7 +101,7 @@ impl Reader {
             .unwrap();
         child.stdin.take().unwrap().write_all(&piped).unwrap();
         let output = child.wait_with_output().unwrap();
-        let fails = line.contains("--strict") || words[1] == "check";
+        let fails = line.contains("--strict") || line.contains(" safe.srl ") || words[1] == "check";
         assert_eq!(output.status.success(), !fails, "{line} {output:?}");
         self.written = match words.iter().position(|word| *word == "-o") {
             Some(option) => {
@@ -180,7 +181,7 @@ fn follow(name: &str) -> (Reader, usize, usize) {
     let (mut commands, mut checks) = (0, 0);
     for example in Example::all(&page) {
         match (example.language, example.file()) {
-            ("turtle", Some(name)) => {
+            ("turtle" | "sparql", Some(name)) => {
                 std::fs::write(reader.directory.path().join(name), &example.text).unwrap();
             }
             ("turtle", None) => {
@@ -221,6 +222,13 @@ fn get_started() {
     let dog = "<https://example.org/Dog>";
     let subclass = "<http://www.w3.org/2000/01/rdf-schema#subClassOf>";
     assert!(output.contains(&format!("{dog} {subclass} {dog} .")));
+}
+
+#[test]
+fn sparql_rl() {
+    let (reader, commands, checks) = follow("sparql-rl.md");
+    assert_eq!((commands, checks), (3, 3));
+    assert!(reader.output().stdout.is_empty());
 }
 
 #[test]

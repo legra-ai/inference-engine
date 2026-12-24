@@ -15,6 +15,7 @@ mod error;
 mod expression;
 mod lexer;
 mod limits;
+mod literal_text;
 mod parser;
 mod path;
 mod position;
@@ -36,6 +37,7 @@ pub use reason::SyntaxErrorReason;
 pub use term::{BlankNode, BlankNodeLabel, PredicatePattern, TermPattern, TriplePattern, Variable};
 pub use triples::{TriplesItem, TriplesStatement};
 
+pub(crate) use literal_text::LiteralText;
 pub(crate) use parser::Parser;
 pub(crate) use token::Punctuation;
 pub(crate) use triples::TriplesForm;

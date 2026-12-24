@@ -4,7 +4,7 @@ export interface CompiledProfile {
   exclusions: string[];
 }
 export function profiles(): string[];
-/** Every value that the command's --rules option accepts. */
+/** Every rule set that the command's --rules option accepts by name. */
 export function ruleSets(): string[];
 /** The rule sets that the command runs without --rules. */
 export function defaultRuleSets(): string[];

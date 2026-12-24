@@ -17,7 +17,7 @@ mod vocab;
 pub(super) use describe::{Metadata, Run};
 pub(super) use earlier::EarlierRuns;
 pub(super) use file::SourceFile;
-pub(super) use input::{Fingerprint, Input};
+pub(super) use input::{DocumentKind, Fingerprint, Input};
 pub(super) use naming::DistributionName;
 pub(super) use personal::{DatasetMarking, HomeFolder, PersonalData};
 pub(super) use place::{LocalPath, PathRecording};

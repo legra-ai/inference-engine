@@ -140,15 +140,16 @@ This is partial support. A complete SHACL compiler, production backend integrati
 and Python/Node execution APIs remain to be built. Existing SHACL-AF compatibility
 in consumers is a separate mode.
 
-## Reading SPARQL 1.2 RL rules
+## Rules of your own
 
-The experimental Rust module `sparql_rl` reads and checks
-[SPARQL 1.2 RL rules](sparql-rl.md) and translates them to Datalog. The engine cannot
-run them yet.
+`--rules my-rules.srl` runs rules in the W3C language
+[SPARQL 1.2 RL](sparql-rl.md), alone or together with RDFS and OWL 2 RL. This is experimental, and a
+part of the language: rules with `NOT`, `FILTER`, `SET`, `GROUP`, `GROUND`, new blank nodes or new
+triple terms can be read and checked, but are refused when they should run.
 
 ## What comes next
 
-RDFS 1.2 and OWL 2 RL are there. The next steps are **general Datalog and SHACL 1.2
+RDFS 1.2 and OWL 2 RL are there. The next steps are **the rest of SPARQL 1.2 RL and SHACL 1.2
 reasoning**. Completing RDFS includes broader consistency checking, sufficient
 construction of terms needed by a query, and an integrated procedure for deciding
 entailment beyond the current source fragment.

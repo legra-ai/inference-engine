@@ -7,7 +7,10 @@ use super::{
 use crate::{
     entailment::{
         Rdf12SelectedMap, Rdfs12Closure, Rdfs12ClosureError, ValueModelError,
-        closure::resources::{MappedLiterals, RDFS, Survey},
+        closure::{
+            constants::ProgramTerms,
+            resources::{MappedLiterals, RDFS, Survey},
+        },
         rdf::{SelectedReads, Unvalued},
         values::{TypedResources, ValueCatalogue, ValueTerms},
     },
@@ -78,33 +81,35 @@ impl Rdfs12Closure {
     {
         let config = self.config;
         let mut report = Rdfs12TolerantReport::default();
+        self.state_facts(store, &mut report.closure).await?;
+        let named = ProgramTerms::of(store, self.program.as_deref()).await?;
         let source = store.snapshot().await.map_err(ReasoningError::Storage)?;
         let mut unvalued = UnvaluedLiterals::new(sink);
-        let inspected =
-            Rdf12LiteralPreflight::new(config.traversal, config.inspection, LiteralRole::Source)
-                .run(&source, access, &mut unvalued)
-                .await?;
+        let preflight =
+            Rdf12LiteralPreflight::new(config.traversal, config.inspection, LiteralRole::Source);
+        let inspected = preflight.run(&source, access, &mut unvalued).await?;
+        preflight.run(&named, access, &mut unvalued).await?;
         report.closure.literals = inspected.literals;
         report.closure.lexical_bytes = inspected.lexical_bytes;
         let mut reads = self.selected.map(SelectedReads::new);
         if let Some(reads) = reads.as_mut() {
+            let (role, traversal) = (LiteralRole::Source, config.traversal);
+            let limit = config.inspection.occurrences();
             reads
-                .inspect(
-                    &source,
-                    access,
-                    LiteralRole::Source,
-                    config.traversal,
-                    config.inspection.occurrences(),
-                    &mut unvalued,
-                )
+                .inspect(&source, access, role, traversal, limit, &mut unvalued)
+                .await?;
+            reads
+                .inspect(&named, access, role, traversal, limit, &mut unvalued)
                 .await?;
         }
         report.findings = unvalued.findings;
         let datatypes = unvalued.datatypes;
-        let axioms = self.seed(store, access, &mut report.closure).await?;
+        let axioms = self
+            .seed(store, &named, access, &mut report.closure)
+            .await?;
         self.type_terms(
             store,
-            &source,
+            (&source, &named),
             access,
             reads.as_mut(),
             Unvalued::Skip,
