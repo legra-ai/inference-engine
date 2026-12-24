@@ -137,7 +137,8 @@ A `NOT` also sees what RDFS and OWL 2 RL conclude from your data. But these rule
 rule has run, and can then conclude what the `NOT` found to be absent. For example, a rule makes
 everything `ex:Safe` that is not `ex:Checked`, and the ontology says that everything safe is
 checked. No result is right then, so the run stops with an error. It names the rule, its line and the
-facts that match the `NOT` now. There are two ways to solve this:
+facts that match the `NOT` now. Do not use the output of such a run: as after any error, it is
+incomplete. There are two ways to solve this:
 
 - Run the named rules first and write the result to a file. Then run your rule file alone on that
   file.
