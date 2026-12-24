@@ -7,12 +7,12 @@ grapharch:
 ---
 # ADR 0024: The engine as a library
 
-Status: Accepted. Not implemented.
+Status: Accepted. Steps 1 and 2 are done; there is no public API yet.
 
 ## Context
 
 The command has the complete engine: the store that spills to disk, the bulk joins, equality
-with representatives, and the findings with their names and messages. All of it is in `src/cli`,
+with representatives, and the findings with their names and messages. All of it was in `src/cli`,
 behind the feature `cli`. A program that links the library gets the rules and the executor, and
 has to bring its own `ReasoningStore`. It would then have a second evaluation next to that of the
 command, slower and with findings that can differ.
@@ -193,8 +193,8 @@ An embedded engine shares the machine with its host, so its limits are arguments
 The feature `cli` implies `engine`. The parsers, the serializers, the command line, Git, and the
 metadata of a run stay in `cli`.
 
-The feature needs `sort-governor`, `tempfile`, `tokio`, `fs4` and, outside Linux, `sysinfo`.
-GraphArch has the first three already.
+The feature needs `sort-governor`, `tempfile`, `tokio`, `fs4`, `rdf-line-codec` for the text of terms
+in the dictionary and, outside Linux, `sysinfo`. GraphArch has the first three already.
 
 Measured on 0.1.53 for macOS on arm64, from the symbols of the release build, in MiB of machine
 code:
@@ -214,10 +214,13 @@ whole command, with parsers and Git, has 12.7 MiB. The real number is measured w
 
 1. The first changes to the store that are in progress land: negation in rule files
    ([ADR 0023](0023-running-sparql-rl-rules.md)), and codecs of our own in place of `oxrdf` and
-   `oxrdfio`. Until then `oxrdf` would be a dependency of the feature.
-2. The store and the findings move out of `src/cli`, in a change that does nothing else, after
-   ADR 0020 is implemented.
-3. The runner, its limits and the end of a run. The command uses it.
+   `oxrdfio`. Done.
+2. The store and the findings move out of `src/cli`, in a change that does nothing else. Done:
+   they are in `src/engine`. The store gets its settings as values and gives facts to a trait, so
+   it knows no option, format or metadata. The module stays private, and behind `cli`, until the
+   runner is there.
+3. The feature `engine`, the runner, its limits and the end of a run. The command uses it. The RDFS
+   closure and the texts of messages, which are still in `src/cli`, move with it.
 4. GraphArch uses it with findings alone. The Python API and rdflib-turbo follow, each with a
    design of its own.
 

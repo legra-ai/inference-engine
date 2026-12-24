@@ -6,10 +6,10 @@ use super::{
     format::Format,
     lines::LineParser,
     metadata::{DocumentKind, Fingerprint, Input, SourceFile},
-    rdf::BlankLabels,
     store::{Batch, EncodedTerm, Handle},
     work::Work,
 };
+use crate::engine::rdf::BlankLabels;
 use iri_rfc3987::Iri;
 use rdf_structural_model::{DatasetItem, GraphName, Subject, Triple};
 use rdf_turtle_codec::{MemoryBudget, RdfVersion, ReadLimits, Syntax, TurtleReader};

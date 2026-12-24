@@ -266,7 +266,7 @@ impl Statements<'_, '_> {
         object: &str,
     ) -> io::Result<()> {
         let triple = format!("{subject} {predicate} {object}");
-        self.output.metadata(&triple, &self.graph)
+        self.output.state(&triple, &self.graph)
     }
     /// Where the statements held personal data.
     pub fn into_sightings(self) -> Vec<Sighting> {

@@ -1,6 +1,8 @@
 //! All rule files of a run as one program.
-use super::{NamedTerm, literal::Unvalued, read::RuleFile};
-use crate::cli::{args::Args, base::InputRoot, datatypes::Mentions, metadata::Input};
+use super::{literal::Unvalued, read::RuleFile};
+use crate::cli::{
+    args::Args, base::InputRoot, datatypes::Mentions, metadata::Input, named_term::NamedTerm,
+};
 use crate::reasoning::{RuleProgram, RuleReference};
 use crate::sparql_rl::{ExecutableRuleSet, RuleLimits, RuleSet};
 use anyhow::Context;
