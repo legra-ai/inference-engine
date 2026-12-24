@@ -1658,6 +1658,7 @@ dependencies = [
  "rdf-structural-model",
  "rdf-turtle-codec",
  "redb",
+ "regex",
  "rhusky",
  "serde",
  "serde_json",

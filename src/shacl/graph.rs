@@ -1,0 +1,96 @@
+use iri_rfc3987::Iri;
+use rdf_structural_model::Term;
+use std::{
+    collections::{HashMap, HashSet},
+    error::Error,
+    fmt,
+};
+
+/// The most statements that a shapes graph can have.
+const MAXIMUM_STATEMENTS: usize = 1_000_000;
+
+/// The predicate and the object of a subject.
+type Statement = (Iri<String>, Term);
+
+/// The statements that describe shapes.
+///
+/// This is not the place for data: everything is kept in memory, and there can be up to a
+/// million statements. A statement that is inserted twice counts once.
+// bounded: `MAXIMUM_STATEMENTS`.
+#[derive(Clone, Debug, Default)]
+pub struct ShapesGraph {
+    /// Where the statements of a subject are in `subjects`.
+    places: HashMap<Term, usize>,
+    /// Every subject with its statements, in the order of insertion.
+    subjects: Vec<(Term, Vec<Statement>)>,
+    /// Every statement, by the place of its subject.
+    known: HashSet<(usize, Statement)>,
+}
+
+/// The shapes graph has more statements than a million.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GraphTooLarge;
+impl fmt::Display for GraphTooLarge {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "the shapes graph has more than {MAXIMUM_STATEMENTS} statements"
+        )
+    }
+}
+impl Error for GraphTooLarge {}
+
+impl ShapesGraph {
+    /// Add a statement.
+    ///
+    /// # Errors
+    /// There are more than a million.
+    pub fn insert(
+        &mut self,
+        subject: Term,
+        predicate: Iri<String>,
+        object: Term,
+    ) -> Result<(), GraphTooLarge> {
+        let place = self.places.get(&subject).copied().unwrap_or_else(|| {
+            self.subjects.push((subject.clone(), Vec::new()));
+            self.places.insert(subject, self.subjects.len() - 1);
+            self.subjects.len() - 1
+        });
+        let statement = (predicate, object);
+        if self.known.insert((place, statement.clone())) {
+            if self.known.len() > MAXIMUM_STATEMENTS {
+                return Err(GraphTooLarge);
+            }
+            self.subjects[place].1.push(statement);
+        }
+        Ok(())
+    }
+    /// How many different statements there are.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.known.len()
+    }
+    /// Whether there are none.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.known.is_empty()
+    }
+    /// Every subject, in the order in which it was first inserted.
+    pub(super) fn subjects(&self) -> impl Iterator<Item = &Term> {
+        self.subjects.iter().map(|(subject, _)| subject)
+    }
+    /// The predicates and objects of a subject.
+    pub(super) fn about(&self, subject: &Term) -> &[Statement] {
+        self.places
+            .get(subject)
+            .map_or(&[], |place| &self.subjects[*place].1)
+    }
+    pub(super) fn objects<'a, 'p>(
+        &'a self,
+        subject: &Term,
+        predicate: &'p str,
+    ) -> impl Iterator<Item = &'a Term> + use<'a, 'p> {
+        let about = self.about(subject).iter();
+        about.filter_map(move |(known, object)| (known.as_str() == predicate).then_some(object))
+    }
+}

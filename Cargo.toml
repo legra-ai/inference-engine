@@ -42,6 +42,7 @@ uuid = { version = "1", features = ["v7", "v8"], optional = true }
 datalog-structural-model = "3.2.43"
 rdf-reasoning = "2.23.29"
 rdf-structural-model = "0.7.40"
+regex = "1.12"
 serde = { version = "1", features = ["derive"] }
 shacl-structural-model = "6.5.23"
 sort-governor = { version = "0.4.23", optional = true }
