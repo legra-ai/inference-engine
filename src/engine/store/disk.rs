@@ -3,6 +3,7 @@
 //! File calls block, so they run on a few dedicated threads behind a bounded
 //! queue, and tasks wait for the answers without blocking a worker.
 use super::{budget::Budget, volume::Volume};
+use crate::engine::Limit;
 use std::{
     fs::File,
     io,
@@ -183,7 +184,7 @@ impl Disk {
     fn charge(&self, bytes: u64) -> io::Result<()> {
         let used = self.used.fetch_add(bytes, Ordering::Relaxed) + bytes;
         let checked = if used > self.limit {
-            Err(io::Error::other("scratch byte limit exceeded"))
+            Err(Limit::Scratch.into())
         } else {
             self.volume.as_ref().map_or(Ok(()), |v| v.written(bytes))
         };

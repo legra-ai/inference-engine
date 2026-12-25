@@ -1,5 +1,6 @@
 //! Structural and literal access to the terms in scratch storage.
 use super::{
+    Limit,
     id::{Id, TermClass},
     store::Handle,
     work::Work,
@@ -102,7 +103,7 @@ impl Rdf12ContainerAccess for Terms {
             .and_then(|text| text.strip_suffix('>'))
             .ok_or_else(|| io::Error::other("scratch IRI is malformed"))?;
         if iri.len() > maximum_iri_bytes.get() as usize {
-            return Err(io::Error::other("container IRI byte limit exceeded"));
+            return Err(Limit::TermBytes.into());
         }
         Ok(Rdf12ContainerProperty::try_new(iri.to_owned()).ok())
     }

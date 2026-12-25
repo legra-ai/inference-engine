@@ -1,6 +1,6 @@
 //! What the command says on stderr about how it reasoned.
 use super::args::Args;
-use crate::engine::{Announce, ClosureNotes};
+use crate::engine::{Announce, ClosureNotes, Limit};
 
 /// Tells what ends a strict run.
 pub(super) struct Stderr;
@@ -10,6 +10,14 @@ impl Announce for Stderr {
     }
     fn others(&self) {
         eprintln!("there are more contradictions; without --strict all are reported");
+    }
+}
+
+/// Which options help against what ended the run, as the end of its message.
+pub(super) fn remedy(error: &anyhow::Error) -> &'static str {
+    match Limit::behind(error.as_ref()) {
+        Some(Limit::Memory) => "; raise --max-memory or give a --scratch-dir",
+        _ => "",
     }
 }
 

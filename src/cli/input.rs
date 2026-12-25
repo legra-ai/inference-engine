@@ -6,7 +6,7 @@ use super::{
     format::Format,
     lines::LineParser,
     metadata::{DocumentKind, Fingerprint, Input, SourceFile},
-    store::{Batch, EncodedTerm, Handle},
+    store::{Batch, EncodedTerm, Handle, LoadError},
     work::Work,
 };
 use crate::engine::rdf::BlankLabels;
@@ -142,7 +142,10 @@ impl Loader {
                     }
                 }
             })?;
-        storage.load(parsed).await?;
+        storage.load(parsed).await.map_err(|error| match error {
+            LoadError::Source(error) => anyhow::Error::from_boxed(error),
+            LoadError::Storage(error) => error.into(),
+        })?;
         inputs
             .await
             .map_err(|_| anyhow::anyhow!("the input parser panicked"))
@@ -371,9 +374,12 @@ impl Parts<'_> {
         let task = self.runtime.spawn(async move {
             let mut batch = parser.parse(&lines, batch);
             if let Err(error) = work.steps(batch.rows() as u64) {
-                batch.fail(error.into());
+                batch.fail(error);
             }
-            batch.explain(|error| error.context(format!("reading {path}")));
+            batch.explain(|error| {
+                let error = anyhow::Error::from_boxed(error);
+                error.context(format!("reading {path}")).into()
+            });
             batch
         });
         let sent = self.batches.blocking_send(task);
