@@ -5,6 +5,7 @@ use super::{
     derive::{Derivation, Reading, Reservations, chain},
     disk::Disk,
     key::Key,
+    limits::Limits,
     relation::Relation,
     run::{Keys, Run},
     texts::{TextReader, Texts},
@@ -13,9 +14,14 @@ use crate::engine::ScratchFiles;
 use crate::engine::id::{Id, TermClass};
 use std::{io, num::NonZeroUsize, sync::Arc, time::Duration};
 
-/// So little memory that every row goes to disk.
+/// So little memory that every row goes to disk. In a container, the memory of the process would
+/// count too, and that has all the other tests in it.
 fn tight() -> Env {
-    let budget = Budget::new(Some(1 << 20), NonZeroUsize::new(2));
+    let limits = Limits {
+        enforced: false,
+        ..Limits::detect()
+    };
+    let budget = Budget::within(limits, Some(1 << 20), NonZeroUsize::new(2));
     let disk = Disk::new(ScratchFiles::System, u64::MAX, &budget).unwrap();
     Env::new(budget, disk)
 }
