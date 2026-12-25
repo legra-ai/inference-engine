@@ -46,6 +46,17 @@ impl Sum {
         }
         Some(self)
     }
+    /// The sum of what two have. `None` if it has too many digits.
+    pub fn with(self, other: Self) -> Option<Self> {
+        Some(Self {
+            finite: self.finite.plus(&other.finite)?,
+            special: match (self.special, other.special) {
+                (Some(one), Some(other)) => Some(one + other),
+                (one, other) => one.or(other),
+            },
+            kind: self.kind.max(other.kind),
+        })
+    }
     pub fn total(self) -> Number {
         let finite = Number::Decimal(self.finite);
         match (self.kind, self.special) {

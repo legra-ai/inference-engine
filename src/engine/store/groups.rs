@@ -63,10 +63,9 @@ impl Graph {
         rules: Vec<GroupingRule>,
         rows: Option<&GroupedRows>,
     ) -> io::Result<Folding> {
-        let limit = self.env().budget.texts();
         let view = self.current();
         let calculating = self.calculating_always(&view).await?;
-        Ok(Folding::new(rules, rows, &calculating, limit))
+        Ok(Folding::new(rules, rows, calculating, self.env()))
     }
     /// The first rule that used a group which is another one with all facts.
     pub(super) async fn find_changed_group<P: AsView>(

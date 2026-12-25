@@ -2,10 +2,11 @@
 //!
 //! Every worker writes some rows for each match: which group and which solution it is, and the
 //! values that the aggregates read. All rows are sorted by group, so one pass over them has one
-//! group at a time, however many matches there are.
+//! group at a time, however many matches there are. The workers divide this pass. What two of them
+//! have for one group can be put together, in any order.
 use super::{
-    super::{Env, tuples::TupleNames},
-    calculate::{Calculating, Calculator},
+    super::{Env, tasks::Tasks, tuples::TupleNames},
+    calculate::{Calculating, Calculator, Terms},
     table::Table,
 };
 use crate::{
@@ -14,7 +15,7 @@ use crate::{
     reasoning::program::{Grouping, Relation, Rule},
 };
 use sort_governor::{ColumnCursor, ColumnRun};
-use std::io;
+use std::{io, ops::Bound, sync::Arc};
 
 /// The relation, the [name](TupleNames) of the keys, a place, a value, and the name of the
 /// solution if equal values count each time.
@@ -80,11 +81,12 @@ pub(in crate::engine::store) struct GroupRow {
     // bounded: as the columns of one relation.
     pub values: Vec<Id>,
 }
-/// A group of which the rows arrive.
+/// A group of which some rows were read.
 struct Open {
     /// The relation and the name of the keys.
     name: [u64; 3],
     rule: usize,
+    /// The smallest identifier, which is no term, stands for a key that was not read yet.
     keys: Vec<Id>,
     values: Vec<Accumulator<Id>>,
 }
@@ -106,6 +108,34 @@ impl Open {
                 .collect(),
         }
     }
+    /// Take in one row. `terms` has the values that an aggregate reads.
+    fn add(&mut self, grouping: &Grouping, [.., place, value, _, _]: GroupedRow, terms: &Terms) {
+        let value = Id::from_number(value);
+        let place = place as usize;
+        if place == 0 {
+            let counts = self.values.iter_mut().zip(&grouping.aggregates);
+            counts
+                .filter(|(_, (_, input))| input.is_none())
+                .for_each(|(count, _)| count.count());
+        } else if place <= self.keys.len() {
+            self.keys[place - 1] = value;
+        } else {
+            let values = &mut self.values[place - 1 - self.keys.len()];
+            match terms.get(&value) {
+                Some(term) => values.add(term, value),
+                None => values.count(),
+            }
+        }
+    }
+    /// Take in the other rows of the same group.
+    fn merge(&mut self, other: Self) {
+        for (key, other) in self.keys.iter_mut().zip(other.keys) {
+            *key = (*key).max(other);
+        }
+        for (value, other) in self.values.iter_mut().zip(other.values) {
+            value.merge(other);
+        }
+    }
     /// `None` if an aggregate has an error, which leaves out the group.
     fn complete(self) -> Option<Complete> {
         let values = self.values.into_iter().map(Accumulator::finish);
@@ -116,104 +146,70 @@ impl Open {
         })
     }
 }
-/// Calculates the groups, some at a time.
-pub(in crate::engine::store) struct Folding {
-    // bounded: the rules of one finite program.
-    rules: Vec<GroupingRule>,
-    /// Whether a rule has a group.
+/// The groups of some rows that follow each other. The first and the last group can go on in
+/// the rows before and after.
+struct Part {
+    first: Option<Open>,
+    between: Vec<GroupRow>,
+    /// `None` if there is only one group.
+    last: Option<Open>,
+    /// Which rules have a group here.
     seen: Vec<bool>,
-    rows: Option<ColumnCursor<GroupedRow, 7, Env>>,
+}
+/// Reads the rows of groups for one worker.
+struct Folder {
+    rules: Arc<[GroupingRule]>,
     calculator: Calculator,
-    open: Option<Open>,
     /// How many rows to have in memory.
     limit: usize,
-    is_over: bool,
 }
-impl Folding {
-    pub fn new(
-        rules: Vec<GroupingRule>,
-        rows: Option<&GroupedRows>,
-        calculating: &Calculating,
-        limit: usize,
-    ) -> Self {
-        Self {
-            seen: vec![false; rules.len()],
-            rules,
-            rows: rows.map(ColumnRun::cursor),
-            calculator: Calculator::new(calculating),
-            open: None,
-            limit: limit.max(1),
-            is_over: false,
-        }
-    }
-    /// The next groups. There is none only at the end.
-    pub async fn next(&mut self) -> io::Result<Vec<GroupRow>> {
-        while !self.is_over {
-            let complete = self.read().await?;
-            let groups = self.enter(complete).await?;
-            if !groups.is_empty() {
-                return Ok(groups);
+impl Folder {
+    async fn fold(mut self, mut rows: ColumnCursor<GroupedRow, 7, Env>) -> io::Result<Part> {
+        let mut part = Part {
+            first: None,
+            between: Vec::new(),
+            last: None,
+            seen: vec![false; self.rules.len()],
+        };
+        loop {
+            // bounded: `Self::limit` rows.
+            let mut read: Vec<GroupedRow> = Vec::new();
+            if let Some(known) = rows.fill().await? {
+                let count = known.len().min(self.limit);
+                read.extend(&known[..count]);
+                rows.consume(count);
             }
-        }
-        Ok(Vec::new())
-    }
-    async fn read(&mut self) -> io::Result<Vec<Complete>> {
-        // bounded: `Self::limit` rows.
-        let mut part: Vec<GroupedRow> = Vec::new();
-        if let Some(rows) = &mut self.rows
-            && let Some(known) = rows.fill().await?
-        {
-            let count = known.len().min(self.limit);
-            part.extend(&known[..count]);
-            rows.consume(count);
-        }
-        let mut complete = Vec::new();
-        if part.is_empty() {
-            self.is_over = true;
-            complete.extend(self.open.take().and_then(Open::complete));
-            for (place, GroupingRule { grouping, .. }) in self.rules.iter().enumerate() {
-                if !self.seen[place] && grouping.is_always_there {
-                    complete.extend(Open::new([0; 3], place, grouping).complete());
-                }
+            if read.is_empty() {
+                return Ok(part);
             }
-            return Ok(complete);
-        }
-        let wanted = part.iter().filter(|row| self.reads(row));
-        let mut wanted: Vec<_> = wanted.map(|row| Id::from_number(row[4])).collect();
-        wanted.sort_unstable();
-        wanted.dedup();
-        let terms = self.calculator.terms(wanted).await?;
-        for row in part {
-            let [relation, first, second, place, value, ..] = row;
-            let name = [relation, first, second];
-            if self.open.as_ref().is_none_or(|open| open.name != name) {
+            let wanted = read.iter().filter(|row| self.reads(row));
+            let mut wanted: Vec<_> = wanted.map(|row| Id::from_number(row[4])).collect();
+            wanted.sort_unstable();
+            wanted.dedup();
+            let terms = self.calculator.terms(wanted).await?;
+            let mut complete = Vec::new();
+            for row in read {
+                let [relation, first, second, ..] = row;
+                let name = [relation, first, second];
                 let rule = self.rule(relation);
-                self.seen[rule] = true;
-                let next = Open::new(name, rule, &self.rules[rule].grouping);
-                complete.extend(self.open.replace(next).and_then(Open::complete));
-            }
-            let Some(open) = &mut self.open else {
-                continue;
-            };
-            let value = Id::from_number(value);
-            let place = place as usize;
-            if place == 0 {
-                let aggregates = &self.rules[open.rule].grouping.aggregates;
-                let counts = open.values.iter_mut().zip(aggregates);
-                counts
-                    .filter(|(_, (_, input))| input.is_none())
-                    .for_each(|(count, _)| count.count());
-            } else if place <= open.keys.len() {
-                open.keys[place - 1] = value;
-            } else {
-                let place = place - 1 - open.keys.len();
-                match terms.get(&value) {
-                    Some(term) => open.values[place].add(term, value),
-                    None => open.values[place].count(),
+                let grouping = &self.rules[rule].grouping;
+                let open = part.last.as_ref().or(part.first.as_ref());
+                if open.is_none_or(|open| open.name != name) {
+                    part.seen[rule] = true;
+                    let next = Open::new(name, rule, grouping);
+                    if part.first.is_none() {
+                        part.first = Some(next);
+                    } else {
+                        complete.extend(part.last.replace(next).and_then(Open::complete));
+                    }
+                }
+                if let Some(open) = part.last.as_mut().or(part.first.as_mut()) {
+                    open.add(grouping, row, &terms);
                 }
             }
+            part.between
+                .extend(self.calculator.enter_groups(complete).await?);
         }
-        Ok(complete)
     }
     fn rule(&self, relation: u64) -> usize {
         let place = |rule: &GroupingRule| rule.relation as u64 == relation;
@@ -226,14 +222,16 @@ impl Folding {
         let place = (row[3] as usize).checked_sub(1 + grouping.keys.len());
         place.is_some_and(|place| grouping.aggregates[place].0 != Aggregate::CountDistinct)
     }
-    /// Give the new terms their place in the dictionary.
-    async fn enter(&mut self, groups: Vec<Complete>) -> io::Result<Vec<GroupRow>> {
+}
+impl Calculator {
+    /// Give the new terms of some groups their place in the dictionary.
+    async fn enter_groups(&self, groups: Vec<Complete>) -> io::Result<Vec<GroupRow>> {
         let values = groups.iter().flat_map(|group| &group.values);
         let new = values.filter_map(|value| match value {
             Aggregated::New(term) => Some(term),
             Aggregated::Known(_) => None,
         });
-        let mut new = self.calculator.enter(new).await?.into_iter();
+        let mut new = self.enter(new).await?.into_iter();
         let groups = groups.into_iter().map(|group| {
             let values = group.values.into_iter().map(|value| match value {
                 Aggregated::New(_) => new.next().expect("each new term has an identifier"),
@@ -245,5 +243,110 @@ impl Folding {
             }
         });
         Ok(groups.collect())
+    }
+}
+
+/// Calculates the groups, some at a time. The workers each read a part of the rows.
+pub(in crate::engine::store) struct Folding {
+    // bounded: the rules of one finite program.
+    rules: Arc<[GroupingRule]>,
+    /// Whether a rule has a group.
+    seen: Vec<bool>,
+    rows: Option<GroupedRows>,
+    // bounded: at most one for each block of the rows, as these themselves have.
+    parts: std::vec::IntoIter<Range>,
+    calculating: Calculating,
+    /// The last group so far, which can go on.
+    open: Option<Open>,
+    workers: usize,
+    limit: usize,
+    is_over: bool,
+}
+type Range = (Bound<GroupedRow>, Bound<GroupedRow>);
+impl Folding {
+    pub fn new(
+        rules: Vec<GroupingRule>,
+        rows: Option<&GroupedRows>,
+        calculating: Calculating,
+        env: &Env,
+    ) -> Self {
+        /// How often a worker reads texts for one part.
+        const READS: usize = 8;
+        let limit = env.budget.texts();
+        let parts = rows.map(|rows| rows.split(.., (READS * limit) as u64));
+        Self {
+            seen: vec![false; rules.len()],
+            rules: rules.into(),
+            rows: rows.cloned(),
+            parts: parts.unwrap_or_default().into_iter(),
+            calculating,
+            open: None,
+            workers: env.budget.workers(),
+            limit,
+            is_over: false,
+        }
+    }
+    /// The next groups. There is none only at the end.
+    pub async fn next(&mut self) -> io::Result<Vec<GroupRow>> {
+        while !self.is_over {
+            let groups = self.read().await?;
+            if !groups.is_empty() {
+                return Ok(groups);
+            }
+        }
+        Ok(Vec::new())
+    }
+    async fn read(&mut self) -> io::Result<Vec<GroupRow>> {
+        let calculator = Calculator::new(&self.calculating);
+        let mut complete = Vec::new();
+        // bounded: two parts for each worker.
+        let mut parts = self.next_parts().await?;
+        if parts.is_empty() {
+            self.is_over = true;
+            complete.extend(self.open.take().and_then(Open::complete));
+            for (place, GroupingRule { grouping, .. }) in self.rules.iter().enumerate() {
+                if !self.seen[place] && grouping.is_always_there {
+                    complete.extend(Open::new([0; 3], place, grouping).complete());
+                }
+            }
+            return calculator.enter_groups(complete).await;
+        }
+        let mut groups = Vec::new();
+        parts.sort_unstable_by_key(|(place, _)| *place);
+        for (_, part) in parts {
+            for (seen, here) in self.seen.iter_mut().zip(&part.seen) {
+                *seen |= here;
+            }
+            groups.extend(part.between);
+            for next in [part.first, part.last].into_iter().flatten() {
+                match &mut self.open {
+                    Some(open) if open.name == next.name => open.merge(next),
+                    open => complete.extend(open.replace(next).and_then(Open::complete)),
+                }
+            }
+        }
+        groups.extend(calculator.enter_groups(complete).await?);
+        Ok(groups)
+    }
+    /// Some parts, each with its place among them.
+    async fn next_parts(&mut self) -> io::Result<Vec<(usize, Part)>> {
+        let Some(rows) = &self.rows else {
+            return Ok(Vec::new());
+        };
+        let ranges = self.parts.by_ref().take(2 * self.workers).enumerate();
+        let mut tasks = Tasks::new(self.workers, ranges, |(place, range)| {
+            let folder = Folder {
+                rules: self.rules.clone(),
+                calculator: Calculator::new(&self.calculating),
+                limit: self.limit,
+            };
+            let rows = rows.range(range);
+            async move { Ok((place, folder.fold(rows).await?)) }
+        });
+        let mut parts = Vec::new();
+        while let Some(part) = tasks.next().await? {
+            parts.push(part);
+        }
+        Ok(parts)
     }
 }

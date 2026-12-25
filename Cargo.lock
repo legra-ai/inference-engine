@@ -1649,6 +1649,7 @@ dependencies = [
  "gix",
  "iri-rfc3987",
  "libc",
+ "num-bigint",
  "oxigraph",
  "oxrdf",
  "oxrdfio",

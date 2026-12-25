@@ -63,11 +63,7 @@ impl<N> Accumulator<N> {
         match self {
             Self::Count(count) => *count += 1,
             Self::Best(best, better) => {
-                let ranked = Ranked::of(term);
-                let is_better = |(known, _): &(Ranked, N)| ranked.compare(known) == *better;
-                if best.as_ref().is_none_or(is_better) {
-                    *best = Some((ranked, name));
-                }
+                Self::improve(best, *better, (Ranked::of(term), name));
             }
             Self::Sum(sum) => {
                 let number = term.number();
@@ -75,6 +71,26 @@ impl<N> Accumulator<N> {
                     .take()
                     .and_then(|sum| number.and_then(|number| sum.plus(&number)));
             }
+        }
+    }
+    fn improve(best: &mut Option<(Ranked, N)>, better: Ordering, other: (Ranked, N)) {
+        let is_better = |known: &(Ranked, N)| other.0.compare(&known.0) == better;
+        if best.as_ref().is_none_or(is_better) {
+            *best = Some(other);
+        }
+    }
+    /// Take in what the same aggregate has for other solutions of the group.
+    pub fn merge(&mut self, other: Self) {
+        match (self, other) {
+            (Self::Count(count), Self::Count(other)) => *count += other,
+            (Self::Best(best, better), Self::Best(Some(other), _)) => {
+                Self::improve(best, *better, other);
+            }
+            (Self::Sum(sum), Self::Sum(other)) => {
+                let both = sum.take().zip(other);
+                *sum = both.and_then(|(one, other)| one.with(other));
+            }
+            _ => {}
         }
     }
     /// `None` for an error: a sum of something that is no number, or the least term of none.

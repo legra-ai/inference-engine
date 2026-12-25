@@ -124,7 +124,8 @@ group. It runs once, in a stage before the rules that read it, when everything t
 complete. Each worker writes a row for every match: the name of the group and of the solution,
 and the values that the functions read. These are sorted, so equal solutions are one, and one pass
 over them has one group at a time. So a group can have any number of solutions, also more
-than fit in memory.
+than fit in memory. The workers divide the pass, and what two of them have for one group is put
+together.
 
 - The rows of a finished group are one for each column, and stand beside those of the triple terms. So the
   joins of the engine read them as they do facts. No proof has them.
