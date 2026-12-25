@@ -108,6 +108,51 @@ jobs:
       - run: uvx inference-engine check data/*.ttl -o report.nq
 ```
 
+## Say what your data needs
+
+The rules know when two facts contradict each other. They do not know that every person needs an
+e-mail address, as nothing in the data says so. You can say it with *shapes*, in the W3C language
+SHACL.
+
+Save this as `people.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+
+ex:Ann a ex:Person ; ex:email "ann@example.org" .
+ex:Bob a ex:Person .
+```
+
+Save this as `shapes.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+ex:PersonShape sh:targetClass ex:Person ; sh:property ex:EmailShape .
+ex:EmailShape sh:path ex:email ; sh:minCount 1 ; sh:message "A person needs an e-mail address." .
+```
+
+The first shape is for every person. The second says that there has to be at least one e-mail
+address. Give both files to the command:
+
+```sh
+inference-engine check people.ttl shapes.ttl -o report.nq
+```
+
+Bob has none:
+
+```text
+2 shapes checked against the stated facts
+- Violation of a shape: <https://example.org/Bob> <https://example.org/email>: A person needs an e-mail address.
+```
+
+Shapes look at what your files say, and not at what the rules add. Otherwise a rule could hide the
+mistake that a shape looks for.
+
+The command knows the most common parts of SHACL. If your shapes need another part, it says which,
+and checks with none of them. The [reference](../cli.md#check-data-against-shapes) has the list.
+
 ## What it checks
 
 - Values that do not fit their type, such as the 31st of February as a date.
@@ -116,5 +161,4 @@ jobs:
 - Members of two classes that have no members in common, relations in both directions where only
   one is possible, and other [contradictions](../cli.md#facts-that-contradict-each-other).
 
-It does not check whether something is missing, or occurs too often. That is what SHACL shapes
-are for, and the command cannot run those yet.
+It checks whether something is missing, or occurs too often, only if a shape says so.

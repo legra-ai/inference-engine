@@ -61,8 +61,8 @@ These are usage errors, not ignored:
 - `--no-quality` and `--no-metadata`: nothing would be left.
 - `--emit`, `--same-as` and `--include-axioms`: they select or shape facts.
 - `--strict`: it stops without a report, and `check` already fails on a violation.
-- a `--rules` selection that checks nothing, such as `rdfs-core`: the result would
-  always be "no problems".
+- a `--rules` selection that checks nothing, such as `rdfs-core`, without
+  [shapes](0025-shacl-validation.md): the result would always be "no problems".
 
 ### The summary names problems
 

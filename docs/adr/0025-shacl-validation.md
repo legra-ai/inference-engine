@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0025: SHACL validation
 
-Status: Accepted. Not implemented.
+Status: Accepted. Slice 1 is implemented.
 
 ## Context
 
