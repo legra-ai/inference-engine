@@ -138,9 +138,19 @@ impl<'a> Compiler<'a> {
             .iter()
             .for_each(|premise| premise.learn(&mut bound));
         let calculations = calculations.into_iter();
-        let calculations: Vec<_> = calculations
+        let mut calculations: Vec<_> = calculations
             .map(|calculation| calculation.with_known(|variable| bound[variable]))
             .collect();
+        if let RuleReference::Program(rule) = id {
+            // What the premises bind makes a solution. The rest is calculated from that.
+            let solution = (0..bound.len()).filter(|variable| bound[*variable]);
+            let solution: Vec<_> = solution.map(Slot::Variable).collect();
+            let mut place = 0;
+            for calculation in &mut calculations {
+                let expression = calculation.expression_mut();
+                expression.name_blank_nodes(rule.get(), &mut place, &solution);
+            }
+        }
         if let Some(feature) = rule.head_form().required_feature()
             && feature != DatalogFeature::ConjunctiveHeads
         {

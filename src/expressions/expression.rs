@@ -63,6 +63,38 @@ impl<T> Expression<T> {
             ),
         }
     }
+    /// Say to which solutions of which rule new blank nodes belong. `place` counts them.
+    pub fn name_blank_nodes(&mut self, rule: usize, place: &mut usize, solution: &[T])
+    where
+        T: Clone,
+    {
+        if let Self::Call(function @ Function::NewBlankNode { .. }, arguments) = self {
+            *function = Function::NewBlankNode {
+                rule,
+                place: *place,
+            };
+            *place += 1;
+            *arguments = solution.iter().cloned().map(Self::Operand).collect();
+            return;
+        }
+        let parts: &mut [Self] = match self {
+            Self::Operand(_) | Self::Truth(_) => &mut [],
+            Self::Not(inner) => std::slice::from_mut(inner),
+            Self::And(pair)
+            | Self::Or(pair)
+            | Self::Compare(_, pair)
+            | Self::Calculate(_, pair) => pair.as_mut_slice(),
+            Self::If(parts) => parts.as_mut_slice(),
+            Self::In(value, candidates) => {
+                value.name_blank_nodes(rule, place, solution);
+                candidates
+            }
+            Self::Call(_, arguments) => arguments,
+        };
+        for part in parts {
+            part.name_blank_nodes(rule, place, solution);
+        }
+    }
     /// Whether the value is always true or false.
     pub fn is_condition(&self) -> bool {
         match self {

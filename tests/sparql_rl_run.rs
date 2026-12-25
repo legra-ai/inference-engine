@@ -288,12 +288,6 @@ fn what_cannot_run_yet_is_refused_by_name_and_place() {
             5,
         ),
         (
-            "RULE { [] :p ?x } WHERE { ?x :q 1\n NOT { ?x :r 1 } }",
-            U::NewBlankNode,
-            "a blank node in the head",
-            4,
-        ),
-        (
             "RULE { :a :p <<( ?x :p 1 )>> } WHERE { ?x :q 1\n NOT { ?x :r 1 } }",
             U::NewTripleTerm,
             "a triple term with a variable in the head",
@@ -309,12 +303,6 @@ fn what_cannot_run_yet_is_refused_by_name_and_place() {
             "RULE { ?x :p 1 } WHERE GROUND { ?x :q 1 }",
             U::Ground,
             "GROUND",
-            4,
-        ),
-        (
-            "RULE { [] :p ?x } WHERE { ?x :q 1 }",
-            U::NewBlankNode,
-            "a blank node in the head",
             4,
         ),
         (

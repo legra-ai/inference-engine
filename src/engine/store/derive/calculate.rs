@@ -13,13 +13,15 @@ use crate::{
     shacl::Borrowed as _,
 };
 use rdf_structural_model::Term;
-use std::{collections::HashMap, io};
+use std::{collections::HashMap, io, sync::Arc};
 
 /// What every worker needs to calculate.
 #[derive(Clone)]
 pub(in crate::engine::store) struct Calculating {
     handle: Handle,
     standing: Standing,
+    /// The name of the graph, and nothing for the default graph.
+    graph: Arc<str>,
 }
 impl Graph {
     /// `None` if the rules have nothing to calculate.
@@ -31,7 +33,15 @@ impl Graph {
         if rules.iter().all(|rule| rule.calculations.is_empty()) {
             return Ok(None);
         }
+        let graph = match self.name.name() {
+            Some(name) => TextReader::new(self.handle.0.lexicon.texts())
+                .get(name)
+                .await?
+                .into(),
+            None => "".into(),
+        };
         Ok(Some(Calculating {
+            graph,
             handle: self.handle.clone(),
             standing: self.standing(view).await?,
         }))
@@ -66,7 +76,7 @@ impl Expression<Slot<Id>> {
 impl Calculator {
     pub fn new(shared: &Calculating) -> Self {
         Self {
-            evaluator: Evaluator::default(),
+            evaluator: Evaluator::in_graph(shared.graph.to_string()),
             reader: TextReader::new(shared.handle.0.lexicon.texts()),
             shared: shared.clone(),
         }

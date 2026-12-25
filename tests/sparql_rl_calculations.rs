@@ -217,3 +217,55 @@ fn a_calculated_literal_can_be_invalid() {
         assert!(found.contains(":a :made \"x\""), "{rules}: {found:?}");
     }
 }
+/// The nodes with a type, without their labels.
+fn nodes(facts: &std::collections::BTreeSet<String>, kind: &str) -> usize {
+    let kind = format!(" rdf:type {kind}");
+    let nodes = facts.iter().filter(|fact| fact.contains(&kind));
+    nodes
+        .inspect(|fact| assert!(fact.starts_with("_:rule"), "{fact}"))
+        .count()
+}
+/// Each solution has a node of its own, which all triples of the head share.
+#[test]
+fn a_blank_node_in_a_head_is_new_for_each_solution() {
+    let scene = Scene::new(&[
+        (
+            "d.trig",
+            ":a :uses :l, :m . :b :uses :l . :g { :a :uses :l } :h { :a :uses :l }",
+        ),
+        (
+            "r.srl",
+            "RULE { _:n a :Use ; :by ?x . ?x :through _:n } WHERE { ?x :uses/^:uses ?y }
+            RULE { [] a :Single ; :of ?x } WHERE { ?x :uses :l }
+            RULE { ?n a :Made ; :same ?m . ?m a :Made } WHERE {
+                ?x :uses :m SET(?n := BNODE()) SET(?m := BNODE()) }",
+        ),
+    ]);
+    for rules in ["r.srl", "owl-equality,r.srl", "owl2-rl,r.srl"] {
+        for memory in [&[][..], &["--max-memory", "1"]] {
+            let arguments = ["--rules", rules, "--emit", "inferred", "d.trig"];
+            let arguments = [memory, &arguments].concat();
+            let found = scene.facts(&arguments);
+            // a-l-a, a-l-b, a-m-a, b-l-b and b-l-a, and one in each other graph.
+            assert_eq!(nodes(&found, ":Use"), 5 + 2, "{found:?}");
+            assert_eq!(nodes(&found, ":Single"), 2 + 2);
+            assert_eq!(nodes(&found, ":Made"), 2);
+            for fact in found.iter().filter(|fact| fact.contains(" :through _:")) {
+                let node = fact.split(' ').nth(2).unwrap();
+                assert!(
+                    found
+                        .iter()
+                        .any(|f| f.starts_with(node) && f.contains(":Use"))
+                );
+            }
+            // The labels of the graphs differ, and each run gives the same ones.
+            let labels = found
+                .iter()
+                .filter(|fact| fact.contains(" rdf:type :Single"));
+            let labels: std::collections::BTreeSet<_> =
+                labels.map(|fact| fact.split(' ').next().unwrap()).collect();
+            assert_eq!(labels.len(), 4);
+            assert_eq!(found, scene.facts(&arguments));
+        }
+    }
+}

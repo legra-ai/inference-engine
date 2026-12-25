@@ -53,7 +53,7 @@ impl Case {
 }
 
 /// The tests that pass.
-const PASSING: [&str; 30] = [
+const PASSING: [&str; 33] = [
     "eval-basic-01",
     "eval-basic-02",
     "eval-basic-bnodes-pattern-1",
@@ -84,18 +84,13 @@ const PASSING: [&str; 30] = [
     "link-path-1",
     "link-path-2",
     "example-4",
+    "eval-bnodes-01",
+    "eval-bnodes-02",
+    "eval-bnodes-03",
 ];
 /// What the other tests wait for, in the order in which ADR 0023 adds it. The command names
 /// the first part of a rule that it cannot run, which is not always all that is missing.
-const WAITING: [(&str, &[(&str, &str)]); 3] = [
-    (
-        "rules that run once and new terms",
-        &[
-            ("eval-bnodes-01", "a blank node in the head"),
-            ("eval-bnodes-02", "a blank node in the head"),
-            ("eval-bnodes-03", "a blank node in the head"),
-        ],
-    ),
+const WAITING: [(&str, &[(&str, &str)]); 2] = [
     (
         "aggregates",
         &[

@@ -110,6 +110,8 @@ impl<T, E, F: FnMut(&Term) -> Result<T, E>> Translator<F> {
                     self.value(else_branch)?,
                 ])));
             }
+            // Which one it is, is known once the rule is complete.
+            B::FreshBNode => (Function::NewBlankNode { rule: 0, place: 0 }, &[]),
             B::Add(a, b) => return self.calculate(Operation::Add, a, b),
             B::Sub(a, b) => return self.calculate(Operation::Subtract, a, b),
             B::Mul(a, b) => return self.calculate(Operation::Multiply, a, b),

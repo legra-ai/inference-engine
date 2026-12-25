@@ -18,6 +18,11 @@ pub(crate) enum Function {
     StrDt,
     /// A new triple term of three terms.
     Triple,
+    /// The blank node that belongs to a rule, a place in it, and the values of a solution.
+    NewBlankNode {
+        rule: usize,
+        place: usize,
+    },
     Subject,
     Predicate,
     Object,

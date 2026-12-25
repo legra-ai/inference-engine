@@ -40,6 +40,7 @@ tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "sync", "
 url = { version = "2.5", optional = true }
 uuid = { version = "1", features = ["v7", "v8"], optional = true }
 datalog-structural-model = "3.2.43"
+blake3 = "1.8"
 num-bigint = "0.5.1"
 rdf-reasoning = "2.23.29"
 rdf-structural-model = "0.7.40"

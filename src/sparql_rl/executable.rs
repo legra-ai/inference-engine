@@ -109,11 +109,11 @@ impl Rule {
                     triple.visit_variables(&mut |_| {
                         found.get_or_insert(UnsupportedConstruct::NewTripleTerm);
                     });
+                    triple.visit_blank_nodes(&mut |_| {
+                        found.get_or_insert(UnsupportedConstruct::NewTripleTerm);
+                    });
                 }
             }
-            template.visit_blank_nodes(&mut |_| {
-                found.get_or_insert(UnsupportedConstruct::NewBlankNode);
-            });
         }
         found
     }
@@ -126,8 +126,6 @@ pub enum UnsupportedConstruct {
     Group,
     /// `GROUND { ... }` around the whole body, or in a `NOT`.
     Ground,
-    /// A blank node in the head, which is another one for each solution.
-    NewBlankNode,
     /// A triple term in the head that has a variable in it.
     NewTripleTerm,
 }
@@ -136,7 +134,6 @@ impl fmt::Display for UnsupportedConstruct {
         f.write_str(match self {
             Self::Group => "GROUP",
             Self::Ground => "GROUND",
-            Self::NewBlankNode => "a blank node in the head",
             Self::NewTripleTerm => "a triple term with a variable in the head",
         })
     }

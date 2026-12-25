@@ -1,4 +1,5 @@
 //! Reads the N-Triples text of a term.
+use crate::expressions::BLANK_NODE_SCOPE;
 use iri_rfc3987::Iri;
 use rdf_line_codec::{LineSyntax, RdfVersion};
 use rdf_structural_model::{Literal, Term, Triple};
@@ -11,7 +12,7 @@ impl TermSyntax {
     const DEPTH: usize = usize::MAX;
 
     pub fn new() -> Self {
-        let scope = Iri::parse("urn:inference-engine:terms").expect("the scope is an IRI");
+        let scope = Iri::parse(BLANK_NODE_SCOPE).expect("the scope is an IRI");
         Self(LineSyntax::new(scope.into(), RdfVersion::V12, Self::DEPTH))
     }
     /// The term, which borrows from the text.

@@ -136,7 +136,6 @@ fn what_cannot_run_is_refused_before_anything_runs() {
             "?x :p ?y GROUP BY ?x { ?x :r ?z } [ ?n := COUNT(*) ]",
             "GROUP",
         ),
-        ("[] :q ?y", "?x :p ?y", "a blank node in the head"),
         (
             "?x :q <<( ?x :p ?y )>>",
             "?x :p ?y",
