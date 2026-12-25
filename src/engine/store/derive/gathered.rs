@@ -311,7 +311,7 @@ impl Worker {
             }
             self.cursors.give(keys.clone(), rows);
         }
-        if absence.atom.relation == Relation::Triple {
+        if absence.atom.relation.has_facts() {
             for (key, place) in &sought {
                 // No rule reads a fact that the caller has refuted.
                 excluded[*place as usize] &= !round.hides(&key.triple(Order::Pos));

@@ -226,8 +226,11 @@ impl<'a> Compiler<'a> {
             Some(relation) => relation,
             None => self.checked(self.signature.premise(name), atom)?,
         };
-        // Only the graph can be looked at in this way.
-        if !matches!(relation, Relation::Triple | Relation::Own(_)) {
+        // Only facts can be looked at in this way.
+        if !matches!(
+            relation,
+            Relation::Triple | Relation::Input | Relation::Own(_)
+        ) {
             return Err(self.unsupported(DatalogFeature::StratifiedNegation));
         }
         let slots = atom.terms.iter().map(|term| self.slot(term));

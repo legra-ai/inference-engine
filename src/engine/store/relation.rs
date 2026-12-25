@@ -35,8 +35,19 @@ pub(crate) struct View {
     _boundary: Arc<Epoch>,
     /// What the triple terms of the graph have, if a rule reads that.
     structures: Option<Arc<Self>>,
+    /// The facts of the input alone, if a rule reads them.
+    input: Option<Arc<Self>>,
 }
 impl View {
+    pub(super) fn with_input(self, input: Self) -> Self {
+        Self {
+            input: Some(Arc::new(input)),
+            ..self
+        }
+    }
+    pub(super) fn input(&self) -> Option<&Self> {
+        self.input.as_deref()
+    }
     pub(super) fn with_structures(self, structures: Self) -> Self {
         Self {
             structures: Some(Arc::new(structures)),
@@ -176,6 +187,7 @@ impl Relation {
             end: self.next,
             _boundary: boundary,
             structures: None,
+            input: None,
         }
     }
 

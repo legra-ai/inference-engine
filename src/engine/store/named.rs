@@ -19,6 +19,8 @@ pub(super) struct Named {
     pub opens: bool,
     /// Whether a rule reads what a `GROUP` calculated.
     pub groups: bool,
+    /// Whether a rule asks what is in the input.
+    pub input: bool,
     pub made: Made,
 }
 /// What the rules can calculate.
@@ -85,6 +87,7 @@ impl Handle {
             terms,
             opens,
             groups: program.reads_groups(),
+            input: program.reads_input(),
             made: Made::of(program)?,
         });
         named.map_err(|_| io::Error::other("a run has one program"))

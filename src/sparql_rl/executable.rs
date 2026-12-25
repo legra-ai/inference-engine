@@ -1,8 +1,5 @@
-use super::{
-    CheckedRuleSet, Element, LoweringError, MatchedGraph, Rule, RuleElement, RuleLabel, RuleLimits,
-};
+use super::{CheckedRuleSet, LoweringError, RuleLabel, RuleLimits};
 use crate::reasoning::{ProgramError, RuleProgram, RuleReference};
-use crate::sparql_syntax::Position;
 use serde::Serialize;
 use std::{error::Error, fmt, sync::Arc};
 
@@ -34,18 +31,10 @@ impl CheckedRuleSet {
     /// Compile the rules for the engine.
     ///
     /// # Errors
-    /// The first part of a rule that the engine cannot run yet. Nothing is left out.
+    /// A rule without a translation, or one that the engine does not accept. Nothing is left
+    /// out.
     pub fn executable(&self, limits: &RuleLimits) -> Result<ExecutableRuleSet, ExecutionError> {
         let rules = self.rule_set();
-        for (index, rule) in rules.rules().iter().enumerate() {
-            if let Some((position, construct)) = rule.unsupported() {
-                return Err(ExecutionError::Unsupported {
-                    position,
-                    rule: Box::new(rule.label(index)),
-                    construct,
-                });
-            }
-        }
         let lowered = self.lower(limits)?;
         // bounded: `RuleLimits::rules`.
         let labels: Vec<_> = rules.labels().collect();
@@ -78,55 +67,9 @@ impl CheckedRuleSet {
         })
     }
 }
-impl Rule {
-    /// The first part that the engine cannot run yet, and where it stands.
-    fn unsupported(&self) -> Option<(Position, UnsupportedConstruct)> {
-        if self.graph == MatchedGraph::Base {
-            return Some((self.position, UnsupportedConstruct::Ground));
-        }
-        Self::unsupported_in(&self.body)
-    }
-    fn unsupported_in(elements: &[RuleElement]) -> Option<(Position, UnsupportedConstruct)> {
-        elements.iter().find_map(|part| {
-            let construct = match &part.element {
-                Element::Triple(_) | Element::Filter(_) | Element::Set(_) => return None,
-                Element::Not(negation) if negation.graph == MatchedGraph::Everything => {
-                    return Self::unsupported_in(&negation.body);
-                }
-                Element::Not(_) => UnsupportedConstruct::Ground,
-                Element::Group(group) => return Self::unsupported_in(&group.pattern),
-            };
-            Some((part.position, construct))
-        })
-    }
-}
-
-/// A part of the language that can be read, checked and translated, but not run yet.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
-pub enum UnsupportedConstruct {
-    /// `GROUND { ... }` around the whole body, or in a `NOT`.
-    Ground,
-}
-impl fmt::Display for UnsupportedConstruct {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Ground => "GROUND",
-        })
-    }
-}
-
 /// Why the engine cannot run a checked rule set.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub enum ExecutionError {
-    /// A rule uses a part of the language that cannot run yet.
-    Unsupported {
-        /// Where the part starts, or the rule for something in its head.
-        position: Position,
-        /// The rule.
-        rule: Box<RuleLabel>,
-        /// What it is.
-        construct: UnsupportedConstruct,
-    },
     /// A rule or a data block has no translation.
     Lowering(LoweringError),
     /// The engine does not accept the translation.
@@ -145,14 +88,6 @@ impl From<LoweringError> for ExecutionError {
 impl fmt::Display for ExecutionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unsupported {
-                position,
-                rule,
-                construct,
-            } => write!(
-                f,
-                "{position}: in {rule}, {construct} is not supported yet when rules run"
-            ),
             Self::Lowering(error) => error.fmt(f),
             Self::Program {
                 rule: Some(rule),
@@ -165,7 +100,6 @@ impl fmt::Display for ExecutionError {
 impl Error for ExecutionError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::Unsupported { .. } => None,
             Self::Lowering(error) => Some(error),
             Self::Program { error, .. } => Some(error.as_ref()),
         }

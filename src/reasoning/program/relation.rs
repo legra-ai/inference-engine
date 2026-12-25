@@ -4,11 +4,16 @@ use rdf_reasoning::{
     RDF12_APPEARING_TRIPLE_RELATION, RDF12_LITERAL_DATATYPE_RELATION, TRIPLE_RELATION,
 };
 
+/// The relation of the triples in the base graph, without data blocks and conclusions.
+pub const BASE_TRIPLE_RELATION: &str = "urn:inference-engine:sparql-rl:base-triple";
+
 /// A relation that this crate can supply or store.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Relation {
     /// Subject, predicate and object of the facts of a graph.
     Triple,
+    /// The same for the facts of the input alone, without those of a program and conclusions.
+    Input,
     /// A literal and its datatype, for well-typed literals.
     LiteralDatatype,
     /// Each term of a graph, at any depth.
@@ -38,6 +43,7 @@ impl Relation {
     pub fn named(name: &str) -> Option<Self> {
         match name {
             TRIPLE_RELATION => Some(Self::Triple),
+            BASE_TRIPLE_RELATION => Some(Self::Input),
             RDF12_LITERAL_DATATYPE_RELATION => Some(Self::LiteralDatatype),
             RDF12_APPEARING_TERM_RELATION => Some(Self::AppearingTerm),
             RDF12_APPEARING_TRIPLE_RELATION => Some(Self::AppearingTriple),
@@ -46,10 +52,14 @@ impl Relation {
             _ => None,
         }
     }
+    /// Whether a row of the relation is a fact of the graph.
+    pub const fn has_facts(self) -> bool {
+        matches!(self, Self::Triple | Self::Input)
+    }
     /// Whether a row of the relation has this many positions.
     pub const fn has_arity(self, arity: usize) -> bool {
         match self {
-            Self::Triple | Self::AppearingTriple => arity == 3,
+            Self::Triple | Self::Input | Self::AppearingTriple => arity == 3,
             Self::TripleTerm => arity == 4,
             Self::LiteralDatatype => arity == 2,
             Self::AppearingTerm

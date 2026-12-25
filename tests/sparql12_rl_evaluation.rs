@@ -29,13 +29,7 @@ impl Case {
         let [data, result] = self.graphs.as_ref().unwrap();
         let mut inferred = match self.infer(data) {
             Ok(inferred) => inferred,
-            Err(error) => {
-                let refusal = error
-                    .trim_end()
-                    .strip_suffix(" is not supported yet when rules run");
-                let refusal = refusal.unwrap_or_else(|| panic!("{}: {error}", self.name));
-                return refusal.rsplit(", ").next().unwrap().to_owned();
-            }
+            Err(error) => return error,
         };
         let text = std::fs::read(root().join(result)).unwrap();
         let mut expected: Graph = TurtleParser::new()
@@ -52,8 +46,8 @@ impl Case {
     }
 }
 
-/// The tests that pass.
-const PASSING: [&str; 63] = [
+/// Every test by its name, so that none can get lost.
+const PASSING: [&str; 75] = [
     "eval-basic-01",
     "eval-basic-02",
     "eval-basic-bnodes-pattern-1",
@@ -117,34 +111,24 @@ const PASSING: [&str; 63] = [
     "eval-group-29",
     "eval-group-30",
     "eval-group-31",
+    "eval-neg-ground-01",
+    "eval-neg-ground-02",
+    "eval-neg-ground-03",
+    "eval-neg-ground-04",
+    "eval-neg-ground-05",
+    "eval-neg-ground-06",
+    "eval-where-ground-01",
+    "eval-where-ground-02",
+    "eval-where-ground-03",
+    "eval-group-21",
+    "eval-dft-value-01",
+    "eval-dft-value-02",
 ];
-/// What the other tests wait for, in the order in which ADR 0023 adds it. The command names
-/// the first part of a rule that it cannot run, which is not always all that is missing.
-const WAITING: [(&str, &[(&str, &str)]); 1] = [(
-    "GROUND",
-    &[
-        ("eval-neg-ground-01", "GROUND"),
-        ("eval-neg-ground-02", "GROUND"),
-        ("eval-neg-ground-03", "GROUND"),
-        ("eval-neg-ground-04", "GROUND"),
-        ("eval-neg-ground-05", "GROUND"),
-        ("eval-neg-ground-06", "GROUND"),
-        ("eval-where-ground-01", "GROUND"),
-        ("eval-where-ground-02", "GROUND"),
-        ("eval-where-ground-03", "GROUND"),
-        ("eval-group-21", "GROUND"),
-        ("eval-dft-value-01", "GROUND"),
-        ("eval-dft-value-02", "GROUND"),
-    ],
-)];
 
-/// Fails if a test starts or stops to pass, or if another reason keeps it from running.
 #[test]
-fn each_evaluation_test_passes_or_waits_for_a_known_part() {
+fn each_evaluation_test_passes() {
     let passing = PASSING.map(|name| (name.to_owned(), "pass".to_owned()));
-    let waiting = WAITING.iter().flat_map(|(_, tests)| *tests);
-    let waiting = waiting.map(|(name, part)| ((*name).to_owned(), (*part).to_owned()));
-    let expected: BTreeMap<_, _> = passing.into_iter().chain(waiting).collect();
+    let expected: BTreeMap<_, _> = passing.into_iter().collect();
     let cases = ["eval", "eval2", "examples"].into_iter().flat_map(cases);
     let found: BTreeMap<_, _> = cases
         .map(|case| {

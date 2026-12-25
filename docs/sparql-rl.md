@@ -11,9 +11,9 @@ grapharch:
 SPARQL 1.2 RL is the W3C language for rules that derive new triples. You write rules in a
 file, and the command runs them over your data: alone, or together with RDFS and OWL 2 RL.
 
-**This is experimental and a part of the language.** Rules that match triples, ask for their
+**This is experimental.** Rules that match triples, ask for their
 absence with `NOT`, test values with `FILTER`, calculate them with `SET`, count and add up with `GROUP`, or
-make new nodes run today. Rules with `GROUND` are read and checked, but [cannot run yet](#what-runs). The language is a working draft, so it can still change.
+make new nodes run today, and `GROUND` looks at your input alone. Only `IMPORTS` [cannot run yet](#what-runs). The language is a working draft, so it can still change.
 
 ## Run a rule file
 
@@ -239,6 +239,27 @@ SELECT ?x ?n WHERE { ?x <https://example.org/problems> ?n }
   then stops with an error, [as for `NOT`](#not-together-with-rdfs-and-owl-2-rl).
 - With OWL 2 RL, equal terms are one, so they count once.
 
+## Look only at your input
+
+A pattern normally sees everything: your data and what was concluded. In `NOT GROUND { ... }` it sees only
+your data. That is useful for a default value, which a rule states only if you gave none. Save this
+as `default.srl`:
+
+```sparql
+PREFIX ex: <https://example.org/>
+
+RULE { ?x ex:severity 0 } WHERE {
+  ?x ex:users ?u
+  NOT GROUND { ?x ex:severity ?any }
+}
+```
+
+- `WHERE GROUND { ... }` does this for a whole rule, with every `NOT` and `GROUP` in it.
+- Triples of a `DATA` block are not part of your input here.
+- What RDFS and OWL 2 RL conclude is not either. So they do not make a `NOT GROUND` false. Only
+  OWL 2 RL can do that, when two terms turn out to be equal.
+- A rule can state what its own `NOT GROUND` asks for, as here. With a plain `NOT` that is an error.
+
 ## Make new nodes
 
 A blank node in the head is a new one for each match. This rule makes one finding for each component
@@ -286,6 +307,7 @@ SELECT ?x WHERE {
 | Conditions, `FILTER` | `WHERE { ?x ex:severity ?s FILTER(?s > 7) }` |
 | Calculated values, `SET` | `WHERE { ?x ex:price ?p SET(?tax := ?p * 0.2) }` |
 | Counts and sums, `GROUP` | `WHERE { GROUP BY ?x { ?x ex:owns ?y } [ ?n := COUNT(*) ] }` |
+| Your input alone, `GROUND` | `WHERE { ?x a ex:Server NOT GROUND { ?x ex:risk ?r } }` |
 | Facts of your own | `DATA { ex:logger ex:owner ex:platformTeam }` |
 
 - The facts of `DATA` belong to the results: `--emit inferred` shows them. They hold in each graph
@@ -307,30 +329,12 @@ SELECT ?x WHERE {
 | `FILTER`, also in a `NOT`, and `SET` | Yes | Yes |
 | A blank node in the head, or a triple term with a variable in the head | Yes | Yes |
 | `GROUP` | Yes | Yes |
-| `GROUND`, also in `NOT GROUND` | Yes | No |
+| `GROUND`, also in `NOT GROUND` | Yes | Yes |
 | `IMPORTS` | Read only | No |
 
-Nothing is left out silently. If a file has a rule that cannot run, the command stops before it
-writes anything, and says which one. For example with this `severe.srl`:
-
-```sparql
-PREFIX ex: <https://example.org/>
-
-RULE { ?x ex:affected true } WHERE {
-  ?x ex:dependsOn ?y
-  NOT GROUND { ?x ex:hasVulnerability ?v }
-}
-```
-
-```sh
-inference-engine --rules severe.srl components.ttl
-```
-
-```text
-inference-engine: rule file severe.srl: line 5, column 3: in the rule at line 3, column 1, GROUND is not supported yet when rules run
-```
-
-[ADR 0023](adr/0023-running-sparql-rl-rules.md) has the plan for the rest.
+Nothing is left out silently. If a file has something that cannot run, the command stops before it
+writes anything, and says what and where. [ADR 0023](adr/0023-running-sparql-rl-rules.md) explains
+how rules run.
 
 ## Which file produced a result
 

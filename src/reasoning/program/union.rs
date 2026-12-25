@@ -154,6 +154,11 @@ impl RuleProgram {
     pub(crate) fn reads_groups(&self) -> bool {
         self.strata.iter().flatten().any(Rule::reads_groups)
     }
+    /// Whether a rule asks what is in the input.
+    #[cfg(feature = "engine")]
+    pub(crate) fn reads_input(&self) -> bool {
+        self.strata.iter().flatten().any(Rule::reads_input)
+    }
     /// Whether a rule looks into triple terms.
     #[must_use]
     pub fn reads_triple_terms(&self) -> bool {

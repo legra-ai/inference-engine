@@ -25,9 +25,7 @@ slices:
 | 3 | `FILTER` and `SET` | Implemented |
 | 4 | Rules that run once; new blank nodes and triple terms | Implemented |
 | 5 | `GROUP` | Implemented |
-| 6 | `GROUND` | Planned |
-
-Sections marked with a later slice say what it will do.
+| 6 | `GROUND` | Implemented |
 
 ## Decision
 
@@ -141,8 +139,12 @@ than fit in memory.
   run can end with this error. It is the same for `NOT`.
 - The library's own executor refuses groups over a store of a caller, as it does calculations.
 
-**Slice 6, the base graph.** `GROUND` reads the rows of the input. These are runs of their own
-already, before the facts of `DATA` blocks are stated.
+**The base graph.** `GROUND` reads the facts of the input, without those of `DATA` blocks and
+conclusions. A graph notes them before anything is stated. They are the same sorted rows on disk or
+in memory, so this takes no space. When terms become equal, these rows get the names of the
+representatives, as all others do: what the input says about one name, it says about the term. Only
+that can make a `NOT GROUND` wrong later, so the check at the end includes it. A store of a caller
+does not say which facts are from the input, so the library's own executor refuses such rules.
 
 ### Values and new terms
 

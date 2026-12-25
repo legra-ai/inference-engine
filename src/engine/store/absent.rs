@@ -9,7 +9,7 @@ use super::{
     derive::{Derivation, Reading, UsedRow},
     graph::{AsView, Graph},
     key::{Key, Order},
-    relation::Relation,
+    relation::{Relation, View},
     run::Keys,
     service::Handle,
     tuples::TupleNames,
@@ -176,6 +176,11 @@ impl Graph {
         let atom = watched.atom();
         let runs: Vec<Keys> = match atom.relation {
             program::Relation::Own(_) => self.own.runs().map(|(_, keys)| keys).collect(),
+            program::Relation::Input => {
+                let input = check.view.as_view().input();
+                let runs = input.into_iter().flat_map(View::runs);
+                runs.map(|run| run.keys.clone()).collect()
+            }
             _ => {
                 let runs = check.view.as_view().runs();
                 runs.iter().map(|run| run.keys.clone()).collect()
@@ -204,7 +209,7 @@ impl Graph {
                     (atom.sought(&env.tuples, &bindings(values)), place)
                 })
                 .collect();
-            if atom.relation == program::Relation::Triple {
+            if atom.relation.has_facts() {
                 sought.retain(|(key, _)| !check.hidden.contains(&key.triple(Order::Pos)));
             }
             sought.sort_unstable();

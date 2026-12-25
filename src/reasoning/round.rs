@@ -82,6 +82,9 @@ impl<'a, P: TripleSource> Round<'a, P> {
         if all.any(|rule| !rule.calculations.is_empty() || rule.grouping.is_some()) {
             return Err(ReasoningError::UnsupportedCalculation);
         }
+        if rules.iter().chain(definitions).any(Rule::reads_input) {
+            return Err(ReasoningError::UnknownInput);
+        }
         // The rows of other relations are never stored here, but looked for when needed.
         for rule in rules.iter().filter(|rule| rule.defines().is_none()) {
             if self.merged && rule.reads_triple_terms() {

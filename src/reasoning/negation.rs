@@ -225,7 +225,7 @@ impl<S: ReasoningStore> Matches<S> for Overturning<'_, S> {
             return Ok(());
         }
         let premises = joined.premises[..self.negated].iter();
-        let facts = premises.filter(|atom| atom.relation == Relation::Triple);
+        let facts = premises.filter(|atom| atom.relation.has_facts());
         self.found = Some(facts.map(|atom| atom.ground(&bindings)).collect());
         Err(Stopped::Found)
     }

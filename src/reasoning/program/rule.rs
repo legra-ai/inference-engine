@@ -88,6 +88,12 @@ impl<T> Rule<T> {
         let mut premises = self.premises.iter();
         premises.any(|premise| matches!(premise.relation, Relation::Group(_)))
     }
+    /// Whether the rule asks what is in the input.
+    pub fn reads_input(&self) -> bool {
+        let negated = self.negations.iter().map(|negation| &negation.atom);
+        let mut atoms = self.premises.iter().chain(negated);
+        atoms.any(|atom| atom.relation == Relation::Input)
+    }
     /// Whether a match can become wrong when there are more facts.
     pub const fn is_revocable(&self) -> bool {
         self.has_negation() || self.grouping.is_some()

@@ -229,6 +229,9 @@ pub enum ReasoningError<E> {
     /// A rule calculates something, and the store leaves the rules to the executor, which
     /// does not know the texts of terms.
     UnsupportedCalculation,
+    /// A rule asks for facts of the input alone, and the store leaves the rules to the
+    /// executor, which does not know which facts those are.
+    UnknownInput,
     /// A shared axiom is not an empty-body ground triple of IRI constants.
     UnsupportedAxiom,
     /// A shared definition of another phase uses something that this phase cannot do.
@@ -276,6 +279,9 @@ impl<E: fmt::Display> fmt::Display for ReasoningError<E> {
                     Limit::ListMembers => "list members",
                 }
             ),
+            Self::UnknownInput => {
+                f.write_str("the store does not say which facts are from the input, as GROUND asks")
+            }
             Self::UnsupportedAxiom => f.write_str("unsupported shared ground axiom definition"),
             Self::UnsupportedProgram(error) => write!(f, "unsupported shared rule: {error}"),
         }

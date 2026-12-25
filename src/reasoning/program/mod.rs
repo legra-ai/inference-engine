@@ -46,6 +46,7 @@ pub use constant::RuleConstant;
 pub use error::ProgramError;
 pub(crate) use grouping::Grouping;
 pub(super) use own::OwnRelations;
+pub use relation::BASE_TRIPLE_RELATION;
 pub(crate) use relation::Relation;
 pub(crate) use resolved::ResolvedProgram;
 pub use rule::RuleReference;

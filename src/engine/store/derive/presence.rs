@@ -21,6 +21,22 @@ enum Age {
     Added,
     All,
 }
+/// Which rows of a view a premise reads.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+enum Kind {
+    Fact,
+    Structure,
+    Input,
+}
+impl Kind {
+    const fn of(relation: Relation) -> Self {
+        match relation {
+            Relation::TripleTerm => Self::Structure,
+            Relation::Input => Self::Input,
+            _ => Self::Fact,
+        }
+    }
+}
 /// The runs of one relation, by when they were added.
 struct Aged {
     current: Sources,
@@ -38,20 +54,21 @@ impl Aged {
                 .into(),
         }
     }
-    /// The parts of triple terms. An earlier view can lack them, and then all are new.
-    fn structures(view: &View, earlier: Option<&View>) -> Self {
+    /// Rows that a view has beside its facts. An earlier view can lack them, and then all are
+    /// new.
+    fn beside(view: &View, earlier: Option<&View>, rows: impl Fn(&View) -> Option<&View>) -> Self {
         let none = || Sources::from([]);
-        let Some(structures) = view.structures() else {
+        let Some(current) = rows(view) else {
             return Self {
                 current: none(),
                 old: earlier.map(|_| none()),
                 added: none(),
             };
         };
-        let read = earlier.and_then(View::structures);
+        let read = earlier.and_then(rows);
         Self {
-            old: earlier.map(|_| read.map_or_else(none, |read| structures.before(read).into())),
-            ..Self::new(structures, read)
+            old: earlier.map(|_| read.map_or_else(none, |read| current.before(read).into())),
+            ..Self::new(current, read)
         }
     }
     fn of(&self, age: Age) -> &Sources {
@@ -66,19 +83,22 @@ impl Aged {
 pub(super) struct Runs {
     triples: Aged,
     structures: Aged,
+    /// The facts of the input alone.
+    input: Aged,
     /// The rows of the relations of the program, as they are now.
     // bounded: the runs of a relation.
     own: Vec<Keys>,
     /// About how many rows of these ages are in a range: zero only if there is none.
     // bounded: three for each premise of the finite rules.
-    known: HashMap<(bool, Age, [u128; 2]), u64>,
+    known: HashMap<(Kind, Age, [u128; 2]), u64>,
     cursors: Cursors,
 }
 impl Runs {
     pub fn new(view: &View, earlier: Option<&View>, own: Vec<Keys>) -> Self {
         Self {
             triples: Aged::new(view, earlier),
-            structures: Aged::structures(view, earlier),
+            structures: Aged::beside(view, earlier, View::structures),
+            input: Aged::beside(view, earlier, View::input),
             own,
             known: HashMap::new(),
             cursors: Cursors::default(),
@@ -101,9 +121,10 @@ impl Runs {
         }
     }
     const fn relation(&self, relation: Relation) -> &Aged {
-        match relation {
-            Relation::TripleTerm => &self.structures,
-            _ => &self.triples,
+        match Kind::of(relation) {
+            Kind::Structure => &self.structures,
+            Kind::Input => &self.input,
+            Kind::Fact => &self.triples,
         }
     }
     pub fn of(&self, relation: Relation, premise: usize, added: usize) -> &Sources {
@@ -129,9 +150,8 @@ impl Runs {
         range: KeyRange,
     ) -> io::Result<Option<u64>> {
         let age = self.age(premise, added);
-        let is_structure = relation == Relation::TripleTerm;
         let asked = (
-            is_structure,
+            Kind::of(relation),
             age,
             [range.first.number(), range.last.number()],
         );

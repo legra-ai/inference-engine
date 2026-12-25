@@ -162,11 +162,21 @@ impl Rule<Id> {
 impl Graph {
     /// Look up what each triple term of the graph is made of, at any depth, and also those
     /// that the rule files name, if a rule asks. This is done once, before the rules run.
+    /// It also notes which facts the input has, if a rule asks for that.
     /// Those that rules make are added by [`Self::open_new_triple_terms`].
     pub async fn open_triple_terms(&mut self) -> io::Result<()> {
         let named = self.handle.0.named.get();
         if named.is_some_and(|named| named.groups) {
             self.structures = Some(Relation::default());
+        }
+        if named.is_some_and(|named| named.input) {
+            // Runs do not change, so these are the same ones and take no space.
+            let env = self.env().clone();
+            let mut input = Relation::default();
+            for keys in self.stated().runs.iter() {
+                input.push(&env, keys.clone()).await?;
+            }
+            self.input = Some(input);
         }
         let named = named.filter(|named| named.opens);
         let Some(named) = named.map(Named::triple_terms) else {
@@ -213,7 +223,7 @@ impl Graph {
                 let mut new = Relation::default();
                 new.push(&env, rows).await?;
                 let limit = Ranks::table_limit(&env);
-                new.rename_structures(&env, renames, limit).await?;
+                new.rename_beside(&env, renames, limit).await?;
                 let mut all: KeySession = env.sort();
                 for (_, keys) in new.runs() {
                     all.push_run(keys);
@@ -290,9 +300,10 @@ impl Graph {
     }
 }
 impl Relation {
-    /// Replace terms by their representatives in the rows about triple terms. The changed
-    /// rows count as new, since rules match them in another way.
-    pub(super) async fn rename_structures(
+    /// Replace terms by their representatives in rows that are no facts by themselves: those
+    /// about triple terms, and which facts the input has. The changed rows count as new, since
+    /// rules match them in another way.
+    pub(super) async fn rename_beside(
         &mut self,
         env: &Arc<Env>,
         renames: &super::equality::Pairs,

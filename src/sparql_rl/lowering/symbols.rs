@@ -1,4 +1,5 @@
 use super::LoweringErrorReason;
+pub use crate::reasoning::BASE_TRIPLE_RELATION;
 use crate::sparql_rl::MatchedGraph;
 use crate::sparql_syntax::{
     BlankNode, LiteralText, PredicatePattern, TermPattern, TriplePattern, Variable,
@@ -9,9 +10,6 @@ use datalog_structural_model::{
 };
 use rdf_reasoning::TRIPLE_RELATION;
 use rdf_structural_model::Literal;
-
-/// The relation of the triples in the base graph, without data blocks and conclusions.
-pub const BASE_TRIPLE_RELATION: &str = "urn:inference-engine:sparql-rl:base-triple";
 
 impl MatchedGraph {
     pub(super) fn relation(self) -> PredicateSymbol {
