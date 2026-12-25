@@ -7,6 +7,7 @@ use super::{
 use std::{
     collections::HashSet,
     io,
+    ops::Range,
     sync::{Arc, Weak},
 };
 
@@ -178,39 +179,51 @@ impl Relation {
         }
     }
 
-    /// Where to merge from, so that the number of runs stays logarithmic.
-    fn mergeable(&self) -> Option<usize> {
+    /// The runs to merge next, so that the number of runs stays logarithmic.
+    ///
+    /// Views stay alive while rounds go on, so the runs between two of them are merged too.
+    fn mergeable(&self) -> Option<Range<usize>> {
+        // No live view may lie between two merged runs.
+        let ends = self.boundaries.iter().filter_map(Weak::upgrade);
+        // bounded: one per live view; the engine holds a fixed number.
+        let mut places: Vec<_> = ends
+            .map(|end| self.levels.partition_point(|level| level.last < *end))
+            .chain([0, self.levels.len()])
+            .collect();
+        places.sort_unstable();
+        let mut parts = places.windows(2).rev();
+        parts.find_map(|part| {
+            let count = Self::mergeable_last(&self.levels[part[0]..part[1]])?;
+            Some(part[1] - count..part[1])
+        })
+    }
+    /// How many of the last of these runs to merge.
+    fn mergeable_last(levels: &[Level]) -> Option<usize> {
         /// Runs of about one size that are merged together.
         const MERGED: usize = 6;
         const SMALLEST: u64 = 4096;
-        // No live view may lie between two merged runs.
-        let ends = self.boundaries.iter().filter_map(Weak::upgrade);
-        let last = ends.map(|end| *end).max().unwrap_or_default();
-        let start = self.levels.partition_point(|level| level.last < last);
-        let tiers: Vec<_> = self.levels[start..]
-            .iter()
-            .map(|level| (level.run.keys.rows() / SMALLEST).max(1).ilog(4))
-            .collect();
+        let tier = |level: &Level| (level.run.keys.rows() / SMALLEST).max(1).ilog(4);
+        // bounded: the runs of a relation.
+        let tiers: Vec<_> = levels.iter().map(tier).collect();
         let largest = tiers.iter().max().copied().unwrap_or_default();
         (0..=largest).find_map(|most| {
             let small = tiers.iter().rev().take_while(|tier| **tier <= most);
             let count = small.count();
-            (count >= MERGED).then(|| self.levels.len() - count)
+            (count >= MERGED).then_some(count)
         })
     }
     async fn compact(&mut self, env: &Arc<Env>) -> io::Result<()> {
-        while let Some(from) = self.mergeable() {
+        while let Some(part) = self.mergeable() {
             let mut session: KeySession = env.sort();
-            for level in &self.levels[from..] {
+            for level in &self.levels[part.clone()] {
                 session.push_run(level.run.keys.clone());
             }
             let merged = Level {
                 run: Run::new(session.finish().await?),
-                first: self.levels[from].first,
-                last: self.levels[self.levels.len() - 1].last,
+                first: self.levels[part.start].first,
+                last: self.levels[part.end - 1].last,
             };
-            self.levels.truncate(from);
-            self.levels.push(merged);
+            self.levels.splice(part, [merged]);
         }
         Ok(())
     }
