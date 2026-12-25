@@ -133,8 +133,8 @@ fn what_cannot_run_is_refused_before_anything_runs() {
         ("?x :q 1", "?x :p ?y NOT GROUND { ?x :r ?y }", "GROUND"),
         (
             "?x :q ?n",
-            "?x :p ?y GROUP BY ?x { ?x :r ?z } [ ?n := COUNT(*) ]",
-            "GROUP",
+            "?x :p ?y GROUP BY ?x { ?x :r ?z } [ ?n := COUNT(*) ] NOT GROUND { ?x :r ?n }",
+            "GROUND",
         ),
         ("?x :q 1", "GROUND?x :p ?y", "GROUND"),
     ];

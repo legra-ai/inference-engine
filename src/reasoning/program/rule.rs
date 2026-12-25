@@ -1,5 +1,5 @@
 //! One rule, over constants of any kind.
-use super::{Atom, Bindings, Calculation, Relation};
+use super::{Atom, Bindings, Calculation, Grouping, Relation};
 use datalog_structural_model::RuleIndex;
 use rdf_reasoning::{OwlCardinalityRuleId, OwlContradictionRuleId, OwlListRuleId, RuleId};
 use serde::{Deserialize, Serialize};
@@ -65,6 +65,8 @@ pub(crate) struct Rule<T> {
     /// Terms to make for each match, before the head.
     // bounded: the positions of one head.
     pub creations: Vec<Creation<T>>,
+    /// Whether matches are put in groups, of which each concludes one row.
+    pub grouping: Option<Grouping>,
     /// How many variables there are.
     pub variables: usize,
 }
@@ -80,10 +82,20 @@ impl<T> Rule<T> {
         let mut premises = self.premises.iter();
         premises.any(|premise| premise.relation == Relation::TripleTerm)
     }
+    /// Whether a premise reads what a `GROUP` calculated.
+    #[cfg(feature = "engine")]
+    pub fn reads_groups(&self) -> bool {
+        let mut premises = self.premises.iter();
+        premises.any(|premise| matches!(premise.relation, Relation::Group(_)))
+    }
+    /// Whether a match can become wrong when there are more facts.
+    pub const fn is_revocable(&self) -> bool {
+        self.has_negation() || self.grouping.is_some()
+    }
     /// The rows of a relation of the program itself, for a rule that concludes some.
     pub fn defines(&self) -> Option<Relation> {
         let relation = self.head.relation;
-        matches!(relation, Relation::Own(_)).then_some(relation)
+        matches!(relation, Relation::Own(_) | Relation::Group(_)).then_some(relation)
     }
     /// The order in which to read the premises, from a first one. Each next one has
     /// the lowest rank, given which variables the ones before it bind; of equals,
@@ -133,10 +145,12 @@ impl<T: Clone + Eq> Rule<T> {
         Some(self.head.ground(&bindings))
     }
     /// The facts that a match uses, in the order of the premises. That a triple term has
-    /// certain components is no fact.
+    /// certain components is no fact, and neither is a group.
     pub fn evidence(&self, bindings: &Bindings<T>) -> Vec<[T; 3]> {
         let premises = self.premises.iter();
-        let premises = premises.filter(|premise| premise.relation != Relation::TripleTerm);
+        let premises = premises.filter(|premise| {
+            !matches!(premise.relation, Relation::TripleTerm | Relation::Group(_))
+        });
         let matched = premises.map(|premise| premise.ground(bindings));
         self.given.iter().cloned().chain(matched).collect()
     }

@@ -79,7 +79,7 @@ pub use literal_typing::{
     NumericLiteralDiagnostic, NumericLiteralReport, NumericLiteralTyper, Rdf12LiteralOccurrences,
     Rdf12LiteralTyper,
 };
-pub use negation::{NegationCheck, OverturnedNegation};
+pub use negation::{NegationCheck, OverturnedNegation, OverturnedPart};
 pub use occurrence::{
     OccurrenceError, OccurrenceLimits, OccurrencePath, Rdf12OccurrenceCursor, TermOccurrence,
     TermPosition,

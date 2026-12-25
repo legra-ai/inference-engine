@@ -216,7 +216,7 @@ pub enum ReasoningError<E> {
     /// The store does not say what a triple term consists of, and a rule needs it. See
     /// [`super::TripleSource::triple_term`].
     UnknownTripleTerm,
-    /// A rule used a negated premise, and a fact that came later makes it wrong. This only
+    /// A rule used a negated premise or a group, and a fact that came later makes it wrong. This only
     /// happens if the program runs together with other rules, or if terms become equal. The
     /// store got the facts: see [`super::ReasoningStore::overturned`].
     NegationOverturned {
@@ -258,13 +258,13 @@ impl<E: fmt::Display> fmt::Display for ReasoningError<E> {
                 f.write_str("the store does not say what a triple term consists of")
             }
             Self::NegationOverturned { .. } => f.write_str(
-                "a rule used that something is absent, and a fact that came later contradicts that",
+                "a rule used that something is absent or a group is complete, and a fact that came later contradicts that",
             ),
             Self::UnsupportedNegation => f.write_str(
                 "the store cannot tell whether equal terms make a negated premise wrong",
             ),
             Self::UnsupportedCalculation => {
-                f.write_str("the store cannot calculate the expressions of a FILTER or SET")
+                f.write_str("the store cannot calculate the expressions of a FILTER, SET or GROUP")
             }
             Self::LimitExceeded(limit) => write!(
                 f,

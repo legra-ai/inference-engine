@@ -29,9 +29,16 @@ impl Graph {
         rules: &[Rule<Id>],
         view: &View,
     ) -> io::Result<Option<Calculating>> {
-        if rules.iter().all(|rule| rule.calculations.is_empty()) {
+        let calculates = |rule: &Rule<Id>| !rule.calculations.is_empty() || rule.grouping.is_some();
+        if !rules.iter().any(calculates) {
             return Ok(None);
         }
+        self.calculating_always(view).await.map(Some)
+    }
+    pub(in crate::engine::store) async fn calculating_always(
+        &mut self,
+        view: &View,
+    ) -> io::Result<Calculating> {
         let graph = match self.name.name() {
             Some(name) => TextReader::new(self.handle.0.lexicon.texts())
                 .get(name)
@@ -40,23 +47,23 @@ impl Graph {
             None => String::new(),
         };
         let run = self.handle.0.number;
-        Ok(Some(Calculating {
+        Ok(Calculating {
             scope: Arc::new(Scope { graph, run }),
             handle: self.handle.clone(),
             standing: self.standing(view).await?,
-        }))
+        })
     }
 }
 
 /// Calculates for one worker.
-pub(super) struct Calculator {
+pub(in crate::engine::store) struct Calculator {
     shared: Calculating,
     evaluator: Evaluator,
     reader: TextReader,
 }
 /// The terms of some matches.
 // bounded: as many terms as the budget has room for, and those that are calculated from them.
-type Terms = HashMap<Id, Term>;
+pub(super) type Terms = HashMap<Id, Term>;
 
 impl Expression<Slot<Id>> {
     /// Each variable once.
@@ -148,6 +155,27 @@ impl Calculator {
             };
         }
         Ok(matches)
+    }
+    /// Some terms, each given once.
+    pub async fn terms(&mut self, wanted: Vec<Id>) -> io::Result<Terms> {
+        let mut terms = Terms::with_capacity(wanted.len());
+        self.read(wanted, &mut terms).await?;
+        Ok(terms)
+    }
+    /// The identifiers of calculated terms: those that the graph has for them.
+    pub async fn enter(&self, terms: impl Iterator<Item = &Term>) -> io::Result<Vec<Id>> {
+        let lexicon = &self.shared.handle.0.lexicon;
+        let mut batch: Batch = lexicon.batch();
+        // bounded: the given terms.
+        let mut places = Vec::new();
+        for term in terms {
+            let term = EncodedTerm::new(&term.borrowed(), BlankLabels::Kept, lexicon.limits())?;
+            places.push(batch.encoded(&term)?);
+        }
+        let mut found = lexicon.resolve(&[batch.seal()]).await?.remove(0);
+        self.shared.standing.replace(&mut found).await?;
+        let places = places.into_iter();
+        Ok(places.map(|place| found[place as usize]).collect())
     }
     async fn read(&mut self, wanted: Vec<Id>, terms: &mut Terms) -> io::Result<()> {
         self.reader.fetch(wanted.iter().copied()).await?;

@@ -55,9 +55,10 @@ impl RuleProgram {
     }
     /// This program, and the rules of another one, for one common fixpoint. The other one is
     /// ordered into strata, but a conclusion of any stratum can be a premise of rules here.
-    /// So the rules of each stratum go on in the later ones, and the run watches each `NOT`.
+    /// So the rules of each stratum go on in the later ones, and the run watches each `NOT` and
+    /// `GROUP`.
     ///
-    /// A rule with a `NOT` starts after the others of its stratum. What these conclude is
+    /// A rule with one of these starts after the others of its stratum. What these conclude is
     /// then no surprise for it.
     pub(in crate::reasoning) fn extended_by(&self, other: &Self) -> Self {
         let mut program = self.clone();
@@ -65,24 +66,28 @@ impl RuleProgram {
         program.facts.extend(moved.facts);
         program.goes_on = true;
         for rules in moved.strata {
-            let (negating, others): (Vec<_>, Vec<_>) =
-                rules.into_iter().partition(Rule::has_negation);
+            let (revocable, others): (Vec<_>, Vec<_>) =
+                rules.into_iter().partition(Rule::is_revocable);
             // Also a run without other rules can have facts to state and lists to read.
             let is_first = program.strata.is_empty();
             let last = program.strata.last_mut();
-            match last.filter(|rules| !rules.iter().any(Rule::has_negation)) {
+            match last.filter(|rules| !rules.iter().any(Rule::is_revocable)) {
                 Some(last) => last.extend(others),
                 None if is_first || !others.is_empty() => program.strata.push(others),
                 None => {}
             }
-            if !negating.is_empty() {
-                program.strata.push(negating);
+            if !revocable.is_empty() {
+                program.strata.push(revocable);
             }
         }
         let rules = program.strata.iter_mut().flatten();
-        let negations = rules.flat_map(|rule| &mut rule.negations);
-        for (number, negation) in negations.enumerate() {
-            negation.watched = Some(number);
+        let watched = rules.flat_map(|rule| {
+            let negations = rule.negations.iter_mut().map(|one| &mut one.watched);
+            let grouping = rule.grouping.iter_mut().map(|one| &mut one.watched);
+            negations.chain(grouping)
+        });
+        for (number, watched) in watched.enumerate() {
+            *watched = Some(number);
         }
         program
     }
@@ -108,7 +113,11 @@ impl RuleProgram {
         let rules = self.strata.iter().flatten();
         let calculations = rules.flat_map(|rule| &rule.calculations);
         let making = calculations.filter(|calculation| calculation.makes_terms());
-        making.flat_map(|calculation| calculation.expression().datatypes())
+        let calculated = making.flat_map(|calculation| calculation.expression().datatypes());
+        let groupings = self.strata.iter().flatten().flat_map(|rule| &rule.grouping);
+        let aggregates = groupings.flat_map(|grouping| &grouping.aggregates);
+        let collected = aggregates.flat_map(|(aggregate, _)| aggregate.datatypes());
+        calculated.chain(collected.copied())
     }
     /// Whether a calculated literal can have a datatype that only the data names.
     #[cfg(feature = "engine")]
@@ -136,9 +145,14 @@ impl RuleProgram {
     pub(in crate::reasoning) const fn has_facts(&self) -> bool {
         !self.facts.is_empty()
     }
-    /// Whether a fact that comes later can make a `NOT` wrong.
+    /// Whether a fact that comes later can make a `NOT` or `GROUP` wrong.
     pub(in crate::reasoning) fn is_watched(&self) -> bool {
-        self.goes_on && self.strata.iter().flatten().any(Rule::has_negation)
+        self.goes_on && self.strata.iter().flatten().any(Rule::is_revocable)
+    }
+    /// Whether a rule reads what a `GROUP` calculated.
+    #[cfg(feature = "engine")]
+    pub(crate) fn reads_groups(&self) -> bool {
+        self.strata.iter().flatten().any(Rule::reads_groups)
     }
     /// Whether a rule looks into triple terms.
     #[must_use]
@@ -160,8 +174,9 @@ impl<T> Rule<T> {
     /// Give the relations of the program new places.
     fn move_relations(&mut self, places: &[usize]) {
         let negated = self.negations.iter_mut().map(|negation| &mut negation.atom);
-        for atom in negated.chain([&mut self.head]) {
-            if let Relation::Own(place) = &mut atom.relation {
+        let atoms = self.premises.iter_mut().chain(negated);
+        for atom in atoms.chain([&mut self.head]) {
+            if let Relation::Own(place) | Relation::Group(place) = &mut atom.relation {
                 *place = places[*place];
             }
         }

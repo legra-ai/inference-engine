@@ -280,7 +280,7 @@ async fn rules_of_a_text_and_named_rules_share_a_fixpoint() {
 fn what_cannot_run_yet_is_refused_by_name_and_place() {
     use UnsupportedConstruct as U;
     let cases = [
-        // A NOT hides nothing that cannot run.
+        // What comes before it hides nothing that cannot run.
         (
             "RULE { ?x :p 1 } WHERE { ?x :q 1\n NOT GROUND { ?x :r 1 } }",
             U::Ground,
@@ -288,9 +288,9 @@ fn what_cannot_run_yet_is_refused_by_name_and_place() {
             5,
         ),
         (
-            "RULE { ?x :p ?n } WHERE { ?x :q ?y\n GROUP BY ?x { ?x :r ?z } [ ?n := COUNT(*) ] }",
-            U::Group,
-            "GROUP",
+            "RULE { ?x :p ?n } WHERE { ?x :q ?y\n GROUP BY ?x { ?x :r ?z } [ ?n := COUNT(*) ] NOT GROUND { ?x :r ?n } }",
+            U::Ground,
+            "GROUND",
             5,
         ),
         (
@@ -301,9 +301,9 @@ fn what_cannot_run_yet_is_refused_by_name_and_place() {
         ),
         // A rule that concludes nothing is not skipped either.
         (
-            "RULE {} WHERE { ?x :q ?y\n GROUP BY ?x { ?x :r ?z } [ ?n := COUNT(*) ] }",
-            U::Group,
-            "GROUP",
+            "RULE {} WHERE { ?x :q ?y\n NOT GROUND { ?x :r ?z } }",
+            U::Ground,
+            "GROUND",
             5,
         ),
     ];

@@ -24,7 +24,7 @@ slices:
 | 2 | `NOT` | Implemented |
 | 3 | `FILTER` and `SET` | Implemented |
 | 4 | Rules that run once; new blank nodes and triple terms | Implemented |
-| 5 | `GROUP` | Planned |
+| 5 | `GROUP` | Implemented |
 | 6 | `GROUND` | Planned |
 
 Sections marked with a later slice say what it will do.
@@ -121,8 +121,25 @@ matched twice.
 A store of a caller does not keep such rows. The executor then searches for a match of the inside
 each time that it needs to know.
 
-**Slice 5, groups.** A `GROUP` reads its solutions with all their values, sorted. If they have more
-than two, the name has a row for each position beside it, as the check for negation has now.
+**Groups.** A `GROUP` becomes a rule of its own, whose relation has the keys and results of each
+group. It runs once, in a stage before the rules that read it, when everything that it reads is
+complete. Each worker writes a row for every match: the name of the group and of the solution,
+and the values that the functions read. These are sorted, so equal solutions are one, and one pass
+over them has one group at a time. So a group can have any number of solutions, also more
+than fit in memory.
+
+- The rows of a finished group are one for each column, and stand beside those of the triple terms. So the
+  joins of the engine read them as they do facts. No proof has them.
+- `SUM` adds exact decimals, and rounds only its result to the type that the values need. The
+  solutions of a group have no order, and with floating point their order would show.
+- SPARQL leaves the order of many terms open. `MIN` and `MAX` always take the same term: values that
+  can be compared come by kind, and the text decides between the others.
+- Together with named rules, a later fact can change a group. At the end the run calculates
+  each such group again from all facts. If one is different, the run ends with an error, as for a `NOT`.
+- The layers compare the terms in rules as RDF does. If one rule states `01` and a group asks for `1`,
+  the first need not come before the second. With equality the two are one, so the
+  run can end with this error. It is the same for `NOT`.
+- The library's own executor refuses groups over a store of a caller, as it does calculations.
 
 **Slice 6, the base graph.** `GROUND` reads the rows of the input. These are runs of their own
 already, before the facts of `DATA` blocks are stated.

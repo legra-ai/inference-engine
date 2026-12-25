@@ -329,7 +329,7 @@ impl Task {
         let Some(negation) = self.storage.overturned() else {
             return Ok(None);
         };
-        // bounded: the patterns of one `NOT`.
+        // bounded: the patterns of one `NOT` or `GROUP`.
         let mut facts = Vec::new();
         for fact in negation.facts.iter() {
             let [s, p, o] = *fact;
@@ -346,6 +346,7 @@ impl Task {
                 Some(name) => Some(self.term(name).await?),
                 None => None,
             },
+            part: negation.part,
             facts,
         }))
     }

@@ -12,8 +12,8 @@ SPARQL 1.2 RL is the W3C language for rules that derive new triples. You write r
 file, and the command runs them over your data: alone, or together with RDFS and OWL 2 RL.
 
 **This is experimental and a part of the language.** Rules that match triples, ask for their
-absence with `NOT`, test values with `FILTER`, calculate them with `SET` or make new nodes run today. Rules with
-`GROUP` or `GROUND` are read and checked, but [cannot run yet](#what-runs). The language is a working draft, so it can still change.
+absence with `NOT`, test values with `FILTER`, calculate them with `SET`, count and add up with `GROUP`, or
+make new nodes run today. Rules with `GROUND` are read and checked, but [cannot run yet](#what-runs). The language is a working draft, so it can still change.
 
 ## Run a rule file
 
@@ -195,6 +195,50 @@ SELECT ?x ?p WHERE { ?x <https://example.org/priority> ?p }
 - With OWL 2 RL, a calculated `5` is the `05` that your data has. Without it, these are two terms.
 - With OWL 2 RL, equal terms have one name, and `STR(?x)` gives that one.
 
+## Count and add up
+
+`GROUP` puts matches into groups and calculates something for each group. This rule counts the
+vulnerabilities of each component. Save it as `count.srl`:
+
+```sparql
+PREFIX ex: <https://example.org/>
+
+RULE { ?x ex:problems ?n } WHERE {
+  GROUP BY ?x { ?x ex:exposedTo ?v } [ ?n := COUNT(*) ]
+}
+```
+
+```sh
+inference-engine --rules exposure.srl,count.srl --no-metadata components.ttl -o count.nq
+```
+
+```sparql
+SELECT ?x ?n WHERE { ?x <https://example.org/problems> ?n }
+```
+
+```text
+<https://example.org/logger> 1
+<https://example.org/database> 1
+<https://example.org/shop> 1
+```
+
+- The functions are `COUNT(*)`, `COUNT(?v)`, `COUNT(DISTINCT ?v)`, `SUM(?v)`, `MIN(?v)` and `MAX(?v)`. A
+  group can have several, with a comma between them: `[ ?n := COUNT(*), ?most := MAX(?v) ]`.
+- After the group, a rule can use the variables after `BY` and the results: in a `FILTER`, a `SET`, a
+  pattern, a `NOT`, another group and the head. It cannot use the others, such as `?v` here.
+- A component without a vulnerability has no group, and so no number. Without `BY` there is always
+  one group, so `GROUP { ?x a ex:Bug } [ ?n := COUNT(*) ]` can give 0.
+- Inside a group there can be patterns, `FILTER` and `SET`.
+- `SUM` of something that is no number is an error, and the group is left out. So is `MIN` or `MAX` of
+  nothing.
+- `SUM` adds exactly and rounds once at the end, so the order of your data does not change the result.
+- `MIN` and `MAX` can compare all terms. Blank nodes come first, then IRIs, numbers, texts and other
+  literals.
+- A group is complete before a rule uses it. So a rule with `GROUP` must not depend on its own
+  conclusions. Together with RDFS or OWL 2 RL, a later conclusion can still change a group. The run
+  then stops with an error, [as for `NOT`](#not-together-with-rdfs-and-owl-2-rl).
+- With OWL 2 RL, equal terms are one, so they count once.
+
 ## Make new nodes
 
 A blank node in the head is a new one for each match. This rule makes one finding for each component
@@ -241,6 +285,7 @@ SELECT ?x WHERE {
 | Absence, `NOT` | `WHERE { ?x a ex:Server NOT { ?x ex:owner ?anyone } }` |
 | Conditions, `FILTER` | `WHERE { ?x ex:severity ?s FILTER(?s > 7) }` |
 | Calculated values, `SET` | `WHERE { ?x ex:price ?p SET(?tax := ?p * 0.2) }` |
+| Counts and sums, `GROUP` | `WHERE { GROUP BY ?x { ?x ex:owns ?y } [ ?n := COUNT(*) ] }` |
 | Facts of your own | `DATA { ex:logger ex:owner ex:platformTeam }` |
 
 - The facts of `DATA` belong to the results: `--emit inferred` shows them. They hold in each graph
@@ -261,7 +306,7 @@ SELECT ?x WHERE {
 | `NOT` with patterns | Yes | Yes |
 | `FILTER`, also in a `NOT`, and `SET` | Yes | Yes |
 | A blank node in the head, or a triple term with a variable in the head | Yes | Yes |
-| `GROUP` | Yes | No |
+| `GROUP` | Yes | Yes |
 | `GROUND`, also in `NOT GROUND` | Yes | No |
 | `IMPORTS` | Read only | No |
 
@@ -271,9 +316,9 @@ writes anything, and says which one. For example with this `severe.srl`:
 ```sparql
 PREFIX ex: <https://example.org/>
 
-RULE { ?x ex:problems ?n } WHERE {
-  ?x ex:uses ?y
-  GROUP BY ?x { ?x ex:hasVulnerability ?v } [ ?n := COUNT(*) ]
+RULE { ?x ex:affected true } WHERE {
+  ?x ex:dependsOn ?y
+  NOT GROUND { ?x ex:hasVulnerability ?v }
 }
 ```
 
@@ -282,7 +327,7 @@ inference-engine --rules severe.srl components.ttl
 ```
 
 ```text
-inference-engine: rule file severe.srl: line 5, column 3: in the rule at line 3, column 1, GROUP is not supported yet when rules run
+inference-engine: rule file severe.srl: line 5, column 3: in the rule at line 3, column 1, GROUND is not supported yet when rules run
 ```
 
 [ADR 0023](adr/0023-running-sparql-rl-rules.md) has the plan for the rest.

@@ -84,6 +84,7 @@ impl Rule<usize> {
                     triple: creation.triple.with(terms),
                 })
                 .collect(),
+            grouping: self.grouping.clone(),
             variables: self.variables,
         }
     }

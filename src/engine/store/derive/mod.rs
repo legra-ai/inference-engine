@@ -9,6 +9,7 @@ mod calculate;
 #[cfg(test)]
 mod cyclic;
 mod gathered;
+mod groups;
 mod join;
 mod lookup;
 mod presence;
@@ -31,6 +32,7 @@ use crate::{
 };
 pub(super) use gathered::{Aside, UsedRow};
 use gathered::{Gathered, Sorting};
+pub(super) use groups::{Folding, GroupedRows, GroupingRule};
 use join::Join;
 use presence::Runs;
 use round::Round;
@@ -56,6 +58,9 @@ pub(crate) struct Derivation {
     workers: JoinSet<io::Result<(KeySession, Option<Sorting>)>>,
     derived: KeySession,
     aside: Option<Sorting>,
+    /// The rules that put their matches in groups.
+    // bounded: the rules of one finite program.
+    pub(super) groupings: Vec<GroupingRule>,
 }
 pub(super) enum Event {
     Review(Inference<Id>),
@@ -124,9 +129,10 @@ impl Derivation {
         let rules: Vec<_> = reading.rules.iter().map(Rule::over_rows).collect();
         let runs = Runs::new(reading.view, reading.earlier, reading.own.clone());
         let joins = Join::all(env, &rules, runs, reservations.reports).await?;
-        let mut gathered = joins.iter().filter_map(|join| join.gathered.as_ref());
-        let writes = gathered.any(Gathered::writes);
-        let aside = writes.then(|| Sorting::new(env, &reading.own));
+        let gathered = || joins.iter().filter_map(|join| join.gathered.as_ref());
+        let has_groups = gathered().any(Gathered::is_grouping);
+        let writes = gathered().any(Gathered::writes);
+        let aside = writes.then(|| Sorting::new(env, &reading.own, has_groups));
         let sessions = (derived.fork(), aside.as_ref().map(Sorting::fork));
         let round = Arc::new(Round::new(
             env,
@@ -145,6 +151,7 @@ impl Derivation {
             round,
             reviewed,
             workers,
+            groupings: reading.rules.iter().filter_map(GroupingRule::of).collect(),
             derived: derived.with_workers(count),
             aside: aside.map(|aside| aside.with_workers(count)),
         })

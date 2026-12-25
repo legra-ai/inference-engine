@@ -29,6 +29,9 @@ pub(crate) enum Relation {
     /// One that only the program itself reads, by its place among those of the program. Its
     /// rows are no facts. See [`OwnRelations`](super::OwnRelations).
     Own(usize),
+    /// The groups of a `GROUP`, by its place among the same relations: the keys of a group, and
+    /// what was calculated for it. Other rules read it as they do facts.
+    Group(usize),
 }
 impl Relation {
     /// The relation with a name of the shared catalogue.
@@ -56,7 +59,7 @@ impl Relation {
             // Each rule has its own; nothing stores such a row.
             Self::Violation => true,
             // The program says how many it has.
-            Self::Own(_) => true,
+            Self::Own(_) | Self::Group(_) => true,
         }
     }
 }

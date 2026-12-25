@@ -1,6 +1,11 @@
-//! Puts the rule of a relation in the place where other rules read the relation.
-use super::OwnRelations;
-use datalog_structural_model::{Atom, Literal, Program, Rule, RuleHead, RuleIndex};
+//! Puts the rule of a relation in the place where other rules read the relation, and gives
+//! each `GROUP` a relation.
+use super::{Grouping, OwnRelations, RuleReference};
+use datalog_structural_model::{
+    AggregateBody, Atom, Literal, PredicateSymbol, Program, Rule, RuleHead, RuleIndex, Term,
+    VariableSymbol,
+};
+use rdf_reasoning::TRIPLE_RELATION;
 use std::borrow::Cow;
 
 /// The rules of a translation, of which none reads a relation of its own as a premise that
@@ -10,10 +15,28 @@ use std::borrow::Cow;
 /// inside a `NOT` reads them. It has one rule and the names of the variables there, so the
 /// body of that rule can stand where the relation is read. The run then has no rows for it,
 /// at the price of matching that part of the rule once more.
+///
+/// A `GROUP` is the other way around. It becomes a rule of its own, whose relation has one row
+/// for each group. That rule belongs to a lower stratum, so the groups are complete before
+/// another rule reads them.
 pub(super) struct Unfolded<'a> {
     /// The rules, each with its place in the program.
     // bounded: the rules of one finite program.
     rules: Vec<(RuleIndex, Cow<'a, Rule>)>,
+    // bounded: the groups of one finite program.
+    groups: Vec<Grouped>,
+}
+/// The relation of a `GROUP`.
+pub(super) struct Grouped {
+    number: usize,
+    rule: RuleReference,
+    /// The keys, and then the results.
+    atom: Atom,
+    /// What the rule files say, before anything is unfolded.
+    body: AggregateBody,
+    /// The variables that make a solution.
+    // bounded: the variables of one finite rule.
+    solution: Vec<VariableSymbol>,
 }
 impl<'a> Unfolded<'a> {
     /// Every rule as it is.
@@ -23,31 +46,31 @@ impl<'a> Unfolded<'a> {
             rules: rules
                 .map(|(index, rule)| (RuleIndex::new(index), Cow::Borrowed(rule)))
                 .collect(),
+            groups: Vec::new(),
         }
     }
-    pub fn of(program: &'a Program, relations: &OwnRelations) -> Self {
+    /// `name` tells which rules of the translation come from one rule.
+    pub fn of(program: &'a Program, name: impl Fn(RuleIndex) -> RuleReference) -> Self {
         let mut unfolded = Self::unchanged(program);
+        unfolded.take_out_groups(name);
         // bounded: the relations of one finite program.
         let mut read: Vec<Atom> = Vec::new();
         for place in 0..unfolded.rules.len() {
-            let is_own = |atom: &Atom| relations.named(atom.predicate.as_str()).is_some();
             // The rule of a relation comes before those that read it, so it is unfolded.
-            let mut body = Vec::new();
-            let mut is_changed = false;
-            for literal in &unfolded.rules[place].1.body {
-                let definition = match literal {
-                    Literal::Positive(atom) if is_own(atom) => unfolded.definition(atom, place),
-                    _ => None,
-                };
-                let Some((atom, definition)) = definition else {
-                    body.push(literal.clone());
-                    continue;
-                };
-                body.extend(definition.iter().cloned());
-                read.push(atom.clone());
-                is_changed = true;
-            }
-            if is_changed {
+            let body = &unfolded.rules[place].1.body;
+            let body = match body.as_slice() {
+                [Literal::Aggregate(group)] => {
+                    let inner = unfolded.unfold(&group.inner_body, place, &mut read);
+                    inner.map(|inner_body| {
+                        vec![Literal::Aggregate(AggregateBody {
+                            inner_body,
+                            ..group.clone()
+                        })]
+                    })
+                }
+                body => unfolded.unfold(body, place, &mut read),
+            };
+            if let Some(body) = body {
                 unfolded.rules[place].1.to_mut().body = body;
             }
         }
@@ -55,6 +78,75 @@ impl<'a> Unfolded<'a> {
             .rules
             .retain(|(_, rule)| !matches!(&rule.head, RuleHead::Atom(head) if read.contains(head)));
         unfolded
+    }
+    /// The body of a rule at some place without relations of the program, but for those of
+    /// groups. `None` if it has none.
+    fn unfold(&self, body: &[Literal], place: usize, read: &mut Vec<Atom>) -> Option<Vec<Literal>> {
+        let mut unfolded = Vec::new();
+        let mut is_changed = false;
+        for literal in body {
+            let definition = match literal {
+                Literal::Positive(atom) if self.is_inlined(atom) => self.definition(atom, place),
+                _ => None,
+            };
+            let Some((atom, definition)) = definition else {
+                unfolded.push(literal.clone());
+                continue;
+            };
+            unfolded.extend(definition.iter().cloned());
+            read.push(atom.clone());
+            is_changed = true;
+        }
+        is_changed.then_some(unfolded)
+    }
+    /// Whether the atom is about a relation of the program that is no group. An equal pattern
+    /// for facts can be the head of a rule too, but others can also conclude such facts.
+    fn is_inlined(&self, atom: &Atom) -> bool {
+        atom.predicate.as_str() != TRIPLE_RELATION
+            && !self.groups.iter().any(|group| group.atom == *atom)
+    }
+    /// Give each `GROUP` a relation, and a rule for it before the first one that has it. A
+    /// translation can repeat the first part of a rule, and then its groups have one relation.
+    /// Equal groups of two rules do not, since each makes its own new terms.
+    fn take_out_groups(&mut self, name: impl Fn(RuleIndex) -> RuleReference) {
+        let rules = std::mem::take(&mut self.rules);
+        for (origin, mut rule) in rules {
+            let rule_name = name(origin);
+            for place in 0..rule.body.len() {
+                let Literal::Aggregate(body) = &rule.body[place] else {
+                    continue;
+                };
+                let mut known = self.groups.iter();
+                let atom = match known.find(|group| group.rule == rule_name && group.body == *body)
+                {
+                    Some(group) => group.atom.clone(),
+                    None => {
+                        let group = Grouped::new(self.groups.len(), rule_name, body);
+                        let atom = group.atom.clone();
+                        let body = vec![Literal::Aggregate(group.body.clone())];
+                        let rule = Rule::new(atom.clone(), body);
+                        self.rules.push((origin, Cow::Owned(rule)));
+                        self.groups.push(group);
+                        atom
+                    }
+                };
+                rule.to_mut().body[place] = Literal::Positive(atom);
+            }
+            self.rules.push((origin, rule));
+        }
+    }
+    /// The relations of the program.
+    pub fn relations(&self) -> OwnRelations {
+        let groups = self.groups.iter();
+        let groups = groups.map(|group| group.atom.predicate.as_str());
+        OwnRelations::of(&self.program(), &groups.collect::<Vec<_>>())
+    }
+    /// The group that a rule of this program defines.
+    pub fn group(&self, rule: &Rule) -> Option<&Grouped> {
+        let RuleHead::Atom(head) = &rule.head else {
+            return None;
+        };
+        self.groups.iter().find(|group| group.atom == *head)
     }
     /// The body of the rule before this place that has exactly this atom as its head.
     fn definition(&self, atom: &Atom, place: usize) -> Option<(&Atom, &[Literal])> {
@@ -74,5 +166,37 @@ impl<'a> Unfolded<'a> {
     /// The place of a rule in the program that this was made from.
     pub fn origin(&self, rule: usize) -> RuleIndex {
         self.rules[rule].0
+    }
+}
+impl Grouped {
+    fn new(number: usize, rule: RuleReference, body: &AggregateBody) -> Self {
+        let results = body.bindings.iter().map(|binding| &binding.result_var);
+        let columns = body.group_by().iter().chain(results);
+        Self {
+            atom: Atom {
+                predicate: PredicateSymbol::new(format!("urn:inference-engine:group:{number}")),
+                terms: columns.cloned().map(Term::Variable).collect(),
+            },
+            number,
+            rule,
+            solution: body.inner_bound_variables().into_iter().collect(),
+            body: body.clone(),
+        }
+    }
+    pub fn grouping(&self, variable: impl FnMut(&VariableSymbol) -> usize) -> Option<Grouping> {
+        Grouping::new(&self.body, &self.solution, variable)
+    }
+    /// How many literals of the unfolded body stand for the first one of the group. They
+    /// repeat what the rule has before the group.
+    pub fn repeated(&self, unfolded: &[Literal]) -> usize {
+        let first = self.body.inner_body.first();
+        match first == unfolded.first() {
+            true => 0,
+            false => unfolded.len() + 1 - self.body.inner_body.len(),
+        }
+    }
+    /// The number of the first new term of the group. A rule has far fewer outside of it.
+    pub const fn first_new_term(&self) -> usize {
+        (self.number + 1) << 16
     }
 }

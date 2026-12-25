@@ -79,7 +79,7 @@ impl<'a, P: TripleSource> Round<'a, P> {
             return Ok(());
         }
         let mut all = rules.iter().chain(definitions);
-        if all.any(|rule| !rule.calculations.is_empty()) {
+        if all.any(|rule| !rule.calculations.is_empty() || rule.grouping.is_some()) {
             return Err(ReasoningError::UnsupportedCalculation);
         }
         // The rows of other relations are never stored here, but looked for when needed.

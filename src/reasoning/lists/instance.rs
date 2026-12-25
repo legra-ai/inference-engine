@@ -97,6 +97,7 @@ impl<T: Clone + Eq> Rule<T> {
             head: filled(&self.head),
             premises: premises.map(filled).collect(),
             calculations: Vec::new(),
+            grouping: None,
             negations: Vec::new(),
             creations: Vec::new(),
             variables: self.variables - listed - 1,

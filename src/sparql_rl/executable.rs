@@ -94,7 +94,7 @@ impl Rule {
                     return Self::unsupported_in(&negation.body);
                 }
                 Element::Not(_) => UnsupportedConstruct::Ground,
-                Element::Group(_) => UnsupportedConstruct::Group,
+                Element::Group(group) => return Self::unsupported_in(&group.pattern),
             };
             Some((part.position, construct))
         })
@@ -104,15 +104,12 @@ impl Rule {
 /// A part of the language that can be read, checked and translated, but not run yet.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 pub enum UnsupportedConstruct {
-    /// `GROUP`
-    Group,
     /// `GROUND { ... }` around the whole body, or in a `NOT`.
     Ground,
 }
 impl fmt::Display for UnsupportedConstruct {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Group => "GROUP",
             Self::Ground => "GROUND",
         })
     }

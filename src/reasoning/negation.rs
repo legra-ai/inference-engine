@@ -12,12 +12,25 @@ use super::{
 use serde::{Deserialize, Serialize};
 use std::{num::NonZeroU64, sync::Arc};
 
-/// A negated premise that was true when a rule used it, and is false in the end.
+/// A part of a rule that depends on the absence of other facts.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OverturnedPart {
+    /// A negated premise.
+    Not,
+    /// A group with the values that were calculated for it.
+    Group,
+}
+
+/// A negated premise that was true when a rule used it, and is false in the end. Or a group
+/// that has other solutions in the end.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OverturnedNegation<T> {
     /// The rule that used it.
     pub rule: super::RuleReference,
+    /// Which part of the rule it is.
+    pub part: OverturnedPart,
     /// Facts that match it now. There are several if it has several patterns.
     pub facts: super::Premises<T>,
 }
@@ -298,6 +311,7 @@ impl<P: TripleSource> Round<'_, P> {
                 (Err(Stopped::Found), Some(facts)) => {
                     let overturned = OverturnedNegation {
                         rule: rule.id,
+                        part: OverturnedPart::Not,
                         facts: super::Premises::new(facts),
                     };
                     return Err(overturned.report(store).await);
@@ -382,6 +396,7 @@ impl<T: Clone> Rule<T> {
             premises,
             variables,
             calculations: Vec::new(),
+            grouping: None,
             negations: Vec::new(),
             ..self.clone()
         }

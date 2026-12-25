@@ -36,6 +36,8 @@ pub(crate) struct Graph {
     pub(super) relation: Relation,
     /// What its triple terms are made of, once a program asks for that.
     pub(super) structures: Option<Relation>,
+    /// How many rows the relations of groups have.
+    pub(super) groups: u64,
     /// The rows of the relations that only the program knows.
     pub(super) own: Relation,
     /// What rules required to be absent, for a check at the end.
@@ -112,6 +114,7 @@ impl Handle {
             classes,
             held_back_from: None,
             structures: None,
+            groups: 0,
             own: Relation::default(),
             used: Tiers::default(),
             waiting: 0,

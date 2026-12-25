@@ -5,8 +5,9 @@ use super::{
         Env,
         key::{Key, Order},
         run::{KeySession, Keys},
-        tuples::TupleNames,
+        tuples::{KeptRow, TupleNames},
     },
+    groups::{GroupedRow, GroupedRows, GroupingRule},
     presence::Runs,
     round::Round,
     table::Table,
@@ -19,10 +20,9 @@ use crate::{
 use sort_governor::{ColumnRun, ColumnSession};
 use std::{io, sync::Arc};
 
-/// Values that a rule required to be absent, for a check at the end: the number of the
-/// negation, the [name](TupleNames) of the values, and one of these with its place from 1 on.
-/// A row with place 0 stands for values that are their own name.
-pub(in crate::engine::store) type UsedRow = [u64; 5];
+/// Values that a rule used, for a check at the end: those that it required to be absent, with
+/// the number of the negation, or a group with the number of the grouping.
+pub(in crate::engine::store) type UsedRow = KeptRow;
 type Used = ColumnRun<UsedRow, 5, Env>;
 type UsedSession = ColumnSession<UsedRow, 5, Env>;
 
@@ -61,7 +61,7 @@ struct Absence {
     // bounded: the runs of a relation.
     runs: Vec<Keys>,
     /// The number of the negation and its variables, if later facts can make it wrong.
-    watched: Option<(u64, Vec<usize>)>,
+    watched: Option<(usize, Vec<usize>)>,
 }
 /// What is done with the matches of a rule.
 pub(super) struct Gathered {
@@ -69,11 +69,17 @@ pub(super) struct Gathered {
     absences: Vec<Absence>,
     /// The relation that the rule defines, if its conclusion is no fact.
     defines: Option<Atom<Id>>,
+    grouping: Option<GroupingRule>,
 }
 impl Gathered {
     /// Whether something is left beside facts.
     pub fn writes(&self) -> bool {
-        self.defines.is_some() || self.absences.iter().any(|a| a.watched.is_some())
+        self.defines.is_some()
+            || self.is_grouping()
+            || self.absences.iter().any(|a| a.watched.is_some())
+    }
+    pub const fn is_grouping(&self) -> bool {
+        self.grouping.is_some()
     }
     /// `None` for a rule whose last premise is enough to conclude.
     pub fn new(rule: &Rule<Id>, runs: &Runs) -> Option<Self> {
@@ -86,11 +92,12 @@ impl Gathered {
             runs: runs.excluding(negation.atom.relation),
             watched: negation
                 .watched
-                .map(|number| (number as u64, negation.atom.variables())),
+                .map(|number| (number, negation.atom.variables())),
         });
         Some(Self {
             absences: absences.collect(),
-            defines: rule.defines().map(|_| rule.head.clone()),
+            defines: matches!(rule.head.relation, Relation::Own(_)).then(|| rule.head.clone()),
+            grouping: GroupingRule::of(rule),
         })
     }
 }
@@ -100,46 +107,58 @@ pub(in crate::engine::store) struct Aside {
     /// New rows of the relations of the program.
     pub own: Keys,
     pub used: Used,
+    pub grouped: GroupedRows,
 }
 /// The same while it is sorted.
 pub(super) struct Sorting {
     own: KeySession,
     used: UsedSession,
+    grouped: ColumnSession<GroupedRow, 7, Env>,
 }
 impl Sorting {
-    /// `known` are the rows that the relations of the program have.
-    pub fn new(env: &Arc<Env>, known: &[Keys]) -> Self {
+    /// `known` are the rows that the relations of the program have. Few rules put their
+    /// matches in groups, but those that do can have many.
+    pub fn new(env: &Arc<Env>, known: &[Keys], has_groups: bool) -> Self {
         let mut own = ColumnSession::with_storage(env.budget.plan(), env.clone()).distinct();
         for keys in known {
             own = own.without(keys.clone());
         }
         // The facts of the round take the room of a large sort.
         let used = ColumnSession::with_storage(env.budget.small_plan(), env.clone());
+        let plan = match has_groups {
+            true => env.budget.plan(),
+            false => env.budget.small_plan(),
+        };
         Self {
             own,
             used: used.distinct(),
+            grouped: ColumnSession::with_storage(plan, env.clone()).distinct(),
         }
     }
     pub fn fork(&self) -> Self {
         Self {
             own: self.own.fork(),
             used: self.used.fork(),
+            grouped: self.grouped.fork(),
         }
     }
     pub fn with_workers(self, workers: usize) -> Self {
         Self {
             own: self.own.with_workers(workers),
             used: self.used.with_workers(workers),
+            grouped: self.grouped.with_workers(workers),
         }
     }
     pub async fn join(&mut self, other: Self) -> io::Result<()> {
         self.own.join(other.own).await?;
-        Ok(self.used.join(other.used).await?)
+        self.used.join(other.used).await?;
+        Ok(self.grouped.join(other.grouped).await?)
     }
     pub async fn finish(self) -> io::Result<Aside> {
         Ok(Aside {
             own: self.own.finish().await?,
             used: self.used.finish().await?,
+            grouped: self.grouped.finish().await?,
         })
     }
 }
@@ -151,6 +170,8 @@ pub(super) struct Writing {
     own: Vec<Key>,
     // bounded: as `own`.
     used: Vec<UsedRow>,
+    // bounded: as `own`.
+    grouped: Vec<GroupedRow>,
     seen: Seen,
 }
 impl Writing {
@@ -159,6 +180,7 @@ impl Writing {
             sorting,
             own: Vec::new(),
             used: Vec::new(),
+            grouped: Vec::new(),
             seen: Seen::new(rows),
         }
     }
@@ -181,7 +203,7 @@ impl Writing {
     async fn remember(
         &mut self,
         names: &TupleNames,
-        (number, variables): &(u64, Vec<usize>),
+        (number, variables): &(usize, Vec<usize>),
         group: &Table,
     ) -> io::Result<()> {
         // bounded: the variables of one negation.
@@ -189,21 +211,25 @@ impl Writing {
         for bindings in group.rows() {
             values.clear();
             values.extend(variables.iter().map(|variable| bindings[*variable]));
-            let [first, second] = names.name(&values);
-            if values.len() <= TupleNames::PLAIN {
-                self.used.push([*number, first, second, 0, 0]);
-                continue;
-            }
-            for (value, place) in values.iter().zip(1..) {
-                self.used
-                    .push([*number, first, second, place, value.number()]);
-            }
+            names.kept(*number, &values, &mut self.used);
         }
         self.sorting.used.extend(&self.used).await?;
         self.used.clear();
         Ok(())
     }
+    async fn collect(
+        &mut self,
+        names: &TupleNames,
+        rule: &GroupingRule,
+        group: &Table,
+    ) -> io::Result<()> {
+        rule.rows(names, group, &mut self.grouped);
+        self.sorting.grouped.extend(&self.grouped).await?;
+        self.grouped.clear();
+        Ok(())
+    }
     pub async fn flush(mut self) -> io::Result<Sorting> {
+        self.sorting.grouped.flush().await?;
         self.sorting.own.flush().await?;
         self.sorting.used.flush().await?;
         Ok(self.sorting)
@@ -240,8 +266,11 @@ impl Worker {
             if let Some(head) = &gathered.defines {
                 writing.define(names, head, group).await?;
             }
+            if let Some(rule) = &gathered.grouping {
+                writing.collect(names, rule, group).await?;
+            }
         }
-        if gathered.defines.is_none() {
+        if join.conclusion.is_some() {
             // Every value is known, so no field comes from the last row.
             let row = [Id::MIN; 3];
             for bindings in group.rows() {

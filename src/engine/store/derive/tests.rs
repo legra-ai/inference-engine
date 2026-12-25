@@ -35,6 +35,7 @@ pub(super) fn rule(head: Atom<Id>, premises: Vec<Atom<Id>>) -> Rule<Id> {
         head,
         premises,
         calculations: Vec::new(),
+        grouping: None,
         negations: Vec::new(),
         creations: Vec::new(),
         variables: 4,

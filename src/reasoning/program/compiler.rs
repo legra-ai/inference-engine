@@ -3,6 +3,7 @@ use super::{
     Atom, Calculation, Creation, Negation, OwnRelations, ProgramError, Relation, Rule,
     RuleConstant, RuleReference, Slot,
     signature::{Head, Signature},
+    unfolded::Unfolded,
 };
 use crate::expressions::{Expression, Function, Translator, UnsupportedExpression};
 use datalog_structural_model::{
@@ -52,6 +53,7 @@ impl Constants {
             calculations: Vec::new(),
             negations: Vec::new(),
             creations: Vec::new(),
+            grouping: None,
             variables: 0,
         }))
     }
@@ -62,6 +64,7 @@ pub(super) struct Compiler<'a> {
     rule: RuleIndex,
     signature: &'a Signature<'a>,
     constants: &'a mut Constants,
+    unfolded: &'a Unfolded<'a>,
     relations: &'a OwnRelations,
     /// A variable without a name stands for a triple term that the rule makes or takes
     /// apart.
@@ -73,12 +76,14 @@ impl<'a> Compiler<'a> {
         rule: RuleIndex,
         signature: &'a Signature<'a>,
         constants: &'a mut Constants,
+        unfolded: &'a Unfolded<'a>,
         relations: &'a OwnRelations,
     ) -> Self {
         Self {
             rule,
             signature,
             constants,
+            unfolded,
             relations,
             variables: Vec::new(),
         }
@@ -101,16 +106,31 @@ impl<'a> Compiler<'a> {
         id: RuleReference,
         rule: &datalog::Rule,
     ) -> Result<Vec<Rule<usize>>, ProgramError> {
+        // The rule of a `GROUP` has nothing else in its body.
+        let (body, group) = match rule.body.as_slice() {
+            [Literal::Aggregate(group)] => (&group.inner_body, self.unfolded.group(rule)),
+            _ => (&rule.body, None),
+        };
         // bounded: some per premise of one finite rule.
-        let mut premises = Vec::with_capacity(rule.body.len());
+        let mut premises = Vec::with_capacity(body.len());
         // bounded: at most one per premise.
         let (mut negations, mut calculations) = (Vec::new(), Vec::new());
         let mut place = 0;
-        for literal in &rule.body {
+        for (index, literal) in body.iter().enumerate() {
+            if let Some(group) = group
+                && index == group.repeated(body)
+            {
+                // What comes first is a copy of the rule outside, and makes the same new
+                // terms. From here on they are others.
+                place += group.first_new_term();
+            }
             match literal {
                 Literal::Positive(atom) => {
-                    let relation = self.signature.premise(atom.predicate.as_str());
-                    let relation = self.checked(relation, atom)?;
+                    let name = atom.predicate.as_str();
+                    let relation = match self.relations.named(name) {
+                        Some(group @ Relation::Group(_)) => group,
+                        _ => self.checked(self.signature.premise(name), atom)?,
+                    };
                     self.pattern(relation, None, atom, &mut premises)?;
                 }
                 Literal::Negative(atom) => negations.push(self.negation(atom)?),
@@ -150,6 +170,13 @@ impl<'a> Compiler<'a> {
         {
             return Err(self.unsupported(feature));
         }
+        let grouping = match group {
+            Some(group) => {
+                let grouping = group.grouping(|name| self.variable(name));
+                Some(grouping.ok_or_else(|| self.unsupported(DatalogFeature::AggregateGroups))?)
+            }
+            None => None,
+        };
         // bounded: the atoms of the head of one finite rule.
         let mut rules = Vec::new();
         for (_, atom) in rule.head.atoms() {
@@ -164,6 +191,7 @@ impl<'a> Compiler<'a> {
                 calculations,
                 negations: negations.clone(),
                 creations,
+                grouping: grouping.clone(),
                 variables: self.variables.len(),
             };
             if !rule.calculations.is_empty() {

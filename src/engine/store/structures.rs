@@ -66,17 +66,76 @@ impl Part {
     }
 }
 
+/// A row of a relation of groups. It has one row for each value: a name for the group, which is
+/// no term, then the column, and the value.
+///
+/// These rows are among those of triple terms, and sorted, joined and renamed with them. No
+/// premise can confuse them, since the columns are other ones than the parts of triple terms.
+#[derive(Clone, Copy)]
+pub(super) struct Column {
+    relation: usize,
+    /// `None` for a relation without values, of which the only row says that it is there.
+    place: Option<usize>,
+}
+impl Column {
+    /// Before it are the parts of triple terms.
+    const FIRST: u64 = 16;
+    const MOST: u64 = 1 << 16;
+    fn id(self) -> Id {
+        let place = self.place.map_or(0, |place| place as u64 + 1);
+        assert!(place < Self::MOST, "a rule has fewer variables than this");
+        let ordinal = Self::FIRST + self.relation as u64 * Self::MOST + place;
+        Part::name(ordinal).expect("a program has fewer groups than there are identifiers")
+    }
+    /// The rows of the group with this number.
+    pub fn rows(relation: usize, number: u64, values: &[Id]) -> io::Result<Vec<Key>> {
+        let group = Part::name(number).ok_or_else(|| io::Error::other("too many groups"))?;
+        let row = |place, value| {
+            let column = Self { relation, place }.id();
+            Key::new(Order::Pos, [group, column, value])
+        };
+        if values.is_empty() {
+            return Ok(vec![row(None, group)]);
+        }
+        let values = values.iter().enumerate();
+        Ok(values
+            .map(|(place, value)| row(Some(place), *value))
+            .collect())
+    }
+    /// The premises for these rows.
+    fn premises(relation: usize, group: Slot<Id>, slots: &[Slot<Id>]) -> Vec<Atom<Id>> {
+        let atom = |place, value| Atom {
+            relation: program::Relation::TripleTerm,
+            slots: vec![group, Slot::Constant(Self { relation, place }.id()), value],
+        };
+        if slots.is_empty() {
+            return vec![atom(None, group)];
+        }
+        let slots = slots.iter().enumerate();
+        slots
+            .map(|(place, slot)| atom(Some(place), *slot))
+            .collect()
+    }
+}
+
 impl Rule<Id> {
     /// The same rule over rows of three fields: a premise about a triple term becomes four,
-    /// for the rows that [`Graph::open_triple_terms`] makes.
+    /// for the rows that [`Graph::open_triple_terms`] makes, and one about a group becomes one
+    /// for each [`Column`].
     pub(super) fn over_rows(&self) -> Cow<'_, Self> {
-        if !self.reads_triple_terms() {
+        if !self.reads_triple_terms() && !self.reads_groups() {
             return Cow::Borrowed(self);
         }
         let mut variables = self.variables;
         // bounded: four for each premise of one finite rule.
         let mut premises = Vec::with_capacity(4 * self.premises.len());
         for premise in &self.premises {
+            if let program::Relation::Group(relation) = premise.relation {
+                let group = Slot::Variable(variables);
+                variables += 1;
+                premises.extend(Column::premises(relation, group, &premise.slots));
+                continue;
+            }
             if premise.relation != program::Relation::TripleTerm {
                 premises.push(premise.clone());
                 continue;
@@ -105,7 +164,11 @@ impl Graph {
     /// that the rule files name, if a rule asks. This is done once, before the rules run.
     /// Those that rules make are added by [`Self::open_new_triple_terms`].
     pub async fn open_triple_terms(&mut self) -> io::Result<()> {
-        let named = self.handle.0.named.get().filter(|named| named.opens);
+        let named = self.handle.0.named.get();
+        if named.is_some_and(|named| named.groups) {
+            self.structures = Some(Relation::default());
+        }
+        let named = named.filter(|named| named.opens);
         let Some(named) = named.map(Named::triple_terms) else {
             return Ok(());
         };

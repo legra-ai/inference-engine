@@ -67,7 +67,9 @@ impl<T> Rule<T> {
     /// Whether matches can get terms that no fact has.
     #[cfg(feature = "engine")]
     pub fn makes_terms(&self) -> bool {
+        let mut aggregates = self.grouping.iter().flat_map(|one| &one.aggregates);
         self.calculations.iter().any(Calculation::makes_terms)
+            || aggregates.any(|(aggregate, _)| !aggregate.datatypes().is_empty())
     }
     fn uses(&self, variable: usize) -> bool {
         let negated = self.negations.iter().map(|negation| &negation.atom);

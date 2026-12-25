@@ -17,6 +17,8 @@ pub(super) struct Named {
     terms: HashMap<RuleConstant, Id>,
     /// Whether a rule looks into triple terms.
     pub opens: bool,
+    /// Whether a rule reads what a `GROUP` calculated.
+    pub groups: bool,
     pub made: Made,
 }
 /// What the rules can calculate.
@@ -82,6 +84,7 @@ impl Handle {
         let named = self.0.named.set(Named {
             terms,
             opens,
+            groups: program.reads_groups(),
             made: Made::of(program)?,
         });
         named.map_err(|_| io::Error::other("a run has one program"))

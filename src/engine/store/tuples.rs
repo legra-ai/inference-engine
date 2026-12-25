@@ -8,6 +8,9 @@ use super::key::Key;
 use crate::engine::id::Id;
 use std::hash::{BuildHasher, RandomState};
 
+/// See [`TupleNames::kept`].
+pub(super) type KeptRow = [u64; 5];
+
 /// Gives names to values. A name is the same within one process only.
 ///
 /// The names of more than two values are 80 bits of two keyed hashes. The input cannot choose
@@ -33,6 +36,19 @@ impl TupleNames {
                 self.0.each_ref().map(hash)
             }
         }
+    }
+    /// Rows that keep some values, so that they can be read again: a number, the name, and
+    /// each value with its place from 1 on. Values that are their own name have one row, with
+    /// place 0.
+    pub fn kept(&self, number: usize, values: &[Id], rows: &mut Vec<KeptRow>) {
+        let number = number as u64;
+        let [first, second] = self.name(values);
+        if values.len() <= Self::PLAIN {
+            rows.push([number, first, second, 0, 0]);
+            return;
+        }
+        let values = values.iter().zip(1..);
+        rows.extend(values.map(|(value, place)| [number, first, second, place, value.number()]));
     }
     /// The row of a relation of the program.
     pub fn row(&self, relation: usize, values: &[Id]) -> Key {

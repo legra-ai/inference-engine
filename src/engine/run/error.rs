@@ -1,5 +1,5 @@
 //! How a run ends.
-use crate::{engine::Limit, sparql_rl::RuleLabel};
+use crate::{engine::Limit, reasoning::OverturnedPart, sparql_rl::RuleLabel};
 use rdf_structural_model::Term;
 use std::{error::Error, fmt, io};
 
@@ -62,7 +62,8 @@ pub enum EngineError<S, K> {
     Statement(RefusedStatement),
     /// The engine cannot run a rule with this map of datatypes.
     Rule(Box<RefusedRule>),
-    /// A rule used that something is absent, and a later fact says that it is there.
+    /// A rule used that something is absent or a group is complete, and later facts say
+    /// something else.
     Overturned(Box<OverturnedRule>),
     /// The scratch files or a thread failed.
     Storage(io::Error),
@@ -144,7 +145,8 @@ impl fmt::Display for RefusedRule {
 }
 impl Error for RefusedRule {}
 
-/// A rule with a `NOT` that a later fact made false. A conclusion of it can be wrong.
+/// A rule with a `NOT` that a later fact made false, or a `GROUP` that it changed. A
+/// conclusion of the rule can be wrong.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct OverturnedRule {
@@ -152,9 +154,11 @@ pub struct OverturnedRule {
     pub rule: Option<RuleLabel>,
     /// The graph, if it has a name.
     pub graph: Option<Term>,
-    /// The facts that match the `NOT`. Rules can derive facts that are no RDF, such as one
+    /// Which part of the rule it is.
+    pub part: OverturnedPart,
+    /// The facts that match the `NOT`, or that belong to a group that changed. Rules can derive facts that are no RDF, such as one
     /// with a literal as its subject.
-    // bounded: the patterns of one `NOT`.
+    // bounded: the patterns of one `NOT` or `GROUP`.
     pub facts: Vec<[Term; 3]>,
 }
 impl fmt::Display for OverturnedRule {
@@ -163,7 +167,10 @@ impl fmt::Display for OverturnedRule {
             Some(rule) => rule.fmt(f)?,
             None => f.write_str("a rule")?,
         }
-        f.write_str(" used a NOT that is no longer true, because of later facts")
+        f.write_str(match self.part {
+            OverturnedPart::Not => " used a NOT that is no longer true, because of later facts",
+            OverturnedPart::Group => " used a GROUP that later facts changed",
+        })
     }
 }
 impl Error for OverturnedRule {}
