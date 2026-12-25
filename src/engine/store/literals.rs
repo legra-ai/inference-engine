@@ -203,7 +203,7 @@ impl Graph {
             typings.join(part).await?;
         }
         drop(tasks);
-        if let Some(spelled) = shared.spelled.get() {
+        if let Some(spelled) = self.handle.spelled() {
             let shared = spelled.typings(env, lexicon, view, &typing).await?;
             typings.push_run(shared);
         }

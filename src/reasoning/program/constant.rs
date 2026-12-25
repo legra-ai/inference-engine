@@ -1,7 +1,7 @@
 //! The terms that a rule names.
 use crate::sparql_syntax::{BlankNodeLabel, LiteralText, ParseOptions, Parser, SyntaxLimits};
 use datalog_structural_model::{Atom, ConstantSymbol, GroundAtom, GroundTerm, Term};
-use rdf_structural_model::Literal;
+use rdf_structural_model::{Literal, XSD_STRING};
 use std::fmt;
 
 /// A term that a rule names, in the terms of RDF.
@@ -25,7 +25,7 @@ impl RuleConstant {
     ///
     /// # Errors
     /// The constant, if it is no term.
-    pub(super) fn of(symbol: &ConstantSymbol) -> Result<Self, ConstantSymbol> {
+    pub(crate) fn of(symbol: &ConstantSymbol) -> Result<Self, ConstantSymbol> {
         let text = symbol.as_str();
         if text.starts_with('"') {
             let literal = Self::literal(text).ok_or_else(|| symbol.clone())?;
@@ -35,6 +35,21 @@ impl RuleConstant {
             Some(label) => Self::BlankNode(BlankNodeLabel::new(label.to_owned())),
             None => Self::Iri(symbol.clone()),
         })
+    }
+    /// The literal `true`.
+    pub(super) fn truth() -> Self {
+        let text = "\"true\"^^<http://www.w3.org/2001/XMLSchema#boolean>";
+        Self::Literal(Self::literal(text).expect("this is a literal in N-Triples"))
+    }
+    /// The text, if this is an `xsd:string`.
+    pub(super) fn plain_text(&self) -> Option<&str> {
+        match self {
+            Self::Literal(literal) => {
+                let datatype = literal.metadata().datatype().as_str();
+                (datatype == XSD_STRING).then(|| literal.lexical())
+            }
+            _ => None,
+        }
     }
     fn literal(text: &str) -> Option<Literal> {
         let limits = SyntaxLimits::standard().with_text_bytes(usize::MAX);
@@ -50,7 +65,7 @@ impl RuleConstant {
     ///
     /// # Errors
     /// The first constant that is no term.
-    pub(super) fn quoted(atom: &Atom) -> Result<Option<Self>, ConstantSymbol> {
+    pub(crate) fn quoted(atom: &Atom) -> Result<Option<Self>, ConstantSymbol> {
         // bounded: the positions of one atom.
         let mut parts = Vec::with_capacity(atom.terms.len());
         for term in &atom.terms {

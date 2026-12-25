@@ -34,6 +34,8 @@ pub(super) fn rule(head: Atom<Id>, premises: Vec<Atom<Id>>) -> Rule<Id> {
         id: RuleReference::Program(RuleIndex::new(0)),
         head,
         premises,
+        calculations: Vec::new(),
+        grouping: None,
         negations: Vec::new(),
         creations: Vec::new(),
         variables: 4,

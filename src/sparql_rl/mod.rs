@@ -1,12 +1,10 @@
 //! SPARQL 1.2 RL, the rule language of the W3C Data Shapes working group.
 //!
 //! Reads the text of a rule set, checks it, orders its rules into layers and
-//! translates it to Datalog. [`CheckedRuleSet::executable`] gives the program that
-//! [`Reasoner`](crate::reasoning::Reasoner) and
-//! [`Rdfs12Closure`](crate::entailment::Rdfs12Closure) run. It accepts rules
-//! with triple patterns, paths and triple terms, `NOT` with such patterns, `DATA` blocks, and
-//! heads of several triples. It refuses `FILTER`, `SET`, `GROUP`, `GROUND` and new terms,
-//! which the engine cannot run yet. Experimental: it follows a
+//! translates it to Datalog. [`CheckedRuleSet::executable`] gives the program to run.
+//! [`Reasoner`](crate::reasoning::Reasoner) and [`Rdfs12Closure`](crate::entailment::Rdfs12Closure) run
+//! programs with patterns and `NOT` over a store of the caller. Only the engine of the command
+//! has values, groups, new terms and the input for `GROUND`. Experimental: it follows a
 //! working draft, and every type here can change in any release. The types for SPARQL
 //! syntax will move to a crate of their own.
 //!
@@ -41,7 +39,7 @@ mod well_formed;
 pub use checked::CheckedRuleSet;
 pub use dependency::{Dependency, DependencyGraph, DependencyKind};
 pub use error::{CheckError, ParseError, UnstratifiableRules};
-pub use executable::{ExecutableRuleSet, ExecutionError, UnsupportedConstruct};
+pub use executable::{ExecutableRuleSet, ExecutionError};
 pub use limits::RuleLimits;
 pub use lowering::{
     BASE_TRIPLE_RELATION, LoweredLayer, LoweredRuleSet, LoweredRules, LoweringError,

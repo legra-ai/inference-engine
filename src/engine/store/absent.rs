@@ -9,7 +9,7 @@ use super::{
     derive::{Derivation, Reading, UsedRow},
     graph::{AsView, Graph},
     key::{Key, Order},
-    relation::Relation,
+    relation::{Relation, View},
     run::Keys,
     service::Handle,
     tuples::TupleNames,
@@ -17,15 +17,15 @@ use super::{
 use crate::{
     engine::id::Id,
     reasoning::{
-        NegationCheck, OverturnedNegation, Premises,
+        NegationCheck, OverturnedNegation, OverturnedPart, Premises,
         program::{self, Atom, Negation, Rule, Slot},
     },
 };
-use sort_governor::ColumnCursor;
+use sort_governor::{ColumnCursor, ColumnRun};
 use std::io;
 
 /// Values that a negation was used with, some at a time.
-struct Batches {
+pub(super) struct Batches {
     rows: ColumnCursor<UsedRow, 5, Env>,
     /// How many values belong together.
     width: usize,
@@ -35,13 +35,31 @@ struct Batches {
     limit: usize,
 }
 /// The values of some uses, one after the other.
-struct Batch {
-    uses: usize,
+pub(super) struct Batch {
+    pub uses: usize,
     // bounded: `Batches::limit` times the variables of one negation.
-    values: Vec<u64>,
+    pub values: Vec<u64>,
 }
 impl Batches {
-    async fn next(&mut self) -> io::Result<Option<Batch>> {
+    /// Those with a number, of about `limit` rows at a time.
+    pub fn new(
+        used: &ColumnRun<UsedRow, 5, Env>,
+        number: usize,
+        width: usize,
+        limit: usize,
+    ) -> Self {
+        let start = |number: usize| [number as u64, 0, 0, 0, 0];
+        Self::over(used.range(start(number)..start(number + 1)), width, limit)
+    }
+    pub fn over(rows: ColumnCursor<UsedRow, 5, Env>, width: usize, limit: usize) -> Self {
+        Self {
+            rows,
+            width,
+            each: if width > TupleNames::PLAIN { width } else { 1 },
+            limit: (limit / width.max(1)).max(1),
+        }
+    }
+    pub async fn next(&mut self) -> io::Result<Option<Batch>> {
         let mut values = Vec::new();
         let mut taken = 0;
         while taken < self.limit * self.each {
@@ -102,18 +120,28 @@ impl<'a> Watched<'a> {
 }
 
 impl Graph {
-    /// The first negation of the program that a fact makes false, for the smallest values.
+    /// The first negation of the program that a fact makes false, for the smallest values, or
+    /// the first group that is another one now.
     pub async fn find_overturned<P: AsView>(
         &mut self,
         check: &NegationCheck<'_, P>,
     ) -> io::Result<Option<OverturnedNegation<Id>>> {
+        // bounded: the rules of one finite program.
+        let definitions: Vec<_> = check.rules.rules().cloned().collect();
         for watched in Watched::of(check.rules.rules()) {
             let Some(bindings) = self.overturned_values(&watched, check).await? else {
                 continue;
             };
             let row = watched.with(&bindings);
             let facts = match watched.atom().relation {
-                program::Relation::Own(_) => self.facts_for(&watched, &row, check).await?,
+                program::Relation::Own(_) => {
+                    let definition = definitions
+                        .iter()
+                        .find(|rule| rule.head.relation == watched.atom().relation);
+                    let definition =
+                        definition.expect("a program has the rules for its own relations");
+                    self.facts_for(definition, &row, check).await?
+                }
                 _ => {
                     let fact = watched
                         .atom()
@@ -129,10 +157,11 @@ impl Graph {
                 facts.ok_or_else(|| io::Error::other("a row of a NOT has no facts behind it"))?;
             return Ok(Some(OverturnedNegation {
                 rule: watched.rule.id,
+                part: OverturnedPart::Not,
                 facts,
             }));
         }
-        Ok(None)
+        self.find_changed_group(check).await
     }
     /// The smallest values for which the negated premise holds now.
     async fn overturned_values<P: AsView>(
@@ -147,6 +176,11 @@ impl Graph {
         let atom = watched.atom();
         let runs: Vec<Keys> = match atom.relation {
             program::Relation::Own(_) => self.own.runs().map(|(_, keys)| keys).collect(),
+            program::Relation::Input => {
+                let input = check.view.as_view().input();
+                let runs = input.into_iter().flat_map(View::runs);
+                runs.map(|run| run.keys.clone()).collect()
+            }
             _ => {
                 let runs = check.view.as_view().runs();
                 runs.iter().map(|run| run.keys.clone()).collect()
@@ -154,13 +188,8 @@ impl Graph {
         };
         let variables = atom.variables();
         let width = variables.len();
-        let start = |number: usize| [number as u64, 0, 0, 0, 0];
-        let mut batches = Batches {
-            rows: used.range(start(watched.number)..start(watched.number + 1)),
-            width,
-            each: if width > TupleNames::PLAIN { width } else { 1 },
-            limit: (Relation::waiting_limit(&env) / width.max(1)).max(1),
-        };
+        let limit = Relation::waiting_limit(&env);
+        let mut batches = Batches::new(&used, watched.number, width, limit);
         let mut least: Option<Vec<u64>> = None;
         let bindings = |values: &[u64]| {
             let mut bindings = vec![Id::MIN; watched.rule.variables];
@@ -180,7 +209,7 @@ impl Graph {
                     (atom.sought(&env.tuples, &bindings(values)), place)
                 })
                 .collect();
-            if atom.relation == program::Relation::Triple {
+            if atom.relation.has_facts() {
                 sought.retain(|(key, _)| !check.hidden.contains(&key.triple(Order::Pos)));
             }
             sought.sort_unstable();
@@ -202,24 +231,25 @@ impl Graph {
         }
         Ok(least.map(|values| bindings(&values)))
     }
-    /// The facts that together match what is inside a `NOT`.
-    async fn facts_for<P: AsView>(
-        &self,
-        watched: &Watched<'_>,
+    /// The facts of one match of a rule for a relation of the program, with these values.
+    pub(super) async fn facts_for<P: AsView>(
+        &mut self,
+        definition: &Rule<Id>,
         row: &[Slot<Id>],
         check: &NegationCheck<'_, P>,
     ) -> io::Result<Option<Premises<Id>>> {
-        // bounded: the rules of one finite program.
-        let definitions: Vec<_> = check.rules.rules().cloned().collect();
-        let definition = Rule::definition(&definitions, watched.atom().relation);
         let mut rule = definition.for_row(row, 0);
         // Only its premises matter.
+        rule.grouping = None;
         rule.head = Atom {
             relation: program::Relation::Violation,
             slots: vec![Slot::Constant(Id::MIN); 3],
         };
         let rules = [rule];
-        let reading = Reading::of(&rules, check.view.as_view(), None);
+        let reading = Reading {
+            calculating: self.calculating(&rules, check.view.as_view()).await?,
+            ..Reading::of(&rules, check.view.as_view(), None)
+        };
         Derivation::first(self.env(), reading, check.hidden.clone()).await
     }
 }

@@ -2,10 +2,7 @@ use super::{PatternError, PatternProblem};
 
 /// The value of `sh:flags`.
 #[derive(Clone, Copy, Debug, Default)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "XPath has five independent flags"
-)]
+#[expect(clippy::struct_excessive_bools, reason = "XPath has independent flags")]
 pub(super) struct Flags {
     /// `.` matches the end of a line as well.
     pub dot_all: bool,
@@ -16,6 +13,8 @@ pub(super) struct Flags {
     pub spaced: bool,
     /// Every character stands for itself.
     pub quoted: bool,
+    /// Whether groups remember what they matched. No flag of XPath asks for that.
+    pub capturing: bool,
 }
 impl Flags {
     pub fn parse(text: &str) -> Result<Self, PatternError> {

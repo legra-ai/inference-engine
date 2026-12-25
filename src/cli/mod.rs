@@ -19,8 +19,8 @@ mod shape_files;
 mod summary;
 mod writer;
 use crate::engine::{
-    Evaluation, ShapesFailure, ShapesOutcome, Validation, choice, datatypes, finding, id,
-    named_term, profile, source, spelled, store, work,
+    Evaluation, ShapesFailure, ShapesOutcome, Validation, choice, datatypes, finding, id, profile,
+    source, spelled, store, work,
 };
 use args::{Args, Emit};
 use check::{Outcome, Purpose};

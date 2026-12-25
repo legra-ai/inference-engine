@@ -125,7 +125,19 @@ impl<T: Clone> Rule<T> {
                 names[*variable] = value.clone();
             }
         }
+        let renamed = |slot: &Slot<T>| match slot {
+            Slot::Variable(variable) => names[*variable].clone(),
+            Slot::Constant(_) => slot.clone(),
+        };
         let mut rule = self.clone();
+        let given = |variable| {
+            let mut slots = self.head.slots.iter();
+            slots.any(|slot| matches!(slot, Slot::Variable(own) if *own == variable))
+        };
+        let calculations = self.calculations.iter().cloned();
+        rule.calculations = calculations
+            .map(|calculation| calculation.with_known(given).map(&mut |slot| renamed(slot)))
+            .collect();
         for atom in rule.premises.iter_mut().chain([&mut rule.head]) {
             for slot in &mut atom.slots {
                 if let Slot::Variable(variable) = slot {

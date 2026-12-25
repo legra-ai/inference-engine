@@ -27,6 +27,7 @@ use crate::engine::{
 use crate::reasoning::{OverturnedNegation, Roots, RuleSelection};
 use sort_governor::{ColumnRow, ColumnRun, ColumnSession};
 use std::{
+    hash::{BuildHasher as _, RandomState},
     io,
     sync::{
         Arc, Mutex as StdMutex, MutexGuard, OnceLock, PoisonError,
@@ -38,6 +39,8 @@ use tokio::sync::{Mutex, OnceCell};
 pub(super) struct Shared {
     pub env: Arc<Env>,
     pub lexicon: Lexicon,
+    /// A random number, for what no other run may make.
+    pub number: u128,
     emit: Emit,
     delivery: Arc<dyn Delivery>,
     /// Complete before any graph of the input is closed.
@@ -52,7 +55,7 @@ pub(super) struct Shared {
     pub equality: AtomicBool,
     ranks: OnceCell<Arc<Ranks>>,
     /// The literals with one value, if somebody can tell.
-    pub spelled: OnceLock<Spelled>,
+    spelled: StdMutex<Option<Arc<Spelled>>>,
     /// The terms of the rule files, if there are any.
     pub named: OnceLock<Named>,
     pub loaded: Mutex<Loaded>,
@@ -216,6 +219,11 @@ impl Handle {
         };
         let shared = Shared {
             lexicon: Lexicon::new(&env, settings.terms, identity),
+            number: {
+                let random = RandomState::new();
+                let [high, low] = [0, 1].map(|half: u64| u128::from(random.hash_one(half)));
+                (high << 64) | low
+            },
             emit: settings.emit,
             delivery: delivery()?,
             axioms: StdMutex::new(Arc::new(Axioms::new(settings.hides_axioms))),
@@ -225,7 +233,7 @@ impl Handle {
             same_as: settings.same_as,
             equality: AtomicBool::new(settings.same_as.is_some()),
             ranks: OnceCell::new(),
-            spelled: OnceLock::new(),
+            spelled: StdMutex::default(),
             named: OnceLock::new(),
             loaded: Mutex::default(),
             findings: Mutex::new(env.sort_few()),
@@ -238,6 +246,19 @@ impl Handle {
             env,
         };
         Ok(Self(Arc::new(shared)))
+    }
+    /// The literals with one value, as far as somebody looked.
+    pub(super) fn spelled(&self) -> Option<Arc<Spelled>> {
+        let spelled = self.0.spelled.lock();
+        spelled.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+    pub(super) fn keep_values(&self, found: Arc<Spelled>) {
+        let mut spelled = self
+            .0
+            .spelled
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *spelled = Some(found);
     }
     pub fn workers(&self) -> usize {
         self.0.env.budget.workers()

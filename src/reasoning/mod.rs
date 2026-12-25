@@ -79,14 +79,14 @@ pub use literal_typing::{
     NumericLiteralDiagnostic, NumericLiteralReport, NumericLiteralTyper, Rdf12LiteralOccurrences,
     Rdf12LiteralTyper,
 };
-pub use negation::{NegationCheck, OverturnedNegation};
+pub use negation::{NegationCheck, OverturnedNegation, OverturnedPart};
 pub use occurrence::{
     OccurrenceError, OccurrenceLimits, OccurrencePath, Rdf12OccurrenceCursor, TermOccurrence,
     TermPosition,
 };
 pub use occurrence_typing::{OccurrenceTypingError, OccurrenceTypingReport, Rdf12OccurrenceTyper};
 pub use profile::{ExecutionProfile, ProfileError};
-pub use program::{ProgramError, RuleConstant, RuleProgram, RuleReference};
+pub use program::{BASE_TRIPLE_RELATION, ProgramError, RuleConstant, RuleProgram, RuleReference};
 pub use proposition::{PropositionLimits, PropositionReport, Rdf12PropositionConstructor};
 pub use scan::{TripleCursor, TripleSource};
 pub use seeding::Rdf12AxiomSeeder;

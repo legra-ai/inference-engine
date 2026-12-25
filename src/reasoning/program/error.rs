@@ -34,6 +34,13 @@ pub enum ProgramError {
         /// The constant.
         constant: ConstantSymbol,
     },
+    /// A regular expression that a rule has as it is cannot be used.
+    InvalidPattern {
+        /// The first rule that has one.
+        rule: RuleIndex,
+        /// What is wrong with it.
+        reason: String,
+    },
     /// Data that belongs to a program has something that is no triple of terms.
     InvalidFact {
         /// Its position among the facts.
@@ -47,7 +54,8 @@ impl ProgramError {
         match self {
             Self::Unsupported { rule, .. }
             | Self::UnknownRelation { rule, .. }
-            | Self::InvalidConstant { rule, .. } => Some(*rule),
+            | Self::InvalidConstant { rule, .. }
+            | Self::InvalidPattern { rule, .. } => Some(*rule),
             Self::Invalid(_) | Self::InvalidFact { .. } => None,
         }
     }
@@ -78,6 +86,7 @@ impl fmt::Display for ProgramError {
                     constant.as_str()
                 )
             }
+            Self::InvalidPattern { rule, reason } => write!(f, "{rule}: {reason}"),
             Self::InvalidFact { fact } => {
                 write!(f, "the fact at position {fact} is no triple of terms")
             }

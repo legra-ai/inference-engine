@@ -11,9 +11,9 @@ grapharch:
 SPARQL 1.2 RL is the W3C language for rules that derive new triples. You write rules in a
 file, and the command runs them over your data: alone, or together with RDFS and OWL 2 RL.
 
-**This is experimental and a part of the language.** Rules that match triples, or
-ask for their absence with `NOT`, run today. Rules with `FILTER`, `SET`, `GROUP` or `GROUND` are
-read and checked, but [cannot run yet](#what-runs). The language is a working draft, so it can still change.
+**This is experimental.** Rules that match triples, ask for their
+absence with `NOT`, test values with `FILTER`, calculate them with `SET`, count and add up with `GROUP`, or
+make new nodes run today, and `GROUND` looks at your input alone. Only `IMPORTS` [cannot run yet](#what-runs). The language is a working draft, so it can still change.
 
 ## Run a rule file
 
@@ -146,6 +146,155 @@ incomplete. There are two ways to solve this:
 
 If the run ends without this error, every `NOT` that a rule used is true in the result.
 
+## Test and calculate values
+
+`FILTER` keeps the matches for which a condition is true. `SET` gives a variable a calculated value.
+Save these facts as `findings.ttl`:
+
+```turtle
+PREFIX ex: <https://example.org/>
+ex:logger ex:severity 9 ; ex:users 40 .
+ex:fonts ex:severity 3 ; ex:users 500 .
+ex:database ex:severity "unknown" ; ex:users 200 .
+```
+
+And these rules as `priority.srl`:
+
+```sparql
+PREFIX ex: <https://example.org/>
+
+RULE { ?x ex:status ex:urgent } WHERE { ?x ex:severity ?s FILTER(?s > 7) }
+
+RULE { ?x ex:priority ?p } WHERE {
+  ?x ex:severity ?s ; ex:users ?u
+  SET(?p := ?s * ?u)
+}
+```
+
+```sh
+inference-engine --rules priority.srl --no-metadata findings.ttl -o priority.nq
+```
+
+```sparql
+SELECT ?x ?p WHERE { ?x <https://example.org/priority> ?p }
+```
+
+```text
+<https://example.org/logger> 360
+<https://example.org/fonts> 1500
+```
+
+- The database has no priority: a text times a number is an error, and a match with an
+  error is left out. The run goes on, without a message.
+- `FILTER` and `SET` use the operators and functions of SPARQL, such as `REGEX`, `CONCAT`, `STRLEN` and
+  `IF`. [Some are missing](#version-of-the-language).
+- A variable of a `SET` can be used after it: in a pattern, a `NOT`, another `SET` and the head.
+- A rule with `SET` must not depend on its own conclusions. That is an error, as for `NOT`. RDFS and
+  OWL can still lead a conclusion back to the rule, which can then go on without end.
+  `--max-inferred` and `--max-steps` stop such a run.
+- With OWL 2 RL, a calculated `5` is the `05` that your data has. Without it, these are two terms.
+- With OWL 2 RL, equal terms have one name, and `STR(?x)` gives that one.
+
+## Count and add up
+
+`GROUP` puts matches into groups and calculates something for each group. This rule counts the
+vulnerabilities of each component. Save it as `count.srl`:
+
+```sparql
+PREFIX ex: <https://example.org/>
+
+RULE { ?x ex:problems ?n } WHERE {
+  GROUP BY ?x { ?x ex:exposedTo ?v } [ ?n := COUNT(*) ]
+}
+```
+
+```sh
+inference-engine --rules exposure.srl,count.srl --no-metadata components.ttl -o count.nq
+```
+
+```sparql
+SELECT ?x ?n WHERE { ?x <https://example.org/problems> ?n }
+```
+
+```text
+<https://example.org/logger> 1
+<https://example.org/database> 1
+<https://example.org/shop> 1
+```
+
+- The functions are `COUNT(*)`, `COUNT(?v)`, `COUNT(DISTINCT ?v)`, `SUM(?v)`, `MIN(?v)` and `MAX(?v)`. A
+  group can have several, with a comma between them: `[ ?n := COUNT(*), ?most := MAX(?v) ]`.
+- After the group, a rule can use the variables after `BY` and the results: in a `FILTER`, a `SET`, a
+  pattern, a `NOT`, another group and the head. It cannot use the others, such as `?v` here.
+- A component without a vulnerability has no group, and so no number. Without `BY` there is always
+  one group, so `GROUP { ?x a ex:Bug } [ ?n := COUNT(*) ]` can give 0.
+- Inside a group there can be patterns, `FILTER` and `SET`.
+- `SUM` of something that is no number is an error, and the group is left out. So is `MIN` or `MAX` of
+  nothing.
+- `SUM` adds exactly and rounds once at the end, so the order of your data does not change the result.
+- `MIN` and `MAX` can compare all terms. Blank nodes come first, then IRIs, numbers, texts and other
+  literals.
+- A group is complete before a rule uses it. So a rule with `GROUP` must not depend on its own
+  conclusions. Together with RDFS or OWL 2 RL, a later conclusion can still change a group. The run
+  then stops with an error, [as for `NOT`](#not-together-with-rdfs-and-owl-2-rl).
+- With OWL 2 RL, equal terms are one, so they count once.
+
+## Look only at your input
+
+A pattern normally sees everything: your data and what was concluded. In `NOT GROUND { ... }` it sees only
+your data. That is useful for a default value, which a rule states only if you gave none. Save this
+as `default.srl`:
+
+```sparql
+PREFIX ex: <https://example.org/>
+
+RULE { ?x ex:severity 0 } WHERE {
+  ?x ex:users ?u
+  NOT GROUND { ?x ex:severity ?any }
+}
+```
+
+- `WHERE GROUND { ... }` does this for a whole rule, with every `NOT` and `GROUP` in it.
+- Triples of a `DATA` block are not part of your input here.
+- What RDFS and OWL 2 RL conclude is not either. So they do not make a `NOT GROUND` false. Only
+  OWL 2 RL can do that, when two terms turn out to be equal.
+- A rule can state what its own `NOT GROUND` asks for, as here. With a plain `NOT` that is an error.
+
+## Make new nodes
+
+A blank node in the head is a new one for each match. This rule makes one finding for each component
+that is exposed to a vulnerability. Save it as `findings.srl`:
+
+```sparql
+PREFIX ex: <https://example.org/>
+
+RULE { [] a ex:Finding ; ex:component ?x ; ex:cause ?v } WHERE { ?x ex:exposedTo ?v }
+```
+
+```sh
+inference-engine --rules exposure.srl,findings.srl --no-metadata components.ttl -o new.nq
+```
+
+```sparql
+SELECT ?x WHERE {
+  ?finding a <https://example.org/Finding> ; <https://example.org/component> ?x
+}
+```
+
+```text
+<https://example.org/logger>
+<https://example.org/database>
+<https://example.org/shop>
+```
+
+- All triples of the head share the node. Another match, rule or named graph has another one.
+- The label is made from the rule and the values of the match, so it is the same in each run.
+- `BNODE()` in a `SET` does the same. `UUID()` and `STRUUID()` give other values in each run.
+- A triple term in the head can have variables: `RULE { ex:log ex:has <<( ?s ex:p ?o )>> }`. `TRIPLE` in
+  a `SET` makes one too. A match for which it would not be valid, such as with a text as its subject,
+  makes none.
+- Like one with `SET`, a rule that makes something new must not depend on its own conclusions.
+
 ## What a rule can have
 
 | In a rule | Example |
@@ -155,6 +304,10 @@ If the run ends without this error, every `NOT` that a rule used is true in the 
 | Literals and other constants | `RULE { ?x ex:risk 5 } WHERE { ?x a ex:Server }` |
 | Statements about statements | `WHERE { ?who ex:says <<( ?x ex:worksFor ?y )>> }` |
 | Absence, `NOT` | `WHERE { ?x a ex:Server NOT { ?x ex:owner ?anyone } }` |
+| Conditions, `FILTER` | `WHERE { ?x ex:severity ?s FILTER(?s > 7) }` |
+| Calculated values, `SET` | `WHERE { ?x ex:price ?p SET(?tax := ?p * 0.2) }` |
+| Counts and sums, `GROUP` | `WHERE { GROUP BY ?x { ?x ex:owns ?y } [ ?n := COUNT(*) ] }` |
+| Your input alone, `GROUND` | `WHERE { ?x a ex:Server NOT GROUND { ?x ex:risk ?r } }` |
 | Facts of your own | `DATA { ex:logger ex:owner ex:platformTeam }` |
 
 - The facts of `DATA` belong to the results: `--emit inferred` shows them. They hold in each graph
@@ -173,30 +326,15 @@ If the run ends without this error, every `NOT` that a rule used is true in the 
 | --- | --- | --- |
 | Triple patterns, paths, triple terms, `DATA`, heads with several triples | Yes | Yes |
 | `NOT` with patterns | Yes | Yes |
-| `FILTER`, also in a `NOT`, and `SET` | Yes | No |
-| A blank node in the head, or a triple term with a variable in the head | Yes | No |
-| `GROUP` | Yes | No |
-| `GROUND`, also in `NOT GROUND` | Yes | No |
+| `FILTER`, also in a `NOT`, and `SET` | Yes | Yes |
+| A blank node in the head, or a triple term with a variable in the head | Yes | Yes |
+| `GROUP` | Yes | Yes |
+| `GROUND`, also in `NOT GROUND` | Yes | Yes |
 | `IMPORTS` | Read only | No |
 
-Nothing is left out silently. If a file has a rule that cannot run, the command stops before it
-writes anything, and says which one. For example with this `severe.srl`:
-
-```sparql
-PREFIX ex: <https://example.org/>
-
-RULE { ?x ex:status ex:urgent } WHERE { ?x ex:severity ?s FILTER(?s > 7) }
-```
-
-```sh
-inference-engine --rules severe.srl components.ttl
-```
-
-```text
-inference-engine: rule file severe.srl: line 3, column 59: in the rule at line 3, column 1, FILTER is not supported yet when rules run
-```
-
-[ADR 0023](adr/0023-running-sparql-rl-rules.md) has the plan for the rest.
+Nothing is left out silently. If a file has something that cannot run, the command stops before it
+writes anything, and says what and where. [ADR 0023](adr/0023-running-sparql-rl-rules.md) explains
+how rules run.
 
 ## Which file produced a result
 
@@ -241,6 +379,11 @@ literals, blank nodes and triple terms. For rules that look into triple terms it
 `TripleSource::triple_term`. When a `NOT` ends a run together with named rules, the error is
 `ReasoningError::NegationOverturned`, and `ReasoningStore::overturned` gets the facts.
 
+Only the engine behind the command calculates values. `Reasoner` over a store of your own refuses a program with `FILTER`, `SET`
+or new terms
+with `ReasoningError::UnsupportedCalculation`, since that store does not say what the texts of
+its terms are.
+
 The Python and Node packages accept rule files as the command does, among the arguments. They have
 no functions of their own for rules.
 
@@ -281,17 +424,19 @@ time has limits. Each exceeded limit is an error of its own type.
 `SyntaxLimits` and `RuleLimits` change them in the library. The command uses the standard
 values. A large rule set can need more comparisons for its translation than for the check.
 
-Rules without new terms always end, but they can state many triples: a rule with two unrelated
+Rules always end if you run them alone, but they can state many triples: a rule with two unrelated
 patterns states one for each pair of matches. `--max-inferred` and `--max-steps` limit a run.
 
 ## Evidence
 
 - `tests/sparql12_rl_w3c.rs` runs the W3C tests of the same revision for reading rules: all 212
   syntax tests, 86 well-formedness tests and 21 stratification tests give the expected outcome.
-- `tests/sparql12_rl_evaluation.rs` runs the 75 evaluation tests through the command. 21 pass. The
-  rules of the other 54 use a part that cannot run yet, and the test has the reason for each.
+- `tests/sparql12_rl_evaluation.rs` runs the 75 evaluation tests through the command. 33 pass. The
+  rules of the other 42 use a part that cannot run yet, and the test has the reason for each.
 - `tests/sparql_rl_random.rs` compares generated rules, with and without `NOT`, with an evaluation
   that tries every match. `tests/sparql_rl_not_library.rs` does so for the library.
+- `tests/sparql_rl_calculations.rs` has cases for `FILTER`, `SET` and new terms with equal values, named
+  graphs and named rules.
 - `tests/sparql_rl_not.rs` has cases for `NOT` with equal terms, named graphs and named rules.
 
 [ADR 0018](adr/0018-sparql-rl-front-end.md) has the design of the reader, and

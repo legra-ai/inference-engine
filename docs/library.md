@@ -73,7 +73,7 @@ ready, and the [API documentation](https://docs.rs/inference-engine) lists every
 ## Rules in development
 
 - [SHACL 1.2 controller](shacl12.md) runs a schedule of rules that you supply.
-- [SPARQL 1.2 RL rules](sparql-rl.md) reads, checks and runs rules of your own, so far without filters, calculated values and groups.
+- [SPARQL 1.2 RL rules](sparql-rl.md) reads, checks and runs rules of your own, so far without groups. Filters, calculated values and new terms do not run over a store of your own.
 
 ## Design
 

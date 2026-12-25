@@ -25,7 +25,7 @@ impl<'a> Signature<'a> {
     };
     /// What another language was translated to. A `NOT` of it can need a relation of its own.
     pub const TRANSLATION: Signature<'static> = Signature {
-        premises: &[Relation::Triple],
+        premises: &[Relation::Triple, Relation::Input],
         head: Head::Triple,
         is_translation: true,
     };

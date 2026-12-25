@@ -89,6 +89,9 @@ impl<'a> Translation<'a> {
                 return Err(self.error_before(PatternProblem::GroupExtension));
             }
             self.at += 1;
+        } else if self.flags.capturing {
+            self.output.push('(');
+            return Ok(());
         }
         self.output.push_str("(?:");
         Ok(())

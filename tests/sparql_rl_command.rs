@@ -129,46 +129,12 @@ fn several_files_are_one_rule_set() {
 
 #[test]
 fn what_cannot_run_is_refused_before_anything_runs() {
-    let rules = [
-        ("?x :q 1", "?x :p ?y NOT GROUND { ?x :r ?y }", "GROUND"),
-        (
-            "?x :q 1",
-            "?x :p ?y NOT { ?x :r ?z FILTER (?z > ?y) }",
-            "FILTER",
-        ),
-        ("?x :q 1", "?x :p ?y FILTER (?y > 1)", "FILTER"),
-        ("?x :q ?z", "?x :p ?y SET (?z := ?y + 1)", "SET"),
-        ("[] :q ?y", "?x :p ?y", "a blank node in the head"),
-        (
-            "?x :q <<( ?x :p ?y )>>",
-            "?x :p ?y",
-            "a triple term with a variable in the head",
-        ),
-        ("?x :q 1", "GROUND?x :p ?y", "GROUND"),
-    ];
     let scene = Scene::new(&[("d.ttl", ":a :p 1 .")]);
     let refused = |rules: &str| {
         let message = scene.refusal(&["--rules", rules, "-o", "out.nq", "d.ttl"]);
         assert!(!scene.path().join("out.nq").exists(), "{rules}");
         message
     };
-    for (head, body, construct) in rules {
-        let body = match body.strip_prefix("GROUND") {
-            Some(body) => format!("GROUND {{ {body} }}"),
-            None => format!("{{ {body} }}"),
-        };
-        let rule = format!("PREFIX : <http://example.org/>\nRULE {{ {head} }}\nWHERE {body}");
-        scene.write("r.srl", &rule);
-        scene.write("good.srl", "");
-        for rules in ["r.srl", "good.srl,r.srl", "owl2-rl,r.srl"] {
-            let message = refused(rules);
-            let expected = format!(
-                "in the rule at line 2, column 1, {construct} is not supported yet when rules run"
-            );
-            assert!(message.contains("rule file r.srl: line "), "{message}");
-            assert!(message.contains(&expected), "{message}");
-        }
-    }
     scene.write("r.srl", "RULE { ?x ?p } WHERE { }");
     let message = refused("r.srl");
     assert_eq!(message.matches("line 1, column ").count(), 1, "{message}");

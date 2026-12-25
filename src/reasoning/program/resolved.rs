@@ -17,7 +17,16 @@ impl<T: Clone> ResolvedProgram<T> {
             rule.premises.iter().chain(negated).chain([&rule.head])
         });
         let slots = atoms.flat_map(|atom| &atom.slots);
-        slots.filter_map(|slot| match slot {
+        let calculations = self.stages.rules().flat_map(|rule| &rule.calculations);
+        let operands = calculations.flat_map(|calculation| {
+            // bounded: the operands of one expression.
+            let mut operands = Vec::new();
+            calculation
+                .expression()
+                .visit(&mut |slot| operands.push(slot));
+            operands
+        });
+        slots.chain(operands).filter_map(|slot| match slot {
             Slot::Constant(term) => Some(term.clone()),
             Slot::Variable(_) => None,
         })
@@ -54,6 +63,11 @@ impl Rule<usize> {
             given: Vec::new(),
             head: self.head.with(terms),
             premises: self.premises.iter().map(|atom| atom.with(terms)).collect(),
+            calculations: self
+                .calculations
+                .iter()
+                .map(|calculation| calculation.map(&mut |slot| slot.with(terms)))
+                .collect(),
             negations: self
                 .negations
                 .iter()
@@ -70,16 +84,22 @@ impl Rule<usize> {
                     triple: creation.triple.with(terms),
                 })
                 .collect(),
+            grouping: self.grouping.clone(),
             variables: self.variables,
+        }
+    }
+}
+impl Slot<usize> {
+    fn with<T: Clone>(&self, terms: &[T]) -> Slot<T> {
+        match self {
+            Self::Constant(constant) => Slot::Constant(terms[*constant].clone()),
+            Self::Variable(variable) => Slot::Variable(*variable),
         }
     }
 }
 impl Atom<usize> {
     fn with<T: Clone>(&self, terms: &[T]) -> Atom<T> {
-        let slots = self.slots.iter().map(|slot| match slot {
-            Slot::Constant(constant) => Slot::Constant(terms[*constant].clone()),
-            Slot::Variable(variable) => Slot::Variable(*variable),
-        });
+        let slots = self.slots.iter().map(|slot| slot.with(terms));
         Atom {
             relation: self.relation,
             slots: slots.collect(),

@@ -143,13 +143,13 @@ in consumers is a separate mode.
 ## Rules of your own
 
 `--rules my-rules.srl` runs rules in the W3C language
-[SPARQL 1.2 RL](sparql-rl.md), alone or together with RDFS and OWL 2 RL. This is experimental, and a
-part of the language: rules with patterns and `NOT` run. Those with `FILTER`, `SET`, `GROUP`, `GROUND`, new blank nodes or new
-triple terms can be read and checked, but are refused when they should run.
+[SPARQL 1.2 RL](sparql-rl.md), alone or together with RDFS and OWL 2 RL. This is experimental.
+Rules with patterns, `NOT`, `FILTER`, `SET`, `GROUP` and `GROUND` run, and they can make new blank nodes and
+triple terms. `IMPORTS` is refused.
 
 ## What comes next
 
-RDFS 1.2 and OWL 2 RL are there. The next steps are **the rest of SPARQL 1.2 RL and SHACL 1.2
+RDFS 1.2 and OWL 2 RL are there. The next step is **SHACL 1.2
 reasoning**. Completing RDFS includes broader consistency checking, sufficient
 construction of terms needed by a query, and an integrated procedure for deciding
 entailment beyond the current source fragment.

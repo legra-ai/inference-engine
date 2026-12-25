@@ -216,7 +216,7 @@ pub enum ReasoningError<E> {
     /// The store does not say what a triple term consists of, and a rule needs it. See
     /// [`super::TripleSource::triple_term`].
     UnknownTripleTerm,
-    /// A rule used a negated premise, and a fact that came later makes it wrong. This only
+    /// A rule used a negated premise or a group, and a fact that came later makes it wrong. This only
     /// happens if the program runs together with other rules, or if terms become equal. The
     /// store got the facts: see [`super::ReasoningStore::overturned`].
     NegationOverturned {
@@ -226,6 +226,12 @@ pub enum ReasoningError<E> {
     /// The store keeps representatives of equal terms, but does not say whether they make a
     /// negated premise wrong, and a rule has one.
     UnsupportedNegation,
+    /// A rule calculates something, and the store leaves the rules to the executor, which
+    /// does not know the texts of terms.
+    UnsupportedCalculation,
+    /// A rule asks for facts of the input alone, and the store leaves the rules to the
+    /// executor, which does not know which facts those are.
+    UnknownInput,
     /// A shared axiom is not an empty-body ground triple of IRI constants.
     UnsupportedAxiom,
     /// A shared definition of another phase uses something that this phase cannot do.
@@ -255,11 +261,14 @@ impl<E: fmt::Display> fmt::Display for ReasoningError<E> {
                 f.write_str("the store does not say what a triple term consists of")
             }
             Self::NegationOverturned { .. } => f.write_str(
-                "a rule used that something is absent, and a fact that came later contradicts that",
+                "a rule used that something is absent or a group is complete, and a fact that came later contradicts that",
             ),
             Self::UnsupportedNegation => f.write_str(
                 "the store cannot tell whether equal terms make a negated premise wrong",
             ),
+            Self::UnsupportedCalculation => {
+                f.write_str("the store cannot calculate the expressions of a FILTER, SET or GROUP")
+            }
             Self::LimitExceeded(limit) => write!(
                 f,
                 "reasoning {} limit exceeded",
@@ -270,6 +279,9 @@ impl<E: fmt::Display> fmt::Display for ReasoningError<E> {
                     Limit::ListMembers => "list members",
                 }
             ),
+            Self::UnknownInput => {
+                f.write_str("the store does not say which facts are from the input, as GROUND asks")
+            }
             Self::UnsupportedAxiom => f.write_str("unsupported shared ground axiom definition"),
             Self::UnsupportedProgram(error) => write!(f, "unsupported shared rule: {error}"),
         }

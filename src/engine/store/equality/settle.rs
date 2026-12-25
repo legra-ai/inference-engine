@@ -4,7 +4,10 @@ use crate::{
     engine::choice::SameAs,
     reasoning::{Roots, RuleSelection},
 };
-use std::{io, sync::atomic::Ordering};
+use std::{
+    io,
+    sync::{Arc, atomic::Ordering},
+};
 
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const SUB_PROPERTY: &str = "http://www.w3.org/2000/01/rdf-schema#subPropertyOf";
@@ -99,17 +102,19 @@ impl Handle {
             || vocabulary.tells_values(rules).await?
         {
             let spelled = Spellings::new(self).find().await?;
-            let _ = shared.spelled.set(spelled);
+            self.keep_values(Arc::new(spelled));
         }
         if same_as == SameAs::Linked {
-            let valued = shared.spelled.get().is_some_and(|found| !found.is_empty());
-            let needed = valued || vocabulary.has_any(&EQUALITY_NAMES).await?;
+            let valued = self.spelled().is_some_and(|found| !found.is_empty());
+            // A calculated literal can have the value of another one.
+            let makes_terms = shared.named.get().is_some_and(|named| named.made.terms);
+            let needed = valued || makes_terms || vocabulary.has_any(&EQUALITY_NAMES).await?;
             shared.equality.store(needed, Ordering::Relaxed);
         }
         Ok(())
     }
     /// How many values of the input are written in several ways, as far as anybody looked.
     pub fn spelled_values(&self) -> u64 {
-        self.0.spelled.get().map_or(0, |spelled| spelled.values)
+        self.spelled().map_or(0, |spelled| spelled.values)
     }
 }

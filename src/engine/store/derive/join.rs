@@ -12,7 +12,7 @@ use super::{
 };
 use crate::{
     engine::id::Id,
-    reasoning::program::{Atom, Relation, Rule},
+    reasoning::program::{Atom, Rule},
 };
 use std::{borrow::Cow, io, sync::Arc};
 
@@ -147,7 +147,7 @@ impl Join {
     pub fn premises(&self, row: &[Id; 3], earlier: &[Id]) -> Vec<[Id; 3]> {
         let last = self.steps.last().filter(|_| self.gathered.is_none());
         let premises = self.rule.premises.iter();
-        let facts = premises.filter(|atom| atom.relation == Relation::Triple);
+        let facts = premises.filter(|atom| atom.relation.has_facts());
         facts
             .map(|atom| Projection::new(atom, last).row(row, earlier))
             .collect()

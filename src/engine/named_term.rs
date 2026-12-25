@@ -4,7 +4,7 @@ use crate::engine::{
     rdf::{BlankLabels, TermSyntax},
     store::{EncodedTerm, TermLimits},
 };
-use crate::reasoning::RuleConstant;
+use crate::reasoning::{RuleConstant, RuleProgram};
 use std::{
     fmt::{self, Write as _},
     io,
@@ -56,7 +56,22 @@ impl NamedTerm {
         // This writes each language tag and `xsd:string` as the input has them.
         EncodedTerm::new(&syntax.term(&mut text)?, BlankLabels::Kept, limits)
     }
-    pub const fn mentions(&self) -> Mentions {
+    const fn mentions(&self) -> Mentions {
         self.mentions
+    }
+}
+impl Mentions {
+    /// What the rules mention, and what the values that they calculate can have as their
+    /// datatype without that.
+    pub fn of_program(program: &RuleProgram) -> io::Result<Self> {
+        let mut mentions = Self::default();
+        for constant in program.constants() {
+            mentions = mentions.with(NamedTerm::new(constant)?.mentions());
+        }
+        for name in program.calculated_datatypes() {
+            let iri = format!("http://www.w3.org/2001/XMLSchema#{name}");
+            mentions = mentions.with(Self::of_iri(&iri));
+        }
+        Ok(mentions)
     }
 }

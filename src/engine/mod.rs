@@ -39,6 +39,7 @@ pub(crate) mod unvalued;
 mod validation;
 mod words;
 pub(crate) mod work;
+pub use crate::reasoning::OverturnedPart;
 pub use choice::SameAs;
 pub(crate) use closure::ClosureNotes;
 pub(crate) use contradictions::{Announce, Words};

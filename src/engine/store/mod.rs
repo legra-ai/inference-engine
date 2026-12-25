@@ -11,6 +11,7 @@ mod emit;
 mod equality;
 mod findings;
 mod graph;
+mod groups;
 mod intersections;
 mod key;
 mod lexicon;

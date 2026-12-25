@@ -98,6 +98,9 @@ impl Graph {
             matches += edges.rows() + found.renames.rows();
             let blocked = found.blocked(&env, vocabulary.same_as).await?;
             self.relation.remove(&env, &blocked).await?;
+            if let Some(input) = &mut self.input {
+                input.remove(&env, &blocked).await?;
+            }
             if let Some(classes) = self.classes_mut() {
                 classes.contradicted |= !blocked.is_empty();
             }
@@ -111,8 +114,11 @@ impl Graph {
             }
             let renames = &found.renames;
             let moved = self.relation.rename(&env, renames, reviews, limit).await?;
-            if let Some(structures) = &mut self.structures {
-                structures.rename_structures(&env, renames, limit).await?;
+            for beside in [&mut self.structures, &mut self.input]
+                .into_iter()
+                .flatten()
+            {
+                beside.rename_beside(&env, renames, limit).await?;
             }
             if let Some(classes) = self.classes_mut() {
                 classes.add(&env, renames, limit).await?;

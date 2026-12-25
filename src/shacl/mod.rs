@@ -49,6 +49,7 @@ pub(crate) use borrowed::Borrowed;
 pub use count::Count;
 pub use error::{IllFormed, ShapeError, ShapeName, ShapeProblem};
 pub use graph::{GraphTooLarge, ShapesGraph};
+pub(crate) use ordered_value::OrderedValue;
 pub use shape::{Constraint, Shape, ShapeIndex, ShapeTarget};
 pub use shapes::Shapes;
 pub use value_test::ValueTest;

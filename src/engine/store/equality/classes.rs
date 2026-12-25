@@ -3,6 +3,7 @@ use super::{
     super::{Env, run::Keys},
     Pairs,
     renames::{Lookup, Table},
+    standing::GraphLiterals,
 };
 use crate::{engine::id::Id, reasoning::EqualityVocabulary};
 use sort_governor::ColumnSession;
@@ -21,8 +22,10 @@ pub(in crate::engine::store) struct Classes {
     /// Each cause with the names that it made equal, for a notice. `None` until there
     /// are some.
     caused: Option<ColumnSession<[u64; 2], 2, Env>>,
-    /// Whether literals with one value were made equal.
-    valued: bool,
+    /// Up to where in the dictionary literals with one value were made equal.
+    valued: u64,
+    /// The literals of the graph, once a rule calculates some.
+    pub(super) literals: Option<GraphLiterals>,
     /// The names that the rules read, once some names were made equal.
     pub(super) vocabulary: Option<EqualityVocabulary<Id>>,
 }
@@ -33,7 +36,8 @@ impl Classes {
             asserted: asserted.into(),
             contradicted: false,
             caused: None,
-            valued: false,
+            valued: 0,
+            literals: None,
             vocabulary: None,
         }
     }
@@ -61,10 +65,27 @@ impl Classes {
             None => Ok(Table::default()),
         }
     }
-    /// Whether literals still have to be compared by their values. It is `true` once, since
-    /// rules make no new literals.
-    pub(super) const fn begin_values(&mut self) -> bool {
-        !std::mem::replace(&mut self.valued, true)
+    /// Whether literals before this place in the dictionary still have to be compared by
+    /// their values. Rules can calculate new ones.
+    pub(super) const fn begin_values(&mut self, end: u64) -> bool {
+        std::mem::replace(&mut self.valued, end) < end
+    }
+    /// The same pairs with the representatives, without those that are equal already.
+    pub(super) async fn represented(&self, env: &Arc<Env>, pairs: Pairs) -> io::Result<Pairs> {
+        if self.renames.is_none() {
+            return Ok(pairs);
+        }
+        let mut represented = env.sort();
+        let mut rows = pairs.cursor();
+        while let Some(rows) = rows.next().await? {
+            // bounded: two for each row of one block.
+            let mut terms = rows.as_flattened().to_vec();
+            self.rename_all(&mut terms).await?;
+            let (pairs, _) = terms.as_chunks::<2>();
+            let pairs = pairs.iter().filter(|[a, b]| a != b).copied();
+            represented.extend(&pairs.collect::<Vec<_>>()).await?;
+        }
+        Ok(represented.finish().await?)
     }
     /// Add names that properties made equal in one step.
     pub(super) fn add_caused(&mut self, env: &Arc<Env>, names: Pairs) {
@@ -80,7 +101,7 @@ impl Classes {
             None => Ok(None),
         }
     }
-    pub(super) const fn renames(&self) -> Option<&Pairs> {
+    pub(in crate::engine::store) const fn renames(&self) -> Option<&Pairs> {
         self.renames.as_ref()
     }
     /// Add the renames of one step. `limit` terms are in memory at a time.

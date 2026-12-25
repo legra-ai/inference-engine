@@ -4,10 +4,10 @@ use super::{
         Env, Handle, derive::Bounds, graph::Graph, key::Key, lexicon::MemberRow, named::Named,
         relation::View, run::Keys, tasks::Tasks,
     },
-    Classes, Pairs,
+    Pairs,
     values::Values,
 };
-use crate::engine::id::{Id, TermClass};
+use crate::engine::id::{CLASS_BITS, Id, TermClass};
 use rdf_reasoning::{
     Rdf12Datatype, RdfMappedDatatype, RdfMappedDatatypeSet, RdfSelectedDatatype, RdfValueSpace,
 };
@@ -26,6 +26,12 @@ pub(in crate::engine::store) struct Spelled {
     pub(super) literals: Pairs,
     /// How many values that are.
     pub values: u64,
+    /// The hash of each value that was compared, with its literals.
+    pub(super) hashed: Hashed,
+    /// The datatypes of these literals.
+    pub(super) datatypes: RdfMappedDatatypeSet,
+    /// Terms from this place in the dictionary on were not looked at.
+    pub(super) end: u64,
 }
 /// Compares the literals of the input by their values.
 ///
@@ -58,11 +64,43 @@ impl Spellings {
         Values::new(&self.handle.0.lexicon)
     }
     pub async fn find(&self) -> io::Result<Spelled> {
-        let hashed = match self.handle.0.lexicon.members().await? {
-            Some(literals) => self.hashed(literals).await?,
-            None => self.env().sort_few().finish().await?,
+        self.find_after(None).await
+    }
+    /// The same when `known` has all but the newest literals. Only the texts of these are
+    /// read, and those of literals that have a hash in common.
+    pub async fn find_after(&self, known: Option<&Spelled>) -> io::Result<Spelled> {
+        let lexicon = &self.handle.0.lexicon;
+        let end = lexicon.next().await;
+        let (hashed, datatypes) = match lexicon.members().await? {
+            Some(literals) => {
+                let datatypes = self.datatypes(&literals).await?;
+                let known = known.filter(|known| known.datatypes == datatypes);
+                let first = known.map_or(0, |known| known.end);
+                let new = self.hashed(literals, first, datatypes).await?;
+                let hashed = match known {
+                    Some(known) => {
+                        let mut all = self.env().sort();
+                        all.push_run(known.hashed.clone());
+                        all.push_run(new);
+                        all.finish().await?
+                    }
+                    None => new,
+                };
+                (hashed, datatypes)
+            }
+            None => (
+                self.env().sort_few().finish().await?,
+                RdfMappedDatatypeSet::EMPTY,
+            ),
         };
-        self.compare(self.shared(&hashed).await?).await
+        let (literals, values) = self.compare(self.shared(&hashed).await?).await?;
+        Ok(Spelled {
+            literals,
+            values,
+            hashed,
+            datatypes,
+            end,
+        })
     }
     /// The datatypes of which a literal can have the value of another literal of the input.
     async fn datatypes(
@@ -79,6 +117,11 @@ impl Spellings {
                 }
             }
         }
+        let made = self.handle.0.named.get().map(|named| &named.made);
+        if let Some(made) = made {
+            found = found.iter().chain(made.datatypes.iter()).collect();
+        }
+        let makes_any = made.is_some_and(|made| made.any_datatype);
         let is_text = |datatype: RdfMappedDatatype| match datatype {
             RdfMappedDatatype::Default(datatype) => datatype == Rdf12Datatype::String,
             RdfMappedDatatype::Selected(datatype) => matches!(
@@ -95,24 +138,31 @@ impl Spellings {
         Ok(found
             .iter()
             .filter(|datatype| match datatype {
-                datatype if is_text(*datatype) => texts > 1 || *datatype == plain,
-                RdfMappedDatatype::Default(Rdf12Datatype::LangString) => has_plain,
+                datatype if is_text(*datatype) => makes_any || texts > 1 || *datatype == plain,
+                RdfMappedDatatype::Default(Rdf12Datatype::LangString) => makes_any || has_plain,
                 RdfMappedDatatype::Default(_) => false,
                 RdfMappedDatatype::Selected(_) => true,
             })
             .collect())
     }
-    async fn hashed(&self, literals: ColumnRun<MemberRow, 2, Env>) -> io::Result<Hashed> {
+    /// The literals of some datatypes from a place in the dictionary on.
+    async fn hashed(
+        &self,
+        literals: ColumnRun<MemberRow, 2, Env>,
+        first: u64,
+        datatypes: RdfMappedDatatypeSet,
+    ) -> io::Result<Hashed> {
         let sort = ColumnSession::with_storage(self.env().budget.plan(), self.env().clone());
         let mut hashed: ColumnSession<HashedRow, 2, Env> = sort.distinct();
-        let datatypes = self.datatypes(&literals).await?;
         if !datatypes.is_empty() {
             let empty = hashed.fork();
             let read = |part| {
                 let this = self.clone();
                 this.read(literals.clone(), part, datatypes, empty.fork())
             };
-            let parts = literals.split(.., Self::PART).into_iter();
+            let parts = literals
+                .split([first << CLASS_BITS, 0].., Self::PART)
+                .into_iter();
             let mut tasks = Tasks::new(self.env().budget.workers(), parts, read);
             while let Some(part) = tasks.next().await? {
                 hashed.join(part).await?;
@@ -182,7 +232,7 @@ impl Spellings {
     /// Each pass compares the literals with the first one that has their hash. Those with
     /// another value are left for the next pass, so there is one for each different value
     /// with a common hash.
-    async fn compare(&self, mut hashed: Hashed) -> io::Result<Spelled> {
+    async fn compare(&self, mut hashed: Hashed) -> io::Result<(Pairs, u64)> {
         let mut literals: ColumnSession<[u64; 2], 2, Env> = self.env().sort();
         let mut count = 0;
         let mut values = self.values();
@@ -221,25 +271,42 @@ impl Spellings {
             }
             hashed = left.finish().await?;
         }
-        Ok(Spelled {
-            literals: literals.finish().await?,
-            values: count,
-        })
+        Ok((literals.finish().await?, count))
     }
 }
 
+impl Handle {
+    /// Compare the literals that were added since the last time.
+    pub(super) async fn refresh_values(&self) -> io::Result<Option<Arc<Spelled>>> {
+        let Some(known) = self.spelled() else {
+            return Ok(None);
+        };
+        let makes_terms = self.0.named.get().is_some_and(|named| named.made.terms);
+        if !makes_terms || known.end == self.0.lexicon.next().await {
+            return Ok(Some(known));
+        }
+        let found = Arc::new(Spellings::new(self).find_after(Some(&known)).await?);
+        self.keep_values(found.clone());
+        Ok(Some(found))
+    }
+}
 impl Graph {
-    /// Pairs of literals with one value, the first time that this is called.
+    /// Pairs of literals with one value, unless the last call had them.
     pub(super) async fn equal_values(&mut self, view: &View) -> io::Result<Pairs> {
-        let begins = self.classes_mut().is_some_and(Classes::begin_values);
+        let spelled = self.handle.refresh_values().await?;
+        let end = spelled.as_ref().map_or(0, |spelled| spelled.end);
+        let classes = self.classes_mut();
+        let begins = classes.is_some_and(|classes| classes.begin_values(end));
         let shared = &self.handle.0;
-        match shared.spelled.get().filter(|_| begins) {
-            Some(spelled) => {
-                let named = shared.named.get().map(Named::literals);
-                let named = named.unwrap_or_default();
-                spelled.within(&shared.env, view, &named).await
-            }
-            None => Ok(shared.env.sort_few().finish().await?),
+        let Some(spelled) = spelled.filter(|_| begins) else {
+            return Ok(shared.env.sort_few().finish().await?);
+        };
+        let named = shared.named.get().map(Named::literals);
+        let named = named.unwrap_or_default();
+        let pairs = spelled.within(&shared.env, view, &named).await?;
+        match self.classes() {
+            Some(classes) => classes.represented(&shared.env, pairs).await,
+            None => Ok(pairs),
         }
     }
 }

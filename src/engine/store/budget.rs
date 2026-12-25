@@ -33,7 +33,11 @@ impl Budget {
     pub fn new(memory: Option<u64>, workers: Option<NonZeroUsize>) -> Self {
         Self::within(Limits::detect(), memory, workers)
     }
-    fn within(limits: Limits, memory: Option<u64>, workers: Option<NonZeroUsize>) -> Self {
+    pub(super) fn within(
+        limits: Limits,
+        memory: Option<u64>,
+        workers: Option<NonZeroUsize>,
+    ) -> Self {
         let usable = memory.unwrap_or_else(|| limits.budget());
         let usable = usable.saturating_sub(Self::PROGRAM);
         let total = usable.max(Self::LEAST);

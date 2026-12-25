@@ -4,6 +4,7 @@ use super::{
         key::{Key, Order},
         run::{KeyCursor, KeySession, Keys},
     },
+    calculate::Calculator,
     gathered::{Sorting, Writing},
     join::{Join, Part, Role},
     lookup::{Cursors, Lookup, Wanted},
@@ -30,6 +31,7 @@ pub(super) struct Worker {
     seen: Seen,
     pub(super) cursors: Cursors,
     pub(super) matches: u64,
+    pub(super) calculator: Option<Calculator>,
     /// What this adds beside facts, if a rule of the round has any.
     pub(super) writing: Option<Writing>,
 }
@@ -66,6 +68,7 @@ impl Worker {
             seen: Seen::new(round.driving),
             cursors: Cursors::default(),
             matches: 0,
+            calculator: round.calculating.as_ref().map(Calculator::new),
             writing: round
                 .aside
                 .as_ref()

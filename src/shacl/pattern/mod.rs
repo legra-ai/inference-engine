@@ -3,6 +3,7 @@ mod class;
 mod error;
 mod flags;
 mod names;
+mod replace;
 #[cfg(test)]
 mod tests;
 mod text_pattern;

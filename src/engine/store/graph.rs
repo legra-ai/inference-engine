@@ -36,6 +36,10 @@ pub(crate) struct Graph {
     pub(super) relation: Relation,
     /// What its triple terms are made of, once a program asks for that.
     pub(super) structures: Option<Relation>,
+    /// The facts of the input alone, if a rule asks for them.
+    pub(super) input: Option<Relation>,
+    /// How many rows the relations of groups have.
+    pub(super) groups: u64,
     /// The rows of the relations that only the program knows.
     pub(super) own: Relation,
     /// What rules required to be absent, for a check at the end.
@@ -112,6 +116,8 @@ impl Handle {
             classes,
             held_back_from: None,
             structures: None,
+            input: None,
+            groups: 0,
             own: Relation::default(),
             used: Tiers::default(),
             waiting: 0,
@@ -191,6 +197,7 @@ impl Graph {
         }
         let env = self.env().clone();
         self.relation.push(&env, keys.clone()).await?;
+        self.open_new_triple_terms(&keys).await?;
         let shared = &self.handle.0;
         match self.purpose {
             // The rows are of representatives; see `complete`.
@@ -238,6 +245,9 @@ impl Graph {
             Some(classes) => classes.representative(term).await,
             None => Ok(term),
         }
+    }
+    pub(super) const fn classes(&self) -> Option<&Classes> {
+        self.classes.as_ref()
     }
     pub(super) const fn classes_mut(&mut self) -> Option<&mut Classes> {
         self.classes.as_mut()
@@ -314,13 +324,16 @@ impl Graph {
         let novel = self.settle().await?;
         Ok((self.current(), novel))
     }
-    /// The rows in runs, with what the triple terms are made of.
+    /// The rows in runs, with what the triple terms are made of and the facts of the input.
     pub(super) fn current(&mut self) -> View {
-        let view = self.relation.view();
-        match &mut self.structures {
-            Some(structures) => view.with_structures(structures.view()),
-            None => view,
+        let mut view = self.relation.view();
+        if let Some(structures) = &mut self.structures {
+            view = view.with_structures(structures.view());
         }
+        if let Some(input) = &mut self.input {
+            view = view.with_input(input.view());
+        }
+        view
     }
     /// The rows of the input, before anything is derived.
     pub fn stated_view(&mut self) -> View {

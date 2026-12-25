@@ -50,8 +50,7 @@ Rule sets combine: --rules rdfs,owl-relational and --rules rdfs --rules owl-rela
 run the union of their rules. rdfs with the four owl- blocks is OWL 2 RL, all 78 rules,
 and owl2-rl is a name for it.
 --rules my-rules.srl runs only the rules of that file, and --rules owl2-rl,my-rules.srl both
-to a common fixpoint. Rules with FILTER, SET, GROUP, GROUND or new blank nodes or triple
-terms are refused."
+to a common fixpoint."
 )]
 pub(super) struct Args {
     /// RDF files; no files means stdin. Use - once to mix stdin with files.

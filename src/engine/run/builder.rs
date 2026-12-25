@@ -11,7 +11,6 @@ use crate::{
         Limits, Program, Rules, Settings,
         choice::{Emit, SameAs},
         datatypes::Mentions,
-        named_term::NamedTerm,
         profile::{self, IgnoredDatatype, LiteralMeaning, RuleSet},
         settings::ScratchFiles,
         store::TermLimits,
@@ -322,10 +321,7 @@ impl Engine {
                 })));
             }
         }
-        let mut mentions = Mentions::default();
-        for constant in program.constants() {
-            mentions = mentions.with(NamedTerm::new(constant)?.mentions());
-        }
+        let mentions = Mentions::of_program(program)?;
         Ok(Some(Program {
             rules: program.clone(),
             mentions,

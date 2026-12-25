@@ -1,8 +1,6 @@
 //! All rule files of a run as one program.
 use super::read::RuleFile;
-use crate::cli::{
-    args::Args, base::InputRoot, datatypes::Mentions, metadata::Input, named_term::NamedTerm,
-};
+use crate::cli::{args::Args, base::InputRoot, datatypes::Mentions, metadata::Input};
 use crate::engine::{Program, unvalued::Unvalued};
 use crate::reasoning::{RuleProgram, RuleReference};
 use crate::sparql_rl::{ExecutableRuleSet, RuleLimits, RuleSet};
@@ -63,10 +61,7 @@ impl RuleFiles {
         if args.rules().closure() {
             Self::refuse_unvalued(&executable, args)?;
         }
-        let mut mentions = Mentions::default();
-        for constant in program.constants() {
-            mentions = mentions.with(NamedTerm::new(constant)?.mentions());
-        }
+        let mentions = Mentions::of_program(&program)?;
         Ok(Self {
             mentions,
             described,

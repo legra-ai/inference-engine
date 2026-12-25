@@ -3,10 +3,7 @@ mod support;
 use inference_engine::{
     reasoning::{Evidence, ReasoningError, ReasoningStore, RuleReference, TripleSource},
     reasoning::{Reasoner, RuleBlock, RuleSelection, TripleCursor},
-    sparql_rl::{
-        ExecutableRuleSet, ExecutionError, ParseOptions, RuleLimits, RuleSet, RuleSource,
-        UnsupportedConstruct,
-    },
+    sparql_rl::{ExecutableRuleSet, ExecutionError, ParseOptions, RuleLimits, RuleSet, RuleSource},
 };
 use std::collections::{BTreeMap, BTreeSet};
 use support::{Store, limits};
@@ -276,105 +273,44 @@ async fn rules_of_a_text_and_named_rules_share_a_fixpoint() {
     assert_eq!(count, store.asserted.len() + store.inferred.len());
 }
 
-#[test]
-fn what_cannot_run_yet_is_refused_by_name_and_place() {
-    use UnsupportedConstruct as U;
-    let cases = [
-        // A NOT hides nothing that cannot run.
-        (
-            "RULE { ?x :p 1 } WHERE { ?x :q 1 NOT { ?x :r ?y\n FILTER(?y > 1) } }",
-            U::Filter,
-            "FILTER",
-            5,
-        ),
-        (
-            "RULE { ?x :p 1 } WHERE { ?x :q 1\n NOT GROUND { ?x :r 1 } }",
-            U::Ground,
-            "GROUND",
-            5,
-        ),
-        (
-            "RULE { [] :p ?x } WHERE { ?x :q 1\n NOT { ?x :r 1 } }",
-            U::NewBlankNode,
-            "a blank node in the head",
-            4,
-        ),
-        (
-            "RULE { :a :p <<( ?x :p 1 )>> } WHERE { ?x :q 1\n NOT { ?x :r 1 } }",
-            U::NewTripleTerm,
-            "a triple term with a variable in the head",
-            4,
-        ),
-        (
-            "RULE { ?x :p 1 } WHERE { ?x :q ?y\n FILTER(?y > 1) }",
-            U::Filter,
-            "FILTER",
-            5,
-        ),
-        (
-            "RULE { ?x :p ?z } WHERE { ?x :q ?y\n SET(?z := ?y + 1) }",
-            U::Set,
-            "SET",
-            5,
-        ),
-        (
-            "RULE { ?x :p ?n } WHERE { ?x :q ?y\n GROUP BY ?x { ?x :r ?z } [ ?n := COUNT(*) ] }",
-            U::Group,
-            "GROUP",
-            5,
-        ),
-        (
-            "RULE { ?x :p 1 } WHERE GROUND { ?x :q 1 }",
-            U::Ground,
-            "GROUND",
-            4,
-        ),
-        (
-            "RULE { [] :p ?x } WHERE { ?x :q 1 }",
-            U::NewBlankNode,
-            "a blank node in the head",
-            4,
-        ),
-        (
-            "RULE { :a :p <<( ?x :p 1 )>> } WHERE { ?x :q 1 }",
-            U::NewTripleTerm,
-            "a triple term with a variable in the head",
-            4,
-        ),
-        // A rule that concludes nothing is not skipped either.
-        (
-            "RULE {} WHERE { ?x :q 1\n FILTER(true) }",
-            U::Filter,
-            "FILTER",
-            5,
-        ),
-    ];
-    for (text, expected, name, line) in cases {
-        let known = format!("RULE {{ ?x :ok 1 }} WHERE {{ ?x :q 1 }} {text}");
-        for text in [text, &known] {
-            let error = executable(parse(text)).unwrap_err();
-            let ExecutionError::Unsupported {
-                position,
-                construct,
-                ..
-            } = &error
-            else {
-                panic!("{text}: {error}");
-            };
-            assert_eq!((*construct, position.line()), (expected, line), "{text}");
-            let message = error.to_string();
-            assert!(
-                message.starts_with(&format!("line {line}, column ")),
-                "{message}"
-            );
-            assert!(
-                message.contains("in the rule at line 4, column "),
-                "{message}"
-            );
-            assert!(
-                message.contains(&format!(", {name} is not supported yet")),
-                "{message}"
-            );
-        }
+/// Only the engine knows the texts of terms, so a store of the caller cannot run these.
+#[tokio::test]
+async fn a_store_without_rounds_of_its_own_refuses_calculations() {
+    for part in [
+        "FILTER(?y > 1)",
+        "SET(?z := ?y + 1)",
+        "NOT { ?x :r ?z FILTER(?z > 1) }",
+        "GROUP BY ?x { ?x :r ?z } [ ?n := COUNT(*) ]",
+    ] {
+        let rules = format!("RULE {{ ?x :p ?y }} WHERE {{ ?x :q ?y {part} }}");
+        let rules = executable(parse(&rules)).unwrap();
+        let mut store = store(":a :q 2").await;
+        let reasoner = Reasoner::for_program(rules.program().clone(), limits(4096, 8, 4096));
+        let error = reasoner.run(&mut store).await.unwrap_err();
+        assert!(
+            matches!(error, ReasoningError::UnsupportedCalculation),
+            "{part}: {error}"
+        );
+        assert!(store.inferred.is_empty());
+    }
+}
+/// It also does not say which of its facts are from the input.
+#[tokio::test]
+async fn a_store_without_rounds_of_its_own_refuses_ground() {
+    for body in [
+        "GROUND { ?x :q ?y }",
+        "{ ?x :q ?y NOT GROUND { ?x :r ?y } }",
+        "{ ?x :q ?y NOT GROUND { ?x :r ?z . ?z :r ?y } }",
+    ] {
+        let rules = format!("RULE {{ ?x :p ?y }} WHERE {body}");
+        let rules = executable(parse(&rules)).unwrap();
+        let mut store = store(":a :q 2").await;
+        let reasoner = Reasoner::for_program(rules.program().clone(), limits(4096, 8, 4096));
+        let error = reasoner.run(&mut store).await.unwrap_err();
+        assert!(
+            matches!(error, ReasoningError::UnknownInput),
+            "{body}: {error}"
+        );
+        assert!(store.inferred.is_empty());
     }
 }

@@ -29,13 +29,7 @@ impl Case {
         let [data, result] = self.graphs.as_ref().unwrap();
         let mut inferred = match self.infer(data) {
             Ok(inferred) => inferred,
-            Err(error) => {
-                let refusal = error
-                    .trim_end()
-                    .strip_suffix(" is not supported yet when rules run");
-                let refusal = refusal.unwrap_or_else(|| panic!("{}: {error}", self.name));
-                return refusal.rsplit(", ").next().unwrap().to_owned();
-            }
+            Err(error) => return error,
         };
         let text = std::fs::read(root().join(result)).unwrap();
         let mut expected: Graph = TurtleParser::new()
@@ -52,8 +46,8 @@ impl Case {
     }
 }
 
-/// The tests that pass.
-const PASSING: [&str; 21] = [
+/// Every test by its name, so that none can get lost.
+const PASSING: [&str; 75] = [
     "eval-basic-01",
     "eval-basic-02",
     "eval-basic-bnodes-pattern-1",
@@ -75,93 +69,66 @@ const PASSING: [&str; 21] = [
     "example-2",
     "example-3",
     "example-5",
-];
-/// What the other tests wait for, in the order in which ADR 0023 adds it. The command names
-/// the first part of a rule that it cannot run, which is not always all that is missing.
-const WAITING: [(&str, &[(&str, &str)]); 4] = [
-    (
-        "FILTER and SET",
-        &[
-            ("eval-filter-01", "FILTER"),
-            ("eval-filter-error-1", "FILTER"),
-            ("eval-assign-01", "SET"),
-            ("eval-assign-02", "SET"),
-            ("eval-assign-03", "SET"),
-            ("eval-assign-error-1", "SET"),
-            ("link-path-1", "FILTER"),
-            ("link-path-2", "FILTER"),
-            ("example-4", "FILTER"),
-        ],
-    ),
-    (
-        "rules that run once and new terms",
-        &[
-            ("eval-bnodes-01", "a blank node in the head"),
-            ("eval-bnodes-02", "a blank node in the head"),
-            ("eval-bnodes-03", "a blank node in the head"),
-        ],
-    ),
-    (
-        "aggregates",
-        &[
-            ("eval-group-01", "GROUP"),
-            ("eval-group-02", "GROUP"),
-            ("eval-group-03", "GROUP"),
-            ("eval-group-04", "GROUP"),
-            ("eval-group-05", "GROUP"),
-            ("eval-group-06", "GROUP"),
-            ("eval-group-07", "GROUP"),
-            ("eval-group-08", "GROUP"),
-            ("eval-group-09", "GROUP"),
-            ("eval-group-10", "GROUP"),
-            ("eval-group-11", "GROUP"),
-            ("eval-group-12", "GROUP"),
-            ("eval-group-13", "GROUP"),
-            ("eval-group-14", "GROUP"),
-            ("eval-group-15", "GROUP"),
-            ("eval-group-16", "GROUP"),
-            ("eval-group-17", "GROUP"),
-            ("eval-group-18", "GROUP"),
-            ("eval-group-19", "GROUP"),
-            ("eval-group-20", "GROUP"),
-            ("eval-group-22", "GROUP"),
-            ("eval-group-23", "GROUP"),
-            ("eval-group-24", "GROUP"),
-            ("eval-group-25", "GROUP"),
-            ("eval-group-26", "GROUP"),
-            ("eval-group-27", "GROUP"),
-            ("eval-group-28", "GROUP"),
-            ("eval-group-29", "GROUP"),
-            ("eval-group-30", "GROUP"),
-            ("eval-group-31", "GROUP"),
-        ],
-    ),
-    (
-        "GROUND",
-        &[
-            ("eval-neg-ground-01", "GROUND"),
-            ("eval-neg-ground-02", "GROUND"),
-            ("eval-neg-ground-03", "GROUND"),
-            ("eval-neg-ground-04", "GROUND"),
-            ("eval-neg-ground-05", "GROUND"),
-            ("eval-neg-ground-06", "GROUND"),
-            ("eval-where-ground-01", "GROUND"),
-            ("eval-where-ground-02", "GROUND"),
-            ("eval-where-ground-03", "GROUND"),
-            ("eval-group-21", "GROUND"),
-            ("eval-dft-value-01", "GROUND"),
-            ("eval-dft-value-02", "GROUND"),
-        ],
-    ),
+    "eval-filter-01",
+    "eval-filter-error-1",
+    "eval-assign-01",
+    "eval-assign-02",
+    "eval-assign-03",
+    "eval-assign-error-1",
+    "link-path-1",
+    "link-path-2",
+    "example-4",
+    "eval-bnodes-01",
+    "eval-bnodes-02",
+    "eval-bnodes-03",
+    "eval-group-01",
+    "eval-group-02",
+    "eval-group-03",
+    "eval-group-04",
+    "eval-group-05",
+    "eval-group-06",
+    "eval-group-07",
+    "eval-group-08",
+    "eval-group-09",
+    "eval-group-10",
+    "eval-group-11",
+    "eval-group-12",
+    "eval-group-13",
+    "eval-group-14",
+    "eval-group-15",
+    "eval-group-16",
+    "eval-group-17",
+    "eval-group-18",
+    "eval-group-19",
+    "eval-group-20",
+    "eval-group-22",
+    "eval-group-23",
+    "eval-group-24",
+    "eval-group-25",
+    "eval-group-26",
+    "eval-group-27",
+    "eval-group-28",
+    "eval-group-29",
+    "eval-group-30",
+    "eval-group-31",
+    "eval-neg-ground-01",
+    "eval-neg-ground-02",
+    "eval-neg-ground-03",
+    "eval-neg-ground-04",
+    "eval-neg-ground-05",
+    "eval-neg-ground-06",
+    "eval-where-ground-01",
+    "eval-where-ground-02",
+    "eval-where-ground-03",
+    "eval-group-21",
+    "eval-dft-value-01",
+    "eval-dft-value-02",
 ];
 
-/// Fails if a test starts or stops to pass, or if another reason keeps it from running.
 #[test]
-fn each_evaluation_test_passes_or_waits_for_a_known_part() {
+fn each_evaluation_test_passes() {
     let passing = PASSING.map(|name| (name.to_owned(), "pass".to_owned()));
-    let waiting = WAITING.iter().flat_map(|(_, tests)| *tests);
-    let waiting = waiting.map(|(name, part)| ((*name).to_owned(), (*part).to_owned()));
-    let expected: BTreeMap<_, _> = passing.into_iter().chain(waiting).collect();
+    let expected: BTreeMap<_, _> = passing.into_iter().collect();
     let cases = ["eval", "eval2", "examples"].into_iter().flat_map(cases);
     let found: BTreeMap<_, _> = cases
         .map(|case| {

@@ -2,11 +2,13 @@
 use super::service::Handle;
 use crate::{
     engine::{
+        datatypes::Mentions,
         id::{Id, TermClass},
         named_term::NamedTerm,
     },
     reasoning::{RuleConstant, RuleProgram},
 };
+use rdf_reasoning::RdfMappedDatatypeSet;
 use std::{collections::HashMap, io};
 
 /// Where the constants of the program are in the dictionary.
@@ -15,6 +17,34 @@ pub(super) struct Named {
     terms: HashMap<RuleConstant, Id>,
     /// Whether a rule looks into triple terms.
     pub opens: bool,
+    /// Whether a rule reads what a `GROUP` calculated.
+    pub groups: bool,
+    /// Whether a rule asks what is in the input.
+    pub input: bool,
+    pub made: Made,
+}
+/// What the rules can calculate.
+pub(super) struct Made {
+    /// Whether they can make terms at all.
+    pub terms: bool,
+    pub triple_terms: bool,
+    /// The datatypes that a rule says a value has.
+    pub datatypes: RdfMappedDatatypeSet,
+    /// Whether the datatype can also come from the data.
+    pub any_datatype: bool,
+}
+impl Made {
+    fn of(program: &RuleProgram) -> io::Result<Self> {
+        Ok(Self {
+            terms: program.makes_terms(),
+            triple_terms: program.makes_triple_terms(),
+            datatypes: match program.makes_terms() {
+                true => Mentions::of_program(program)?.0,
+                false => RdfMappedDatatypeSet::EMPTY,
+            },
+            any_datatype: program.makes_any_datatype(),
+        })
+    }
 }
 impl Named {
     /// Those that are of this class, sorted.
@@ -53,7 +83,13 @@ impl Handle {
             let term = NamedTerm::new(constant)?.encoded(lexicon.limits())?;
             terms.insert(constant.clone(), lexicon.resolve_one(&term).await?);
         }
-        let named = self.0.named.set(Named { terms, opens });
+        let named = self.0.named.set(Named {
+            terms,
+            opens,
+            groups: program.reads_groups(),
+            input: program.reads_input(),
+            made: Made::of(program)?,
+        });
         named.map_err(|_| io::Error::other("a run has one program"))
     }
     /// The term of a constant. `None` if no rule file has it.

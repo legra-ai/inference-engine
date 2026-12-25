@@ -1640,6 +1640,7 @@ name = "inference-engine"
 version = "0.1.64"
 dependencies = [
  "anyhow",
+ "blake3",
  "chrono",
  "clap",
  "datalog-structural-model",
@@ -1648,6 +1649,7 @@ dependencies = [
  "gix",
  "iri-rfc3987",
  "libc",
+ "num-bigint",
  "oxigraph",
  "oxrdf",
  "oxrdfio",

@@ -3,6 +3,7 @@ use super::{
     OwnRelations, ProgramError, Relation, Rule, RuleConstant, RuleReference,
     compiler::{Compiler, Constants},
     signature::{Head, Signature},
+    unfolded::Unfolded,
 };
 use crate::reasoning::{ExecutionProfile, RuleSelection};
 use datalog_structural_model::{self as datalog, Program, RuleIndex};
@@ -124,12 +125,12 @@ impl RuleProgram {
         self.strata.len()
     }
 
-    /// Whether some rule asks for the absence of facts, so that a later fact can make an
-    /// earlier conclusion wrong.
+    /// Whether some rule asks for the absence of facts or puts them in groups, so that a
+    /// later fact can make an earlier conclusion wrong.
     #[must_use]
     pub fn has_negation(&self) -> bool {
         let mut rules = self.strata.iter().flatten();
-        rules.any(|rule| !rule.negations.is_empty())
+        rules.any(Rule::is_revocable)
     }
 
     pub(super) fn compile(
@@ -138,17 +139,22 @@ impl RuleProgram {
         signature: &Signature<'_>,
     ) -> Result<Self, ProgramError> {
         program.validate().map_err(ProgramError::Invalid)?;
-        let order = program.stratify().map_err(ProgramError::Invalid)?;
         let mut constants = Constants::default();
-        let relations = match signature.is_translation {
-            true => OwnRelations::of(program),
-            false => OwnRelations::default(),
+        let (unfolded, relations) = match signature.is_translation {
+            true => {
+                let unfolded = Unfolded::of(program, &name);
+                let relations = unfolded.relations();
+                (unfolded, relations)
+            }
+            false => (Unfolded::unchanged(program), OwnRelations::default()),
         };
+        let program = unfolded.program();
+        let order = program.stratify().map_err(ProgramError::Invalid)?;
         let mut facts = Vec::new();
         let mut strata = vec![Vec::new(); order.strata.len()];
         for (index, rule) in program.rules.iter().enumerate() {
-            let id = RuleIndex::new(index);
-            let compiler = Compiler::new(id, signature, &mut constants, &relations);
+            let id = unfolded.origin(index);
+            let compiler = Compiler::new(id, signature, &mut constants, &unfolded, &relations);
             let rules = compiler.rules(name(id), rule)?;
             let is_fact = |rule: &Rule<usize>| rule.defines().is_none();
             if rule.body.is_empty() && rules.iter().all(is_fact) {
@@ -157,7 +163,14 @@ impl RuleProgram {
                 strata[order.rule_stratum[index]].extend(rules);
             }
         }
-        strata.retain(|rules| !rules.is_empty());
+        // What a `GROUP` reads is in lower strata. The rules that read its groups can be in the
+        // same one, so it gets one of its own before them.
+        let parts = strata.into_iter().flat_map(|rules| {
+            let is_grouping = |rule: &Rule<usize>| rule.grouping.is_some();
+            let (groupings, others): (Vec<_>, Vec<_>) = rules.into_iter().partition(is_grouping);
+            [groupings, others]
+        });
+        let strata = parts.filter(|rules| !rules.is_empty()).collect();
         Ok(Self {
             constants: constants.into_terms(),
             facts,

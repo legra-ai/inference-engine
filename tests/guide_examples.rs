@@ -101,8 +101,7 @@ impl Reader {
             .unwrap();
         child.stdin.take().unwrap().write_all(&piped).unwrap();
         let output = child.wait_with_output().unwrap();
-        let fails =
-            line.contains("--strict") || line.contains(" severe.srl ") || words[1] == "check";
+        let fails = line.contains("--strict") || words[1] == "check";
         assert_eq!(output.status.success(), !fails, "{line} {output:?}");
         self.written = match words.iter().position(|word| *word == "-o") {
             Some(option) => {
@@ -228,7 +227,7 @@ fn get_started() {
 #[test]
 fn sparql_rl() {
     let (reader, commands, checks) = follow("sparql-rl.md");
-    assert_eq!((commands, checks), (4, 4));
+    assert_eq!((commands, checks), (6, 6));
     assert!(reader.output().stdout.is_empty());
 }
 

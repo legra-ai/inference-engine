@@ -39,7 +39,7 @@ impl fmt::Display for PatternProblem {
             }
             Self::GroupExtension => f.write_str(
                 "XPath regular expressions have no groups with (? except (?:...); \
-                 sh:flags \"i\" ignores case",
+                 the flag i ignores case",
             ),
             Self::UnknownEscape(character) => {
                 write!(f, "XPath regular expressions have no \\{character}")

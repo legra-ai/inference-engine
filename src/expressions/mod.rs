@@ -1,0 +1,29 @@
+//! Calculates the expressions of rules: `FILTER`, `SET` and what a `GROUP` collects.
+//!
+//! An expression can have no value, because of what SPARQL calls an error: a comparison of
+//! values without an order, a cast of a text that is no number. That is `None` here. The
+//! solution is then dropped, unless `||`, `&&`, `IN` or `IF` do without the value.
+mod aggregate;
+mod cast;
+mod compare;
+mod evaluate;
+mod expression;
+mod function;
+mod moment;
+mod new_term;
+mod number;
+mod pattern_cache;
+mod term_value;
+#[cfg(test)]
+mod tests;
+mod text;
+mod translate;
+
+pub(crate) use aggregate::Aggregate;
+#[cfg(feature = "engine")]
+pub(crate) use aggregate::{Accumulator, Aggregated};
+pub(crate) use evaluate::Evaluator;
+pub(crate) use expression::{Comparison, Expression};
+pub(crate) use function::Function;
+pub(crate) use new_term::{BLANK_NODE_SCOPE, Scope};
+pub(crate) use translate::{Translator, UnsupportedExpression};
