@@ -1,4 +1,5 @@
 //! Writes terms as N-Triples text, the form of the dictionary.
+use super::TermSyntax;
 use crate::engine::Limit;
 use rdf_line_codec::{
     IriView, LanguageView, LineEncoder, LiteralView, ObjectView, RdfVersion, WriteError,
@@ -23,14 +24,46 @@ impl BlankLabels {
     /// `[ ]`. The rest is a number. No document can write such a label.
     const IMPLIED: &str = "[]";
 
-    fn write(self, node: &BlankNodeId<&str>, text: &mut TermText) -> fmt::Result {
-        let label = node.label();
+    fn write(self, node: &BlankNodeId<&str>, text: &mut impl fmt::Write) -> fmt::Result {
+        text.write_str("_:")?;
+        self.write_label(node.label(), text)
+    }
+    fn write_label(self, label: &str, text: &mut impl fmt::Write) -> fmt::Result {
         match (self, label.strip_prefix(Self::IMPLIED)) {
-            (Self::Input(input), None) => write!(text, "_:input{input}_{label}"),
+            (Self::Input(input), None) => write!(text, "input{input}_{label}"),
             // No name of a labelled node starts like this.
-            (Self::Input(input), Some(number)) => write!(text, "_:implied{input}_{number}"),
-            (Self::Kept, _) => write!(text, "_:{label}"),
+            (Self::Input(input), Some(number)) => write!(text, "implied{input}_{number}"),
+            (Self::Kept, _) => text.write_str(label),
         }
+    }
+    /// The label of the dictionary for one of the source.
+    pub fn label(self, label: &str) -> String {
+        let mut text = String::new();
+        self.write_label(label, &mut text)
+            .expect("a string takes everything");
+        text
+    }
+    /// The number of the source and the label there, for a label of the dictionary. `None`
+    /// for a node that the engine made.
+    pub fn input_of(label: &str) -> Option<(usize, String)> {
+        let (rest, implied) = match label.strip_prefix("input") {
+            Some(rest) => (rest, ""),
+            None => (label.strip_prefix("implied")?, Self::IMPLIED),
+        };
+        let (number, label) = rest.split_once('_')?;
+        Some((number.parse().ok()?, format!("{implied}{label}")))
+    }
+    /// Whether N-Triples has a syntax for the label, behind the name of a source.
+    pub fn can_write(label: &str) -> bool {
+        let label = label.strip_prefix(Self::IMPLIED).unwrap_or(label);
+        let is_name = |c: char| c == '_' || c == '-' || c.is_ascii_alphanumeric();
+        if label.chars().all(is_name) {
+            return !label.is_empty();
+        }
+        // The parser knows which others there are.
+        let text = format!("_:n{label}");
+        let node = TermSyntax::new().owned_term(&text);
+        matches!(node, Ok(Term::BlankNode(node)) if node.label().len() == label.len() + 1)
     }
 }
 

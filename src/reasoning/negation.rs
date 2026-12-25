@@ -30,7 +30,7 @@ pub struct NegationCheck<'a, P: TripleSource> {
     /// Tuples of the view that no rule reads.
     // bounded: pairs of mapped datatypes of the finite catalogue.
     #[cfg_attr(
-        not(feature = "cli"),
+        not(feature = "engine"),
         expect(dead_code, reason = "only the command evaluates rounds")
     )]
     pub(crate) hidden: Arc<[[P::Term; 3]]>,

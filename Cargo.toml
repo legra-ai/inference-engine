@@ -70,7 +70,8 @@ required-features = ["cli"]
 
 [features]
 default = ["cli"]
-cli = ["dep:anyhow", "dep:chrono", "dep:clap", "dep:libc", "dep:rdf-line-codec", "dep:rdf-turtle-codec", "dep:fs4", "dep:sha2", "dep:sort-governor", "dep:sysinfo", "dep:tempfile", "dep:tokio", "dep:url", "dep:uuid", "dep:gix", "dep:gethostname"]
+cli = ["engine", "dep:anyhow", "dep:chrono", "dep:clap", "dep:libc", "dep:rdf-turtle-codec", "dep:sha2", "dep:url", "dep:uuid", "dep:gix", "dep:gethostname"]
+engine = ["dep:fs4", "dep:rdf-line-codec", "dep:sort-governor", "dep:sysinfo", "dep:tempfile", "dep:tokio"]
 oxigraph-disk-tests = ["oxigraph/rocksdb"]
 
 [package.metadata.binstall]

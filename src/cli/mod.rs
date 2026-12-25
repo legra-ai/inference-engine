@@ -12,13 +12,12 @@ mod notes;
 mod output;
 mod outputs;
 mod overturned;
-mod profile;
 mod rdf;
 mod rule_files;
 mod summary;
 mod writer;
 use crate::engine::{
-    Evaluation, choice, datatypes, finding, id, named_term, source, spelled, store, work,
+    Evaluation, choice, datatypes, finding, id, named_term, profile, source, spelled, store, work,
 };
 use args::{Args, Emit};
 use check::{Outcome, Purpose};

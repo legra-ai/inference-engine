@@ -47,11 +47,7 @@ impl Results {
     }
     /// The problems, in the order of a report.
     pub fn findings(&self) -> FindingReader {
-        FindingReader {
-            rows: self.findings.cursor(),
-            waiting: VecDeque::new(),
-            texts: self.texts(),
-        }
+        FindingReader::new(&self.findings, &self.storage)
     }
     /// The statements without effect, by term, reason and graph.
     pub fn unused(&self) -> UnusedReader {
@@ -103,6 +99,13 @@ pub(crate) struct FindingReader {
     texts: TextReader,
 }
 impl FindingReader {
+    pub(super) fn new(findings: &FindingRun, storage: &Handle) -> Self {
+        Self {
+            rows: findings.cursor(),
+            waiting: VecDeque::new(),
+            texts: TextReader::new(storage.0.lexicon.texts()),
+        }
+    }
     pub async fn next(&mut self) -> io::Result<Option<ReportedFinding>> {
         if self.waiting.is_empty() {
             let Some(rows) = self.rows.next().await? else {

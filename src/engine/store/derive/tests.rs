@@ -9,6 +9,7 @@ use super::{
     },
     Derivation, Event, Reading, Reservations,
 };
+use crate::engine::ScratchFiles;
 use crate::{
     engine::id::{Id, TermClass},
     reasoning::program::{self, Atom, Rule, RuleReference, Slot},
@@ -48,7 +49,7 @@ fn rules() -> [Rule<Id>; 2] {
 }
 pub(in crate::engine::store) fn env(workers: usize, memory: Option<u64>) -> Arc<Env> {
     let budget = Budget::new(memory, NonZeroUsize::new(workers));
-    let disk = Disk::new(None, u64::MAX, &budget).unwrap();
+    let disk = Disk::new(ScratchFiles::System, u64::MAX, &budget).unwrap();
     Arc::new(Env::new(budget, disk))
 }
 /// Rows with a large join for one round, and the rule for it.

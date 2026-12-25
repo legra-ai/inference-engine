@@ -1,4 +1,4 @@
-//! What the command executes: rule blocks, with or without the complete RDFS closure.
+//! What a run executes: rule blocks, with or without the complete RDFS closure.
 use super::datatypes::Mentions;
 use crate::reasoning::{LiteralRuleSelection, ProfileError, RuleBlock, RuleSelection};
 use rdf_reasoning::{
@@ -6,9 +6,11 @@ use rdf_reasoning::{
 };
 use std::{collections::BTreeSet, fmt, str::FromStr};
 
-/// One value of `--rules`: the RDFS closure, OWL 2 RL, or a block of rules.
+/// Rules with a name: the RDFS closure, OWL 2 RL, or a block of rules.
+///
+/// The names are those of `--rules`. See [`rule_sets`](crate::rule_sets).
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(super) enum RuleSet {
+pub enum RuleSet {
     /// The finite RDFS closure under a datatype map, with the rules of `rdfs-core`.
     Rdfs,
     /// The closure with every block of OWL 2 RL.
@@ -17,6 +19,8 @@ pub(super) enum RuleSet {
     Block(RuleBlock),
 }
 impl RuleSet {
+    /// The name in `--rules`.
+    #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
             Self::Rdfs => Preset::Rdfs.name(),
@@ -62,7 +66,7 @@ impl FromStr for RuleSet {
 
 /// Whether literals mean what OWL 2 RL says, as far as arguments decide it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum LiteralMeaning {
+pub(crate) enum LiteralMeaning {
     Standard,
     /// Other numbers than in the standard are the same.
     OtherNumbers,
@@ -85,7 +89,7 @@ impl LiteralMeaning {
 /// The union of every named `--rules` value: each rule once, whatever the order, and a
 /// set already covered by another changes nothing.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct Rules {
+pub(crate) struct Rules {
     closure: bool,
     selection: RuleSelection,
     meaning: LiteralMeaning,
@@ -188,7 +192,7 @@ impl Rules {
 /// Which datatypes the map leaves out: one by IRI or `xsd:` or `rdf:` name, or all
 /// that can be left out.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum IgnoredDatatype {
+pub(crate) enum IgnoredDatatype {
     All,
     One(RdfSelectedDatatype),
 }
@@ -227,7 +231,7 @@ impl FromStr for IgnoredDatatype {
 }
 
 #[derive(Debug)]
-pub(super) enum DatatypeError {
+pub(crate) enum DatatypeError {
     Unknown(String),
     Mandatory(String),
 }

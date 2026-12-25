@@ -4,17 +4,23 @@ use super::id::{GraphId, Id, TermClass};
 use crate::reasoning::{OwlInconsistencyRule, OwlPairRule, OwlViolation};
 use rdf_reasoning::{OwlContradictionRuleId, RdfMappedDatatypeSet};
 
-/// The kinds of finding, in the order in which they are listed.
+/// The kinds of problem, in the order in which they are listed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum FindingKind {
+pub enum FindingKind {
+    /// A literal has no valid lexical form of its datatype.
     IllTypedLiteral,
+    /// A literal has to be in a datatype, and is not.
     LiteralOutsideDatatype,
+    /// A datatype is used as a value of one.
     DatatypeAsValue,
+    /// A datatype is stated to be a subclass of one that lacks some of its values.
     FalseDatatypeInclusion,
+    /// A term is in datatypes that have no value in common.
     EmptyValueIntersection,
     /// Two terms are equal, and stated to be different: directly, or in a list of terms
     /// that all are.
     EqualButStatedDifferent,
+    /// Two literals are equal, and have different values.
     EqualLiteralsWithDifferentValues,
     /// Two terms are equal, and RDF gives each a meaning of its own.
     EqualTermsWithFixedMeanings,
@@ -36,9 +42,11 @@ pub(crate) enum FindingKind {
     NegativeAssertion,
     /// A term has a value where a restriction allows at most 0.
     MaximumCardinality,
+    /// A literal is too large to check.
     UncheckedLiteral,
 }
 impl FindingKind {
+    /// Every kind.
     pub const ALL: [Self; 18] = [
         Self::IllTypedLiteral,
         Self::LiteralOutsideDatatype,
@@ -60,7 +68,7 @@ impl FindingKind {
         Self::UncheckedLiteral,
     ];
     /// How many findings of this kind there are, for the summary.
-    pub fn counted(self, count: u64) -> String {
+    pub(crate) fn counted(self, count: u64) -> String {
         let (one, many, rest) = match self {
             Self::IllTypedLiteral => ("literal", "literals", "without a valid lexical form"),
             Self::LiteralOutsideDatatype => ("literal", "literals", "outside a required datatype"),
@@ -118,6 +126,7 @@ impl FindingKind {
         format!("{count} {} {rest}", if count == 1 { one } else { many })
     }
     /// What one finding is called, as in the Data Quality Ontology.
+    #[must_use]
     pub const fn title(self) -> &'static str {
         match self {
             Self::IllTypedLiteral => "Invalid literal",
@@ -141,12 +150,13 @@ impl FindingKind {
         }
     }
     /// Whether the data is wrong, and not only unchecked.
+    #[must_use]
     pub const fn is_violation(self) -> bool {
         !matches!(self, Self::UncheckedLiteral)
     }
     /// Whether the facts of the finding contradict each other by an inconsistency rule.
     /// All of them stay, and nothing that follows from them is left out.
-    pub const fn is_kept(self) -> bool {
+    pub(crate) const fn is_kept(self) -> bool {
         matches!(
             self,
             Self::IrreflexiveProperty
@@ -275,6 +285,10 @@ pub(crate) enum FindingPath {
     Term(Id),
     /// `rdf:type`, for a finding without a statement.
     Type,
+}
+impl FindingPath {
+    /// `rdf:type` in N-Triples syntax.
+    pub const TYPE: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>";
 }
 
 /// The first findings of a report, violations before others.

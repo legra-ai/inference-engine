@@ -7,18 +7,31 @@ use crate::reasoning::RuleSelection;
 use rdf_reasoning::{NumericIdentityPolicy, RdfMappedDatatypeSet};
 use std::{num::NonZeroUsize, path::PathBuf};
 
+/// Where a run puts what memory has no room for.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub enum ScratchFiles {
+    /// The temporary folder of the system. Without a usable one, everything stays in memory.
+    #[default]
+    System,
+    /// This folder. It must exist.
+    In(PathBuf),
+    /// Nowhere: the run ends with a limit when its memory is full.
+    Forbidden,
+}
+
 pub(crate) struct Settings {
     /// Bytes of memory. Without it they follow from the machine or the container.
     pub memory: Option<u64>,
     /// Threads that reason. Without it they follow from the machine and the memory.
     pub workers: Option<NonZeroUsize>,
-    /// The folder of the scratch files, if it is not the temporary one of the system.
-    pub scratch: Option<PathBuf>,
+    pub scratch: ScratchFiles,
     pub max_scratch_bytes: u64,
     /// Inferred facts of all graphs together.
     pub max_inferred: u64,
     pub terms: TermLimits,
     pub emit: Emit,
+    /// Whether inferred facts of a graph are written only once it is complete.
+    pub holds_back: bool,
     /// How the output has equal terms. `None` if no rule makes terms equal.
     pub same_as: Option<SameAs>,
     pub numeric_identity: NumericIdentityPolicy,
@@ -40,7 +53,7 @@ impl Default for Settings {
         Self {
             memory: None,
             workers: None,
-            scratch: None,
+            scratch: ScratchFiles::System,
             max_scratch_bytes: u64::MAX,
             max_inferred: u64::MAX,
             terms: TermLimits {
@@ -48,6 +61,7 @@ impl Default for Settings {
                 value: TERM,
             },
             emit: Emit::All,
+            holds_back: false,
             same_as: Some(SameAs::Linked),
             numeric_identity: NumericIdentityPolicy::XsdValueSpaces,
             datatypes: RdfMappedDatatypeSet::with_defaults(RdfSelectedDatatype::ALL),

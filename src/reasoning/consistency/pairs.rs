@@ -28,7 +28,7 @@ impl OwlPairRule {
     /// All of them.
     pub const ALL: [Self; 4] = [Self::EqDiff2, Self::EqDiff3, Self::PrpAdp, Self::CaxAdc];
     /// The rules about terms that are not equal.
-    #[cfg(feature = "cli")]
+    #[cfg(feature = "engine")]
     pub(crate) const DIFFERENT: [Self; 2] = [Self::EqDiff2, Self::EqDiff3];
 
     /// The clause of the shared catalogue.
@@ -226,7 +226,7 @@ pub struct PairRound<'a, P: TripleSource> {
     /// Facts that the rules must not read.
     // bounded: pairs of mapped datatypes of the finite catalogue.
     #[cfg_attr(
-        not(feature = "cli"),
+        not(feature = "engine"),
         expect(dead_code, reason = "only the command compares members in bulk")
     )]
     pub(crate) hidden: Arc<[[P::Term; 3]]>,

@@ -124,6 +124,14 @@ impl RuleProgram {
         self.strata.len()
     }
 
+    /// Whether some rule asks for the absence of facts, so that a later fact can make an
+    /// earlier conclusion wrong.
+    #[must_use]
+    pub fn has_negation(&self) -> bool {
+        let mut rules = self.strata.iter().flatten();
+        rules.any(|rule| !rule.negations.is_empty())
+    }
+
     pub(super) fn compile(
         program: &Program,
         name: impl Fn(RuleIndex) -> RuleReference,

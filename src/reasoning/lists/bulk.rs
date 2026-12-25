@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 /// Lists that give rules with a premise for each member, to apply to a view.
 #[cfg_attr(
-    not(feature = "cli"),
+    not(feature = "engine"),
     expect(dead_code, reason = "only the command evaluates lists in bulk")
 )]
 pub struct ListRound<'a, P: TripleSource> {

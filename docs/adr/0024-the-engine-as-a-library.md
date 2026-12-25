@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0024: The engine as a library
 
-Status: Accepted. Steps 1 to 3 are done; there is no public API yet.
+Status: Accepted. Steps 1 to 4 are done.
 
 ## Context
 
@@ -32,9 +32,10 @@ result for every call.
 ## Decision
 
 A public module `engine`, behind a feature of the same name, has one runner. It reads statements
-from a source and gives facts and findings to a sink. The command uses this runner, so there is one
-evaluation and [ADR 0019](0019-check-command.md) holds for everyone: the same input, rules and
-limits have the same findings.
+from a source and gives facts and findings to a sink. The command has the same store, evaluation and
+findings. Its parsers write into the store directly, without a `Quad` for each statement in between.
+So there is one evaluation and [ADR 0019](0019-check-command.md) holds for everyone: the same input,
+rules and limits have the same findings.
 
 The API is experimental. It can change in any release, and the documentation of the module says so.
 
@@ -73,10 +74,13 @@ pub trait ResultSink: Send {
 - **Statements** are the `Quad` of `rdf-structural-model`, in and out. The API has no type of a
   parser and no text form of a statement. The source decides how many come at a time; the engine
   takes a batch apart before it asks for the next.
-- **Blank nodes** are the same node if they have the same label. A caller that reads several
-  documents keeps their labels apart.
+- **Blank nodes** are the same node if they have the same scope and label. A caller that reads
+  several documents gives each a scope. Nodes that the engine makes have a scope that belongs to
+  the engine. Two runs can make different nodes with one label, so a run refuses input with
+  its own scope, and a caller that chains runs gives each another one.
 - **Graphs** are reasoned over one by one, as in the command. A contradiction between two graphs
-  is only found if the caller gives both as one graph.
+  is only found if the caller gives both as one graph. The command passes on the graphs in which an
+  earlier run describes itself; the runner has no such graphs, and reasons over all.
 - **Rules** are named sets, rule files (`sparql_rl::ExecutableRuleSet`), or both, as with `--rules`.
   How numbers are compared, which datatypes are ignored and how the output has equal terms are part
   of `Engine` too, with the defaults of the command.
@@ -87,7 +91,7 @@ pub trait ResultSink: Send {
 
 | Part | Contents |
 | --- | --- |
-| kind | One of a closed list, with its IRI, title and severity: violation, warning or information. The IRI is one of the [Data Quality Ontology](https://github.com/EKGF/ekg-ontologies/blob/main/docs/data-quality.md), or of SHACL where that has one. |
+| kind | A problem of a closed list, or statements without effect, with IRI, title and severity: violation, warning or information. The IRI is one of the [Data Quality Ontology](https://github.com/EKGF/ekg-ontologies/blob/main/docs/data-quality.md), or of SHACL where that has one. |
 | message | A sentence about this finding. |
 | details | What the message is made of, as values: the datatypes, or for a statement without effect the count and the reason. |
 | focus, path, value | As in the validation report, each if there is one. |
@@ -151,7 +155,8 @@ the check at the end of a graph finds that ([ADR 0023](0023-running-sparql-rl-ru
 run:
 
 - No fact and no finding of a graph goes to the sink before the graph has passed that check.
-- `RunEnd::Limit` delivers nothing for a graph that is not finished.
+- `RunEnd::Limit` delivers nothing for a graph that has not passed that check. A limit can also be
+  reached while the facts of a graph are delivered; those that the sink got are true.
 - A `NOT` or group that became wrong is an `EngineError` of its own, with the rule, its line and the
   fact.
 
@@ -180,8 +185,8 @@ An embedded engine shares the machine with its host, so its limits are arguments
 - **Memory** includes everything the engine holds, the batches on their way in and out too. It
   does not include what the host has in use. No part of it grows with the data beyond this limit.
 - **Without scratch files.** A caller can forbid them. The run then has only its memory, and ends
-  with `Limit` when that is full. The command continues beyond its budget when no folder is
-  usable; an embedded engine must not take memory from its host in that way.
+  with `Limit` when that is full. It then uses three quarters of its budget at most, like the command
+  when no folder is usable.
 - **Threads.** The reasoning runs on threads that the run owns. Source and sink are polled in the
   caller's task, so the engine never occupies a thread of the caller's runtime, and works with one
   that has a single thread.
@@ -206,9 +211,14 @@ code:
 | `sysinfo` and `fs4` | less than 0.1 |
 | the rest of the command | 1.8 |
 
-So the feature adds about 5 MiB of code, and 6 to 7 with the tables that belong to it, some of
-which GraphArch has already. The GraphArch 0.3.14 executable has 153 MiB, so that is about 4%. The
-whole command, with parsers and Git, has 12.7 MiB. The real number is measured when step 4 is done.
+From this, the feature was expected to add 6 to 7 MiB. With step 4 done, a small release program for
+the same machine grows by 8.3 MiB when it uses the engine, tables included. The GraphArch 0.3.14
+executable has 153 MiB, so that is about 5%, and less where GraphArch has the same dependencies. The
+whole command, with parsers and Git, has 12.7 MiB.
+
+In that program, a graph of 310,000 statements with 751,129 inferred facts takes 1.2 s from the file
+to the last fact, of which 0.3 s is reading the file. The command takes 0.9 s. With a limit of
+200 MiB both use about 70 MB.
 
 ### Steps
 
@@ -221,8 +231,8 @@ whole command, with parsers and Git, has 12.7 MiB. The real number is measured w
    runner is there.
 3. The evaluation moves too: the RDFS closure, the plan of the rules, and the order of the graphs.
    It has typed errors, and prints nothing. Done.
-4. The feature `engine`, the runner, its limits and the end of a run. The command uses it. The texts
-   of the messages in a report, which are still in `src/cli`, move with it.
+4. The feature `engine`, the runner, its limits and the end of a run. Done. The report of the command
+   gets its texts from the same place next.
 5. GraphArch uses it with findings alone. The Python API and rdflib-turbo follow, each with a
    design of its own.
 

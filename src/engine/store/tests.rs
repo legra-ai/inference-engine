@@ -9,13 +9,14 @@ use super::{
     run::Keys,
     texts::{TextReader, Texts},
 };
+use crate::engine::ScratchFiles;
 use crate::engine::id::{Id, TermClass};
 use std::{io, num::NonZeroUsize, sync::Arc, time::Duration};
 
 /// So little memory that every row goes to disk.
 fn tight() -> Env {
     let budget = Budget::new(Some(1 << 20), NonZeroUsize::new(2));
-    let disk = Disk::new(None, u64::MAX, &budget).unwrap();
+    let disk = Disk::new(ScratchFiles::System, u64::MAX, &budget).unwrap();
     Env::new(budget, disk)
 }
 /// Distinct rows that compress badly, in no order.

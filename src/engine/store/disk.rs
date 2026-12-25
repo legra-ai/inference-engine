@@ -3,7 +3,7 @@
 //! File calls block, so they run on a few dedicated threads behind a bounded
 //! queue, and tasks wait for the answers without blocking a worker.
 use super::{budget::Budget, volume::Volume};
-use crate::engine::Limit;
+use crate::engine::{Limit, settings::ScratchFiles};
 use std::{
     fs::File,
     io,
@@ -51,14 +51,15 @@ impl Disk {
     /// back when the runs in it are gone.
     const SHARED_BYTES: u64 = 64 << 20;
 
-    pub fn new(parent: Option<PathBuf>, limit: u64, budget: &Budget) -> io::Result<Self> {
+    pub fn new(files: ScratchFiles, limit: u64, budget: &Budget) -> io::Result<Self> {
         // A named directory must work. The default one is used only if it does.
-        let directory = match parent {
-            Some(parent) => {
+        let directory = match files {
+            ScratchFiles::Forbidden => None,
+            ScratchFiles::In(parent) => {
                 drop(tempfile::tempfile_in(&parent)?);
                 Some(parent)
             }
-            None => {
+            ScratchFiles::System => {
                 let default = std::env::temp_dir();
                 tempfile::tempfile_in(&default).ok().map(|_| default)
             }
@@ -332,7 +333,7 @@ mod tests {
 
     fn disk(limit: u64) -> Arc<Disk> {
         let budget = Budget::new(Some(64 << 20), None);
-        Arc::new(Disk::new(None, limit, &budget).unwrap())
+        Arc::new(Disk::new(ScratchFiles::System, limit, &budget).unwrap())
     }
     #[tokio::test]
     async fn parts_come_back_in_order_and_space_is_returned() {
@@ -377,7 +378,12 @@ mod tests {
     }
     #[tokio::test]
     async fn under_a_limit_little_waits_to_be_written() {
-        let mut disk = Disk::new(None, u64::MAX, &Budget::new(Some(64 << 20), None)).unwrap();
+        let mut disk = Disk::new(
+            ScratchFiles::System,
+            u64::MAX,
+            &Budget::new(Some(64 << 20), None),
+        )
+        .unwrap();
         disk.most_unwritten = 3000;
         let disk = Arc::new(disk);
         let waiting = || disk.unwritten.load(Ordering::Relaxed);

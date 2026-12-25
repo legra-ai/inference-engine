@@ -13,7 +13,7 @@ mod state;
 pub use bulk::ListRound;
 use instance::{Axiom, Instances};
 pub(crate) use kept::Kept;
-#[cfg(feature = "cli")]
+#[cfg(feature = "engine")]
 pub(crate) use kept::KeptList;
 pub use reader::MalformedList;
 pub(super) use reader::SAME_AS;
