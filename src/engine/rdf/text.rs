@@ -62,7 +62,7 @@ impl BlankLabels {
         }
         // The parser knows which others there are.
         let text = format!("_:n{label}");
-        let node = TermSyntax::new().owned_term(&text);
+        let node = TermSyntax::new().owned(&text);
         matches!(node, Ok(Term::BlankNode(node)) if node.label().len() == label.len() + 1)
     }
 }

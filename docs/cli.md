@@ -155,7 +155,7 @@ so with `sh:conformanceDisallows`.
 `check` has to be the first argument. A file with that name is `./check`. Options that
 select or shape facts, or that leave out the report, are refused: `--emit`, `--same-as`,
 `--include-axioms`, `--strict`, `--no-quality` and `--no-metadata`. So are `--rules` that
-check nothing, such as `rdfs-core`.
+check nothing, such as `rdfs-core`, unless there are [shapes](#check-data-against-shapes).
 
 With or without `check`, stderr lists the first 10 problems after the counts, violations
 before warnings:
@@ -170,6 +170,62 @@ replaced, as in `(withheld: e-mail address)`. Other personal data, such as the n
 person, is not recognized. `--quiet` leaves out the list. The report always has the values.
 
 [ADR 0019](adr/0019-check-command.md) states the command exactly.
+
+### Check data against shapes
+
+Shapes say what data has to look like, in the W3C language
+[SHACL](https://www.w3.org/TR/shacl12-core/). Shapes among the inputs are used, with `check` and
+in a normal run:
+
+```sh
+inference-engine check data.ttl shapes.ttl
+```
+
+It does not matter which file or named graph has them: all together apply to the data of each graph.
+Each graph is checked by itself, so a shape with `sh:targetNode` requires its node in every graph.
+
+An input is also data. `--shapes FILE` reads shapes that are not, and can be repeated. Then only the
+shapes in these files count. Use it to keep the shapes out of the output, or if the data comes from
+somebody who could switch your shapes off.
+
+| Part of SHACL | What is supported |
+| --- | --- |
+| Targets | `sh:targetNode`, `sh:targetClass`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`, shapes that are classes, `sh:shape` in the data |
+| Paths | One property |
+| Values | `sh:class`, `sh:datatype`, `sh:nodeKind`, `sh:in`, `sh:hasValue` |
+| Number of values | `sh:minCount`, `sh:maxCount` |
+| Size and text | `sh:minInclusive`, `sh:maxInclusive`, `sh:minExclusive`, `sh:maxExclusive`, `sh:minLength`, `sh:maxLength`, `sh:pattern` |
+| Shapes | `sh:property`, `sh:deactivated`, `sh:severity`, `sh:message` |
+
+If a shape has something else, is not well-formed or refers to itself, no shape is used, as a report
+from some of them could be taken for all. `check` then ends with status 2, and so does every run with
+`--shapes`, before it opens an output. A normal run with such shapes among its inputs still writes its
+facts. Its report has one warning that names the shape.
+
+**Shapes are checked against the statements of the input**, not against inferred facts. Say
+`ex:owner` has the range `ex:Person`, and somebody enters a building as an owner. The rule for ranges
+makes the building a person, so with inferred facts a shape that requires a person would find nothing.
+The only inference that counts is the one SHACL asks for: an instance of a subclass is one of the
+class, by the `rdfs:subClassOf` statements of the same graph and of the graphs with shapes.
+
+The severity of a shape decides what a result means:
+
+| `sh:severity` | `sh:conforms` | Status of `check` |
+| --- | --- | --- |
+| `sh:Violation`, the default | `false` | 1 |
+| `sh:Warning` | `false` | 0 |
+| `sh:Info` and all others | not changed | 0 |
+
+In SHACL 1.0 a result of any severity makes `sh:conforms` false. SHACL 1.2 lets the report say which
+ones do, with `sh:conformanceDisallows`.
+
+A result is in the report once. SHACL counts it once for each way in which nested shapes reach the
+node.
+
+Nothing is loaded that you do not give: `owl:imports` in a shapes file and `sh:shapesGraph` in the
+data are not followed. The report has an `sh:Info` that says so.
+
+[ADR 0025](adr/0025-shacl-validation.md) has the reasons, and what comes next.
 
 ### Statements that the rules do not use
 
@@ -387,8 +443,8 @@ when selected output contains named graphs. Use N-Quads or TriG for a dataset.
 After the facts, the command writes what it knows about the run itself:
 
 - **Quality**: a SHACL validation report with one result for each data error. Only
-  `rdfs`, `owl-equality` and `owl-consistency` check data, so only runs with one of them
-  write a report.
+  `rdfs`, `owl-equality`, `owl-consistency` and shapes check data, so only runs with one of
+  them write a report.
 - **Provenance**: a PROV description of the run, with its times, version, profile
   and inputs.
 - **Distribution**: a DCAT description of each input, with its media type, size and

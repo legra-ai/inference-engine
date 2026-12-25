@@ -210,6 +210,23 @@ impl Dictionary {
         }
         Ok((all, first))
     }
+    /// The identifiers of the terms of a batch that the dictionary has. It adds none.
+    pub async fn known(self: &Arc<Self>, batch: &Arc<Batch>) -> io::Result<Vec<Option<Id>>> {
+        let hashes = self.frozen.lock().await;
+        let frozen = if self.is_external() {
+            let batches = std::slice::from_ref(batch);
+            let mut found = self.find_frozen(batches, hashes.runs()).await?;
+            found.swap_remove(0)
+        } else {
+            vec![0; batch.len()]
+        };
+        let found = self.find_all(batch, &frozen).await?.into_iter().enumerate();
+        let ids = found.map(|(index, ordinal)| {
+            // No term has the ordinal 0.
+            (ordinal != 0).then(|| Id::new(ordinal, batch.term(index).class))?
+        });
+        Ok(ids.collect())
+    }
     /// Look the terms of a batch up in the table, on every worker. Adding can replace
     /// the table, so every lookup ends first.
     async fn find_all(self: &Arc<Self>, batch: &Arc<Batch>, known: &[u64]) -> io::Result<Vec<u64>> {

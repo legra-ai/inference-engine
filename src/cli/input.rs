@@ -111,6 +111,8 @@ impl Statements<'_> {
 pub(super) struct Loader {
     pub storage: Handle,
     pub work: Arc<Work>,
+    /// The number of the first input, which its blank nodes have in their labels.
+    pub first_scope: usize,
     pub args: Arc<Args>,
 }
 impl Loader {
@@ -159,7 +161,7 @@ impl Loader {
         let mut inputs = Vec::with_capacity(self.args.inputs.len());
         let mut total = self.args.max_input_bytes.get();
         let root = InputRoot::new(self.args.inputs.iter().map(PathBuf::as_path));
-        for (scope, path) in self.args.inputs.iter().enumerate() {
+        for (scope, path) in (self.first_scope..).zip(&self.args.inputs) {
             use anyhow::Context;
             let input = self
                 .read_one(path, &root, scope, &mut total, batches, runtime)

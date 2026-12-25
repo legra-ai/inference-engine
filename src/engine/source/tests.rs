@@ -2,7 +2,7 @@
 mod intersections;
 use super::*;
 use crate::engine::{
-    Delivery, ScratchFiles, Settings, delivery::tests::Nowhere, id::GraphId, store::EncodedTerm,
+    Delivery, ScratchFiles, Settings, delivery::Nowhere, id::GraphId, store::EncodedTerm,
 };
 use crate::reasoning::{ExecutionProfile, Reasoner, RunLimits};
 use std::num::{NonZeroU32, NonZeroU64};

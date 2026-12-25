@@ -12,6 +12,7 @@ pub mod engine;
 pub mod entailment;
 mod lookahead;
 pub mod reasoning;
+pub mod shacl;
 pub mod shacl12;
 pub mod sparql_rl;
 mod sparql_syntax;

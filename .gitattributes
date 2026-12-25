@@ -15,3 +15,6 @@ tests/fixtures/sparql12-rl/** -text
 
 # Portions of W3C documents, unmodified and hash-pinned.
 tests/fixtures/owl2-rl/** -text
+
+# Preserve the W3C suites for SHACL Core on Windows too.
+tests/fixtures/shacl-core/** -text

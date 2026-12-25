@@ -6,6 +6,7 @@ use crate::{
         rdf::{BlankLabels, TermText},
     },
     entailment::LiteralDatatypes,
+    shacl::Borrowed as _,
 };
 use iri_rfc3987::Iri;
 use rdf_reasoning::RdfMappedDatatypeSet;
@@ -66,6 +67,14 @@ pub(crate) struct EncodedTerm {
 }
 impl EncodedTerm {
     /// An IRI of a vocabulary.
+    /// The N-Triples text of a term whose blank nodes have their labels already.
+    pub fn text_of(term: &Term) -> io::Result<String> {
+        let limits = TermLimits {
+            text: usize::MAX,
+            value: NonZeroUsize::MAX,
+        };
+        Ok(Self::new(&term.borrowed(), BlankLabels::Kept, limits)?.text)
+    }
     pub fn iri(iri: &str) -> io::Result<Self> {
         let iri = Iri::parse(iri).map_err(io::Error::other)?;
         Self::of_iri(iri, usize::MAX)

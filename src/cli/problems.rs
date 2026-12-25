@@ -1,0 +1,88 @@
+//! Says on stderr what is wrong with the data.
+use super::{args::Args, check::Purpose, store::Handle, summary::Summary};
+use crate::engine::{ShapesOutcome, store::Statistics};
+use std::io;
+
+/// Everything that a run found.
+pub(super) struct Problems<'a> {
+    pub args: &'a Args,
+    pub statistics: &'a Statistics,
+    pub shapes: &'a ShapesOutcome,
+}
+impl Problems<'_> {
+    /// How many there are, by kind, and the first ones.
+    pub async fn print(&self, storage: Handle) -> io::Result<()> {
+        let findings = &self.statistics.findings;
+        let is_check = self.args.purpose == Purpose::Check;
+        let (counts, first) = match self.shapes {
+            ShapesOutcome::Checked(validated) => (validated.counts, &validated.first[..]),
+            _ => Default::default(),
+        };
+        self.print_use();
+        let total = findings.total() + counts.total();
+        if total == 0 {
+            if is_check && !self.args.quiet && self.shapes.conforms() {
+                eprintln!("no data quality findings");
+            }
+            return Ok(());
+        }
+        let count = match total {
+            1 => "1 data quality finding".to_owned(),
+            many => format!("{many} data quality findings"),
+        };
+        let effect = match self.args.purpose {
+            Purpose::Infer => findings.effect(self.args.rules().equality()),
+            Purpose::Check => "",
+        };
+        eprintln!("{count}{effect}");
+        for (kind, count) in findings.iter() {
+            eprintln!("  {}", kind.counted(count));
+        }
+        for (count, one, many) in [
+            (counts.violations, "violation", "violations"),
+            (counts.warnings, "warning", "warnings"),
+            (counts.others, "note", "notes"),
+        ] {
+            match count {
+                0 => {}
+                1 => eprintln!("  1 {one} of a shape"),
+                count => eprintln!("  {count} {many} of shapes"),
+            }
+        }
+        if !self.args.quiet {
+            let summary = Summary::new(storage);
+            let findings = &self.statistics.first_findings;
+            summary.print(findings, first, total).await?;
+        }
+        Ok(())
+    }
+    /// Which shapes the run used.
+    fn print_use(&self) {
+        let args = self.args;
+        match self.shapes {
+            ShapesOutcome::Refused(refusal) => {
+                eprintln!("no shape of the input was used: {refusal}");
+            }
+            _ if args.quiet => {}
+            ShapesOutcome::Checked(validated) => {
+                match validated.shapes {
+                    1 => eprintln!("1 shape checked against the stated facts"),
+                    many => eprintln!("{many} shapes checked against the stated facts"),
+                }
+                for links in &validated.unfollowed {
+                    eprintln!("<{}>: {}", links.property, links.message());
+                }
+            }
+            ShapesOutcome::None if !args.shapes.is_empty() => {
+                eprintln!("the files of --shapes have no shapes");
+            }
+            ShapesOutcome::None if args.purpose == Purpose::Check => {
+                eprintln!("no shapes among the inputs");
+            }
+            ShapesOutcome::None => {}
+        }
+    }
+    pub fn violations(&self) -> bool {
+        self.statistics.findings.violations() || self.shapes.violations()
+    }
+}

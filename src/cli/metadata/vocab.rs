@@ -41,7 +41,7 @@ terms! {
         DATATYPE_CONSTRAINT_COMPONENT = "DatatypeConstraintComponent",
         FOCUS_NODE = "focusNode", INFO = "Info", RESULT = "result", RESULT_MESSAGE = "resultMessage",
         RESULT_PATH = "resultPath", RESULT_SEVERITY = "resultSeverity",
-        SOURCE_CONSTRAINT = "sourceConstraint",
+        SOURCE_CONSTRAINT = "sourceConstraint", SOURCE_SHAPE = "sourceShape",
         SOURCE_CONSTRAINT_COMPONENT = "sourceConstraintComponent",
         VALIDATION_REPORT = "ValidationReport", VALIDATION_RESULT = "ValidationResult",
         VALUE = "value", VIOLATION = "Violation", WARNING = "Warning",

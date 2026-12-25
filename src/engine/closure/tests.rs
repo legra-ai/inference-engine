@@ -1,7 +1,7 @@
 //! What the closure passes on to the scratch store.
 use super::*;
 use crate::{
-    engine::{Settings, delivery::tests::Nowhere, store::Handle, work::Work},
+    engine::{Settings, delivery::Nowhere, store::Handle, work::Work},
     reasoning::{EqualityVocabulary, Kept, PairNames},
 };
 use rdf_reasoning::OwlListRuleId;

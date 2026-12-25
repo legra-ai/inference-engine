@@ -1,0 +1,201 @@
+use super::{Found, Triple, plain::Plain, shapes, text, triples, validate};
+use crate::{engine::Settings, shacl::Shapes};
+use std::{collections::BTreeMap, fmt::Write as _, num::NonZeroUsize};
+
+/// Numbers that are the same in every run.
+struct Random(u64);
+impl Random {
+    fn below(&mut self, limit: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 8) % limit
+    }
+    fn one<'a>(&mut self, all: &[&'a str]) -> &'a str {
+        all[self.below(all.len() as u64) as usize]
+    }
+}
+const VALUES: [&str; 14] = [
+    "1",
+    "2",
+    "01",
+    "1.0",
+    "1e0",
+    "\"1\"",
+    "\"a\"",
+    "\"ab\"@en",
+    "\"x\"^^xsd:integer",
+    "\"2024-01-01\"^^xsd:date",
+    "true",
+    "\"q\"^^:own",
+    "_:b",
+    ":C0",
+];
+const CONSTRAINTS: [&str; 20] = [
+    "sh:minCount 1",
+    "sh:minCount 2",
+    "sh:maxCount 1",
+    "sh:maxCount 0",
+    "sh:hasValue 1",
+    "sh:hasValue :n1",
+    "sh:hasValue :absent",
+    "sh:in ( 1 \"a\" :n1 :n2 )",
+    "sh:class :C0",
+    "sh:class ( :C1 :C2 )",
+    "sh:class :C3",
+    "sh:datatype xsd:integer",
+    "sh:datatype :own",
+    "sh:nodeKind sh:IRI",
+    "sh:nodeKind sh:BlankNodeOrLiteral",
+    "sh:minInclusive 1",
+    "sh:maxExclusive 2",
+    "sh:minLength 2",
+    "sh:maxLength 1",
+    "sh:pattern \"1\"",
+];
+fn data(random: &mut Random, nodes: u64, count: u64) -> Vec<Triple> {
+    let mut turtle = String::new();
+    for _ in 0..count {
+        let subject = random.below(nodes);
+        match random.below(10) {
+            0 | 1 => writeln!(turtle, ":n{subject} a :C{} .", random.below(4)),
+            2 if count < 1000 => {
+                let (below, above) = (random.below(4), random.below(4));
+                writeln!(turtle, ":C{below} rdfs:subClassOf :C{above} .")
+            }
+            3..=6 => {
+                let (property, value) = (random.below(3), random.one(&VALUES));
+                writeln!(turtle, ":n{subject} :p{property} {value} .")
+            }
+            _ => {
+                let (property, value) = (random.below(3), random.below(nodes));
+                writeln!(turtle, ":n{subject} :p{property} :n{value} .")
+            }
+        }
+        .unwrap();
+    }
+    let mut triples = triples(&turtle);
+    // The plain evaluation takes each one for a value of its own.
+    let mut seen = std::collections::HashSet::new();
+    triples.retain(|triple| seen.insert(triple.clone()));
+    triples
+}
+fn some_shapes(random: &mut Random) -> Shapes {
+    let mut turtle = String::new();
+    for shape in 0..6 {
+        write!(turtle, ":S{shape} a sh:NodeShape ").unwrap();
+        for _ in 0..1 + random.below(2) {
+            let target = match random.below(5) {
+                0 | 1 => format!("sh:targetClass :C{}", random.below(5)),
+                2 => format!("sh:targetNode :n{}, 1", random.below(12)),
+                3 => format!("sh:targetSubjectsOf :p{}", random.below(4)),
+                _ => format!("sh:targetObjectsOf :p{}", random.below(4)),
+            };
+            write!(turtle, "; {target} ").unwrap();
+        }
+        // Constraints of the node itself; it has no counts.
+        let constraint = CONSTRAINTS[4 + random.below(16) as usize];
+        write!(turtle, "; {constraint} ").unwrap();
+        for property in 0..random.below(3) {
+            let shape = 10 * shape + property;
+            write!(turtle, "; sh:property :P{shape} ").unwrap();
+        }
+        writeln!(turtle, ".").unwrap();
+        for property in 0..3 {
+            let shape = 10 * shape + property;
+            let path = random.below(4);
+            write!(turtle, ":P{shape} sh:path :p{path} ").unwrap();
+            let first = random.below(20) as usize;
+            for constraint in [first, (first + 7) % 20] {
+                write!(turtle, "; {} ", CONSTRAINTS[constraint]).unwrap();
+            }
+            // Later shapes only, so that none refers to itself.
+            if random.below(2) == 0 {
+                write!(turtle, "; sh:property :P{} ", 100 + random.below(3)).unwrap();
+            }
+            writeln!(turtle, ".").unwrap();
+        }
+    }
+    for shape in 100..103 {
+        let constraint = random.one(&CONSTRAINTS);
+        writeln!(
+            turtle,
+            ":P{shape} sh:path :p{} ; {constraint} .",
+            random.below(3)
+        )
+        .unwrap();
+    }
+    // Two different constraints of one kind are ill-formed, except for these.
+    let mut kept = String::new();
+    for line in turtle.lines() {
+        let mut kinds = std::collections::HashSet::new();
+        let parts = line
+            .trim_end_matches('.')
+            .split(" ; ")
+            .flat_map(|part| part.split("; "));
+        let parts: Vec<_> = parts
+            .filter(|part| {
+                let kind = part.split(' ').next().unwrap();
+                ["sh:targetClass", "sh:property", "sh:hasValue", "sh:class"].contains(&kind)
+                    || kinds.insert(kind.to_owned())
+            })
+            .collect();
+        writeln!(kept, "{} .", parts.join("; ")).unwrap();
+    }
+    shapes(&triples(&kept))
+}
+
+#[tokio::test]
+async fn random_graphs_have_the_results_of_the_plain_evaluation() {
+    let mut random = Random(0x5bd1_e995_1234_5678);
+    let (mut results, mut empty) = (0, 0);
+    for round in 0..150 {
+        let count = 10 + random.below(80);
+        let data = data(&mut random, 12, count);
+        let shapes = some_shapes(&mut random);
+        let expected = Plain {
+            data: &data,
+            shapes: &shapes,
+        }
+        .validate();
+        let found = validate(Settings::default(), &[(None, &data)], &shapes).await;
+        let differing = |a: &BTreeMap<Found, u64>, b: &BTreeMap<Found, u64>| {
+            let only = a
+                .iter()
+                .filter(|(found, times)| b.get(*found) != Some(*times));
+            let only = only.map(|((shape, constraint, _, focus, value), times)| {
+                let constraint = constraint.split('(').next().unwrap();
+                format!("{} {constraint} {focus} {value:?} {times}", text(shape))
+            });
+            only.collect::<Vec<_>>()
+        };
+        let (extra, missing) = (differing(&found, &expected), differing(&expected, &found));
+        assert_eq!(
+            [extra, missing],
+            [const { Vec::<String>::new() }; 2],
+            "round {round}"
+        );
+        results += found.len();
+        empty += usize::from(found.is_empty());
+    }
+    assert!(results > 2000 && empty < 10, "{results} {empty}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn memory_and_workers_change_nothing() {
+    let mut random = Random(0x1234_5678_9abc_def1);
+    let data = data(&mut random, 8_000, 40_000);
+    let shapes = some_shapes(&mut random);
+    let mut before = None;
+    for (memory, workers) in [(None, 1), (None, 8), (Some(1 << 20), 1), (Some(1 << 20), 4)] {
+        let settings = Settings {
+            memory,
+            workers: NonZeroUsize::new(workers),
+            ..Settings::default()
+        };
+        let found = validate(settings, &[(None, &data)], &shapes).await;
+        assert!(found.len() > 5_000, "{}", found.len());
+        let before = before.get_or_insert_with(|| found.clone());
+        assert!(*before == found, "{memory:?} {workers}");
+    }
+}

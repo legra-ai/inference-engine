@@ -12,6 +12,7 @@ mod naming;
 mod personal;
 mod place;
 mod report;
+mod shapes_report;
 mod timestamp;
 mod vocab;
 mod write;

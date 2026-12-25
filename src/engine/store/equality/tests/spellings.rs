@@ -2,7 +2,7 @@
 use super::super::Spellings;
 use crate::engine::{
     Settings,
-    delivery::tests::Nowhere,
+    delivery::Nowhere,
     rdf::{BlankLabels, TermText},
     store::{EncodedTerm, Handle},
 };

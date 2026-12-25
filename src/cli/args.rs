@@ -22,7 +22,7 @@ use std::{
 };
 use xsd_datatypes::XSD_NUMERIC_INTERPRETATION_MAX_BYTES;
 
-#[derive(Parser, Debug)]
+#[derive(Clone, Parser, Debug)]
 #[command(
     name = "inference-engine",
     version,
@@ -70,6 +70,11 @@ pub(super) struct Args {
         default_values = crate::DEFAULT_RULE_SETS
     )]
     pub rule_sets: Vec<RuleChoice>,
+    /// Check the data against the SHACL shapes of this file, whose statements are no data.
+    /// Repeat for more files. Shapes among the inputs are then only data; without this
+    /// option they are used.
+    #[arg(long, value_name = "FILE")]
+    pub shapes: Vec<PathBuf>,
     /// Do not interpret a datatype, such as xsd:date, rdf:JSON or a full IRI, or all
     /// of them with "all". Repeat for more. Literals of the datatype stay as they
     /// are. xsd:string, rdf:langString and rdf:dirLangString cannot be ignored.
@@ -227,6 +232,25 @@ impl Args {
             strict: self.strict,
         }
     }
+    /// The same for the store of the shapes files, which nothing is derived from.
+    pub fn shape_settings(&self) -> Settings {
+        Settings {
+            emit: Emit::Nothing,
+            same_as: None,
+            checked: None,
+            hides_axioms: false,
+            ..self.settings()
+        }
+    }
+    /// The arguments with the shapes files as inputs. Their names tell their formats.
+    pub fn for_shapes(&self) -> Self {
+        Self {
+            inputs: self.shapes.clone(),
+            input_format: None,
+            distributions: Vec::new(),
+            ..self.clone()
+        }
+    }
     /// What the run derives, with the rules of the rule files.
     pub fn evaluated(&self, program: Option<Program>) -> engine::Rules {
         let rules = self.rules();
@@ -308,10 +332,16 @@ impl Args {
         let names: Vec<_> = named.into_iter().chain(files).collect();
         names.join(",")
     }
-    /// Whether the run reports the quality of the data; only `rdfs` and equality
-    /// check it.
-    pub fn quality(&self) -> bool {
-        !self.no_quality && self.rules().checks()
+    /// Whether the run reports the quality of the data, which only some rules and shapes
+    /// check.
+    pub fn quality(&self, has_shapes: bool) -> bool {
+        !self.no_quality && (has_shapes || self.rules().checks())
+    }
+    pub const NO_CHECKS: &str = "check needs shapes, or --rules rdfs, owl-equality or \
+                                 owl-consistency; other rules check nothing";
+    /// Whether this is a check whose rules check nothing, so that it needs shapes.
+    pub fn lacks_checks(&self) -> bool {
+        self.purpose == Purpose::Check && !self.rules().checks()
     }
     /// Whether inferred triples that hold in every graph are left out.
     pub fn hides_axioms(&self) -> bool {
@@ -325,8 +355,9 @@ impl Args {
         let document = NonZeroUsize::try_from(self.max_document_bytes).unwrap_or(NonZeroUsize::MAX);
         self.max_term_bytes.saturating_mul(TERM_ROOM).min(document)
     }
-    pub fn metadata(&self) -> bool {
-        !self.no_metadata && (self.quality() || !self.no_provenance || !self.no_distribution)
+    pub fn metadata(&self, has_shapes: bool) -> bool {
+        !self.no_metadata
+            && (self.quality(has_shapes) || !self.no_provenance || !self.no_distribution)
     }
     /// The destination of the facts, or stdout.
     pub fn facts(&self) -> Option<&Path> {

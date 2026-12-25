@@ -54,6 +54,12 @@ impl Env {
     ) -> ColumnSession<R, N, Self> {
         ColumnSession::with_storage(self.budget.small_plan(), self.clone()).distinct()
     }
+    /// Sort rows that come now and then, and keep equal ones.
+    pub fn sort_all<R: sort_governor::ColumnRow<N>, const N: usize>(
+        self: &Arc<Self>,
+    ) -> ColumnSession<R, N, Self> {
+        ColumnSession::with_storage(self.budget.small_plan(), self.clone())
+    }
     /// Keep bytes in memory if there is room, or if there is no other place.
     fn keep(self: &Arc<Self>, bytes: Vec<u8>) -> Result<io::Result<Held>, Vec<u8>> {
         let count = bytes.len() as u64;
