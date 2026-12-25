@@ -37,7 +37,6 @@ mod tests;
 mod texts;
 mod tiers;
 mod tuples;
-#[cfg_attr(not(test), expect(dead_code, reason = "no command validates yet"))]
 pub(crate) mod validation;
 mod volume;
 pub(crate) use batch::{Batch, BoxedError};
@@ -51,7 +50,7 @@ pub(crate) use load::LoadError;
 pub(crate) use pairs::Shared;
 pub(crate) use pattern::PatternCursor;
 pub(crate) use relation::View;
-pub(crate) use results::{ReportedFinding, ReportedUse, Results};
+pub(crate) use results::{ReportedFinding, ReportedUse, Results, Statistics};
 pub(crate) use service::Handle;
 pub(crate) use stated::Stated;
 use storage::Env;

@@ -8,7 +8,7 @@ use std::{
 };
 
 /// The most statements that a shapes graph can have.
-const MAXIMUM_STATEMENTS: usize = 1_000_000;
+const MAXIMUM_STATEMENTS: usize = ShapesGraph::MOST;
 
 /// The predicate and the object of a subject.
 type Statement = (Iri<String>, Term);
@@ -42,6 +42,8 @@ impl fmt::Display for GraphTooLarge {
 impl Error for GraphTooLarge {}
 
 impl ShapesGraph {
+    pub(crate) const MOST: usize = 1_000_000;
+
     /// Add a statement.
     ///
     /// # Errors

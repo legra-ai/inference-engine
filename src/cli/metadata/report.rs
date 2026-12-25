@@ -1,6 +1,6 @@
 //! Findings as a SHACL validation report.
 use super::{
-    describe::{Metadata, Statements},
+    describe::{Metadata, Run, Statements},
     personal::Sighting,
     vocab::{dcterms, issue, sh},
 };
@@ -120,13 +120,24 @@ impl<'m> Report<'m> {
             results: 0,
         })
     }
-    /// Warn that the run's own metadata holds personal data, by kind only.
-    pub fn personal(&mut self, output: &mut Output, sighting: &Sighting) -> io::Result<()> {
+    /// The next result, which the report has now.
+    pub(super) fn add(&mut self, out: &mut Statements<'_, '_>) -> io::Result<NamedNode> {
         let result = self.metadata.part("result", self.results);
         self.results += 1;
-        let out = &mut Statements::new(&self.metadata.run, output);
         out.state(&self.report, sh::RESULT, result.clone())?;
         out.state(&result, rdf::TYPE, sh::VALIDATION_RESULT)?;
+        Ok(result)
+    }
+    pub(super) const fn run(&self) -> &'m Run {
+        &self.metadata.run
+    }
+    pub(super) const fn node(&self) -> &NamedNode {
+        &self.report
+    }
+    /// Warn that the run's own metadata holds personal data, by kind only.
+    pub fn personal(&mut self, output: &mut Output, sighting: &Sighting) -> io::Result<()> {
+        let out = &mut Statements::new(&self.metadata.run, output);
+        let result = self.add(out)?;
         out.state(&result, sh::FOCUS_NODE, sighting.focus.clone())?;
         out.state(&result, sh::RESULT_PATH, sighting.path.clone())?;
         out.state(&result, sh::RESULT_SEVERITY, sh::WARNING)?;
@@ -140,11 +151,8 @@ impl<'m> Report<'m> {
     }
     /// Add statements that the selected rules do not use.
     pub fn unused(&mut self, output: &mut Output, one: &ReportedUse) -> io::Result<()> {
-        let result = self.metadata.part("result", self.results);
-        self.results += 1;
         let out = &mut Statements::new(&self.metadata.run, output);
-        out.state(&self.report, sh::RESULT, result.clone())?;
-        out.state(&result, rdf::TYPE, sh::VALIDATION_RESULT)?;
+        let result = self.add(out)?;
         out.state_text(&result, sh::FOCUS_NODE, &one.subject)?;
         out.state_text(&result, sh::VALUE, &one.term)?;
         out.state(&result, sh::RESULT_SEVERITY, sh::INFO)?;
@@ -161,12 +169,8 @@ impl<'m> Report<'m> {
     pub fn result(&mut self, output: &mut Output, reported: &ReportedFinding) -> io::Result<()> {
         let finding = &reported.finding;
         let text = |term| reported.text(term);
-        let result = self.metadata.part("result", self.results);
-        self.results += 1;
-        let report = &self.report;
         let out = &mut Statements::new(&self.metadata.run, output);
-        out.state(report, sh::RESULT, result.clone())?;
-        out.state(&result, rdf::TYPE, sh::VALIDATION_RESULT)?;
+        let result = self.add(out)?;
         out.state_text(&result, sh::FOCUS_NODE, text(finding.focus()))?;
         match finding.path() {
             Some(FindingPath::Term(path)) => {

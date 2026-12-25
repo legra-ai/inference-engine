@@ -1,4 +1,6 @@
-use super::{Output, Plan, ShapeResults, instances::Instances, output::ResultSession, pass::Pass};
+use super::{
+    Hierarchy, Output, Plan, ShapeResults, instances::Instances, output::ResultSession, pass::Pass,
+};
 use crate::{
     engine::{
         id::{GraphId, Id},
@@ -16,11 +18,17 @@ pub(crate) struct Validator {
     plan: Arc<Plan>,
     /// `rdf:type` and `rdfs:subClassOf`.
     names: [Id; 2],
+    hierarchy: Hierarchy,
     results: Arc<Mutex<ResultSession>>,
 }
 impl Validator {
-    /// Prepare the shapes. All data is loaded.
-    pub async fn new(storage: Handle, shapes: Arc<Shapes>) -> io::Result<Self> {
+    /// Prepare the shapes. All data is loaded. The subclasses of the hierarchy count in
+    /// addition to those of the shapes and of each graph.
+    pub async fn new(
+        storage: Handle,
+        shapes: Arc<Shapes>,
+        hierarchy: Hierarchy,
+    ) -> io::Result<Self> {
         const TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
         const SUBCLASS: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
         let lexicon = &storage.0.lexicon;
@@ -32,6 +40,7 @@ impl Validator {
             plan: Arc::new(Plan::new(lexicon, &shapes).await?),
             results: Arc::new(Mutex::new(storage.0.env.sort_few())),
             names,
+            hierarchy,
             shapes,
             storage,
         })
@@ -46,7 +55,8 @@ impl Validator {
             runs: statements.runs(),
             output: Output::new(env, &self.plan, &self.results),
         });
-        let instances = Instances::find(env, &pass.runs, &self.plan, self.names).await?;
+        let instances =
+            Instances::find(env, &pass.runs, &self.hierarchy, &self.plan, self.names).await?;
         pass.aim(&instances).await?;
         for layer in 0..self.plan.layers.len() {
             pass.check(layer).await?;

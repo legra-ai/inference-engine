@@ -22,13 +22,13 @@ impl Decoder {
         }
     }
     pub fn term(&self, text: &str) -> io::Result<Term> {
-        self.nodes.outgoing(self.syntax.owned_term(text)?)
+        self.nodes.outgoing(self.syntax.owned(text)?)
     }
     pub fn subject(&self, text: &str) -> io::Result<Subject> {
         self.term(text)?.try_into().map_err(io::Error::other)
     }
     pub fn iri(&self, text: &str) -> io::Result<Iri<String>> {
-        match self.syntax.owned_term(text)? {
+        match self.syntax.owned(text)? {
             Term::Iri(iri) => Ok(iri),
             _ => Err(io::Error::other("a predicate is an IRI")),
         }

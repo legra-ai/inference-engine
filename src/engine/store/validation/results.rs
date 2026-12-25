@@ -2,12 +2,14 @@
 use super::output::ResultRow;
 use crate::{
     engine::{
+        finding::FirstFindings,
         id::{GraphId, Id},
-        store::{Env, Handle, texts::TextReader},
+        store::{EncodedTerm, Env, Handle, texts::TextReader},
     },
     shacl::{Constraint, Shape, Shapes},
 };
-use shacl_structural_model::Component;
+use rdf_structural_model::Literal;
+use shacl_structural_model::{Component, Severity, ShaclPath};
 use sort_governor::{ColumnCursor, ColumnRun};
 use std::{collections::VecDeque, io, sync::Arc};
 
@@ -60,16 +62,72 @@ impl ShapeResults {
         }
     }
     /// How many different ones there are.
+    #[cfg(test)]
     pub fn len(&self) -> u64 {
         self.run.rows()
     }
     pub fn read(&self) -> ShapeResultReader {
+        self.reader(self.run.cursor())
+    }
+    fn reader(&self, rows: ColumnCursor<ResultRow, 6, Env>) -> ShapeResultReader {
         ShapeResultReader {
             shapes: self.shapes.clone(),
-            rows: self.run.cursor(),
+            rows,
             waiting: VecDeque::new(),
             texts: TextReader::new(self.storage.0.lexicon.texts()),
         }
+    }
+    /// Count the results, and pick the first ones, violations before others.
+    pub async fn overview(&self) -> io::Result<(SeverityCounts, Vec<ShapeResult>)> {
+        let severities: Vec<_> = self.shapes.iter().map(Shape::severity).collect();
+        let mut counts = SeverityCounts::default();
+        // bounded: `FirstFindings::COUNT` each.
+        let mut first = [Vec::new(), Vec::new()];
+        let mut rows = self.run.cursor();
+        while let Some(rows) = rows.next().await? {
+            for row in rows {
+                let violated = Violated::new(*row);
+                let severity = severities[violated.shape];
+                counts.add(severity);
+                let list = &mut first[usize::from(*severity != Severity::Violation)];
+                if list.len() < FirstFindings::COUNT {
+                    list.push(violated);
+                }
+            }
+        }
+        let mut first = first.concat();
+        first.truncate(FirstFindings::COUNT);
+        let mut reader = self.reader(self.run.range([u64::MAX; 6]..));
+        let mut results = Vec::with_capacity(first.len());
+        reader.expect(first).await?;
+        while let Some(result) = reader.next().await? {
+            results.push(result);
+        }
+        Ok((counts, results))
+    }
+}
+/// How many different results there are.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct SeverityCounts {
+    pub violations: u64,
+    pub warnings: u64,
+    /// Those that do not matter for the conformance.
+    pub others: u64,
+}
+impl SeverityCounts {
+    const fn add(&mut self, severity: &Severity) {
+        match severity {
+            Severity::Violation => self.violations += 1,
+            Severity::Warning => self.warnings += 1,
+            _ => self.others += 1,
+        }
+    }
+    pub const fn total(&self) -> u64 {
+        self.violations + self.warnings + self.others
+    }
+    /// Whether nothing is wrong.
+    pub const fn conforms(&self) -> bool {
+        self.violations == 0 && self.warnings == 0
     }
 }
 /// A result with its terms in N-Triples syntax.
@@ -93,8 +151,28 @@ impl ShapeResult {
     }
     /// How often the same result is found. It is more than once if a nested shape gets the
     /// node from several nodes above, and SHACL counts each.
+    #[cfg_attr(not(test), expect(dead_code, reason = "a report has each result once"))]
     pub const fn times(&self) -> u64 {
         self.violated.times
+    }
+    /// The property of the shape, or `None` for a node shape.
+    pub fn path(&self) -> Option<String> {
+        self.shape().path().map(|path| match path {
+            ShaclPath::Predicate(property) => format!("<{property}>"),
+            other => unreachable!("the reader refuses {other:?}"),
+        })
+    }
+    /// The node of the shapes graph, in N-Triples syntax.
+    pub fn source(&self) -> io::Result<String> {
+        EncodedTerm::text_of(self.shape().id())
+    }
+    /// The messages of the shape, or one that says why the constraint does not hold.
+    // bounded: by the shape.
+    pub fn messages(&self) -> Vec<Literal> {
+        match self.shape().messages() {
+            [] => vec![Literal::string(self.reason())],
+            messages => messages.to_vec(),
+        }
     }
     /// The IRI of the kind of constraint.
     pub fn component(&self) -> String {
@@ -127,14 +205,19 @@ pub(crate) struct ShapeResultReader {
     texts: TextReader,
 }
 impl ShapeResultReader {
+    async fn expect(&mut self, violated: Vec<Violated>) -> io::Result<()> {
+        self.waiting = violated.into();
+        let terms = self.waiting.iter().flat_map(Violated::terms);
+        self.texts.fetch(terms).await
+    }
     pub async fn next(&mut self) -> io::Result<Option<ShapeResult>> {
         if self.waiting.is_empty() {
             let Some(rows) = self.rows.next().await? else {
                 return Ok(None);
             };
-            self.waiting = rows.iter().map(|row| Violated::new(*row)).collect();
-            let terms = self.waiting.iter().flat_map(Violated::terms);
-            self.texts.fetch(terms).await?;
+            // bounded: one block of rows.
+            let violated = rows.iter().map(|row| Violated::new(*row)).collect();
+            self.expect(violated).await?;
         }
         let Some(violated) = self.waiting.pop_front() else {
             return Ok(None);

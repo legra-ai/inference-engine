@@ -3,8 +3,10 @@
 //! The work goes shape by shape and not node by node. Focus nodes, values and results are
 //! sorted rows, so no set of them is held in memory as a whole.
 mod focus;
+mod inputs;
 mod instances;
 mod joined;
+mod message;
 mod output;
 mod pass;
 mod plan;
@@ -12,11 +14,13 @@ mod results;
 mod term_test;
 #[cfg(test)]
 mod tests;
+mod unfollowed;
 mod validator;
 mod values;
+pub(crate) use inputs::{Hierarchy, InputShapes, InputShapesError};
 use output::Output;
 use plan::{Check, Path, Plan, Target};
-pub(crate) use results::ShapeResults;
+pub(crate) use results::{SeverityCounts, ShapeResult, ShapeResults};
 use term_test::TermTest;
-#[cfg_attr(not(test), expect(unused_imports))]
+pub(crate) use unfollowed::{Links, Unfollowed};
 pub(crate) use validator::Validator;

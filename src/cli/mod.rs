@@ -12,23 +12,27 @@ mod notes;
 mod output;
 mod outputs;
 mod overturned;
+mod problems;
 mod rdf;
 mod rule_files;
+mod shape_files;
 mod summary;
 mod writer;
 use crate::engine::{
-    Evaluation, choice, datatypes, finding, id, named_term, profile, source, spelled, store, work,
+    Evaluation, ShapesFailure, ShapesOutcome, Validation, choice, datatypes, finding, id,
+    named_term, profile, source, spelled, store, work,
 };
 use args::{Args, Emit};
 use check::{Outcome, Purpose};
 use metadata::{DatasetMarking, EarlierRuns, Metadata, Run};
 use outputs::Outputs;
 use overturned::EndedRun;
+use problems::Problems;
 use rule_files::RuleFiles;
+use shape_files::ShapeFiles;
 use spelled::SpelledValues;
 use std::{ffi::OsString, io, sync::Arc};
 use store::Handle;
-use summary::Summary;
 use work::Work;
 
 /// Run the command with arguments excluding its executable name and return an exit code.
@@ -60,6 +64,13 @@ pub fn run(args: Vec<OsString>) -> u8 {
             let args = Arc::new(cli);
             // Before any output exists, since most files that cannot run are found here.
             let files = RuleFiles::read(&args)?;
+            let shapes = match ShapeFiles::read(&args) {
+                Ok(shapes) => shapes,
+                Err(error) => {
+                    eprintln!("inference-engine: {error:#}");
+                    return Ok(Outcome::Refused);
+                }
+            };
             let (outputs, storage) = Outputs::open(&args)?;
             let mut runtime = match storage.workers() {
                 1 => tokio::runtime::Builder::new_current_thread(),
@@ -70,7 +81,7 @@ pub fn run(args: Vec<OsString>) -> u8 {
                 }
             };
             let runtime = runtime.enable_time().build()?;
-            let result = runtime.block_on(execute(args, storage, &outputs, files));
+            let result = runtime.block_on(execute(args, storage, &outputs, files, shapes));
             drop(runtime);
             outputs.join()?;
             result
@@ -95,6 +106,7 @@ async fn execute(
     storage: Handle,
     outputs: &Outputs,
     files: Option<RuleFiles>,
+    shapes: Option<ShapeFiles>,
 ) -> anyhow::Result<Outcome> {
     let run = Run::start();
     let work = Arc::new(Work::new(args.max_steps.get()));
@@ -104,6 +116,7 @@ async fn execute(
     let loader = input::Loader {
         storage: storage.clone(),
         work: work.clone(),
+        first_scope: 0,
         args: args.clone(),
     };
     let inputs = tokio::select! {
@@ -115,6 +128,22 @@ async fn execute(
     };
     let rules = args.evaluated(files.as_ref().map(RuleFiles::program));
     let mut evaluation = Evaluation::new(storage.clone(), rules, work).await?;
+    let (shapes, shape_files) = shapes.map(|files| (files.shapes, files.described)).unzip();
+    let mut outcome = ShapesOutcome::None;
+    let mut validation = match shapes {
+        Some(shapes) => Validation::with(storage.clone(), shapes).await?,
+        None => match Validation::of_input(storage.clone(), !args.rules().checks()).await {
+            // A run that is for the facts still has all of them.
+            Err(ShapesFailure::Refused(refusal)) if args.purpose == Purpose::Infer => {
+                outcome = ShapesOutcome::Refused(refusal);
+                None
+            }
+            validation => validation?,
+        },
+    };
+    if validation.is_none() && args.lacks_checks() {
+        anyhow::bail!(Args::NO_CHECKS);
+    }
     let ended = |graph| EndedRun {
         storage: &storage,
         files: files.as_ref(),
@@ -130,11 +159,17 @@ async fn execute(
                 EarlierRuns::publish(&mut store).await?;
             }
         } else {
+            if let Some(validation) = &mut validation {
+                validation.check(&mut store.graph).await?;
+            }
             let name = store.graph.name;
             if let Err(error) = evaluation.close(store).await {
                 return Err(ended(name).explain(error.into()).await);
             }
         }
+    }
+    if let Some(validation) = validation {
+        outcome = ShapesOutcome::Checked(Box::new(validation.finish().await?));
     }
     if let Some(store) = evaluation.implied_graph() {
         let name = store.graph.name;
@@ -143,12 +178,24 @@ async fn execute(
         }
     }
     let summary = files.as_ref().map(RuleFiles::summary);
-    let metadata = args.metadata().then(|| {
-        let files = files.map(|files| files.described).unwrap_or_default();
-        Metadata::new(&args, run, inputs, files, earlier.runs, &marking)
+    let has_shapes = outcome.has_shapes();
+    let metadata = args.metadata(has_shapes).then(|| {
+        let mut plans = files.map(|files| files.described).unwrap_or_default();
+        plans.extend(shape_files.unwrap_or_default());
+        Metadata::new(
+            &args,
+            run,
+            inputs,
+            plans,
+            earlier.runs,
+            has_shapes,
+            &marking,
+        )
     });
     let results = storage.finish().await?;
-    let described = outputs.finish(metadata.as_ref(), &results).await?;
+    let described = outputs
+        .finish(metadata.as_ref(), &results, &outcome)
+        .await?;
     let statistics = results.statistics().await?;
     if !args.quiet {
         let (rules, asserted) = (args.rules_name(), statistics.asserted);
@@ -194,34 +241,16 @@ async fn execute(
             storage.unused_lists().await
         );
     }
-    if statistics.findings.total() > 0 {
-        let merged = args.rules().equality();
-        eprintln!(
-            "{}{}",
-            match statistics.findings.total() {
-                1 => "1 data quality finding".to_owned(),
-                many => format!("{many} data quality findings"),
-            },
-            match args.purpose {
-                Purpose::Infer => statistics.findings.effect(merged),
-                Purpose::Check => "",
-            }
-        );
-        for (kind, count) in statistics.findings.iter() {
-            eprintln!("  {}", kind.counted(count));
-        }
-        if !args.quiet {
-            let summary = Summary::new(storage);
-            let first = &statistics.first_findings;
-            summary.print(first, statistics.findings.total()).await?;
-        }
-    } else if args.purpose == Purpose::Check && !args.quiet {
-        eprintln!("no data quality findings");
-    }
+    let problems = Problems {
+        args: &args,
+        statistics: &statistics,
+        shapes: &outcome,
+    };
+    problems.print(storage).await?;
     if !args.quiet {
         eprint!("{}", statistics.unused);
     }
     Ok(Outcome::Complete {
-        violations: statistics.findings.violations(),
+        violations: problems.violations(),
     })
 }

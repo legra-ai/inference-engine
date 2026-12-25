@@ -57,9 +57,9 @@ pub(in crate::cli) struct Metadata {
     facts: bool,
     // bounded: one record for each of at most 1024 inputs.
     inputs: Vec<Input>,
-    /// The rule files, which are plans of the run.
+    /// The rule files and the shapes files, which are plans of the run.
     // bounded: one per command-line argument.
-    rule_files: Vec<Input>,
+    plans: Vec<Input>,
     // bounded: one per earlier run in the input, at most `EarlierRuns::MAXIMUM`.
     earlier: Vec<RunId>,
     /// Finds personal data in the metadata, unless the input marks it sensitive.
@@ -70,15 +70,16 @@ impl Metadata {
         args: &Args,
         run: Run,
         inputs: Vec<Input>,
-        rule_files: Vec<Input>,
+        plans: Vec<Input>,
         earlier: Vec<RunId>,
+        has_shapes: bool,
         marking: &DatasetMarking,
     ) -> Self {
         let facts = args.purpose == Purpose::Infer;
         Self {
             run,
             selection: Selection {
-                quality: args.quality(),
+                quality: args.quality(has_shapes),
                 provenance: !args.no_provenance,
                 distribution: !args.no_distribution,
             },
@@ -87,7 +88,7 @@ impl Metadata {
             numeric_identity: args.rules().equality().then(|| args.numeric_identity()),
             facts,
             inputs,
-            rule_files,
+            plans,
             earlier,
             personal: (!marking.marked).then(PersonalData::of_this_host),
         }
@@ -121,7 +122,7 @@ impl Metadata {
                 out.state(&run, prov::USED, input.iri())?;
             }
         }
-        for file in &self.rule_files {
+        for file in &self.plans {
             if self.selection.distribution && described.insert(file.iri()) {
                 file.describe(out)?;
             }
@@ -149,13 +150,13 @@ impl Metadata {
         let identity = self
             .numeric_identity
             .map(|policy| format!("numeric-identity:{policy}"));
-        // bounded: one per rule set, option and rule file.
+        // bounded: one per rule set, option and file.
         let mut plans = Vec::new();
         for name in rules.chain(same_as).chain(identity) {
             let plan = format!("urn:inference-engine:{name}");
             plans.push(NamedNode::new(plan)?);
         }
-        plans.extend(self.rule_files.iter().map(Input::iri));
+        plans.extend(self.plans.iter().map(Input::iri));
         for plan in plans {
             out.state(&association, prov::HAD_PLAN, plan.clone())?;
             out.state(&plan, rdf::TYPE, prov::PLAN)?;

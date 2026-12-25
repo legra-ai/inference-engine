@@ -1,9 +1,9 @@
 //! The W3C test suites for SHACL Core, unmodified.
 //!
 //! `later.txt` names each case that needs a construct of a later slice (ADR 0025).
-use super::{Triple, load, validate_all};
+use super::{Hierarchy, ShapeResults, Triple, load, validate_all};
 use crate::{
-    engine::Settings,
+    engine::{Settings, store::validation::InputShapes},
     shacl::{
         Shapes, ShapesGraph,
         tests::{blank, iri, term},
@@ -92,7 +92,16 @@ fn expected(file: &File, report: &Term) -> Option<Vec<Row>> {
 }
 async fn found(data: &File, shapes: &Shapes) -> Vec<Row> {
     let storage = load(Settings::default(), &[(None, &data.triples)]).await;
-    let results = validate_all(&storage, shapes).await;
+    rows(validate_all(&storage, shapes, Hierarchy::default()).await).await
+}
+/// The same for a graph that has its own shapes. `None` if they are refused.
+async fn found_with_own_shapes(data: &File) -> Option<Vec<Row>> {
+    let storage = load(Settings::default(), &[(None, &data.triples)]).await;
+    let InputShapes { graph, hierarchy } = storage.input_shapes().await.unwrap();
+    let shapes = Shapes::read(&graph).ok()?;
+    Some(rows(validate_all(&storage, &shapes, hierarchy).await).await)
+}
+async fn rows(results: ShapeResults) -> Vec<Row> {
     let mut rows = Vec::new();
     let mut reader = results.read();
     while let Some(result) = reader.next().await.unwrap() {
@@ -168,7 +177,15 @@ async fn the_w3c_cases_have_the_expected_results() {
                 statements.insert(s.clone(), p.clone(), o.clone()).unwrap();
             }
             let expected = expected(file, file.one(case, &format!("{MF}result")).unwrap());
-            let outcome = match Shapes::read(&statements) {
+            let read = Shapes::read(&statements);
+            if std::ptr::eq(data, shapes) {
+                let separate = match &read {
+                    Ok(shapes) => Some(found(data, shapes).await),
+                    Err(_) => None,
+                };
+                assert_eq!(found_with_own_shapes(data).await, separate, "{label}");
+            }
+            let outcome = match read {
                 Ok(shapes) => {
                     let found = found(data, &shapes).await;
                     if Some(&found) == expected.as_ref() {

@@ -1,0 +1,103 @@
+//! Shapes among the statements of the input.
+use super::{load, triples, validate_all};
+use crate::{
+    engine::{Settings, store::validation::InputShapes},
+    shacl::Shapes,
+};
+
+const SHAPES: &str = ":S sh:targetClass :C ; sh:property :P .
+    :P sh:path :p ; sh:in ( 1 2 3 ) ; sh:minCount 1 ; sh:severity sh:Warning ; sh:message \"No.\" .
+    :T a sh:NodeShape, rdfs:Class ; sh:nodeKind sh:BlankNode .";
+const DATA: &str = ":a a :C . :b a :D ; :p 4, 1 . :t a :T . :D rdfs:subClassOf :C .";
+
+/// The focus nodes and values, for shapes and data in some graphs.
+async fn found(graphs: &[(Option<&str>, &str)]) -> Vec<String> {
+    let graphs: Vec<_> = graphs
+        .iter()
+        .map(|(name, text)| (*name, triples(text)))
+        .collect();
+    let graphs: Vec<_> = graphs
+        .iter()
+        .map(|(name, triples)| (*name, &triples[..]))
+        .collect();
+    let storage = load(Settings::default(), &graphs).await;
+    let InputShapes { graph, hierarchy } = storage.input_shapes().await.unwrap();
+    let shapes = Shapes::read(&graph).unwrap();
+    let results = validate_all(&storage, &shapes, hierarchy).await;
+    let mut reader = results.read();
+    let mut found = Vec::new();
+    while let Some(result) = reader.next().await.unwrap() {
+        let value = result.value.clone().unwrap_or_default();
+        let text = format!("{} {value}", result.focus).replace("http://example.org/", "");
+        found.push(text.replace("^^<http://www.w3.org/2001/XMLSchema#integer>", ""));
+    }
+    found.sort_unstable();
+    found
+}
+
+#[tokio::test]
+async fn it_does_not_matter_which_graph_has_the_shapes() {
+    let expected = ["<a> ", "<b> \"4\"", "<t> <t>"];
+    let together = [DATA, SHAPES].concat();
+    assert_eq!(found(&[(None, &together)]).await, expected);
+    assert_eq!(
+        found(&[(None, DATA), (Some("urn:s"), SHAPES)]).await,
+        expected
+    );
+    assert_eq!(
+        found(&[(Some("urn:d"), DATA), (None, SHAPES)]).await,
+        expected
+    );
+    assert_eq!(
+        found(&[(Some("urn:s"), SHAPES), (Some("urn:d"), DATA)]).await,
+        expected
+    );
+    // Parts of the shapes in two graphs are one shapes graph.
+    let (first, second) = SHAPES.split_at(SHAPES.find(":P sh:path").unwrap());
+    let parts = [
+        (None, DATA),
+        (Some("urn:1"), first),
+        (Some("urn:2"), second),
+    ];
+    assert_eq!(found(&parts).await, expected);
+}
+
+#[tokio::test]
+async fn only_the_hierarchy_of_graphs_with_shapes_counts_elsewhere() {
+    let data = ":b a :D .";
+    let shape = ":S sh:targetClass :C ; sh:nodeKind sh:Literal .";
+    let below = ":D rdfs:subClassOf :C .";
+    let with_shape = [shape, below].concat();
+    for graph in [None, Some("urn:s")] {
+        let (data_graph, other) = (Some("urn:d"), Some("urn:o"));
+        assert_eq!(
+            found(&[(data_graph, data), (graph, &with_shape)]).await,
+            ["<b> <b>"]
+        );
+        let apart = [(data_graph, data), (graph, shape), (other, below)];
+        assert!(found(&apart).await.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_report_or_plain_data_has_no_shapes() {
+    let report = "[] a sh:ValidationReport ; sh:conforms false ; sh:result [
+        a sh:ValidationResult ; sh:resultSeverity sh:Violation ; sh:focusNode :a ;
+        sh:sourceShape :S ; sh:value 1 ; sh:resultMessage \"No.\" ] .";
+    for text in [DATA, report] {
+        let data = triples(text);
+        for name in [None, Some("urn:g")] {
+            let storage = load(Settings::default(), &[(name, &data)]).await;
+            let shapes = storage.input_shapes().await.unwrap();
+            assert!(Shapes::read(&shapes.graph).unwrap().is_empty());
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_endless_list_ends_the_search_and_is_refused() {
+    let data = triples(":S sh:targetNode :a ; sh:in :l . :l rdf:first 1 ; rdf:rest :l .");
+    let storage = load(Settings::default(), &[(None, &data)]).await;
+    let shapes = storage.input_shapes().await.unwrap();
+    Shapes::read(&shapes.graph).unwrap_err();
+}

@@ -1,12 +1,13 @@
 //! Validation of small graphs, and of random ones against a plain evaluation.
+mod inputs;
 mod plain;
 mod random;
 mod w3c;
-use super::{ShapeResults, Validator};
+use super::{Hierarchy, ShapeResults, Validator};
 use crate::{
     engine::{
         Settings,
-        delivery::tests::Nowhere,
+        delivery::Nowhere,
         id::GraphId,
         rdf::BlankLabels,
         store::{EncodedTerm, Handle},
@@ -81,9 +82,11 @@ async fn load(settings: Settings, graphs: &[(Option<&str>, &[Triple])]) -> Handl
     loading.await.unwrap().unwrap();
     storage
 }
-async fn validate_all(storage: &Handle, shapes: &Shapes) -> ShapeResults {
+async fn validate_all(storage: &Handle, shapes: &Shapes, hierarchy: Hierarchy) -> ShapeResults {
     let shapes = Arc::new(shapes.clone());
-    let validator = Validator::new(storage.clone(), shapes).await.unwrap();
+    let validator = Validator::new(storage.clone(), shapes, hierarchy)
+        .await
+        .unwrap();
     let mut last: Option<GraphId> = None;
     while let Some(mut graph) = storage.next_graph(last).await.unwrap() {
         let (view, _) = graph.view().await.unwrap();
@@ -98,7 +101,7 @@ async fn validate(
     shapes: &Shapes,
 ) -> BTreeMap<Found, u64> {
     let storage = load(settings, graphs).await;
-    let results = validate_all(&storage, shapes).await;
+    let results = validate_all(&storage, shapes, Hierarchy::default()).await;
     let mut reader = results.read();
     let mut found = BTreeMap::new();
     while let Some(result) = reader.next().await.unwrap() {

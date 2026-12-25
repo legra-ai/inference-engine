@@ -1,0 +1,80 @@
+//! What shapes found, as results of the validation report.
+use super::{
+    describe::Statements,
+    report::Report,
+    vocab::{dcterms, issue, sh},
+};
+use crate::{
+    cli::{
+        output::Output,
+        rdf::{Literal, NamedNode},
+        store::EncodedTerm,
+    },
+    engine::{ShapeResult, ShapesRefusal, Unfollowed},
+};
+use rdf_structural_model::Term;
+use std::io;
+
+impl Report<'_> {
+    /// Add a result of a shape. It is there once, however often nested shapes find it.
+    pub fn shape(&mut self, output: &mut Output, found: &ShapeResult) -> io::Result<()> {
+        let out = &mut Statements::new(self.run(), output);
+        let result = self.add(out)?;
+        out.state_text(&result, sh::FOCUS_NODE, &found.focus)?;
+        if let Some(path) = found.path() {
+            out.state_text(&result, sh::RESULT_PATH, &path)?;
+        }
+        if let Some(value) = &found.value {
+            out.state_text(&result, sh::VALUE, value)?;
+        }
+        let severity = NamedNode::trusted(found.shape().severity().as_iri().to_owned());
+        out.state(&result, sh::RESULT_SEVERITY, severity)?;
+        let component = NamedNode::trusted(found.component());
+        out.state(&result, sh::SOURCE_CONSTRAINT_COMPONENT, component)?;
+        out.state_text(&result, sh::SOURCE_SHAPE, &found.source()?)?;
+        for message in found.messages() {
+            let message = EncodedTerm::text_of(&Term::Literal(message))?;
+            out.state_text(&result, sh::RESULT_MESSAGE, &message)?;
+        }
+        if let Some(graph) = &found.graph {
+            out.state_text(&result, dcterms::SOURCE, graph)?;
+        }
+        Ok(())
+    }
+    /// Warn that the shapes of the input were not used.
+    pub fn refused(&mut self, output: &mut Output, refusal: &ShapesRefusal) -> io::Result<()> {
+        let out = &mut Statements::new(self.run(), output);
+        let result = self.add(out)?;
+        if let Some([shape, property]) = refusal.place()? {
+            out.state_text(&result, sh::FOCUS_NODE, &shape)?;
+            out.state_text(&result, sh::RESULT_PATH, &property)?;
+        } else {
+            out.state(&result, sh::FOCUS_NODE, self.node().clone())?;
+        }
+        out.state(&result, sh::RESULT_SEVERITY, sh::WARNING)?;
+        let kind = issue::STATEMENT_WITHOUT_EFFECT;
+        out.state(&result, sh::SOURCE_CONSTRAINT_COMPONENT, kind)?;
+        let message = format!("No shape of the input was used: {refusal}.");
+        out.state(&result, sh::RESULT_MESSAGE, Literal::string(message))
+    }
+    /// Add links to shapes that were not loaded.
+    pub fn unfollowed(&mut self, output: &mut Output, links: &Unfollowed) -> io::Result<()> {
+        let out = &mut Statements::new(self.run(), output);
+        let result = self.add(out)?;
+        out.state_text(&result, sh::FOCUS_NODE, &links.subject)?;
+        out.state(&result, sh::RESULT_PATH, NamedNode::known(links.property))?;
+        out.state_text(&result, sh::VALUE, &links.object)?;
+        out.state(&result, sh::RESULT_SEVERITY, sh::INFO)?;
+        let kind = issue::STATEMENT_WITHOUT_EFFECT;
+        out.state(&result, sh::SOURCE_CONSTRAINT_COMPONENT, kind)?;
+        out.state(
+            &result,
+            sh::RESULT_MESSAGE,
+            Literal::string(links.message()),
+        )?;
+        if let Some(graph) = &links.graph {
+            out.state_text(&result, dcterms::SOURCE, graph)?;
+        }
+        Ok(())
+    }
+}

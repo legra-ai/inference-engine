@@ -1,7 +1,7 @@
 //! What the shapes graph can say, by what this version does with it.
 use rdf_structural_model::Term;
 
-pub(super) const SH: &str = "http://www.w3.org/ns/shacl#";
+pub(crate) const SH: &str = "http://www.w3.org/ns/shacl#";
 macro_rules! rdf {
     ($name:literal) => {
         concat!("http://www.w3.org/1999/02/22-rdf-syntax-ns#", $name)
@@ -17,11 +17,11 @@ macro_rules! sh {
         concat!("http://www.w3.org/ns/shacl#", $name)
     };
 }
-pub(super) const TYPE: &str = rdf!("type");
-pub(super) const FIRST: &str = rdf!("first");
-pub(super) const REST: &str = rdf!("rest");
+pub(crate) const TYPE: &str = rdf!("type");
+pub(crate) const FIRST: &str = rdf!("first");
+pub(crate) const REST: &str = rdf!("rest");
 pub(super) const NIL: &str = rdf!("nil");
-pub(super) const REIFIES: &str = rdf!("reifies");
+pub(crate) const REIFIES: &str = rdf!("reifies");
 /// The datatypes that a message can have.
 pub(super) const TEXTS: [&str; 4] = [
     XSD_STRING,
@@ -29,17 +29,23 @@ pub(super) const TEXTS: [&str; 4] = [
     rdf!("dirLangString"),
     rdf!("HTML"),
 ];
-pub(super) const CLASS: &str = rdfs!("Class");
-pub(super) const SUBCLASS: &str = rdfs!("subClassOf");
+pub(crate) const CLASS: &str = rdfs!("Class");
+pub(crate) const SUBCLASS: &str = rdfs!("subClassOf");
 pub(super) const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 pub(super) const XSD_INTEGER: &str = "http://www.w3.org/2001/XMLSchema#integer";
 pub(super) const XSD_BOOLEAN: &str = "http://www.w3.org/2001/XMLSchema#boolean";
 
-pub(super) const NODE_SHAPE: &str = sh!("NodeShape");
-pub(super) const PROPERTY_SHAPE: &str = sh!("PropertyShape");
-pub(super) const SHAPE_CLASS: &str = sh!("ShapeClass");
-pub(super) const COMPONENT: &str = sh!("ConstraintComponent");
+pub(crate) const NODE_SHAPE: &str = sh!("NodeShape");
+pub(crate) const PROPERTY_SHAPE: &str = sh!("PropertyShape");
+pub(crate) const SHAPE_CLASS: &str = sh!("ShapeClass");
+pub(crate) const COMPONENT: &str = sh!("ConstraintComponent");
 pub(super) const PATH: &str = sh!("path");
+pub(crate) const SHAPES_GRAPH: &str = sh!("shapesGraph");
+pub(crate) const IMPORTS: &str = "http://www.w3.org/2002/07/owl#imports";
+pub(crate) const IN: &str = sh!("in");
+pub(crate) const CLASSES: &str = sh!("class");
+pub(crate) const DATATYPE: &str = sh!("datatype");
+pub(crate) const NODE_KIND: &str = sh!("nodeKind");
 pub(super) const PROPERTY: &str = sh!("property");
 pub(super) const DEACTIVATED: &str = sh!("deactivated");
 pub(super) const SEVERITY: &str = sh!("severity");
@@ -48,7 +54,7 @@ pub(super) const FLAGS: &str = sh!("flags");
 pub(super) const ENTAILMENT: &str = sh!("entailment");
 
 /// Predicates that make their subject a shape: targets and parameters that are supported.
-pub(super) const SUPPORTED: [&str; 21] = [
+pub(crate) const SUPPORTED: [&str; 21] = [
     "targetClass",
     "targetNode",
     "targetObjectsOf",
@@ -72,7 +78,7 @@ pub(super) const SUPPORTED: [&str; 21] = [
     "path",
 ];
 /// The same, but not supported yet. A shape that has one is refused.
-pub(super) const UNSUPPORTED: [&str; 47] = [
+pub(crate) const UNSUPPORTED: [&str; 47] = [
     "targetWhere",
     "target",
     "condition",
@@ -141,7 +147,7 @@ pub(super) const DESCRIPTIVE: [&str; 14] = [
 ];
 
 /// The name after the namespace of SHACL.
-pub(super) fn local(iri: &str) -> Option<&str> {
+pub(crate) fn local(iri: &str) -> Option<&str> {
     iri.strip_prefix(SH)
 }
 /// Whether the term is this IRI.

@@ -25,6 +25,8 @@ pub(super) enum Outcome {
         violations: bool,
     },
     Failed,
+    /// The shapes files cannot be used, so that nothing ran.
+    Refused,
 }
 impl Purpose {
     const CHECK: &'static str = "check";
@@ -46,9 +48,7 @@ impl Purpose {
         let mut args =
             Args::from_arg_matches(&matches).map_err(|error| error.format(&mut command))?;
         if self == Self::Check {
-            Refused::check(&matches)
-                .and_then(|()| Refused::check_rules(&args))
-                .map_err(|(kind, reason)| command.error(kind, reason))?;
+            Refused::check(&matches).map_err(|(kind, reason)| command.error(kind, reason))?;
             args.purpose = self;
             args.emit = Emit::Nothing;
         }
@@ -67,6 +67,7 @@ impl Purpose {
                 "The run is the same as without \"check\", with the same rules and the same findings,
 because many contradictions only show after inference. The output has the validation
 report and metadata about the run, but no facts. The first problems are on stderr.
+SHACL shapes among the inputs, or in the files of --shapes, are used too.
 
 Exit status: 0 if there is no violation, 1 if there is one, and 2 if the check could not
 run or finish. A warning, such as a literal too large to check, is no violation.",
@@ -82,7 +83,7 @@ run or finish. A warning, such as a literal too large to check, is no violation.
             | (Self::Infer, Outcome::Complete { .. }) => 0,
             (Self::Check, Outcome::Complete { violations: true })
             | (Self::Infer, Outcome::Failed) => 1,
-            (Self::Check, Outcome::Failed) => 2,
+            (Self::Check, Outcome::Failed) | (_, Outcome::Refused) => 2,
         }
     }
 }
@@ -121,14 +122,5 @@ impl Refused {
             let reason = format!("check does not take {option}: {reason}");
             Err((ErrorKind::ArgumentConflict, reason))
         })
-    }
-    /// Refuse rules that find nothing: every check would pass.
-    fn check_rules(args: &Args) -> Result<(), Refusal> {
-        if args.rules().checks() {
-            return Ok(());
-        }
-        let reason = "check needs --rules rdfs, owl-equality or owl-consistency; \
-                      other rules check nothing";
-        Err((ErrorKind::InvalidValue, reason.to_owned()))
     }
 }

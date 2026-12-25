@@ -28,6 +28,11 @@ impl Args {
                     anyhow::bail!("output must not replace a rule file");
                 }
             }
+            for file in &self.shapes {
+                if file.canonicalize().is_ok_and(|file| file == target) {
+                    anyhow::bail!("output must not replace a shapes file");
+                }
+            }
         }
         Ok(())
     }
@@ -100,6 +105,9 @@ impl Args {
         if self.inputs.iter().filter(|p| p.as_os_str() == "-").count() > 1 {
             anyhow::bail!("stdin can be read only once");
         }
+        if self.shapes.iter().any(|path| path.as_os_str() == "-") {
+            anyhow::bail!("--shapes needs a file, not stdin");
+        }
         self.validate_distributions()?;
         if let Some(path) = destination {
             self.validate_destination(path)?;
@@ -110,7 +118,7 @@ impl Args {
                     "--metadata-output needs a file; metadata follows the facts by default"
                 );
             }
-            if !self.metadata() {
+            if !self.metadata(!self.shapes.is_empty()) {
                 anyhow::bail!("--metadata-output has nothing to write: all metadata is left out");
             }
             Format::from_path(path)?;

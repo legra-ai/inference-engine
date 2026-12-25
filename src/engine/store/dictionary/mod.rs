@@ -211,7 +211,6 @@ impl Dictionary {
         Ok((all, first))
     }
     /// The identifiers of the terms of a batch that the dictionary has. It adds none.
-    #[cfg_attr(not(test), expect(dead_code, reason = "no command validates yet"))]
     pub async fn known(self: &Arc<Self>, batch: &Arc<Batch>) -> io::Result<Vec<Option<Id>>> {
         let hashes = self.frozen.lock().await;
         let frozen = if self.is_external() {

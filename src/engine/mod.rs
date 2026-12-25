@@ -36,6 +36,7 @@ pub(crate) mod store;
 mod terms;
 pub(crate) mod unused;
 pub(crate) mod unvalued;
+mod validation;
 mod words;
 pub(crate) mod work;
 pub use choice::SameAs;
@@ -54,4 +55,6 @@ pub use run::{
 pub use settings::ScratchFiles;
 pub(crate) use settings::Settings;
 pub(crate) use short::Short;
+pub(crate) use store::validation::{ShapeResult, Unfollowed};
 pub use unused::UnusedReason;
+pub(crate) use validation::{ShapesApart, ShapesFailure, ShapesOutcome, ShapesRefusal, Validation};

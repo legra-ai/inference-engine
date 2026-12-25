@@ -62,26 +62,21 @@ pub(crate) trait DeliveryPart: Send {
     fn pass_on(&mut self) -> Pin<Box<dyn Future<Output = io::Result<()>> + Send + '_>>;
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
-    use super::*;
-
-    /// Takes everything and keeps nothing.
-    pub(crate) struct Nowhere;
-    impl Delivery for Nowhere {
-        fn part(&self) -> Box<dyn DeliveryPart> {
-            Box::new(Self)
-        }
+/// Takes everything and keeps nothing.
+pub(crate) struct Nowhere;
+impl Delivery for Nowhere {
+    fn part(&self) -> Box<dyn DeliveryPart> {
+        Box::new(Self)
     }
-    impl DeliveryPart for Nowhere {
-        fn add(&mut self, _: Record<'_>) -> io::Result<()> {
-            Ok(())
-        }
-        fn is_full(&self) -> bool {
-            false
-        }
-        fn pass_on(&mut self) -> Pin<Box<dyn Future<Output = io::Result<()>> + Send + '_>> {
-            Box::pin(std::future::ready(Ok(())))
-        }
+}
+impl DeliveryPart for Nowhere {
+    fn add(&mut self, _: Record<'_>) -> io::Result<()> {
+        Ok(())
+    }
+    fn is_full(&self) -> bool {
+        false
+    }
+    fn pass_on(&mut self) -> Pin<Box<dyn Future<Output = io::Result<()>> + Send + '_>> {
+        Box::pin(std::future::ready(Ok(())))
     }
 }

@@ -41,7 +41,7 @@ mod shapes;
 pub(crate) mod tests;
 mod value_test;
 mod values;
-mod vocabulary;
+pub(crate) mod vocabulary;
 
 pub(crate) use borrowed::Borrowed;
 pub use count::Count;

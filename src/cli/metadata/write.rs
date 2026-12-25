@@ -5,17 +5,24 @@ use crate::cli::{
     store::Results,
     writer::Writer,
 };
+use crate::engine::ShapesOutcome;
 use std::io;
 
 impl Metadata {
     /// Returns how many statements there are.
-    pub async fn write(&self, results: &Results, style: Style, writer: &Writer) -> io::Result<u64> {
+    pub async fn write(
+        &self,
+        results: &Results,
+        shapes: &ShapesOutcome,
+        style: Style,
+        writer: &Writer,
+    ) -> io::Result<u64> {
         let mut output = Output::new(style);
         let mut statements = self.statements(&mut output);
         self.describe(&mut statements)?;
         let sightings = statements.into_sightings();
         if self.has_report() {
-            let conforms = results.has_no_findings() && sightings.is_empty();
+            let conforms = results.has_no_findings() && sightings.is_empty() && shapes.conforms();
             let mut report = Report::start(self, &mut output, conforms)?;
             for sighting in &sightings {
                 report.personal(&mut output, sighting)?;
@@ -24,6 +31,20 @@ impl Metadata {
             while let Some(finding) = findings.next().await? {
                 report.result(&mut output, &finding)?;
                 Self::pass_on(&mut output, writer).await?;
+            }
+            match shapes {
+                ShapesOutcome::None => {}
+                ShapesOutcome::Refused(refusal) => report.refused(&mut output, refusal)?,
+                ShapesOutcome::Checked(validated) => {
+                    let mut found = validated.results.read();
+                    while let Some(result) = found.next().await? {
+                        report.shape(&mut output, &result)?;
+                        Self::pass_on(&mut output, writer).await?;
+                    }
+                    for links in &validated.unfollowed {
+                        report.unfollowed(&mut output, links)?;
+                    }
+                }
             }
             // What the rules do not use comes after all problems.
             let mut unused = results.unused();

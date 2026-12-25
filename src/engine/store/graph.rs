@@ -322,6 +322,10 @@ impl Graph {
             None => view,
         }
     }
+    /// The rows of the input, before anything is derived.
+    pub fn stated_view(&mut self) -> View {
+        self.relation.view()
+    }
     /// Whether this is a graph of the input, and not the empty one that is closed to know
     /// what holds in every graph.
     pub fn is_output(&self) -> bool {

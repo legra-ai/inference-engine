@@ -1,11 +1,13 @@
 //! The first findings, for people who read stderr.
 use super::{
-    finding::{Finding, FindingPath},
+    finding::{Finding, FindingPath, FirstFindings},
     id::Id,
     metadata::PersonalData,
     store::Handle,
 };
 use crate::cli::rdf::vocab::rdf;
+use crate::engine::ShapeResult;
+use shacl_structural_model::Severity;
 use std::io;
 
 /// Prints findings without what looks like personal data. Many people can read the log
@@ -22,11 +24,20 @@ impl Summary {
         }
     }
     /// List the first findings out of all.
-    pub async fn print(&self, first: &[Finding], total: u64) -> io::Result<()> {
+    pub async fn print(
+        &self,
+        first: &[Finding],
+        shapes: &[ShapeResult],
+        total: u64,
+    ) -> io::Result<()> {
         for finding in first {
             eprintln!("- {}", self.line(finding).await?);
         }
-        let others = total - first.len() as u64;
+        let shapes = &shapes[..shapes.len().min(FirstFindings::COUNT - first.len())];
+        for result in shapes {
+            eprintln!("- {}", self.shape_line(result));
+        }
+        let others = total - (first.len() + shapes.len()) as u64;
         if others > 0 {
             eprintln!("and {others} more; the validation report has all of them");
         }
@@ -54,6 +65,31 @@ impl Summary {
             add(format!("in graph {}", self.term(graph).await?));
         }
         Ok(line)
+    }
+    fn shape_line(&self, result: &ShapeResult) -> String {
+        let title = match result.shape().severity() {
+            Severity::Violation => "Violation of a shape",
+            Severity::Warning => "Warning of a shape",
+            _ => "Note of a shape",
+        };
+        let path = result.path();
+        let terms = [Some(&result.focus), path.as_ref(), result.value.as_ref()];
+        // bounded: three.
+        let terms: Vec<_> = terms
+            .into_iter()
+            .flatten()
+            .map(|term| self.shown(term))
+            .collect();
+        let mut line = format!("{title}: {}", terms.join(" "));
+        if let Some(message) = result.messages().first() {
+            line.push_str(": ");
+            line.push_str(&self.shown(message.lexical()));
+        }
+        if let Some(graph) = &result.graph {
+            line.push_str(" In graph ");
+            line.push_str(&self.shown(graph));
+        }
+        line
     }
     async fn term(&self, term: Id) -> io::Result<String> {
         Ok(self.shown(&self.storage.text(term).await?))

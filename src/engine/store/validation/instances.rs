@@ -1,5 +1,5 @@
 //! The instances of the classes that shapes name.
-use super::{Plan, joined::Joined};
+use super::{Hierarchy, Plan, joined::Joined};
 use crate::engine::{
     id::Id,
     store::{Env, key::Order, run::Run, tiers::Tiers},
@@ -19,11 +19,12 @@ impl Instances {
     pub async fn find(
         env: &Arc<Env>,
         runs: &[Arc<Run>],
+        hierarchy: &Hierarchy,
         plan: &Plan,
         names: [Id; 2],
     ) -> io::Result<Self> {
         let [rdf_type, below] = names.map(Id::number);
-        let mut classes = Self::classes(env, runs, plan, below).await?;
+        let mut classes = Self::classes(env, &[runs, &hierarchy.0].concat(), plan, below).await?;
         let mut session: Session = env.sort();
         let mut typed = Joined::open(env, runs, Order::Pos, rdf_type).await?;
         if let Some(classes) = classes.single(env).await? {
