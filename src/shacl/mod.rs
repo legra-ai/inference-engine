@@ -25,7 +25,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-#[cfg(any(test, feature = "cli"))]
+#[cfg(any(test, feature = "engine"))]
 mod borrowed;
 mod count;
 mod discovery;
@@ -44,7 +44,7 @@ mod value_test;
 mod values;
 pub(crate) mod vocabulary;
 
-#[cfg(any(test, feature = "cli"))]
+#[cfg(any(test, feature = "engine"))]
 pub(crate) use borrowed::Borrowed;
 pub use count::Count;
 pub use error::{IllFormed, ShapeError, ShapeName, ShapeProblem};

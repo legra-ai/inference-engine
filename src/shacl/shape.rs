@@ -10,7 +10,7 @@ pub type Constraint = Component<Term, Count, Infallible, TextPattern>;
 /// The place of a shape in [`Shapes`](super::Shapes).
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct ShapeIndex(pub(super) usize);
-#[cfg(feature = "cli")]
+#[cfg(feature = "engine")]
 impl ShapeIndex {
     pub(crate) const fn place(self) -> usize {
         self.0
