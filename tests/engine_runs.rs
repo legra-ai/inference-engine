@@ -426,19 +426,15 @@ async fn a_dropped_run_ends_and_other_tasks_go_on() {
 
     assert!(ticks.load(Ordering::Relaxed) > 100);
     clock.abort();
-    if threads().is_some() {
-        let ended = async {
-            while threads() != Some(0) {
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-        };
-        assert!(
-            tokio::time::timeout(Duration::from_secs(30), ended)
-                .await
-                .is_ok()
-        );
-    }
-    assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
+    // The thread of a dropped run ends by itself, and takes its files with it.
+    let files = || std::fs::read_dir(folder.path()).unwrap().count();
+    let ended = async {
+        while files() > 0 || threads().is_some_and(|threads| threads > 0) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let ended = tokio::time::timeout(Duration::from_secs(30), ended).await;
+    assert!(ended.is_ok(), "{} files, {:?} threads", files(), threads());
 }
 
 #[tokio::test]
