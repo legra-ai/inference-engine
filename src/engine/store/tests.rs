@@ -6,7 +6,7 @@ use super::{
     disk::Disk,
     key::Key,
     relation::Relation,
-    run::Keys,
+    run::{Keys, Run},
     texts::{TextReader, Texts},
 };
 use crate::engine::ScratchFiles;
@@ -137,4 +137,42 @@ async fn long_texts_are_read_together_only_up_to_a_limit() {
     for id in ids {
         assert_eq!(reader.get(id).await.unwrap(), text(id.ordinal()));
     }
+}
+
+/// Every round of a run keeps a view of the round before it.
+#[tokio::test]
+async fn many_small_rounds_leave_few_runs_and_views_stay_what_they_were() {
+    const ROUNDS: usize = 500;
+    let count = |runs: Vec<Arc<Run>>| runs.iter().map(|run| run.keys.rows()).sum::<u64>();
+    let env = Arc::new(tight());
+    let rows = rows(ROUNDS as u64);
+    let mut relation = Relation::default();
+    let mut views: Vec<View> = Vec::new();
+    // One that lives as long as the run.
+    let mut first = None;
+    for (round, row) in rows.iter().enumerate() {
+        let keys = sort(&env, &[*row]).await.unwrap();
+        relation.push(&env, keys).await.unwrap();
+        let view = relation.view();
+        if round == 100 {
+            first = Some(view.clone());
+        }
+        if let Some(earlier) = views.last() {
+            // Exactly the row of this round is new.
+            let [added] = &view.added(earlier)[..] else {
+                panic!("round {round}: a merge crossed a view");
+            };
+            assert_eq!(read(&added.keys).await, [*row]);
+            assert_eq!(count(view.before(earlier)), round as u64);
+        }
+        views.push(view);
+        if views.len() > 2 {
+            views.remove(0);
+        }
+        assert!(relation.runs().count() <= 40, "round {round}");
+    }
+    let (first, last) = (first.unwrap(), relation.view());
+    assert_eq!(count(first.runs()), 101);
+    assert_eq!(count(last.added(&first)), 399);
+    assert_eq!(count(last.before(&first)), 101);
 }
