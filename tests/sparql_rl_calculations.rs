@@ -269,3 +269,126 @@ fn a_blank_node_in_a_head_is_new_for_each_solution() {
         }
     }
 }
+/// A pattern after a `SET` can match several times, and these share the new term.
+#[test]
+fn a_new_term_belongs_to_the_solution_before_its_set() {
+    let scene = Scene::new(&[
+        ("d.ttl", ":a :p 1, 2 ; :q 3, 4, 5 ."),
+        (
+            "r.srl",
+            "RULE { ?n a :Made ; :last ?w } WHERE { ?x :p ?v SET(?n := BNODE()) ?x :q ?w }
+            RULE { ?u a :Named ; :last ?w } WHERE { ?x :p ?v SET(?u := UUID()) ?x :q ?w }
+            RULE { [] a :Late } WHERE { ?x :p ?v SET(?n := BNODE()) ?x :q ?w }",
+        ),
+    ]);
+    let found = scene.facts(&["--rules", "r.srl", "--emit", "inferred", "d.ttl"]);
+    let count = |text: &str| found.iter().filter(|fact| fact.contains(text)).count();
+    assert_eq!(nodes(&found, ":Made"), 2, "{found:?}");
+    assert_eq!(count("rdf:type :Named"), 2);
+    assert_eq!(count(" :last "), 2 * 2 * 3);
+    assert_eq!(count("rdf:type :Late"), 2 * 3);
+}
+/// New triple terms, from a head and from a `SET`, and rules that look into them.
+#[test]
+fn rules_make_triple_terms_and_look_into_them() {
+    let scene = Scene::new(&[
+        (
+            "d.ttl",
+            ":a :p :b . :b :p 'x' . :a :alias :a2 . :seen :says <<( :a :p :b )>> .",
+        ),
+        (
+            "r.srl",
+            "RULE { :log :has <<( ?s :p ?o )>> ; :claims <<( :me :says <<( ?s :p ?o )>> )>> }
+            WHERE { ?s :p ?o }
+            RULE { :log :flipped ?t } WHERE { ?s :p ?o SET(?t := TRIPLE(?o, :of, ?s)) }
+            RULE { ?s :logged ?o } WHERE { :log :has <<( ?s :p ?o )>> }
+            RULE { ?s :claimed ?o } WHERE { ?x :claims <<( :me :says <<( ?s ?p ?o )>> )>> }
+            RULE { ?who :agrees ?t } WHERE { ?who :says ?t . :log :has ?t }
+            RULE { ?o :turned ?s } WHERE { ?x :flipped <<( ?o :of ?s )>> }",
+        ),
+    ]);
+    let arguments = ["--rules", "r.srl", "--emit", "inferred", "d.ttl"];
+    for memory in [&[][..], &["--max-memory", "1"]] {
+        let found = scene.facts(&[memory, &arguments].concat());
+        let expected = [
+            ":log :has ( :a :p :b )",
+            ":log :has ( :b :p \"x\" )",
+            ":log :claims ( :me :says ( :a :p :b ) )",
+            ":log :claims ( :me :says ( :b :p \"x\" ) )",
+            // A text cannot be a subject, so the other solution has no value.
+            ":log :flipped ( :b :of :a )",
+            ":a :logged :b",
+            ":b :logged \"x\"",
+            ":a :claimed :b",
+            ":b :claimed \"x\"",
+            ":seen :agrees ( :a :p :b )",
+            ":b :turned :a",
+        ];
+        assert_eq!(found, set(expected));
+    }
+}
+/// The parts of a new triple term are terms like others: equal ones match.
+#[test]
+fn parts_of_new_triple_terms_can_be_equal_to_others() {
+    let scene = Scene::new(&[
+        (
+            "d.ttl",
+            ":b owl:sameAs :a . :b :p 07 . :p2 owl:inverseOf :q2 . :z :knows :y . :y :same :w .",
+        ),
+        (
+            "r.srl",
+            "RULE { :log :has <<( ?s :p ?o )>> } WHERE { ?s :p ?o }
+            RULE { :log :has <<( ?s :knows ?o )>> } WHERE { ?s :knows ?o }
+            RULE { ?s :logged true } WHERE { :log :has <<( :a :p 7 )>> . ?s :p 7 }
+            RULE { ?x owl:sameAs ?y } WHERE { :log :has <<( ?z :knows ?x )>> . ?x :same ?y }
+            RULE { ?z :found ?x } WHERE { :log :has <<( ?z :knows :w )>> . :w :same ?x }",
+        ),
+    ]);
+    for rules in ["owl-equality,r.srl", "owl2-rl,r.srl"] {
+        for memory in [&[][..], &["--max-memory", "1"]] {
+            let arguments = ["--rules", rules, "--same-as", "expanded", "d.ttl"];
+            let found = scene.facts(&[memory, &arguments].concat());
+            for fact in [
+                ":a :logged \"true\"^^xsd:boolean",
+                ":z :found :w",
+                ":z :found :y",
+            ] {
+                assert!(found.contains(fact), "{rules}: {fact}: {found:?}");
+            }
+        }
+    }
+}
+/// One UUID for each solution, and others in another run.
+#[test]
+fn uuids_belong_to_a_solution_and_a_run() {
+    let scene = Scene::new(&[
+        ("d.ttl", ":a :p 1, 2 ."),
+        (
+            "r.srl",
+            "RULE { ?u :of ?o ; :text ?t } WHERE { :a :p ?o SET(?u := UUID()) SET(?t := STRUUID()) }",
+        ),
+    ]);
+    let run = || {
+        let found = scene.facts(&["--rules", "r.srl", "--emit", "inferred", "d.ttl"]);
+        assert_eq!(found.len(), 4, "{found:?}");
+        let mut uuids = std::collections::BTreeSet::new();
+        for fact in &found {
+            let words: Vec<_> = fact.split(' ').collect();
+            uuids.insert(words[0].strip_prefix("urn:uuid:").unwrap().to_owned());
+            if words[1] == ":text" {
+                uuids.insert(words[2].trim_matches('"').to_owned());
+            }
+        }
+        for uuid in &uuids {
+            let parts: Vec<_> = uuid.split('-').map(str::len).collect();
+            assert_eq!(parts, [8, 4, 4, 4, 12], "{uuid}");
+            assert!(
+                uuid[14..].starts_with('8') && "89ab".contains(&uuid[19..20]),
+                "{uuid}"
+            );
+        }
+        assert_eq!(uuids.len(), 4);
+        uuids
+    };
+    assert!(run().is_disjoint(&run()));
+}

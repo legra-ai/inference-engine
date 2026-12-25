@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0023: Running SPARQL 1.2 RL rules
 
-Status: Accepted. Slices 1 to 3 are implemented; the table below has the others.
+Status: Accepted. Slices 1 to 4 are implemented; the table below has the others.
 
 ## Context
 
@@ -23,7 +23,7 @@ slices:
 | 1 | Positive rules: patterns, paths, triple terms, `DATA`, heads with several triples | Implemented |
 | 2 | `NOT` | Implemented |
 | 3 | `FILTER` and `SET` | Implemented |
-| 4 | Rules that run once; new blank nodes and triple terms | Planned |
+| 4 | Rules that run once; new blank nodes and triple terms | Implemented |
 | 5 | `GROUP` | Planned |
 | 6 | `GROUND` | Planned |
 
@@ -47,8 +47,9 @@ are the layers, in order. The facts of its `DATA` blocks are stated first and ar
 any other. A rule with several head triples becomes one rule for each of them, under the same
 name.
 
-From slice 4 on a layer has two steps. First, each of its rules that run once goes over the
-facts one time. Then its other rules run until they find nothing new.
+A layer has two steps: first its rules that run once, and then its others. What a rule that runs once
+reads is complete before its layer starts, so it finds each match one time and nothing has to
+stop it. With named rules it can run again, for facts that they add later.
 
 ### Named rules share the fixpoint
 
@@ -142,10 +143,16 @@ already, before the facts of `DATA` blocks are stated.
   files alone always end. Named rules can lead a conclusion back to it. The limits then end the run.
 - **A store of a caller** does not say what the texts of its terms are, so the library's own
   executor refuses rules with calculations.
-- **Slice 4.** A new blank node belongs to one rule and one solution, and gets its label from
-  them. The order of the input then changes no more than labels. New triple terms go into the
-  dictionary, with their four rows. Only rules that run once make new terms, so
-  every run ends.
+- **New blank nodes and UUIDs.** They belong to a rule, a place in it, the graph, and the values that the
+  patterns of the body found. The label is a hash of these, so every worker and every triple of the
+  head gets the same node without asking, and a rule that runs again for a match makes no other
+  one. A UUID also depends on a random number of the run. In a named graph a rule makes nodes of its
+  own.
+- **New triple terms** go into the dictionary. If a rule looks into triple terms, their four rows are
+  added in the round that makes them, with the representatives of equal terms. Two triple terms
+  with equal components stay two terms, as in the input: a pattern that looks into them matches
+  both, and a variable that stands for the whole term does not join them.
+- **Every run of rule files alone ends**, since only rules that run once make new terms.
 - **Slice 5.** Solutions are sorted by the variables of `BY` and folded in one pass. An error in an
   aggregate drops its group. With equality, equal terms are counted once by `DISTINCT`.
 

@@ -101,7 +101,7 @@ impl Classes {
             None => Ok(None),
         }
     }
-    pub(super) const fn renames(&self) -> Option<&Pairs> {
+    pub(in crate::engine::store) const fn renames(&self) -> Option<&Pairs> {
         self.renames.as_ref()
     }
     /// Add the renames of one step. `limit` terms are in memory at a time.

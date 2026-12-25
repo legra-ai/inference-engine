@@ -1,6 +1,7 @@
 //! What the triple terms of a graph are made of, for rules that look into them.
 use super::{
     Env,
+    equality::{Classes, Ranks},
     graph::Graph,
     key::{Key, Order},
     lexicon::TermSession,
@@ -41,13 +42,23 @@ impl Part {
     fn name(ordinal: u64) -> Option<Id> {
         Id::new(ordinal, TermClass::Structure)
     }
+    fn structure_of(term: Id) -> Id {
+        Self::name(term.ordinal()).expect("the term has the same ordinal")
+    }
+    /// The row that each known triple term has.
+    fn structure(term: Id) -> Key {
+        Key::new(
+            Order::Pos,
+            [term, Self::Structure.id(), Self::structure_of(term)],
+        )
+    }
     /// The rows of a triple term with these components.
     fn rows(term: Id, components: [Id; 3]) -> [Key; 4] {
-        let structure = Self::name(term.ordinal()).expect("the term has the same ordinal");
+        let structure = Self::structure_of(term);
         let row = |s, part: Self, o| Key::new(Order::Pos, [s, part.id(), o]);
         let [subject, predicate, object] = components;
         [
-            row(term, Self::Structure, structure),
+            Self::structure(term),
             row(structure, Self::Subject, subject),
             row(structure, Self::Predicate, predicate),
             row(structure, Self::Object, object),
@@ -91,8 +102,8 @@ impl Rule<Id> {
 
 impl Graph {
     /// Look up what each triple term of the graph is made of, at any depth, and also those
-    /// that the rule files name, if a rule asks. Rules make no new ones, so this is done
-    /// once, before they run.
+    /// that the rule files name, if a rule asks. This is done once, before the rules run.
+    /// Those that rules make are added by [`Self::open_new_triple_terms`].
     pub async fn open_triple_terms(&mut self) -> io::Result<()> {
         let named = self.handle.0.named.get().filter(|named| named.opens);
         let Some(named) = named.map(Named::triple_terms) else {
@@ -109,6 +120,55 @@ impl Graph {
                 found.extend(&Self::triple_terms(terms)).await?;
             }
         }
+        let rows = self.open_all(found).await?;
+        let mut structures = Relation::default();
+        structures.push(&env, rows).await?;
+        self.structures = Some(structures);
+        Ok(())
+    }
+    /// The same for the triple terms in new facts, if rules make some and look into them.
+    pub(super) async fn open_new_triple_terms(&mut self, facts: &Keys) -> io::Result<()> {
+        let named = self.handle.0.named.get();
+        let makes_some = named.is_some_and(|named| named.opens && named.made.triple_terms);
+        if !makes_some || self.structures.is_none() {
+            return Ok(());
+        }
+        let env = self.env().clone();
+        let mut found: TermSession = env.sort();
+        let mut rows = facts.cursor();
+        while let Some(keys) = rows.next().await? {
+            let terms = keys.iter().flat_map(|key| key.triple(Order::Pos));
+            found.extend(&Self::triple_terms(terms)).await?;
+        }
+        let rows = self.open_all(found).await?;
+        if rows.is_empty() {
+            return Ok(());
+        }
+        // The dictionary has the terms as they were made, and some have a representative.
+        let rows = match self.classes().and_then(Classes::renames) {
+            Some(renames) => {
+                let mut new = Relation::default();
+                new.push(&env, rows).await?;
+                let limit = Ranks::table_limit(&env);
+                new.rename_structures(&env, renames, limit).await?;
+                let mut all: KeySession = env.sort();
+                for (_, keys) in new.runs() {
+                    all.push_run(keys);
+                }
+                all.finish().await?
+            }
+            None => rows,
+        };
+        if let Some(structures) = &mut self.structures {
+            let mut new = structures.others(env.sort());
+            new.push_run(rows);
+            structures.push(&env, new.finish().await?).await?;
+        }
+        Ok(())
+    }
+    /// The rows of some triple terms and of those in them, without the ones that are known.
+    async fn open_all(&self, mut found: TermSession) -> io::Result<Keys> {
+        let env = self.env();
         // bounded: one run for each level of nesting, which `--max-depth` limits.
         let mut opened: Vec<Terms> = Vec::new();
         let mut rows: KeySession = env.sort();
@@ -124,10 +184,7 @@ impl Graph {
             }
             self.open(&level, &mut rows, &mut found).await?;
         }
-        let mut structures = Relation::default();
-        structures.push(&env, rows.finish().await?).await?;
-        self.structures = Some(structures);
-        Ok(())
+        Ok(rows.finish().await?)
     }
     /// Add the rows of some triple terms, and find the ones in them.
     async fn open(
@@ -138,7 +195,16 @@ impl Graph {
     ) -> io::Result<()> {
         let lexicon = &self.handle.0.lexicon;
         let mut terms = terms.cursor();
-        while let Some(group) = lexicon.next_group(&mut terms).await? {
+        while let Some(mut group) = lexicon.next_group(&mut terms).await? {
+            if let Some(known) = &self.structures {
+                let mut new = Vec::with_capacity(group.len());
+                for term in group {
+                    if !known.contains(Part::structure(term)).await? {
+                        new.push(term);
+                    }
+                }
+                group = new;
+            }
             let components = lexicon.components_of(&group).await?;
             let new = group.iter().zip(&components);
             // bounded: four for each term of the group.

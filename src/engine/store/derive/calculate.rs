@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     engine::{id::Id, rdf::BlankLabels},
-    expressions::{Evaluator, Expression},
+    expressions::{Evaluator, Expression, Scope},
     reasoning::program::{Calculation, Rule, Slot},
     shacl::Borrowed as _,
 };
@@ -20,8 +20,7 @@ use std::{collections::HashMap, io, sync::Arc};
 pub(in crate::engine::store) struct Calculating {
     handle: Handle,
     standing: Standing,
-    /// The name of the graph, and nothing for the default graph.
-    graph: Arc<str>,
+    scope: Arc<Scope>,
 }
 impl Graph {
     /// `None` if the rules have nothing to calculate.
@@ -37,11 +36,12 @@ impl Graph {
             Some(name) => TextReader::new(self.handle.0.lexicon.texts())
                 .get(name)
                 .await?
-                .into(),
-            None => "".into(),
+                .to_owned(),
+            None => String::new(),
         };
+        let run = self.handle.0.number;
         Ok(Some(Calculating {
-            graph,
+            scope: Arc::new(Scope { graph, run }),
             handle: self.handle.clone(),
             standing: self.standing(view).await?,
         }))
@@ -76,7 +76,7 @@ impl Expression<Slot<Id>> {
 impl Calculator {
     pub fn new(shared: &Calculating) -> Self {
         Self {
-            evaluator: Evaluator::in_graph(shared.graph.to_string()),
+            evaluator: Evaluator::within(Scope::clone(&shared.scope)),
             reader: TextReader::new(shared.handle.0.lexicon.texts()),
             shared: shared.clone(),
         }

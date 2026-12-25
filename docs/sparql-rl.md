@@ -12,7 +12,7 @@ SPARQL 1.2 RL is the W3C language for rules that derive new triples. You write r
 file, and the command runs them over your data: alone, or together with RDFS and OWL 2 RL.
 
 **This is experimental and a part of the language.** Rules that match triples, ask for their
-absence with `NOT`, test values with `FILTER` or calculate them with `SET` run today. Rules with
+absence with `NOT`, test values with `FILTER`, calculate them with `SET` or make new nodes run today. Rules with
 `GROUP` or `GROUND` are read and checked, but [cannot run yet](#what-runs). The language is a working draft, so it can still change.
 
 ## Run a rule file
@@ -195,6 +195,41 @@ SELECT ?x ?p WHERE { ?x <https://example.org/priority> ?p }
 - With OWL 2 RL, a calculated `5` is the `05` that your data has. Without it, these are two terms.
 - With OWL 2 RL, equal terms have one name, and `STR(?x)` gives that one.
 
+## Make new nodes
+
+A blank node in the head is a new one for each match. This rule makes one finding for each component
+that is exposed to a vulnerability. Save it as `findings.srl`:
+
+```sparql
+PREFIX ex: <https://example.org/>
+
+RULE { [] a ex:Finding ; ex:component ?x ; ex:cause ?v } WHERE { ?x ex:exposedTo ?v }
+```
+
+```sh
+inference-engine --rules exposure.srl,findings.srl --no-metadata components.ttl -o new.nq
+```
+
+```sparql
+SELECT ?x WHERE {
+  ?finding a <https://example.org/Finding> ; <https://example.org/component> ?x
+}
+```
+
+```text
+<https://example.org/logger>
+<https://example.org/database>
+<https://example.org/shop>
+```
+
+- All triples of the head share the node. Another match, rule or named graph has another one.
+- The label is made from the rule and the values of the match, so it is the same in each run.
+- `BNODE()` in a `SET` does the same. `UUID()` and `STRUUID()` give other values in each run.
+- A triple term in the head can have variables: `RULE { ex:log ex:has <<( ?s ex:p ?o )>> }`. `TRIPLE` in
+  a `SET` makes one too. A match for which it would not be valid, such as with a text as its subject,
+  makes none.
+- Like one with `SET`, a rule that makes something new must not depend on its own conclusions.
+
 ## What a rule can have
 
 | In a rule | Example |
@@ -225,8 +260,7 @@ SELECT ?x ?p WHERE { ?x <https://example.org/priority> ?p }
 | Triple patterns, paths, triple terms, `DATA`, heads with several triples | Yes | Yes |
 | `NOT` with patterns | Yes | Yes |
 | `FILTER`, also in a `NOT`, and `SET` | Yes | Yes |
-| `SET` that makes a triple term, and `BNODE()`, `UUID()` and `STRUUID()` | Yes | No |
-| A blank node in the head, or a triple term with a variable in the head | Yes | No |
+| A blank node in the head, or a triple term with a variable in the head | Yes | Yes |
 | `GROUP` | Yes | No |
 | `GROUND`, also in `NOT GROUND` | Yes | No |
 | `IMPORTS` | Read only | No |
@@ -296,7 +330,8 @@ literals, blank nodes and triple terms. For rules that look into triple terms it
 `TripleSource::triple_term`. When a `NOT` ends a run together with named rules, the error is
 `ReasoningError::NegationOverturned`, and `ReasoningStore::overturned` gets the facts.
 
-Only the engine behind the command calculates values. `Reasoner` over a store of your own refuses a program with `FILTER` or `SET`
+Only the engine behind the command calculates values. `Reasoner` over a store of your own refuses a program with `FILTER`, `SET`
+or new terms
 with `ReasoningError::UnsupportedCalculation`, since that store does not say what the texts of
 its terms are.
 
@@ -347,12 +382,12 @@ patterns states one for each pair of matches. `--max-inferred` and `--max-steps`
 
 - `tests/sparql12_rl_w3c.rs` runs the W3C tests of the same revision for reading rules: all 212
   syntax tests, 86 well-formedness tests and 21 stratification tests give the expected outcome.
-- `tests/sparql12_rl_evaluation.rs` runs the 75 evaluation tests through the command. 30 pass. The
-  rules of the other 45 use a part that cannot run yet, and the test has the reason for each.
+- `tests/sparql12_rl_evaluation.rs` runs the 75 evaluation tests through the command. 33 pass. The
+  rules of the other 42 use a part that cannot run yet, and the test has the reason for each.
 - `tests/sparql_rl_random.rs` compares generated rules, with and without `NOT`, with an evaluation
   that tries every match. `tests/sparql_rl_not_library.rs` does so for the library.
-- `tests/sparql_rl_calculations.rs` has cases for `FILTER` and `SET` with equal values, named graphs and
-  named rules.
+- `tests/sparql_rl_calculations.rs` has cases for `FILTER`, `SET` and new terms with equal values, named
+  graphs and named rules.
 - `tests/sparql_rl_not.rs` has cases for `NOT` with equal terms, named graphs and named rules.
 
 [ADR 0018](adr/0018-sparql-rl-front-end.md) has the design of the reader, and

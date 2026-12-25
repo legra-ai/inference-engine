@@ -1,4 +1,5 @@
-//! New blank nodes.
+//! New blank nodes and UUIDs.
+use super::{function::NewTerm, term_value::Make};
 use iri_rfc3987::Iri;
 use rdf_structural_model::{BlankNodeId, LiteralFacets, Subject, Term};
 use std::borrow::Cow;
@@ -6,33 +7,69 @@ use std::borrow::Cow;
 /// The scope of the blank nodes in every term that the engine reads or makes.
 pub(crate) const BLANK_NODE_SCOPE: &str = "urn:inference-engine:terms";
 
-/// What a new blank node belongs to, besides the values of a solution.
+/// What a new term belongs to, besides the values of a solution.
 pub(super) struct Owner<'a> {
-    /// The name of the graph in which the rule runs, and nothing for the default graph.
-    pub graph: &'a str,
+    pub scope: &'a Scope,
     pub rule: usize,
     pub place: usize,
 }
+/// Where rules run.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Scope {
+    /// The name of the graph, and nothing for the default graph.
+    pub graph: String,
+    /// A random number of the run. No other run may make the same UUIDs.
+    pub run: u128,
+}
 impl Owner<'_> {
+    pub fn term(&self, kind: NewTerm, solution: &[Cow<'_, Term>]) -> Option<Term> {
+        match kind {
+            NewTerm::BlankNode => self.blank_node(solution),
+            NewTerm::Uuid => {
+                let iri = format!("urn:uuid:{}", self.uuid(solution));
+                Some(Term::Iri(Iri::parse(iri.as_str()).ok()?.into()))
+            }
+            NewTerm::UuidText => Some(Make::text(self.uuid(solution))),
+        }
+    }
+    /// A UUID of version 8, whose bits the maker chooses.
+    fn uuid(&self, solution: &[Cow<'_, Term>]) -> String {
+        const VERSION: u128 = 8 << 76;
+        const VARIANT: u128 = 2 << 62;
+        const FIXED: u128 = (0xf << 76) | (3 << 62);
+        let mut name = self.name(solution);
+        name.add("run", &self.scope.run.to_string());
+        name.add("rule", &self.rule.to_string());
+        name.add("place", &self.place.to_string());
+        let mut bytes = [0; 16];
+        bytes.copy_from_slice(&name.0.finalize().as_bytes()[..16]);
+        let number = (u128::from_be_bytes(bytes) & !FIXED) | VERSION | VARIANT;
+        let digits = format!("{number:032x}");
+        let parts = [0..8, 8..12, 12..16, 16..20, 20..32].map(|part| &digits[part]);
+        parts.join("-")
+    }
+    fn name(&self, solution: &[Cow<'_, Term>]) -> Name {
+        let mut name = Name::default();
+        name.add("graph", &self.scope.graph);
+        for value in solution {
+            name.add_term(value);
+        }
+        name
+    }
     /// The blank node for one solution.
     ///
     /// Its label is made from everything that it belongs to. So each triple of a head gets
     /// the same node, and a rule that runs again for the same solution makes no other one.
     /// No label of an input starts in this way.
-    pub fn blank_node(&self, solution: &[Cow<'_, Term>]) -> Option<Term> {
-        let mut name = Name::default();
-        name.add("graph", self.graph);
-        for value in solution {
-            name.add_term(value);
-        }
-        let hash = name.0.finalize().to_hex();
+    fn blank_node(&self, solution: &[Cow<'_, Term>]) -> Option<Term> {
+        let hash = self.name(solution).0.finalize().to_hex();
         let label = format!("rule{}_{}_{}", self.rule, self.place, &hash[..32]);
         let scope = Iri::parse(BLANK_NODE_SCOPE).ok()?;
         let node = BlankNodeId::try_new(scope.into(), label).ok()?;
         Some(Term::BlankNode(node))
     }
 }
-/// Everything that a node belongs to, written in one way only.
+/// Everything that a term belongs to, written in one way only.
 #[derive(Default)]
 struct Name(blake3::Hasher);
 impl Name {

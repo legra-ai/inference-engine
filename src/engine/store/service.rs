@@ -27,6 +27,7 @@ use crate::engine::{
 use crate::reasoning::{OverturnedNegation, Roots, RuleSelection};
 use sort_governor::{ColumnRow, ColumnRun, ColumnSession};
 use std::{
+    hash::{BuildHasher as _, RandomState},
     io,
     sync::{
         Arc, Mutex as StdMutex, MutexGuard, OnceLock, PoisonError,
@@ -38,6 +39,8 @@ use tokio::sync::{Mutex, OnceCell};
 pub(super) struct Shared {
     pub env: Arc<Env>,
     pub lexicon: Lexicon,
+    /// A random number, for what no other run may make.
+    pub number: u128,
     emit: Emit,
     delivery: Arc<dyn Delivery>,
     /// Complete before any graph of the input is closed.
@@ -216,6 +219,11 @@ impl Handle {
         };
         let shared = Shared {
             lexicon: Lexicon::new(&env, settings.terms, identity),
+            number: {
+                let random = RandomState::new();
+                let [high, low] = [0, 1].map(|half: u64| u128::from(random.hash_one(half)));
+                (high << 64) | low
+            },
             emit: settings.emit,
             delivery: delivery()?,
             axioms: StdMutex::new(Arc::new(Axioms::new(settings.hides_axioms))),

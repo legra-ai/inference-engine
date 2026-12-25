@@ -4,7 +4,7 @@ use super::{
     RuleConstant, RuleReference, Slot,
     signature::{Head, Signature},
 };
-use crate::expressions::{Expression, Translator, UnsupportedExpression};
+use crate::expressions::{Expression, Function, Translator, UnsupportedExpression};
 use datalog_structural_model::{
     self as datalog, ConstantSymbol, DatalogFeature, GroundAtom, Literal, RuleIndex, Term,
     VariableSymbol,
@@ -105,6 +105,7 @@ impl<'a> Compiler<'a> {
         let mut premises = Vec::with_capacity(rule.body.len());
         // bounded: at most one per premise.
         let (mut negations, mut calculations) = (Vec::new(), Vec::new());
+        let mut place = 0;
         for literal in &rule.body {
             match literal {
                 Literal::Positive(atom) => {
@@ -121,9 +122,12 @@ impl<'a> Compiler<'a> {
                 Literal::Bind { var, expr } => {
                     let mut translator = Translator(|term: &Term| self.slot(term));
                     let value = translator.value(expr);
-                    let value = self.checked_expression(value)?;
-                    if value.makes_triple_terms() {
-                        return Err(self.unsupported(DatalogFeature::Binding(expr.kind())));
+                    let mut value = self.checked_expression(value)?;
+                    if let RuleReference::Program(rule) = id {
+                        // What the premises so far bind makes a solution here. A later one
+                        // can give it several values, and they share the new term.
+                        let solution = self.bound_by(&premises);
+                        value.own_new_terms(rule.get(), &mut place, &solution);
                     }
                     calculations.push(Calculation::Set(self.variable(var), value));
                 }
@@ -138,19 +142,9 @@ impl<'a> Compiler<'a> {
             .iter()
             .for_each(|premise| premise.learn(&mut bound));
         let calculations = calculations.into_iter();
-        let mut calculations: Vec<_> = calculations
+        let calculations: Vec<_> = calculations
             .map(|calculation| calculation.with_known(|variable| bound[variable]))
             .collect();
-        if let RuleReference::Program(rule) = id {
-            // What the premises bind makes a solution. The rest is calculated from that.
-            let solution = (0..bound.len()).filter(|variable| bound[*variable]);
-            let solution: Vec<_> = solution.map(Slot::Variable).collect();
-            let mut place = 0;
-            for calculation in &mut calculations {
-                let expression = calculation.expression_mut();
-                expression.name_blank_nodes(rule.get(), &mut place, &solution);
-            }
-        }
         if let Some(feature) = rule.head_form().required_feature()
             && feature != DatalogFeature::ConjunctiveHeads
         {
@@ -160,13 +154,14 @@ impl<'a> Compiler<'a> {
         let mut rules = Vec::new();
         for (_, atom) in rule.head.atoms() {
             let mut creations = Vec::new();
-            let head = self.head(atom, &mut creations)?;
+            let mut calculations = calculations.clone();
+            let head = self.head(atom, &mut creations, &mut calculations)?;
             let mut rule = Rule {
                 id,
                 given: Vec::new(),
                 head,
                 premises: premises.clone(),
-                calculations: calculations.clone(),
+                calculations,
                 negations: negations.clone(),
                 creations,
                 variables: self.variables.len(),
@@ -177,6 +172,17 @@ impl<'a> Compiler<'a> {
             rules.push(rule);
         }
         Ok(rules)
+    }
+    /// The variables to which some premises give a value.
+    fn bound_by(&self, premises: &[Atom<usize>]) -> Vec<Slot<usize>> {
+        let mut bound = vec![false; self.variables.len()];
+        premises
+            .iter()
+            .for_each(|premise| premise.learn(&mut bound));
+        let bound = bound.into_iter().zip(0..).filter(|(is_bound, _)| *is_bound);
+        bound
+            .map(|(_, variable)| Slot::Variable(variable))
+            .collect()
     }
     fn negation(&mut self, atom: &datalog::Atom) -> Result<Negation<usize>, ProgramError> {
         if atom
@@ -259,6 +265,7 @@ impl<'a> Compiler<'a> {
         &mut self,
         atom: &datalog::Atom,
         creations: &mut Vec<Creation<usize>>,
+        calculations: &mut Vec<Calculation<usize>>,
     ) -> Result<Atom<usize>, ProgramError> {
         let name = atom.predicate.as_str();
         let relation = match self.relations.named(name) {
@@ -271,15 +278,39 @@ impl<'a> Compiler<'a> {
             slots.push(match term {
                 Term::TripleTerm(quoted) if creates => {
                     // A nested term is made before the one that contains it.
-                    let triple = self.head(quoted, creations)?;
+                    let triple = self.head(quoted, creations, calculations)?;
                     let variable = self.unnamed();
                     creations.push(Creation { variable, triple });
                     Slot::Variable(variable)
                 }
+                Term::TripleTerm(_) if self.signature.is_translation => match self.quoted(term)? {
+                    Expression::Operand(constant) => constant,
+                    made => {
+                        let variable = self.unnamed();
+                        calculations.push(Calculation::Set(variable, made));
+                        Slot::Variable(variable)
+                    }
+                },
                 term => self.slot(term)?,
             });
         }
         Ok(Atom { relation, slots })
+    }
+    /// A term of a head: a constant or variable, or how to make the triple term.
+    ///
+    /// Terms are at most as deep as the shared model allows.
+    fn quoted(&mut self, term: &Term) -> Result<Expression<Slot<usize>>, ProgramError> {
+        if let Term::TripleTerm(atom) = term
+            && RuleConstant::quoted(atom)
+                .map_err(|constant| self.invalid(constant))?
+                .is_none()
+        {
+            self.checked(Relation::named(atom.predicate.as_str()), atom)?;
+            let parts = atom.terms.iter().map(|part| self.quoted(part));
+            let parts = parts.collect::<Result<_, _>>()?;
+            return Ok(Expression::Call(Function::Triple, parts));
+        }
+        self.slot(term).map(Expression::Operand)
     }
     fn checked(
         &self,

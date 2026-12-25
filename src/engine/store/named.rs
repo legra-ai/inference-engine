@@ -23,6 +23,7 @@ pub(super) struct Named {
 pub(super) struct Made {
     /// Whether they can make terms at all.
     pub terms: bool,
+    pub triple_terms: bool,
     /// The datatypes that a rule says a value has.
     pub datatypes: RdfMappedDatatypeSet,
     /// Whether the datatype can also come from the data.
@@ -32,6 +33,7 @@ impl Made {
     fn of(program: &RuleProgram) -> io::Result<Self> {
         Ok(Self {
             terms: program.makes_terms(),
+            triple_terms: program.makes_triple_terms(),
             datatypes: match program.makes_terms() {
                 true => Mentions::of_program(program)?.0,
                 false => RdfMappedDatatypeSet::EMPTY,

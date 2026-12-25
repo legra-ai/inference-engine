@@ -136,11 +136,6 @@ fn what_cannot_run_is_refused_before_anything_runs() {
             "?x :p ?y GROUP BY ?x { ?x :r ?z } [ ?n := COUNT(*) ]",
             "GROUP",
         ),
-        (
-            "?x :q <<( ?x :p ?y )>>",
-            "?x :p ?y",
-            "a triple term with a variable in the head",
-        ),
         ("?x :q 1", "GROUND?x :p ?y", "GROUND"),
     ];
     let scene = Scene::new(&[("d.ttl", ":a :p 1 .")]);

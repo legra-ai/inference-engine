@@ -63,16 +63,21 @@ impl<T> Expression<T> {
             ),
         }
     }
-    /// Say to which solutions of which rule new blank nodes belong. `place` counts them.
-    pub fn name_blank_nodes(&mut self, rule: usize, place: &mut usize, solution: &[T])
+    /// Say to which solutions of which rule new terms belong. `place` counts them.
+    pub fn own_new_terms(&mut self, rule: usize, place: &mut usize, solution: &[T])
     where
         T: Clone,
     {
-        if let Self::Call(function @ Function::NewBlankNode { .. }, arguments) = self {
-            *function = Function::NewBlankNode {
-                rule,
-                place: *place,
-            };
+        if let Self::Call(
+            Function::New {
+                rule: owner,
+                place: own,
+                ..
+            },
+            arguments,
+        ) = self
+        {
+            (*owner, *own) = (rule, *place);
             *place += 1;
             *arguments = solution.iter().cloned().map(Self::Operand).collect();
             return;
@@ -86,13 +91,13 @@ impl<T> Expression<T> {
             | Self::Calculate(_, pair) => pair.as_mut_slice(),
             Self::If(parts) => parts.as_mut_slice(),
             Self::In(value, candidates) => {
-                value.name_blank_nodes(rule, place, solution);
+                value.own_new_terms(rule, place, solution);
                 candidates
             }
             Self::Call(_, arguments) => arguments,
         };
         for part in parts {
-            part.name_blank_nodes(rule, place, solution);
+            part.own_new_terms(rule, place, solution);
         }
     }
     /// Whether the value is always true or false.

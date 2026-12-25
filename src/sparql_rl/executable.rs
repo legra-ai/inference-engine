@@ -2,7 +2,7 @@ use super::{
     CheckedRuleSet, Element, LoweringError, MatchedGraph, Rule, RuleElement, RuleLabel, RuleLimits,
 };
 use crate::reasoning::{ProgramError, RuleProgram, RuleReference};
-use crate::sparql_syntax::{Position, TermPattern};
+use crate::sparql_syntax::Position;
 use serde::Serialize;
 use std::{error::Error, fmt, sync::Arc};
 
@@ -84,8 +84,7 @@ impl Rule {
         if self.graph == MatchedGraph::Base {
             return Some((self.position, UnsupportedConstruct::Ground));
         }
-        let in_body = Self::unsupported_in(&self.body);
-        in_body.or_else(|| Some((self.position, self.new_term()?)))
+        Self::unsupported_in(&self.body)
     }
     fn unsupported_in(elements: &[RuleElement]) -> Option<(Position, UnsupportedConstruct)> {
         elements.iter().find_map(|part| {
@@ -100,23 +99,6 @@ impl Rule {
             Some((part.position, construct))
         })
     }
-    /// What the head makes for each solution.
-    fn new_term(&self) -> Option<UnsupportedConstruct> {
-        let mut found = None;
-        for template in &self.head {
-            for term in [&template.subject, &template.object] {
-                if let TermPattern::Triple(triple) = term {
-                    triple.visit_variables(&mut |_| {
-                        found.get_or_insert(UnsupportedConstruct::NewTripleTerm);
-                    });
-                    triple.visit_blank_nodes(&mut |_| {
-                        found.get_or_insert(UnsupportedConstruct::NewTripleTerm);
-                    });
-                }
-            }
-        }
-        found
-    }
 }
 
 /// A part of the language that can be read, checked and translated, but not run yet.
@@ -126,15 +108,12 @@ pub enum UnsupportedConstruct {
     Group,
     /// `GROUND { ... }` around the whole body, or in a `NOT`.
     Ground,
-    /// A triple term in the head that has a variable in it.
-    NewTripleTerm,
 }
 impl fmt::Display for UnsupportedConstruct {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Group => "GROUP",
             Self::Ground => "GROUND",
-            Self::NewTripleTerm => "a triple term with a variable in the head",
         })
     }
 }

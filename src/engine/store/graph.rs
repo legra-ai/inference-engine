@@ -191,6 +191,7 @@ impl Graph {
         }
         let env = self.env().clone();
         self.relation.push(&env, keys.clone()).await?;
+        self.open_new_triple_terms(&keys).await?;
         let shared = &self.handle.0;
         match self.purpose {
             // The rows are of representatives; see `complete`.

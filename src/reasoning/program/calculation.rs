@@ -21,13 +21,6 @@ impl<T> Calculation<T> {
             }
         }
     }
-    pub(super) const fn expression_mut(&mut self) -> &mut Expression<Slot<T>> {
-        match self {
-            Self::Keep(expression) | Self::Set(_, expression) | Self::Meet(_, expression) => {
-                expression
-            }
-        }
-    }
     #[cfg(feature = "engine")]
     pub const fn makes_terms(&self) -> bool {
         !matches!(self, Self::Keep(_))

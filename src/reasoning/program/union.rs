@@ -120,6 +120,13 @@ impl RuleProgram {
             calculation.makes_terms() && calculation.expression().has_open_datatype(&is_named)
         })
     }
+    /// Whether a rule can make a triple term that the graph does not have.
+    #[cfg(feature = "engine")]
+    pub(crate) fn makes_triple_terms(&self) -> bool {
+        let rules = self.strata.iter().flatten();
+        let mut calculations = rules.flat_map(|rule| &rule.calculations);
+        calculations.any(|step| step.makes_terms() && step.expression().makes_triple_terms())
+    }
     /// Whether a rule can make terms that the graph does not have.
     #[cfg(feature = "engine")]
     pub(crate) fn makes_terms(&self) -> bool {

@@ -18,8 +18,9 @@ pub(crate) enum Function {
     StrDt,
     /// A new triple term of three terms.
     Triple,
-    /// The blank node that belongs to a rule, a place in it, and the values of a solution.
-    NewBlankNode {
+    /// The term that belongs to a rule, a place in it, and the values of a solution.
+    New {
+        kind: NewTerm,
         rule: usize,
         place: usize,
     },
@@ -88,6 +89,15 @@ impl Function {
                 | F::Regex
         )
     }
+}
+/// What a rule can make for a solution, without a value to calculate it from.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum NewTerm {
+    BlankNode,
+    /// The IRI of a UUID.
+    Uuid,
+    /// The text of a UUID.
+    UuidText,
 }
 /// The datatypes that a value can be cast to.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

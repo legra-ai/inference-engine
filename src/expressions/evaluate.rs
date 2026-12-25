@@ -1,7 +1,7 @@
 use super::{
     Expression, Function,
-    blank_node::Owner,
     moment::Moment,
+    new_term::{Owner, Scope},
     number::Number,
     pattern_cache::PatternCache,
     term_value::{Make, TermValue},
@@ -17,14 +17,12 @@ type Value<'a> = Cow<'a, Term>;
 #[derive(Default)]
 pub(crate) struct Evaluator {
     patterns: PatternCache,
-    /// The name of the graph in which rules run, and nothing for the default graph.
-    graph: String,
+    scope: Scope,
 }
 impl Evaluator {
-    /// Calculates for the rules in this graph.
-    pub fn in_graph(graph: String) -> Self {
+    pub fn within(scope: Scope) -> Self {
         Self {
-            graph,
+            scope,
             ..Self::default()
         }
     }
@@ -109,9 +107,9 @@ impl Evaluator {
         }
     }
     fn call(&mut self, function: Function, values: &[Value<'_>]) -> Option<Term> {
-        if let Function::NewBlankNode { rule, place } = function {
-            let graph = &self.graph;
-            return Owner { graph, rule, place }.blank_node(values);
+        if let Function::New { kind, rule, place } = function {
+            let scope = &self.scope;
+            return Owner { scope, rule, place }.term(kind, values);
         }
         if let Some(answer) = self.test(function, values) {
             return Make::truth(answer?);

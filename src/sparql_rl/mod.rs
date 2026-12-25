@@ -3,9 +3,9 @@
 //! Reads the text of a rule set, checks it, orders its rules into layers and
 //! translates it to Datalog. [`CheckedRuleSet::executable`] gives the program to run. It accepts
 //! rules with triple patterns, paths and triple terms, `NOT`, `FILTER`, `SET`, `DATA` blocks, and
-//! heads of several triples. It refuses `GROUP`, `GROUND` and new blank nodes and triple terms,
+//! heads of several triples with new blank nodes and triple terms. It refuses `GROUP` and `GROUND`,
 //! which the engine cannot run yet. [`Reasoner`](crate::reasoning::Reasoner) and
-//! [`Rdfs12Closure`](crate::entailment::Rdfs12Closure) run programs without `FILTER` and `SET`
+//! [`Rdfs12Closure`](crate::entailment::Rdfs12Closure) run programs without `FILTER`, `SET` and new terms
 //! over a store of the caller; only the engine of the command calculates values. Experimental: it follows a
 //! working draft, and every type here can change in any release. The types for SPARQL
 //! syntax will move to a crate of their own.
