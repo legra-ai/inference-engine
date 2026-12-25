@@ -2,7 +2,7 @@
 mod intersections;
 use super::*;
 use crate::engine::{
-    Delivery, Settings, delivery::tests::Nowhere, id::GraphId, store::EncodedTerm,
+    Delivery, ScratchFiles, Settings, delivery::tests::Nowhere, id::GraphId, store::EncodedTerm,
 };
 use crate::reasoning::{ExecutionProfile, Reasoner, RunLimits};
 use std::num::{NonZeroU32, NonZeroU64};
@@ -154,7 +154,7 @@ async fn a_missing_scratch_directory_is_an_error() {
     let directory = tempfile::tempdir().unwrap();
     let missing = directory.path().join("missing");
     let settings = Settings {
-        scratch: Some(missing),
+        scratch: ScratchFiles::In(missing),
         ..Settings::default()
     };
     let started = || -> io::Result<Arc<dyn Delivery>> { panic!("the output must not start") };

@@ -96,7 +96,7 @@ pub(crate) enum Doubt {
 
 /// Why the selected rules do not use some statements with one term.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(crate) enum UnusedReason {
+pub enum UnusedReason {
     /// No rule set reads the term.
     Unknown,
     /// Rule sets that were not selected read it.
@@ -140,6 +140,9 @@ impl UnusedTerm {
             reason,
             statements,
         }
+    }
+    pub fn into_reason(self) -> UnusedReason {
+        self.reason
     }
     fn blocks(blocks: &[RuleBlock]) -> String {
         // bounded: the few rule blocks.

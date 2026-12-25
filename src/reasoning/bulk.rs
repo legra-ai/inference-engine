@@ -13,12 +13,12 @@ pub struct RuleRound<'a, P: TripleSource> {
     /// Tuples of the view that the rules must not read.
     // bounded: pairs of mapped datatypes of the finite catalogue.
     #[cfg_attr(
-        not(feature = "cli"),
+        not(feature = "engine"),
         expect(dead_code, reason = "only the command evaluates rounds")
     )]
     pub(crate) hidden: Arc<[[P::Term; 3]]>,
     #[cfg_attr(
-        not(feature = "cli"),
+        not(feature = "engine"),
         expect(dead_code, reason = "only the command evaluates rounds")
     )]
     pub(crate) review: Option<Review<P::Term>>,
@@ -29,7 +29,7 @@ pub struct RuleRound<'a, P: TripleSource> {
 
 /// Which derived tuples the caller decides about, one by one.
 #[cfg_attr(
-    not(feature = "cli"),
+    not(feature = "engine"),
     expect(dead_code, reason = "only the command evaluates rounds")
 )]
 #[derive(Clone)]

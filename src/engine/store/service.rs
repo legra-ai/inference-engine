@@ -6,13 +6,13 @@ use super::{
     disk::Disk,
     emit::{Emission, Emitted, Statement},
     equality::{CombinedCounts, Identity, Ranks, Spelled},
-    findings::FindingRow,
+    findings::{FindingRow, FindingRun},
     lexicon::Lexicon,
     lists::UnusedLists,
     load::Loaded,
     named::Named,
     owl_uses::OwlUseSession,
-    results::Results,
+    results::{FindingReader, Results},
     term::EncodedTerm,
 };
 use crate::engine::{
@@ -44,6 +44,8 @@ pub(super) struct Shared {
     axioms: StdMutex<Arc<Axioms>>,
     totals: StdMutex<Totals>,
     max_inferred: u64,
+    /// Whether inferred facts of a graph are written only once it is complete.
+    pub holds_back: bool,
     /// How the output has equal terms, if equality is reasoned over.
     pub same_as: Option<SameAs>,
     /// Whether equal terms get representatives. Decided before a graph is handed out.
@@ -219,6 +221,7 @@ impl Handle {
             axioms: StdMutex::new(Arc::new(Axioms::new(settings.hides_axioms))),
             totals: StdMutex::default(),
             max_inferred: settings.max_inferred,
+            holds_back: settings.holds_back,
             same_as: settings.same_as,
             equality: AtomicBool::new(settings.same_as.is_some()),
             ranks: OnceCell::new(),
@@ -295,15 +298,26 @@ impl Handle {
         self.0.env.disk.lose();
     }
 
+    /// Distinct statements that were read so far.
+    pub fn asserted(&self) -> u64 {
+        self.0.totals().asserted
+    }
+    /// The findings since the last time, which then are not among those of the run.
+    pub async fn new_findings(&self) -> io::Result<FindingReader> {
+        Ok(FindingReader::new(&self.take_findings().await?, self))
+    }
+    async fn take_findings(&self) -> io::Result<FindingRun> {
+        let mut findings = self.0.findings.lock().await;
+        let findings = std::mem::replace(&mut *findings, self.0.env.sort_few());
+        Ok(findings.finish().await?)
+    }
     /// What the run found. Everything is reasoned over.
     pub async fn finish(&self) -> io::Result<Results> {
         let shared = &self.0;
-        let mut findings = shared.findings.lock().await;
-        let findings = std::mem::replace(&mut *findings, shared.env.sort_few());
         let mut unused = shared.owl_uses.lock().await;
         let unused = std::mem::replace(&mut *unused, shared.env.sort_few());
         Ok(Results {
-            findings: findings.finish().await?,
+            findings: self.take_findings().await?,
             unused: unused.finish().await?,
             storage: self.clone(),
         })

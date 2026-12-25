@@ -24,7 +24,7 @@ impl Emit {
 /// How the output has terms that are equal.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
-pub(crate) enum SameAs {
+pub enum SameAs {
     /// The input as it is, and every fact once, for one of them, with which others are
     /// equal to it.
     Linked,
@@ -34,7 +34,7 @@ pub(crate) enum SameAs {
     Expanded,
 }
 impl SameAs {
-    pub const fn name(self) -> &'static str {
+    pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::Linked => "linked",
             Self::Compact => "compact",

@@ -1,9 +1,9 @@
 //! All rule files of a run as one program.
-use super::{literal::Unvalued, read::RuleFile};
+use super::read::RuleFile;
 use crate::cli::{
     args::Args, base::InputRoot, datatypes::Mentions, metadata::Input, named_term::NamedTerm,
 };
-use crate::engine::Program;
+use crate::engine::{Program, unvalued::Unvalued};
 use crate::reasoning::{RuleProgram, RuleReference};
 use crate::sparql_rl::{ExecutableRuleSet, RuleLimits, RuleSet};
 use anyhow::Context;
@@ -77,7 +77,8 @@ impl RuleFiles {
         })
     }
     fn refuse_unvalued(executable: &ExecutableRuleSet, args: &Args) -> anyhow::Result<()> {
-        let found = Unvalued::new(args).find(executable.program())?;
+        let found = Unvalued::new(args.recognized_datatypes(), args.term_limits())
+            .find(executable.program())?;
         let Some((reference, literal)) = found else {
             return Ok(());
         };

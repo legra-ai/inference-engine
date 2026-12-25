@@ -1,5 +1,5 @@
 //! What a store needs to keep one representative for each class of equal terms.
-#[cfg(feature = "cli")]
+#[cfg(feature = "engine")]
 use super::lists::ListNames;
 use super::{
     Evidence, Inference, PairNames, ReasoningError, ReasoningStore, TripleSource, bulk::Review,
@@ -129,7 +129,7 @@ impl<T: Clone> EqualityVocabulary<T> {
         }))
     }
     /// What the triples of the list of a key are called.
-    #[cfg(feature = "cli")]
+    #[cfg(feature = "engine")]
     pub fn of_lists(&self) -> ListNames<T> {
         let term = |name| self.single[name].clone();
         ListNames {
@@ -148,7 +148,7 @@ pub struct EqualityRound<'a, P: TripleSource> {
     pub(crate) earlier: Option<&'a P>,
     /// Which of the rows that change the caller decides about.
     #[cfg_attr(
-        not(feature = "cli"),
+        not(feature = "engine"),
         expect(dead_code, reason = "only the command keeps representatives")
     )]
     pub(crate) review: Option<Review<P::Term>>,

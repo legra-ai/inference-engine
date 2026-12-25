@@ -7,8 +7,8 @@ use serde::Serialize;
 #[cfg(feature = "cli")]
 pub mod cli;
 mod cooperative;
-#[cfg(feature = "cli")]
-mod engine;
+#[cfg(feature = "engine")]
+pub mod engine;
 pub mod entailment;
 mod lookahead;
 pub mod reasoning;

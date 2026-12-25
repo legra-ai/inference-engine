@@ -11,7 +11,7 @@ use super::{
     rule_files::RuleChoice,
 };
 use crate::{
-    engine::{self, Limits, Program, Settings},
+    engine::{self, Limits, Program, ScratchFiles, Settings},
     reasoning::RuleBlock,
 };
 use clap::Parser;
@@ -210,11 +210,15 @@ impl Args {
         Settings {
             memory: self.max_memory.map(|mib| mib.get().saturating_mul(1 << 20)),
             workers: self.workers,
-            scratch: self.scratch_dir.clone(),
+            scratch: match &self.scratch_dir {
+                Some(folder) => ScratchFiles::In(folder.clone()),
+                None => ScratchFiles::System,
+            },
             max_scratch_bytes: self.max_scratch_bytes.get(),
             max_inferred: self.max_inferred.get(),
             terms: self.term_limits(),
             emit: self.emit,
+            holds_back: false,
             same_as: rules.equality().then(|| self.same_as()),
             numeric_identity: self.numeric_identity(),
             datatypes: self.recognized_datatypes(),

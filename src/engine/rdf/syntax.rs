@@ -24,6 +24,10 @@ impl TermSyntax {
             _ => Err(io::Error::other("scratch literal is malformed")),
         }
     }
+    /// The term, which keeps nothing of the text.
+    pub fn owned_term(&self, text: &str) -> io::Result<Term> {
+        self.0.parse_term(text.as_bytes()).map_err(io::Error::other)
+    }
     /// A literal that keeps nothing of the text.
     pub fn owned_literal(&self, text: &str) -> io::Result<Literal> {
         match self

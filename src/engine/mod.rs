@@ -1,8 +1,17 @@
 //! The complete engine: the store that spills to disk, the evaluation of the rules, and the
 //! findings (ADR 0024).
 //!
-//! It knows no command line, no file format and no metadata of a run. A caller says with
-//! `Settings` what the run needs, and takes the facts with a `Delivery`.
+//! [`Engine::run`] reads statements from a [`StatementSource`] and gives what follows from them,
+//! and what is wrong with them, to a [`ResultSink`]. The command `inference-engine` has the same
+//! evaluation, so both find the same.
+//!
+//! It reads no files: statements come and go as the types of `rdf_structural_model`.
+//!
+//! **This interface is experimental.** It can change in any release.
+#![cfg_attr(
+    not(feature = "cli"),
+    allow(dead_code, unused_imports, reason = "the command uses more of this")
+)]
 pub(crate) mod choice;
 mod closure;
 pub(crate) mod combined;
@@ -16,7 +25,9 @@ pub(crate) mod findings;
 pub(crate) mod id;
 mod limit;
 pub(crate) mod named_term;
+pub(crate) mod profile;
 pub(crate) mod rdf;
+mod run;
 mod settings;
 mod short;
 pub(crate) mod source;
@@ -24,11 +35,23 @@ pub(crate) mod spelled;
 pub(crate) mod store;
 mod terms;
 pub(crate) mod unused;
+pub(crate) mod unvalued;
+mod words;
 pub(crate) mod work;
+pub use choice::SameAs;
 pub(crate) use closure::ClosureNotes;
 pub(crate) use contradictions::{Announce, Words};
 pub(crate) use delivery::Delivery;
 pub(crate) use evaluation::{Evaluation, Limits, Program, Rules};
-pub(crate) use limit::Limit;
+pub use finding::FindingKind as ProblemKind;
+pub use limit::Limit;
+pub use profile::RuleSet;
+pub use run::{
+    Collected, Engine, EngineError, Finding, FindingDetails, FindingKind, FoundStatement,
+    OverturnedRule, RefusedRule, RefusedStatement, ResultSink, RunCounts, RunEnd, Severity,
+    StatementSource, Statements,
+};
+pub use settings::ScratchFiles;
 pub(crate) use settings::Settings;
 pub(crate) use short::Short;
+pub use unused::UnusedReason;

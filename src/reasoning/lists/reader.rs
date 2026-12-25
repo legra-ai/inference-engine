@@ -323,7 +323,7 @@ impl<'a, P: TripleSource> ListReader<'a, P> {
         Ok(member.unwrap_or_else(|_| unreachable!("the view of the list does not change")))
     }
     /// The properties of a key. `None` if the list is malformed or too long.
-    #[cfg(feature = "cli")]
+    #[cfg(feature = "engine")]
     pub async fn properties(
         &mut self,
         head: &P::Term,

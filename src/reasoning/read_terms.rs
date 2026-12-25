@@ -1,6 +1,6 @@
 //! Which terms the rules of a selection read.
 use super::{RuleBlock, RuleSelection, lists::SAME_AS};
-#[cfg(feature = "cli")]
+#[cfg(feature = "engine")]
 use datalog_structural_model::Atom;
 use datalog_structural_model::{ConstantSymbol, Literal, Rule, Term};
 use rdf_reasoning::{OwlContradictionRuleId, OwlListRuleId};
@@ -64,7 +64,7 @@ impl RuleSelection {
 }
 
 /// The terms that a rule needs, if it can tell literals with one value from one literal.
-#[cfg(feature = "cli")]
+#[cfg(feature = "engine")]
 impl RuleSelection {
     /// For each rule that can meet the value of a literal twice, the IRIs that its premises
     /// name. It matches nothing unless there are facts with all of these.
@@ -135,5 +135,5 @@ impl RuleSelection {
     }
 }
 
-#[cfg(all(test, feature = "cli"))]
+#[cfg(all(test, feature = "engine"))]
 mod tests;

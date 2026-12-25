@@ -11,6 +11,45 @@ grapharch:
 These pages are for developers who build the engine into their own application. To infer
 facts from files, use the [command](cli.md) instead.
 
+There are two ways to use it. The complete engine keeps the graph in its own storage and does what
+the command does. The parts below it work on the storage that your application has.
+
+## Run the complete engine
+
+`engine::Engine` reads statements from your application, and gives back the facts that follow and
+the problems it found. It has the same rules as the command, finds the same, and writes to disk
+what does not fit in memory. It takes no file format: statements come and go as the types of
+[`rdf-structural-model`](https://docs.rs/rdf-structural-model).
+
+```toml
+[dependencies]
+inference-engine = { version = "0.1", default-features = false, features = ["engine"] }
+```
+
+```rust
+use inference_engine::engine::{Collected, Engine, Statements};
+
+let mut results = Collected::default();
+let end = Engine::new().run(Statements::new(statements), &mut results).await?;
+if !end.is_clean() {
+    for finding in &results.findings {
+        println!("{}: {}", finding.kind.title(), finding.message);
+    }
+}
+```
+
+- **Large graphs.** Implement `StatementSource` and `ResultSink` to give statements and take results
+  in parts. The engine waits for both, so neither side has to keep everything in memory.
+- **Findings alone.** `Engine::findings_only` does what `inference-engine check` does.
+- **Limits.** You can limit memory, threads, scratch files, facts and work. A run that reaches a
+  limit ends with `RunEnd::Limit`, and what it gave until then is true.
+- **Cancelling.** Drop the future. The engine has threads of its own and never blocks yours.
+
+This interface is experimental and can change in any release. The
+[API documentation](https://docs.rs/inference-engine/latest/inference_engine/engine/) has all of it.
+
+## Use your own storage
+
 Your application supplies a storage adapter. The engine uses it to read the selected graph,
 to look up matching facts and to store temporary results. It does not need the whole graph in
 memory. [Current capabilities](alpha-scope.md#connecting-a-graph-database) says which parts are

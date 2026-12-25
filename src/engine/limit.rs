@@ -9,7 +9,7 @@ use std::{error::Error, fmt, io};
 /// A limit that ends a run before everything is derived.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
-pub(crate) enum Limit {
+pub enum Limit {
     /// The memory is full, and no scratch file can take over.
     Memory,
     /// The bytes of the scratch files.
@@ -27,7 +27,7 @@ pub(crate) enum Limit {
 }
 impl Limit {
     /// The limit that caused an error, if one did.
-    pub fn behind(error: &(dyn Error + 'static)) -> Option<Self> {
+    pub(crate) fn behind(error: &(dyn Error + 'static)) -> Option<Self> {
         let mut next = Some(error);
         while let Some(error) = next {
             if let Some(limit) = Self::of(error) {

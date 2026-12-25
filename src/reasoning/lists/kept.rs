@@ -19,7 +19,7 @@ struct Listed<T> {
 }
 /// One of the lists, and what follows from it.
 #[cfg_attr(
-    not(feature = "cli"),
+    not(feature = "engine"),
     expect(dead_code, reason = "only the command evaluates lists in bulk")
 )]
 pub(crate) struct KeptList<'a, T> {
@@ -49,7 +49,7 @@ impl<T: Clone + Eq> Kept<T> {
     }
     /// All of them, each at the place that [`Self::rules`] knows it by.
     #[cfg_attr(
-        not(feature = "cli"),
+        not(feature = "engine"),
         expect(dead_code, reason = "only the command evaluates lists in bulk")
     )]
     pub fn lists(&self) -> impl Iterator<Item = KeptList<'_, T>> {

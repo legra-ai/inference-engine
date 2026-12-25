@@ -7,6 +7,7 @@ use super::{
     relation::{Relation, View},
     run::Keys,
     service::Handle,
+    stated::Stated,
     tiers::Tiers,
 };
 use crate::engine::{
@@ -44,6 +45,9 @@ pub(crate) struct Graph {
     waiting: u64,
     /// The representatives of equal terms, if equality is reasoned over.
     classes: Option<Classes>,
+    /// The statements of the input, if inferred rows are held back until the graph is
+    /// complete. Representatives hold them back anyway.
+    held_back_from: Option<Stated>,
 }
 /// The closure of the empty graph, of which no row belongs in the output.
 #[derive(Clone)]
@@ -99,12 +103,14 @@ impl Handle {
         purpose: Purpose,
     ) -> Graph {
         let equality = self.0.equality();
+        let holds_back = !equality && self.0.holds_back && purpose == Purpose::Output;
         let classes = equality.then(|| {
             let asserted = relation.runs().map(|(_, keys)| keys);
             Classes::new(asserted.collect())
         });
-        Graph {
+        let mut graph = Graph {
             classes,
+            held_back_from: None,
             structures: None,
             own: Relation::default(),
             used: Tiers::default(),
@@ -114,7 +120,9 @@ impl Handle {
             mentions,
             relation,
             purpose,
-        }
+        };
+        graph.held_back_from = holds_back.then(|| graph.stated());
+        graph
     }
     /// Whether the input has no statement.
     pub async fn is_empty(&self) -> bool {
@@ -186,7 +194,7 @@ impl Graph {
         let shared = &self.handle.0;
         match self.purpose {
             // The rows are of representatives; see `complete`.
-            Purpose::Output if self.classes.is_some() => {
+            Purpose::Output if self.waits() => {
                 self.waiting = self.waiting.saturating_add(rows);
                 shared.check_inferred(self.waiting)?;
             }
@@ -208,6 +216,10 @@ impl Graph {
             Purpose::Base => {}
         }
         Ok(rows)
+    }
+    /// Whether inferred rows are written when the graph is complete.
+    const fn waits(&self) -> bool {
+        self.classes.is_some() || self.held_back_from.is_some()
     }
     /// Take in the facts that terms equal themselves. They only count if the output has
     /// them.
@@ -235,7 +247,7 @@ impl Graph {
     pub async fn complete(&mut self) -> io::Result<()> {
         self.settle().await?;
         let Some(mut classes) = self.classes.take() else {
-            return Ok(());
+            return self.release().await;
         };
         if self.purpose != Purpose::Output || !self.handle.0.writes_facts() {
             return Ok(());
@@ -246,6 +258,23 @@ impl Graph {
         let view = self.relation.view();
         let expansion = Expansion::new(self.handle.clone(), self.name, &classes).await?;
         expansion.write(&view, &classes).await
+    }
+    /// Write the rows that were held back.
+    async fn release(&mut self) -> io::Result<()> {
+        let Some(stated) = self.held_back_from.take() else {
+            return Ok(());
+        };
+        let mut session = self.env().sort();
+        for keys in stated.runs.iter() {
+            session = session.without(keys.clone());
+        }
+        for run in self.relation.view().runs() {
+            session.push_run(run.keys.clone());
+        }
+        let inferred: Keys = session.finish().await?;
+        let shared = &self.handle.0;
+        shared.count_inferred(inferred.rows(), 0)?;
+        shared.emit_inferred(&inferred, self.name.name()).await
     }
     /// Store the rows that wait, and return how many are new since the last time.
     pub async fn settle(&mut self) -> io::Result<u64> {
@@ -334,7 +363,7 @@ impl Graph {
         let mut session = self.relation.others(env.sort());
         session.push_run(keys.clone());
         let keys = session.finish().await?;
-        if self.purpose == Purpose::Output && self.classes.is_none() {
+        if self.purpose == Purpose::Output && !self.waits() {
             self.handle.0.count_inferred(keys.rows(), keys.rows())?;
         }
         let asserted = std::mem::take(&mut self.relation);
