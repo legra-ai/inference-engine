@@ -155,6 +155,11 @@ fn link() -> Term<&'static str> {
     Term::Iri(iri.expect("the vocabulary has valid names"))
 }
 
+/// The term that an IRI is.
+fn named(iri: &Iri<String>) -> Term<&str> {
+    Term::Iri(iri.borrow())
+}
+
 /// The identifiers of the terms that shapes name.
 struct Terms<'s> {
     // bounded: by the statements of the shapes graph.
@@ -167,24 +172,24 @@ impl<'s> Terms<'s> {
         // A focus node needs an identifier even if the data does not mention it. So does a
         // class between two others.
         let mut needed = HashSet::new();
-        needed.extend(shapes.hierarchy().iter().flatten().map(Term::of));
+        needed.extend(shapes.hierarchy().iter().flatten().map(named));
         wanted.insert(link());
         for shape in shapes.iter() {
             wanted.extend(matches!(shape.id(), Term::Iri(_)).then(|| shape.id().borrowed()));
             if let Some(ShaclPath::Predicate(iri)) = shape.path() {
-                wanted.insert(Term::of(iri));
+                wanted.insert(named(iri));
             }
             for target in shape.targets() {
                 match target {
                     ShapeTarget::Node(node) => needed.insert(node.borrowed()),
                     ShapeTarget::Class(iri)
                     | ShapeTarget::SubjectsOf(iri)
-                    | ShapeTarget::ObjectsOf(iri) => wanted.insert(Term::of(iri)),
+                    | ShapeTarget::ObjectsOf(iri) => wanted.insert(named(iri)),
                 };
             }
             for constraint in shape.constraints() {
                 match constraint {
-                    Component::Class(names) => wanted.extend(names.iter().map(Term::of)),
+                    Component::Class(names) => wanted.extend(names.iter().map(named)),
                     Component::HasValue(value) => _ = wanted.insert(value.borrowed()),
                     Component::In(members) => wanted.extend(members.iter().map(Term::borrowed)),
                     _ => {}
@@ -214,7 +219,7 @@ impl<'s> Terms<'s> {
         Ok((batch, places.into_iter()))
     }
     fn iri(&self, iri: &Iri<String>) -> Option<Id> {
-        self.known.get(&Term::of(iri)).copied()
+        self.known.get(&named(iri)).copied()
     }
     fn term(&self, term: &Term) -> Option<Id> {
         self.known.get(&term.borrowed()).copied()

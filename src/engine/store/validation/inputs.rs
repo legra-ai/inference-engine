@@ -127,7 +127,12 @@ impl Names {
         v::COMPONENT,
     ];
     /// The parameters that can have a list, apart from those that are not supported.
-    const LISTS: [&'static str; 4] = [v::IN, v::CLASSES, v::DATATYPE, v::NODE_KIND];
+    const LISTS: [&'static str; 4] = [
+        "http://www.w3.org/ns/shacl#in",
+        "http://www.w3.org/ns/shacl#class",
+        "http://www.w3.org/ns/shacl#datatype",
+        "http://www.w3.org/ns/shacl#nodeKind",
+    ];
 
     async fn look_up(handle: &Handle) -> io::Result<Self> {
         let names = [&Self::STRUCTURE[..], &Self::KINDS, &Self::LISTS].concat();

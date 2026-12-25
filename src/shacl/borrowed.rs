@@ -1,16 +1,11 @@
-use iri_rfc3987::Iri;
 use rdf_structural_model::{Subject, Term, Triple};
 
 /// Terms without a copy of their text. The model's own way leaves a reference in place of the
 /// extensions, which no term here has.
 pub(crate) trait Borrowed {
-    fn of(iri: &Iri<String>) -> Term<&str>;
     fn borrowed(&self) -> Term<&str>;
 }
 impl Borrowed for Term {
-    fn of(iri: &Iri<String>) -> Term<&str> {
-        Term::Iri(iri.borrow())
-    }
     fn borrowed(&self) -> Term<&str> {
         match self {
             Self::Iri(iri) => Term::Iri(iri.borrow()),

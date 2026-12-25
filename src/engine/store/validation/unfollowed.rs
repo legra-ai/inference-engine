@@ -1,12 +1,12 @@
 //! Statements that ask for shapes from elsewhere, which nothing is loaded for.
-use crate::{
-    engine::{
-        id::{GraphId, Id},
-        store::{EncodedTerm, Handle, View, key::KeyRange},
-    },
-    shacl::vocabulary as v,
+use crate::engine::{
+    id::{GraphId, Id},
+    store::{EncodedTerm, Handle, View, key::KeyRange},
 };
 use std::io;
+
+const SHAPES_GRAPH: &str = "http://www.w3.org/ns/shacl#shapesGraph";
+const IMPORTS: &str = "http://www.w3.org/2002/07/owl#imports";
 
 /// The statements with one such property.
 #[derive(Clone, Debug)]
@@ -42,7 +42,7 @@ struct Link {
 impl Links {
     /// Look for `sh:shapesGraph`, and for `owl:imports` if that is wanted.
     pub async fn new(storage: &Handle, with_imports: bool) -> io::Result<Self> {
-        let properties = [v::SHAPES_GRAPH, v::IMPORTS];
+        let properties = [SHAPES_GRAPH, IMPORTS];
         let properties = &properties[..1 + usize::from(with_imports)];
         let mut batch = storage.batch();
         for property in properties {
@@ -100,7 +100,7 @@ impl Handle {
     /// The imports in what is loaded, whose graphs do not matter.
     pub async fn imports(&self) -> io::Result<Vec<Unfollowed>> {
         let mut links = Links::new(self, true).await?;
-        links.found.retain(|link| link.property == v::IMPORTS);
+        links.found.retain(|link| link.property == IMPORTS);
         let mut after = None;
         while let Some(mut graph) = self.next_graph(after).await? {
             after = Some(graph.name);
