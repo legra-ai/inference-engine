@@ -239,6 +239,9 @@ impl Graph {
             None => Ok(term),
         }
     }
+    pub(super) const fn classes(&self) -> Option<&Classes> {
+        self.classes.as_ref()
+    }
     pub(super) const fn classes_mut(&mut self) -> Option<&mut Classes> {
         self.classes.as_mut()
     }

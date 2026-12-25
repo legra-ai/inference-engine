@@ -10,7 +10,9 @@ use regex::{Regex, RegexBuilder};
 pub struct TextPattern {
     pattern: Box<str>,
     flags: Box<str>,
-    compiled: Regex,
+    /// Whether every character stands for itself, also in a replacement.
+    pub(super) quoted: bool,
+    pub(super) compiled: Regex,
 }
 impl TextPattern {
     /// Read a pattern with its flags, which are empty if there are none.
@@ -19,7 +21,17 @@ impl TextPattern {
     /// The pattern does not follow the syntax of XPath, has a back-reference or a Unicode
     /// block, or is too large. A flag does not exist.
     pub fn try_new(pattern: &str, flags: &str) -> Result<Self, PatternError> {
-        let parsed = Flags::parse(flags)?;
+        Self::compile(pattern, flags, false)
+    }
+    /// The same for a pattern that also replaces, so that its groups remember their text.
+    pub(crate) fn capturing(pattern: &str, flags: &str) -> Result<Self, PatternError> {
+        Self::compile(pattern, flags, true)
+    }
+    fn compile(pattern: &str, flags: &str, capturing: bool) -> Result<Self, PatternError> {
+        let parsed = Flags {
+            capturing,
+            ..Flags::parse(flags)?
+        };
         let translated = if parsed.quoted {
             regex::escape(pattern)
         } else {
@@ -33,6 +45,7 @@ impl TextPattern {
         Ok(Self {
             pattern: pattern.into(),
             flags: flags.into(),
+            quoted: parsed.quoted,
             compiled,
         })
     }

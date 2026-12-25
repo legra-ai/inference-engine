@@ -1,9 +1,10 @@
 //! From one rule of portable Datalog to rules over numbered variables and constants.
 use super::{
-    Atom, Creation, Negation, OwnRelations, ProgramError, Relation, Rule, RuleConstant,
-    RuleReference, Slot,
+    Atom, Calculation, Creation, Negation, OwnRelations, ProgramError, Relation, Rule,
+    RuleConstant, RuleReference, Slot,
     signature::{Head, Signature},
 };
+use crate::expressions::{Expression, Translator, UnsupportedExpression};
 use datalog_structural_model::{
     self as datalog, ConstantSymbol, DatalogFeature, GroundAtom, Literal, RuleIndex, Term,
     VariableSymbol,
@@ -48,6 +49,7 @@ impl Constants {
                 slots: slots.into(),
             },
             premises: Vec::new(),
+            calculations: Vec::new(),
             negations: Vec::new(),
             creations: Vec::new(),
             variables: 0,
@@ -102,13 +104,43 @@ impl<'a> Compiler<'a> {
         // bounded: some per premise of one finite rule.
         let mut premises = Vec::with_capacity(rule.body.len());
         // bounded: at most one per premise.
-        let mut negations = Vec::new();
+        let (mut negations, mut calculations) = (Vec::new(), Vec::new());
         for literal in &rule.body {
             match literal {
+                Literal::Positive(atom) => {
+                    let relation = self.signature.premise(atom.predicate.as_str());
+                    let relation = self.checked(relation, atom)?;
+                    self.pattern(relation, None, atom, &mut premises)?;
+                }
                 Literal::Negative(atom) => negations.push(self.negation(atom)?),
-                literal => self.premise(literal, &mut premises)?,
+                Literal::Filter(filter) => {
+                    let mut translator = Translator(|term: &Term| self.slot(term));
+                    let condition = translator.filter(filter);
+                    calculations.push(Calculation::Keep(self.checked_expression(condition)?));
+                }
+                Literal::Bind { var, expr } => {
+                    let mut translator = Translator(|term: &Term| self.slot(term));
+                    let value = translator.value(expr);
+                    let value = self.checked_expression(value)?;
+                    if value.makes_triple_terms() {
+                        return Err(self.unsupported(DatalogFeature::Binding(expr.kind())));
+                    }
+                    calculations.push(Calculation::Set(self.variable(var), value));
+                }
+                Literal::Aggregate(_) => {
+                    return Err(self.unsupported(DatalogFeature::AggregateGroups));
+                }
             }
         }
+        // A pattern can have the variable of a `SET` that stands before it.
+        let mut bound = vec![false; self.variables.len()];
+        premises
+            .iter()
+            .for_each(|premise| premise.learn(&mut bound));
+        let calculations = calculations.into_iter();
+        let calculations: Vec<_> = calculations
+            .map(|calculation| calculation.with_known(|variable| bound[variable]))
+            .collect();
         if let Some(feature) = rule.head_form().required_feature()
             && feature != DatalogFeature::ConjunctiveHeads
         {
@@ -119,15 +151,20 @@ impl<'a> Compiler<'a> {
         for (_, atom) in rule.head.atoms() {
             let mut creations = Vec::new();
             let head = self.head(atom, &mut creations)?;
-            rules.push(Rule {
+            let mut rule = Rule {
                 id,
                 given: Vec::new(),
                 head,
                 premises: premises.clone(),
+                calculations: calculations.clone(),
                 negations: negations.clone(),
                 creations,
                 variables: self.variables.len(),
-            });
+            };
+            if !rule.calculations.is_empty() {
+                rule.test_directly(self.constants.position(RuleConstant::truth()));
+            }
+            rules.push(rule);
         }
         Ok(rules)
     }
@@ -156,24 +193,25 @@ impl<'a> Compiler<'a> {
             watched: None,
         })
     }
-    /// Every other kind of literal has its place here, supported or not.
-    fn premise(
-        &mut self,
-        literal: &Literal,
-        premises: &mut Vec<Atom<usize>>,
-    ) -> Result<(), ProgramError> {
-        let feature = match literal {
-            Literal::Positive(atom) => {
-                let relation = self.signature.premise(atom.predicate.as_str());
-                let relation = self.checked(relation, atom)?;
-                return self.pattern(relation, None, atom, premises);
-            }
-            Literal::Negative(_) => DatalogFeature::StratifiedNegation,
-            Literal::Filter(filter) => DatalogFeature::Filter(filter.kind()),
-            Literal::Bind { expr, .. } => DatalogFeature::Binding(expr.kind()),
-            Literal::Aggregate(_) => DatalogFeature::AggregateGroups,
+    /// An expression whose regular expressions are valid, as far as the rule has them.
+    fn checked_expression(
+        &self,
+        translated: Result<Expression<Slot<usize>>, UnsupportedExpression<ProgramError>>,
+    ) -> Result<Expression<Slot<usize>>, ProgramError> {
+        let expression = translated.map_err(|error| match error {
+            UnsupportedExpression::Feature(feature) => self.unsupported(feature),
+            UnsupportedExpression::Operand(error) => error,
+        })?;
+        let text = |slot: &'_ Slot<usize>| match slot {
+            Slot::Constant(position) => self.constants.terms[*position].plain_text(),
+            Slot::Variable(_) => None,
         };
-        Err(self.unsupported(feature))
+        let checked = expression.check_patterns(&text);
+        checked.map_err(|error| ProgramError::InvalidPattern {
+            rule: self.rule,
+            reason: error.to_string(),
+        })?;
+        Ok(expression)
     }
     /// A pattern, and after it one for each triple term in it. `term` is the variable of
     /// the triple term that the pattern is about.

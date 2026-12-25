@@ -10,6 +10,15 @@ mod cooperative;
 #[cfg(feature = "engine")]
 pub mod engine;
 pub mod entailment;
+#[cfg_attr(
+    not(feature = "engine"),
+    allow(
+        dead_code,
+        unused_imports,
+        reason = "only the engine calculates values"
+    )
+)]
+mod expressions;
 mod lookahead;
 pub mod reasoning;
 pub mod shacl;

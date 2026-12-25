@@ -1,5 +1,5 @@
 //! One rule, over constants of any kind.
-use super::{Atom, Bindings, Relation};
+use super::{Atom, Bindings, Calculation, Relation};
 use datalog_structural_model::RuleIndex;
 use rdf_reasoning::{OwlCardinalityRuleId, OwlContradictionRuleId, OwlListRuleId, RuleId};
 use serde::{Deserialize, Serialize};
@@ -56,6 +56,10 @@ pub(crate) struct Rule<T> {
     pub head: Atom<T>,
     // bounded: the premises of one finite rule, as the shared model limits them.
     pub premises: Vec<Atom<T>>,
+    /// What to calculate for each match of the premises, in this order.
+    // bounded: as `premises`.
+    pub calculations: Vec<Calculation<T>>,
+    /// Checked once every variable has its value.
     // bounded: as `premises`.
     pub negations: Vec<Negation<T>>,
     /// Terms to make for each match, before the head.

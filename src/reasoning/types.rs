@@ -226,6 +226,9 @@ pub enum ReasoningError<E> {
     /// The store keeps representatives of equal terms, but does not say whether they make a
     /// negated premise wrong, and a rule has one.
     UnsupportedNegation,
+    /// A rule calculates something, and the store leaves the rules to the executor, which
+    /// does not know the texts of terms.
+    UnsupportedCalculation,
     /// A shared axiom is not an empty-body ground triple of IRI constants.
     UnsupportedAxiom,
     /// A shared definition of another phase uses something that this phase cannot do.
@@ -260,6 +263,9 @@ impl<E: fmt::Display> fmt::Display for ReasoningError<E> {
             Self::UnsupportedNegation => f.write_str(
                 "the store cannot tell whether equal terms make a negated premise wrong",
             ),
+            Self::UnsupportedCalculation => {
+                f.write_str("the store cannot calculate the expressions of a FILTER or SET")
+            }
             Self::LimitExceeded(limit) => write!(
                 f,
                 "reasoning {} limit exceeded",

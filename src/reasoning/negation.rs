@@ -381,6 +381,7 @@ impl<T: Clone> Rule<T> {
         Self {
             premises,
             variables,
+            calculations: Vec::new(),
             negations: Vec::new(),
             ..self.clone()
         }

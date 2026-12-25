@@ -282,12 +282,6 @@ fn what_cannot_run_yet_is_refused_by_name_and_place() {
     let cases = [
         // A NOT hides nothing that cannot run.
         (
-            "RULE { ?x :p 1 } WHERE { ?x :q 1 NOT { ?x :r ?y\n FILTER(?y > 1) } }",
-            U::Filter,
-            "FILTER",
-            5,
-        ),
-        (
             "RULE { ?x :p 1 } WHERE { ?x :q 1\n NOT GROUND { ?x :r 1 } }",
             U::Ground,
             "GROUND",
@@ -304,18 +298,6 @@ fn what_cannot_run_yet_is_refused_by_name_and_place() {
             U::NewTripleTerm,
             "a triple term with a variable in the head",
             4,
-        ),
-        (
-            "RULE { ?x :p 1 } WHERE { ?x :q ?y\n FILTER(?y > 1) }",
-            U::Filter,
-            "FILTER",
-            5,
-        ),
-        (
-            "RULE { ?x :p ?z } WHERE { ?x :q ?y\n SET(?z := ?y + 1) }",
-            U::Set,
-            "SET",
-            5,
         ),
         (
             "RULE { ?x :p ?n } WHERE { ?x :q ?y\n GROUP BY ?x { ?x :r ?z } [ ?n := COUNT(*) ] }",
@@ -343,9 +325,9 @@ fn what_cannot_run_yet_is_refused_by_name_and_place() {
         ),
         // A rule that concludes nothing is not skipped either.
         (
-            "RULE {} WHERE { ?x :q 1\n FILTER(true) }",
-            U::Filter,
-            "FILTER",
+            "RULE {} WHERE { ?x :q ?y\n GROUP BY ?x { ?x :r ?z } [ ?n := COUNT(*) ] }",
+            U::Group,
+            "GROUP",
             5,
         ),
     ];
@@ -376,5 +358,26 @@ fn what_cannot_run_yet_is_refused_by_name_and_place() {
                 "{message}"
             );
         }
+    }
+}
+
+/// Only the engine knows the texts of terms, so a store of the caller cannot run these.
+#[tokio::test]
+async fn a_store_without_rounds_of_its_own_refuses_calculations() {
+    for part in [
+        "FILTER(?y > 1)",
+        "SET(?z := ?y + 1)",
+        "NOT { ?x :r ?z FILTER(?z > 1) }",
+    ] {
+        let rules = format!("RULE {{ ?x :p ?y }} WHERE {{ ?x :q ?y {part} }}");
+        let rules = executable(parse(&rules)).unwrap();
+        let mut store = store(":a :q 2").await;
+        let reasoner = Reasoner::for_program(rules.program().clone(), limits(4096, 8, 4096));
+        let error = reasoner.run(&mut store).await.unwrap_err();
+        assert!(
+            matches!(error, ReasoningError::UnsupportedCalculation),
+            "{part}: {error}"
+        );
+        assert!(store.inferred.is_empty());
     }
 }

@@ -7,6 +7,7 @@ use super::{
         run::{KeySession, Keys},
     },
     Bounds,
+    calculate::Calculating,
     gathered::Sorting,
     join::{Join, Part},
     table::Table,
@@ -59,6 +60,8 @@ pub(in crate::engine::store) struct Reading<'a> {
     /// The rows of the relations of the program.
     // bounded: as `known`.
     pub own: Vec<Keys>,
+    /// For rules that calculate something.
+    pub calculating: Option<Calculating>,
 }
 impl<'a> Reading<'a> {
     /// All of a graph that has not changed since the view, by rules without `NOT`.
@@ -70,6 +73,7 @@ impl<'a> Reading<'a> {
             earlier,
             known: runs.iter().map(|run| run.keys.clone()).collect(),
             own: Vec::new(),
+            calculating: None,
         }
     }
 }
@@ -95,6 +99,7 @@ pub(super) struct Round {
     pub session: KeySession,
     /// The same for what a round has beside facts, if a rule has any.
     pub aside: Option<Sorting>,
+    pub calculating: Option<Calculating>,
     /// Rows that drive the round: more than this are not worth remembering.
     pub driving: u64,
     queue: Mutex<Queue>,
@@ -107,6 +112,7 @@ impl Round {
         (session, aside): (KeySession, Option<Sorting>),
         reviewed: mpsc::Sender<Inference<Id>>,
         rules: Reservations,
+        calculating: Option<Calculating>,
     ) -> Self {
         let parts = joins.iter().enumerate();
         let parts = parts.flat_map(|(number, join)| join.parts(number, env));
@@ -121,6 +127,7 @@ impl Round {
         Self {
             env: env.clone(),
             rules,
+            calculating,
             reviewed,
             matches: AtomicU64::new(0),
             session,

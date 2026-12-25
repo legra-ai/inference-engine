@@ -52,7 +52,7 @@ pub(super) struct Shared {
     pub equality: AtomicBool,
     ranks: OnceCell<Arc<Ranks>>,
     /// The literals with one value, if somebody can tell.
-    pub spelled: OnceLock<Spelled>,
+    spelled: StdMutex<Option<Arc<Spelled>>>,
     /// The terms of the rule files, if there are any.
     pub named: OnceLock<Named>,
     pub loaded: Mutex<Loaded>,
@@ -225,7 +225,7 @@ impl Handle {
             same_as: settings.same_as,
             equality: AtomicBool::new(settings.same_as.is_some()),
             ranks: OnceCell::new(),
-            spelled: OnceLock::new(),
+            spelled: StdMutex::default(),
             named: OnceLock::new(),
             loaded: Mutex::default(),
             findings: Mutex::new(env.sort_few()),
@@ -238,6 +238,19 @@ impl Handle {
             env,
         };
         Ok(Self(Arc::new(shared)))
+    }
+    /// The literals with one value, as far as somebody looked.
+    pub(super) fn spelled(&self) -> Option<Arc<Spelled>> {
+        let spelled = self.0.spelled.lock();
+        spelled.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+    pub(super) fn keep_values(&self, found: Arc<Spelled>) {
+        let mut spelled = self
+            .0
+            .spelled
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *spelled = Some(found);
     }
     pub fn workers(&self) -> usize {
         self.0.env.budget.workers()

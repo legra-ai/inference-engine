@@ -51,19 +51,21 @@ impl CheckedRuleSet {
         let labels: Vec<_> = rules.labels().collect();
         let mut program = RuleProgram::default();
         for layer in lowered.layers() {
-            // Only rules that make new terms run once, and those were refused above.
-            let rules = &layer.repeated;
-            let origin = |rule| rules.origin(rule).unwrap_or(rule);
-            let compiled = RuleProgram::for_rules(rules.program(), origin);
-            program = program.then(&compiled.map_err(|error| {
-                ExecutionError::Program {
-                    rule: error
-                        .rule()
-                        .and_then(|rule| labels.get(origin(rule).get()))
-                        .map(|label| Box::new(label.clone())),
-                    error: Box::new(error),
-                }
-            })?);
+            // What a rule that runs once reads is complete before its layer starts, and
+            // each match is found one time only. So no rule needs to be stopped.
+            for rules in [&layer.once, &layer.repeated] {
+                let origin = |rule| rules.origin(rule).unwrap_or(rule);
+                let compiled = RuleProgram::for_rules(rules.program(), origin);
+                program = program.then(&compiled.map_err(|error| {
+                    ExecutionError::Program {
+                        rule: error
+                            .rule()
+                            .and_then(|rule| labels.get(origin(rule).get()))
+                            .map(|label| Box::new(label.clone())),
+                        error: Box::new(error),
+                    }
+                })?);
+            }
         }
         let program = program.with_data(lowered.facts());
         let program = program.map_err(|error| ExecutionError::Program {
@@ -88,13 +90,11 @@ impl Rule {
     fn unsupported_in(elements: &[RuleElement]) -> Option<(Position, UnsupportedConstruct)> {
         elements.iter().find_map(|part| {
             let construct = match &part.element {
-                Element::Triple(_) => return None,
+                Element::Triple(_) | Element::Filter(_) | Element::Set(_) => return None,
                 Element::Not(negation) if negation.graph == MatchedGraph::Everything => {
                     return Self::unsupported_in(&negation.body);
                 }
                 Element::Not(_) => UnsupportedConstruct::Ground,
-                Element::Filter(_) => UnsupportedConstruct::Filter,
-                Element::Set(_) => UnsupportedConstruct::Set,
                 Element::Group(_) => UnsupportedConstruct::Group,
             };
             Some((part.position, construct))
@@ -122,10 +122,6 @@ impl Rule {
 /// A part of the language that can be read, checked and translated, but not run yet.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 pub enum UnsupportedConstruct {
-    /// `FILTER`
-    Filter,
-    /// `SET`
-    Set,
     /// `GROUP`
     Group,
     /// `GROUND { ... }` around the whole body, or in a `NOT`.
@@ -138,8 +134,6 @@ pub enum UnsupportedConstruct {
 impl fmt::Display for UnsupportedConstruct {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Filter => "FILTER",
-            Self::Set => "SET",
             Self::Group => "GROUP",
             Self::Ground => "GROUND",
             Self::NewBlankNode => "a blank node in the head",

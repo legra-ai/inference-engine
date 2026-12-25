@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0023: Running SPARQL 1.2 RL rules
 
-Status: Accepted. Slices 1 and 2 are implemented; the table below has the others.
+Status: Accepted. Slices 1 to 3 are implemented; the table below has the others.
 
 ## Context
 
@@ -22,7 +22,7 @@ slices:
 | --- | --- | --- |
 | 1 | Positive rules: patterns, paths, triple terms, `DATA`, heads with several triples | Implemented |
 | 2 | `NOT` | Implemented |
-| 3 | `FILTER` and `SET` | Planned |
+| 3 | `FILTER` and `SET` | Implemented |
 | 4 | Rules that run once; new blank nodes and triple terms | Planned |
 | 5 | `GROUP` | Planned |
 | 6 | `GROUND` | Planned |
@@ -103,7 +103,7 @@ known subject does not read all triple terms. The structure has a name of its ow
 does not touch. If two triple terms become equal, their components are not mixed. A component that
 is equal to another term matches it, since triple terms are referentially transparent.
 
-**Relations of the translation.** A `NOT` with several patterns, or with a variable or triple term of
+**Relations of the translation.** A `NOT` with several patterns, a filter, or a variable or triple term of
 its own, needs a relation that only the program knows. It has the values from outside for which the
 inside matches, and its rules run first in each round. A row has the relation and a name for the
 values. Up to two values are their own name. More of them are named by 80 bits of two keyed hashes,
@@ -111,6 +111,11 @@ as the dictionary identifies texts. So each worker names a row by itself, and no
 to be looked up. No proof has these rows, and they do not count as inferred. After a merge, the rules
 make new rows for the facts that it changes. The old ones have names that nothing asks for
 any more.
+
+A filter inside a `NOT` can read a variable that only the outside gives a value. The translation then
+gives the solutions of the outside a relation, which the inside starts from. The engine puts the
+body of that relation where it is read, so no rows are kept for it. That part of the rule is
+matched twice.
 
 A store of a caller does not keep such rows. The executor then searches for a match of the inside
 each time that it needs to know.
@@ -123,9 +128,20 @@ already, before the facts of `DATA` blocks are stated.
 
 ### Values and new terms
 
-- **Slice 3.** `FILTER` and `SET` are calculated for groups of matches, whose texts are read
-  together. A solution without a value, because of an error, is dropped. A calculated literal goes
-  into the dictionary in its canonical form.
+- **`FILTER` and `SET`** are calculated for groups of matches, whose texts are read together, after
+  the patterns of a rule and before its `NOT`s. A solution without a value, because of an error, is
+  dropped. A calculated literal goes into the dictionary in its canonical form, and RDFS types it as
+  it does one of the input. If a pattern also gives the variable of a `SET` a value, the two have to be
+  the same term.
+- **Calculated values and equality.** With equality, a calculated literal is looked up by its value
+  among the literals of its graph, before a pattern or `NOT` reads it. So a calculated `5` is the `05`
+  of the graph, in the same round. Two new literals with one value become equal at the end of the
+  round, as others do. A calculation reads the text of the representative of equal terms, so `STR` of an
+  IRI that equals another can give either name, but always the same one.
+- **Endless rules.** The layers do not let a rule with `SET` depend on its own conclusions, so rule
+  files alone always end. Named rules can lead a conclusion back to it. The limits then end the run.
+- **A store of a caller** does not say what the texts of its terms are, so the library's own
+  executor refuses rules with calculations.
 - **Slice 4.** A new blank node belongs to one rule and one solution, and gets its label from
   them. The order of the input then changes no more than labels. New triple terms go into the
   dictionary, with their four rows. Only rules that run once make new terms, so

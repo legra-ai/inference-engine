@@ -204,7 +204,7 @@ impl Graph {
     }
     /// The facts that together match what is inside a `NOT`.
     async fn facts_for<P: AsView>(
-        &self,
+        &mut self,
         watched: &Watched<'_>,
         row: &[Slot<Id>],
         check: &NegationCheck<'_, P>,
@@ -219,7 +219,10 @@ impl Graph {
             slots: vec![Slot::Constant(Id::MIN); 3],
         };
         let rules = [rule];
-        let reading = Reading::of(&rules, check.view.as_view(), None);
+        let reading = Reading {
+            calculating: self.calculating(&rules, check.view.as_view()).await?,
+            ..Reading::of(&rules, check.view.as_view(), None)
+        };
         Derivation::first(self.env(), reading, check.hidden.clone()).await
     }
 }

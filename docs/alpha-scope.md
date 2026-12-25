@@ -144,7 +144,7 @@ in consumers is a separate mode.
 
 `--rules my-rules.srl` runs rules in the W3C language
 [SPARQL 1.2 RL](sparql-rl.md), alone or together with RDFS and OWL 2 RL. This is experimental, and a
-part of the language: rules with patterns and `NOT` run. Those with `FILTER`, `SET`, `GROUP`, `GROUND`, new blank nodes or new
+part of the language: rules with patterns, `NOT`, `FILTER` and `SET` run. Those with `GROUP`, `GROUND`, new blank nodes or new
 triple terms can be read and checked, but are refused when they should run.
 
 ## What comes next

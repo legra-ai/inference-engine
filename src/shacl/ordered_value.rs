@@ -9,7 +9,7 @@ const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
 
 /// The value of a literal that `<` of SPARQL can compare.
 #[derive(Clone, Debug)]
-pub(super) enum OrderedValue {
+pub(crate) enum OrderedValue {
     Number(XsdNumericValue),
     Calendar(XsdCalendarValue),
     Duration(XsdDurationValue),

@@ -3,6 +3,7 @@ use super::{
     OwnRelations, ProgramError, Relation, Rule, RuleConstant, RuleReference,
     compiler::{Compiler, Constants},
     signature::{Head, Signature},
+    unfolded::Unfolded,
 };
 use crate::reasoning::{ExecutionProfile, RuleSelection};
 use datalog_structural_model::{self as datalog, Program, RuleIndex};
@@ -138,16 +139,21 @@ impl RuleProgram {
         signature: &Signature<'_>,
     ) -> Result<Self, ProgramError> {
         program.validate().map_err(ProgramError::Invalid)?;
-        let order = program.stratify().map_err(ProgramError::Invalid)?;
         let mut constants = Constants::default();
         let relations = match signature.is_translation {
             true => OwnRelations::of(program),
             false => OwnRelations::default(),
         };
+        let unfolded = match signature.is_translation {
+            true => Unfolded::of(program, &relations),
+            false => Unfolded::unchanged(program),
+        };
+        let program = unfolded.program();
+        let order = program.stratify().map_err(ProgramError::Invalid)?;
         let mut facts = Vec::new();
         let mut strata = vec![Vec::new(); order.strata.len()];
         for (index, rule) in program.rules.iter().enumerate() {
-            let id = RuleIndex::new(index);
+            let id = unfolded.origin(index);
             let compiler = Compiler::new(id, signature, &mut constants, &relations);
             let rules = compiler.rules(name(id), rule)?;
             let is_fact = |rule: &Rule<usize>| rule.defines().is_none();

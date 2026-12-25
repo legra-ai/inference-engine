@@ -12,7 +12,7 @@ use std::io;
 
 impl Graph {
     /// Start to apply rules to a view on every worker.
-    pub async fn derive(&self, round: &RuleRound<'_, impl AsView>) -> io::Result<Derivation> {
+    pub async fn derive(&mut self, round: &RuleRound<'_, impl AsView>) -> io::Result<Derivation> {
         let reservations = Reservations {
             hidden: round.hidden.clone(),
             review: round.review.clone(),
@@ -26,6 +26,7 @@ impl Graph {
             earlier,
             known: runs(&self.relation),
             own: runs(&self.own),
+            calculating: self.calculating(round.rules, round.view.as_view()).await?,
         };
         Derivation::start(self.env(), reading, reservations).await
     }

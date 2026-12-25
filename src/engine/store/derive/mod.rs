@@ -5,6 +5,7 @@
 //! over each run. Each worker sorts what it derives and drops duplicates; one merge
 //! then combines the workers' rows without the known ones. The result is a set, so it
 //! does not depend on which worker did what.
+mod calculate;
 #[cfg(test)]
 mod cyclic;
 mod gathered;
@@ -127,7 +128,14 @@ impl Derivation {
         let writes = gathered.any(Gathered::writes);
         let aside = writes.then(|| Sorting::new(env, &reading.own));
         let sessions = (derived.fork(), aside.as_ref().map(Sorting::fork));
-        let round = Arc::new(Round::new(env, joins, sessions, sender, reservations));
+        let round = Arc::new(Round::new(
+            env,
+            joins,
+            sessions,
+            sender,
+            reservations,
+            reading.calculating,
+        ));
         let count = workers.min(round.waiting().max(1));
         let mut workers = JoinSet::new();
         for _ in 0..count {

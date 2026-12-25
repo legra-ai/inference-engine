@@ -1,5 +1,5 @@
-//! Rules whose matches need every value before something follows: those that say that
-//! something is absent, and those that define a relation of the program.
+//! Rules whose matches need every value before something follows: those that calculate, those
+//! that say that something is absent, and those that define a relation of the program.
 use super::{
     super::{
         Env,
@@ -77,7 +77,8 @@ impl Gathered {
     }
     /// `None` for a rule whose last premise is enough to conclude.
     pub fn new(rule: &Rule<Id>, runs: &Runs) -> Option<Self> {
-        if !rule.has_negation() && rule.defines().is_none() {
+        let is_simple = rule.calculations.is_empty() && !rule.has_negation();
+        if is_simple && rule.defines().is_none() {
             return None;
         }
         let absences = rule.negations.iter().map(|negation| Absence {
@@ -221,6 +222,13 @@ impl Worker {
         let Some(gathered) = &join.gathered else {
             unreachable!("other rules conclude from their last premise");
         };
+        if !join.rule.calculations.is_empty() {
+            let calculator = self.calculator.as_mut();
+            let calculator = calculator.ok_or_else(|| {
+                io::Error::other("a round with calculations has nothing to calculate with")
+            })?;
+            *group = calculator.apply(&join.rule, group).await?;
+        }
         for absence in &gathered.absences {
             *group = self.without_excluded(round, absence, group).await?;
         }

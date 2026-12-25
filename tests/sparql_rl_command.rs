@@ -132,12 +132,10 @@ fn what_cannot_run_is_refused_before_anything_runs() {
     let rules = [
         ("?x :q 1", "?x :p ?y NOT GROUND { ?x :r ?y }", "GROUND"),
         (
-            "?x :q 1",
-            "?x :p ?y NOT { ?x :r ?z FILTER (?z > ?y) }",
-            "FILTER",
+            "?x :q ?n",
+            "?x :p ?y GROUP BY ?x { ?x :r ?z } [ ?n := COUNT(*) ]",
+            "GROUP",
         ),
-        ("?x :q 1", "?x :p ?y FILTER (?y > 1)", "FILTER"),
-        ("?x :q ?z", "?x :p ?y SET (?z := ?y + 1)", "SET"),
         ("[] :q ?y", "?x :p ?y", "a blank node in the head"),
         (
             "?x :q <<( ?x :p ?y )>>",

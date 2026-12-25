@@ -1,0 +1,216 @@
+//! `FILTER` and `SET`, for some matches at a time.
+use super::{
+    super::{
+        batch::Batch, equality::Standing, graph::Graph, relation::View, service::Handle,
+        term::EncodedTerm, texts::TextReader,
+    },
+    table::Table,
+};
+use crate::{
+    engine::{id::Id, rdf::BlankLabels},
+    expressions::{Evaluator, Expression},
+    reasoning::program::{Calculation, Rule, Slot},
+    shacl::Borrowed as _,
+};
+use rdf_structural_model::Term;
+use std::{collections::HashMap, io};
+
+/// What every worker needs to calculate.
+#[derive(Clone)]
+pub(in crate::engine::store) struct Calculating {
+    handle: Handle,
+    standing: Standing,
+}
+impl Graph {
+    /// `None` if the rules have nothing to calculate.
+    pub(in crate::engine::store) async fn calculating(
+        &mut self,
+        rules: &[Rule<Id>],
+        view: &View,
+    ) -> io::Result<Option<Calculating>> {
+        if rules.iter().all(|rule| rule.calculations.is_empty()) {
+            return Ok(None);
+        }
+        Ok(Some(Calculating {
+            handle: self.handle.clone(),
+            standing: self.standing(view).await?,
+        }))
+    }
+}
+
+/// Calculates for one worker.
+pub(super) struct Calculator {
+    shared: Calculating,
+    evaluator: Evaluator,
+    reader: TextReader,
+}
+/// The terms of some matches.
+// bounded: as many terms as the budget has room for, and those that are calculated from them.
+type Terms = HashMap<Id, Term>;
+
+impl Expression<Slot<Id>> {
+    /// Each variable once.
+    fn variables(&self) -> Vec<usize> {
+        // bounded: the variables of one finite rule.
+        let mut variables = Vec::new();
+        self.visit(&mut |slot| {
+            if let Slot::Variable(variable) = slot
+                && !variables.contains(variable)
+            {
+                variables.push(*variable);
+            }
+        });
+        variables
+    }
+}
+impl Calculator {
+    pub fn new(shared: &Calculating) -> Self {
+        Self {
+            evaluator: Evaluator::default(),
+            reader: TextReader::new(shared.handle.0.lexicon.texts()),
+            shared: shared.clone(),
+        }
+    }
+    /// The matches that are left, with their calculated values.
+    pub async fn apply(&mut self, rule: &Rule<Id>, matches: &Table) -> io::Result<Table> {
+        // bounded: the operands of one finite rule.
+        let mut operands = Vec::new();
+        for calculation in &rule.calculations {
+            calculation
+                .expression()
+                .visit(&mut |slot| operands.push(*slot));
+        }
+        let texts = self.shared.handle.0.env.budget.texts();
+        let size = (texts / operands.len().max(1)).max(1);
+        let mut left = Table::new(matches.width());
+        let mut group = Table::new(matches.width());
+        for (row, place) in matches.rows().zip(1..) {
+            group.push(row);
+            if group.len() == size || place == matches.len() {
+                for row in self.group(rule, &operands, &group).await?.rows() {
+                    left.push(row);
+                }
+                group.clear();
+            }
+        }
+        Ok(left)
+    }
+    async fn group(
+        &mut self,
+        rule: &Rule<Id>,
+        operands: &[Slot<Id>],
+        matches: &Table,
+    ) -> io::Result<Table> {
+        // Variables that are not set yet have the smallest identifier, which is no term.
+        let mut wanted: Vec<_> = operands
+            .iter()
+            .flat_map(|slot| matches.rows().map(|row| slot.value(row)))
+            .filter(|term| *term != Id::MIN)
+            .collect();
+        wanted.sort_unstable();
+        wanted.dedup();
+        let mut terms = Terms::with_capacity(wanted.len());
+        self.read(wanted, &mut terms).await?;
+        let mut matches = matches.clone();
+        for calculation in &rule.calculations {
+            matches = match calculation {
+                Calculation::Keep(condition) => self.kept(condition, &matches, &terms),
+                Calculation::Set(variable, value) => {
+                    let values = self.values(value, &matches, &mut terms).await?;
+                    let mut left = Table::new(matches.width());
+                    for (row, value) in matches.rows().zip(values) {
+                        if let Some(value) = value {
+                            left.push(row)[*variable] = value;
+                        }
+                    }
+                    left
+                }
+                Calculation::Meet(known, value) => {
+                    let values = self.values(value, &matches, &mut terms).await?;
+                    let mut left = Table::new(matches.width());
+                    for (row, value) in matches.rows().zip(values) {
+                        if value == Some(known.value(row)) {
+                            left.push(row);
+                        }
+                    }
+                    left
+                }
+            };
+        }
+        Ok(matches)
+    }
+    async fn read(&mut self, wanted: Vec<Id>, terms: &mut Terms) -> io::Result<()> {
+        self.reader.fetch(wanted.iter().copied()).await?;
+        for id in wanted {
+            let text = self.reader.get(id).await?;
+            terms.insert(id, self.shared.handle.syntax().owned(text)?);
+        }
+        Ok(())
+    }
+    /// The matches for which a condition is true.
+    fn kept(&mut self, condition: &Expression<Slot<Id>>, matches: &Table, terms: &Terms) -> Table {
+        let variables = condition.variables();
+        // Many matches differ in other variables only.
+        // bounded: one for each of the given matches.
+        let mut known: HashMap<Vec<Id>, bool> = HashMap::new();
+        let mut left = Table::new(matches.width());
+        for row in matches.rows() {
+            let values = variables.iter().map(|variable| row[*variable]).collect();
+            let is_true = *known.entry(values).or_insert_with(|| {
+                let truth = self
+                    .evaluator
+                    .truth(condition, &|slot: &Slot<Id>| &terms[&slot.value(row)]);
+                truth == Some(true)
+            });
+            if is_true {
+                left.push(row);
+            }
+        }
+        left
+    }
+    /// The value of an expression for each match, if it has one.
+    async fn values(
+        &mut self,
+        expression: &Expression<Slot<Id>>,
+        matches: &Table,
+        terms: &mut Terms,
+    ) -> io::Result<Vec<Option<Id>>> {
+        let variables = expression.variables();
+        // bounded: one for each of the given matches.
+        let mut known: HashMap<Vec<Id>, Option<u32>> = HashMap::new();
+        let mut places = Vec::with_capacity(matches.len());
+        let lexicon = &self.shared.handle.0.lexicon;
+        let mut batch: Batch = lexicon.batch();
+        for row in matches.rows() {
+            let values: Vec<_> = variables.iter().map(|variable| row[*variable]).collect();
+            if let Some(place) = known.get(&values) {
+                places.push(*place);
+                continue;
+            }
+            let value = self
+                .evaluator
+                .value(expression, &|slot: &Slot<Id>| &terms[&slot.value(row)]);
+            let place = match value {
+                Some(value) => {
+                    let limits = lexicon.limits();
+                    let term = EncodedTerm::new(&value.borrowed(), BlankLabels::Kept, limits)?;
+                    Some(batch.encoded(&term)?)
+                }
+                None => None,
+            };
+            known.insert(values, place);
+            places.push(place);
+        }
+        let mut found = lexicon.resolve(&[batch.seal()]).await?.remove(0);
+        self.shared.standing.replace(&mut found).await?;
+        let mut new = found.clone();
+        new.sort_unstable();
+        new.dedup();
+        new.retain(|term| !terms.contains_key(term));
+        self.read(new, terms).await?;
+        let places = places.into_iter();
+        Ok(places
+            .map(|place| place.map(|place| found[place as usize]))
+            .collect())
+    }
+}

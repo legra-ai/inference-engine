@@ -5,6 +5,10 @@
 //! rule that it cannot apply. The result is independent of a store; resolving its
 //! constants in one gives the rules as terms of that store.
 //!
+//! A **calculation** of `FILTER` or `SET` is done for each match of all positive premises,
+//! in the order of the rule. A premise that stands after it in the rule is read before it,
+//! which makes no difference to the matches that are left.
+//!
 //! A **negated premise** is checked once every variable is bound. Its relation is
 //! complete by then, because it belongs to an earlier [stratum](RuleProgram::strata). If the
 //! rules of a stratum go on in the later ones, that is not certain, and the run watches it.
@@ -20,6 +24,7 @@
 //! Until an evaluator has them, compiling a program that uses one is an error that
 //! names the feature.
 mod atom;
+mod calculation;
 mod compile;
 mod compiler;
 mod constant;
@@ -30,9 +35,11 @@ mod resolved;
 mod rule;
 mod signature;
 mod stages;
+mod unfolded;
 mod union;
 
 pub(crate) use atom::{Atom, Bindings, Slot};
+pub(crate) use calculation::Calculation;
 pub use compile::RuleProgram;
 pub use constant::RuleConstant;
 pub use error::ProgramError;

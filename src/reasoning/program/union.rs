@@ -101,6 +101,30 @@ impl RuleProgram {
     pub fn constants(&self) -> &[RuleConstant] {
         &self.constants
     }
+    /// The datatypes of XML Schema that calculated values can have, without those that the
+    /// rules or the facts name anyway.
+    #[cfg(feature = "engine")]
+    pub(crate) fn calculated_datatypes(&self) -> impl Iterator<Item = &'static str> {
+        let rules = self.strata.iter().flatten();
+        let calculations = rules.flat_map(|rule| &rule.calculations);
+        let making = calculations.filter(|calculation| calculation.makes_terms());
+        making.flat_map(|calculation| calculation.expression().datatypes())
+    }
+    /// Whether a calculated literal can have a datatype that only the data names.
+    #[cfg(feature = "engine")]
+    pub(crate) fn makes_any_datatype(&self) -> bool {
+        let rules = self.strata.iter().flatten();
+        let mut calculations = rules.flat_map(|rule| &rule.calculations);
+        calculations.any(|calculation| {
+            let is_named = |slot: &Slot<usize>| matches!(slot, Slot::Constant(_));
+            calculation.makes_terms() && calculation.expression().has_open_datatype(&is_named)
+        })
+    }
+    /// Whether a rule can make terms that the graph does not have.
+    #[cfg(feature = "engine")]
+    pub(crate) fn makes_terms(&self) -> bool {
+        self.strata.iter().flatten().any(Rule::makes_terms)
+    }
     /// Whether the program states facts of its own.
     pub(in crate::reasoning) const fn has_facts(&self) -> bool {
         !self.facts.is_empty()

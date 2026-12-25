@@ -8,7 +8,8 @@
 //! equal because of a property, restriction or key, for a notice ([`combined`]).
 //!
 //! Literals with one value are equal as well ([`spellings`], [`values`]). An output that shows
-//! one of the equal terms keeps the spellings of the input ([`respell`]).
+//! one of the equal terms keeps the spellings of the input ([`respell`]). A literal that a rule
+//! calculates is looked up by its value at once ([`standing`]).
 //!
 //! All of these read and make sorted runs. Only tables of `Forest` and
 //! `Table` are in memory, and they have a limit: with more terms the same
@@ -36,6 +37,7 @@ mod rewrite;
 mod settle;
 mod single;
 mod spellings;
+mod standing;
 mod step;
 #[cfg(test)]
 mod tests;
@@ -50,6 +52,7 @@ pub(super) use ranks::Ranks;
 use sort_governor::ColumnRun;
 pub(super) use spellings::Spelled;
 use spellings::Spellings;
+pub(super) use standing::Standing;
 pub(crate) use step::Equated;
 pub(super) use values::Identity;
 

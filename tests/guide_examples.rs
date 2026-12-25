@@ -228,7 +228,7 @@ fn get_started() {
 #[test]
 fn sparql_rl() {
     let (reader, commands, checks) = follow("sparql-rl.md");
-    assert_eq!((commands, checks), (4, 4));
+    assert_eq!((commands, checks), (5, 5));
     assert!(reader.output().stdout.is_empty());
 }
 
