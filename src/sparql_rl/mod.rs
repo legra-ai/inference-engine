@@ -58,12 +58,13 @@ pub use crate::sparql_syntax::{
     SyntaxErrorReason, SyntaxLimits, Variable,
 };
 
+pub(crate) use crate::sparql_syntax::{AggregateArgument, AggregateCall, AggregateFunction};
 pub(crate) use crate::sparql_syntax::{PredicatePattern, TermPattern, TriplePattern};
 pub(crate) use construct::{BoundValue, ConstructQuery, Origin, RuleFocus};
-pub(crate) use element::Target;
+pub(crate) use element::{
+    AggregateAssignment, Element, Group, MatchedGraph, Negation, RuleElement, Target,
+};
 pub(crate) use rule::Rule;
 
-use element::{
-    AggregateAssignment, Assignment, Element, Group, MatchedGraph, Negation, RuleElement,
-};
+use element::Assignment;
 use rule_set::DataBlock;

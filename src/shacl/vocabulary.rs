@@ -17,6 +17,11 @@ macro_rules! sh {
         concat!("http://www.w3.org/ns/shacl#", $name)
     };
 }
+macro_rules! shnex {
+    ($name:literal) => {
+        concat!("http://www.w3.org/ns/shacl-node-expr#", $name)
+    };
+}
 pub(crate) const TYPE: &str = rdf!("type");
 pub(crate) const FIRST: &str = rdf!("first");
 pub(crate) const REST: &str = rdf!("rest");
@@ -80,7 +85,29 @@ pub(super) const CONDITION: &str = sh!("condition");
 pub(super) const EXPECTED: &str = sh!("expectedPredicate");
 pub(super) const TEMPORARY: &str = sh!("tempTriple");
 /// What a triple rule has.
-pub(super) const SUBJECT: &str = sh!("subject");
+pub(crate) const SUBJECT: &str = sh!("subject");
+pub(crate) const PREDICATE: &str = sh!("predicate");
+pub(crate) const OBJECT: &str = sh!("object");
+/// What a property shape can calculate.
+pub(super) const DERIVED: [&str; 2] = [sh!("values"), sh!("defaultValue")];
+
+pub(super) const INVERSE: &str = sh!("inversePath");
+pub(super) const ALTERNATIVE: &str = sh!("alternativePath");
+pub(super) const ZERO_OR_MORE: &str = sh!("zeroOrMorePath");
+pub(super) const ONE_OR_MORE: &str = sh!("oneOrMorePath");
+pub(super) const ZERO_OR_ONE: &str = sh!("zeroOrOnePath");
+
+pub(super) const VAR: &str = shnex!("var");
+pub(super) const PATH_VALUES: &str = shnex!("pathValues");
+pub(super) const FOCUS_NODE: &str = shnex!("focusNode");
+pub(super) const EXISTS: &str = shnex!("exists");
+pub(super) const IF: &str = shnex!("if");
+pub(super) const THEN: &str = shnex!("then");
+pub(super) const ELSE: &str = shnex!("else");
+pub(super) const DISTINCT: &str = shnex!("distinct");
+pub(super) const CONCAT: &str = shnex!("concat");
+pub(super) const COUNT: &str = shnex!("count");
+pub(super) const INSTANCES_OF: &str = shnex!("instancesOf");
 pub(super) const HAS_RULE: &str = sh!("hasRule");
 pub(super) const INCLUDES: &str = sh!("includesRuleSet");
 pub(super) const PROCESSOR: &str = sh!("ruleProcessor");
@@ -186,6 +213,13 @@ pub(super) const DESCRIPTIVE: [&str; 17] = [
 /// The name after the namespace of SHACL.
 pub(crate) fn local(iri: &str) -> Option<&str> {
     iri.strip_prefix(SH)
+}
+/// Whether an expression, or a path in one, has this property.
+#[cfg(any(test, feature = "engine"))]
+pub(crate) fn is_of_expression(iri: &str) -> bool {
+    const PATHS: [&str; 5] = [INVERSE, ALTERNATIVE, ZERO_OR_MORE, ONE_OR_MORE, ZERO_OR_ONE];
+    let functions = [shnex!(""), "http://www.w3.org/ns/sparql#"];
+    functions.iter().any(|space| iri.starts_with(space)) || PATHS.contains(&iri)
 }
 /// Whether the term is this IRI.
 pub(super) fn is(term: &Term, iri: &str) -> bool {

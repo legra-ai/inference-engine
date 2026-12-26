@@ -68,8 +68,12 @@ impl ElementVariables {
                     found.add_read(&set.expression);
                     found.all.insert((&set.variable).into());
                 }
+                Element::Target(target) => {
+                    let pattern = &target.pattern;
+                    pattern.visit_variables(&mut |name| found.add_matched(name.into()));
+                }
                 // None of these can be inside a NOT or GROUP.
-                Element::Not(_) | Element::Group(_) | Element::Target(_) => {}
+                Element::Not(_) | Element::Group(_) => {}
             }
         }
         found

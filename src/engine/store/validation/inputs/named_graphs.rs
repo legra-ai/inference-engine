@@ -88,6 +88,8 @@ pub(super) struct Predicates {
     // bounded: the terms of SHACL, and those that somebody took for some.
     by_meaning: BTreeSet<(u64, bool)>,
     pub(super) describing: BTreeSet<u64>,
+    /// Those of node expressions and paths.
+    pub(super) expressing: BTreeSet<u64>,
     pub(super) has_shapes: bool,
 }
 impl Predicates {
@@ -107,6 +109,7 @@ impl Predicates {
                         all.by_meaning.insert((predicate, true));
                         all.has_shapes = true;
                     }
+                    Meaning::Expresses => _ = all.expressing.insert(predicate),
                     Meaning::Describes => _ = all.describing.insert(predicate),
                     Meaning::Other => _ = all.by_meaning.insert((predicate, false)),
                     Meaning::Structure | Meaning::Nothing => {}

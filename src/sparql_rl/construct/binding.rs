@@ -17,7 +17,7 @@ pub(crate) enum BoundValue {
     Literal(Literal),
 }
 impl BoundValue {
-    fn term(&self) -> TermPattern {
+    pub(crate) fn term(&self) -> TermPattern {
         match self {
             Self::Iri(iri) => TermPattern::Iri(iri.clone()),
             Self::Literal(literal) => TermPattern::Literal(literal.clone()),

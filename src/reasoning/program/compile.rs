@@ -127,6 +127,12 @@ impl RuleProgram {
     pub fn rules(&self) -> usize {
         self.facts.len() + self.strata.iter().map(Vec::len).sum::<usize>()
     }
+    /// How many of them conclude facts, and not rows that only other rules read.
+    #[cfg(test)]
+    pub(crate) fn concluding(&self) -> usize {
+        let rules = self.strata.iter().flatten();
+        self.facts.len() + rules.filter(|rule| rule.defines().is_none()).count()
+    }
     /// How many groups of rules are completed one after the other. Without negation all
     /// rules are in one.
     #[must_use]

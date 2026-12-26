@@ -103,6 +103,12 @@ pub enum IllFormed {
     NoRuleClass,
     /// The `sh:ruleProcessor` of the rule set decides it.
     UpToProcessor,
+    /// Its value is no node expression.
+    NoExpression,
+    /// The node expression is one that does not have it.
+    NoPart,
+    /// Its value is no property path.
+    NoPath,
 }
 impl fmt::Display for IllFormed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -127,6 +133,29 @@ impl fmt::Display for IllFormed {
             Self::UpToProcessor => {
                 "cannot be used here, as the sh:ruleProcessor of the rule set decides it"
             }
+            Self::NoExpression => "needs a node expression",
+            Self::NoPart => "is no part of the node expression that has it",
+            Self::NoPath => "needs a property path",
+        })
+    }
+}
+
+/// Why a node expression has no result.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EvaluationFailure {
+    /// It is about the focus node, and a rule without a shape has none.
+    NoFocusNode,
+    /// It is about one node, and its `shnex:focusNode` gives several.
+    SeveralFocusNodes,
+    /// A class is no IRI.
+    NoClass,
+}
+impl fmt::Display for EvaluationFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NoFocusNode => "a rule that belongs to no shape has no focus node",
+            Self::SeveralFocusNodes => "a path has to start from one node, and here are several",
+            Self::NoClass => "a class has to be an IRI",
         })
     }
 }
@@ -150,6 +179,14 @@ pub enum ShapeProblem {
     Processor,
     /// Some rules have a processor and others do not, which this version cannot run together.
     ProcessorOfSome,
+    /// The processor of a rule set only takes rules in SPARQL.
+    ProcessorOfSparql,
+    /// A node expression that a rule needs always fails.
+    Failure(EvaluationFailure),
+    /// A node expression is a blank node without a statement that this version knows.
+    NothingKnown,
+    /// It is nested too deep, or too large, or contains itself.
+    TooLarge,
     /// The processor of a rule set refuses its rules.
     RuleSet(Box<CheckError>),
     /// There are more rules than this.
@@ -210,8 +247,8 @@ impl fmt::Display for ShapeError {
             ShapeProblem::Pattern(error) => write!(f, ": {error}"),
             ShapeProblem::Query(error) => write!(f, ": {error}"),
             ShapeProblem::RuleType => f.write_str(
-                " has none of the types that can run, which are sh:SPARQLRule and the instances \
-                 of sh:SPARQLRuleTemplate",
+                " has none of the types that can run, which are sh:SPARQLRule, sh:TripleRule and \
+                 the instances of sh:SPARQLRuleTemplate",
             ),
             ShapeProblem::Processor => f.write_str(
                 " is none that this version knows, which are \"SRL\" and \"SRL 1.2\" at a rule set",
@@ -219,6 +256,16 @@ impl fmt::Display for ShapeError {
             ShapeProblem::ProcessorOfSome => {
                 f.write_str(" is not supported yet together with rules outside of the rule set")
             }
+            ShapeProblem::ProcessorOfSparql => {
+                f.write_str(" is only for rules in SPARQL, and the rule set has a sh:TripleRule")
+            }
+            ShapeProblem::Failure(failure) => write!(f, " fails: {failure}"),
+            ShapeProblem::NothingKnown => {
+                f.write_str(" has a blank node about which nothing is known, such as []")
+            }
+            ShapeProblem::TooLarge => f.write_str(
+                " is nested deeper or larger than this version allows, or contains itself",
+            ),
             ShapeProblem::RuleSet(error) => write!(f, ": {error}"),
             ShapeProblem::TooManyRules(limit) => {
                 write!(f, " makes more than {limit} rules together with the others")

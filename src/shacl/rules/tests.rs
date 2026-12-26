@@ -1,7 +1,7 @@
 use super::{InferenceRules, Purpose};
 use crate::{
     reasoning::Layer,
-    shacl::{IllFormed, ShapeError, ShapeProblem, Shapes, tests::graph},
+    shacl::{EvaluationFailure, IllFormed, ShapeError, ShapeProblem, Shapes, tests::graph},
     sparql_rl::RuleLimits,
 };
 
@@ -221,10 +221,6 @@ fn what_cannot_run_is_refused() {
             ShapeProblem::Processor,
         ),
         (
-            ":A a sh:TripleRule ; sh:subject :a .".to_owned(),
-            ShapeProblem::Unsupported,
-        ),
-        (
             ":S sh:rule [ a :Unknown ] .".to_owned(),
             ShapeProblem::RuleType,
         ),
@@ -277,4 +273,167 @@ fn a_layer_runs_in_steps_if_the_order_matters() {
         steps(&rules),
         [[vec![], vec![1, 2, 1]], [vec![1, 1], vec![]]]
     );
+}
+
+/// A triple rule of a shape with this object.
+fn with_object(object: &str) -> String {
+    format!(
+        "@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+         @prefix sparql: <http://www.w3.org/ns/sparql#> .
+         :S sh:targetClass :C ; sh:rule [ a sh:TripleRule ; sh:predicate :q ; sh:object {object} ] ."
+    )
+}
+#[test]
+fn a_triple_rule_becomes_one_for_each_way_to_a_triple() {
+    // Each is for the instances of the class, and for the nodes that name the shape.
+    for (object, ways) in [
+        (":a", 1),
+        ("(1 2 3)", 3),
+        ("[ shnex:var \"other\" ]", 0),
+        ("[ shnex:distinct (1 1 2) ]", 2),
+        ("[ shnex:pathValues ( :p :p [ sh:inversePath :p ] ) ]", 1),
+        (
+            "[ shnex:pathValues [ sh:alternativePath ( :p ( :p :r ) ) ] ]",
+            2,
+        ),
+        ("[ shnex:pathValues [ sh:zeroOrOnePath :p ] ]", 2),
+        // A literal has no properties, and can be the value of one.
+        ("[ shnex:pathValues :p ; shnex:focusNode 1 ]", 0),
+        (
+            "[ shnex:pathValues [ sh:inversePath :p ] ; shnex:focusNode 1 ]",
+            1,
+        ),
+        // One for some and one for none.
+        ("[ shnex:count [ shnex:pathValues :p ] ]", 2),
+        (
+            "[ shnex:count [ shnex:pathValues :p ; shnex:focusNode :a ] ]",
+            1,
+        ),
+        ("[ shnex:count (1 1) ]", 1),
+        ("[ shnex:exists [ shnex:pathValues :p ] ]", 2),
+        (
+            "[ shnex:if [ shnex:exists [ shnex:pathValues :p ] ] ; shnex:then 1 ]",
+            1,
+        ),
+        ("[ shnex:if true ; shnex:then 1 ; shnex:else (2 3) ]", 1),
+        (
+            "[ shnex:if \"1\"^^xsd:boolean ; shnex:then 1 ; shnex:else (2 3) ]",
+            2,
+        ),
+    ] {
+        let rules = read(&with_object(object));
+        let count: usize = sizes(&rules).iter().sum();
+        // A rule can need others to find what is absent, or to count.
+        let heads = rules.program.whole().concluding();
+        assert_eq!(heads, 2 * ways, "{object}: {count} rules");
+    }
+    // Without a focus node, what is left out is no node.
+    let rules = read(":A a sh:TripleRule ; sh:subject :a ; sh:predicate :p .");
+    assert_eq!(sizes(&rules), [0]);
+}
+#[test]
+fn expressions_that_cannot_be_used_are_refused() {
+    use ShapeProblem::{Failure, IllFormed as Ill, TooLarge, Unsupported};
+    let deep = format!("{} 1 {}", "[ shnex:distinct ".repeat(70), "]".repeat(70));
+    let wide = "[ sh:alternativePath ( :p :r ) ] ".repeat(20);
+    let endless = "_:a . _:a shnex:distinct _:a . :X sh:deactivated true";
+    let all = [
+        ("[]", "object", ShapeProblem::NothingKnown),
+        ("[ shnex:exists [] ]", "exists", ShapeProblem::NothingKnown),
+        (
+            "[ shnex:limit 1 ; shnex:nodes (1 2) ]",
+            "limit",
+            Unsupported,
+        ),
+        ("[ sparql:abs -1 ]", "abs", Unsupported),
+        ("[ shnex:sum (1 2) ]", "sum", Unsupported),
+        (
+            "[ shnex:count [ shnex:concat ( [ shnex:pathValues :p ] 1 ) ] ]",
+            "count",
+            Unsupported,
+        ),
+        (
+            "[ shnex:pathValues [ sh:zeroOrMorePath :p ] ]",
+            "zeroOrMorePath",
+            Unsupported,
+        ),
+        (
+            "[ shnex:pathValues :p ; shnex:focusNode [ shnex:pathValues :p ] ]",
+            "focusNode",
+            Unsupported,
+        ),
+        (
+            "[ shnex:pathValues :p ; shnex:focusNode (:a :b) ]",
+            "focusNode",
+            Failure(EvaluationFailure::SeveralFocusNodes),
+        ),
+        (
+            "[ shnex:instancesOf (:A 1) ]",
+            "instancesOf",
+            Failure(EvaluationFailure::NoClass),
+        ),
+        (
+            "[ shnex:pathValues :p ; :q 1 ]",
+            "q",
+            Ill(IllFormed::NoPart),
+        ),
+        (
+            "[ shnex:count 1, 2 ]",
+            "count",
+            Ill(IllFormed::SeveralValues),
+        ),
+        ("[ shnex:if true ]", "then", Ill(IllFormed::Missing)),
+        (
+            "[ shnex:var 1 ]",
+            "var",
+            Ill(IllFormed::NotA("name of type xsd:string")),
+        ),
+        (
+            "[ shnex:pathValues 1 ]",
+            "pathValues",
+            Ill(IllFormed::NoPath),
+        ),
+        (
+            "[ shnex:pathValues ( :p ) ]",
+            "pathValues",
+            Ill(IllFormed::NoPath),
+        ),
+        (
+            "( [ shnex:var \"focusNode\" ] )",
+            "object",
+            Ill(IllFormed::NoExpression),
+        ),
+        ("1, 2", "object", Ill(IllFormed::SeveralValues)),
+        (deep.as_str(), "distinct", TooLarge),
+        (endless, "distinct", TooLarge),
+    ];
+    for (object, property, problem) in all {
+        let text = match object.strip_suffix(" . :X sh:deactivated true") {
+            Some(endless) => {
+                let (object, rest) = endless.split_once(" . ").unwrap();
+                format!("{} {rest} .", with_object(object))
+            }
+            None => with_object(object),
+        };
+        let found = error(&text);
+        assert_eq!(found.problem(), &problem, "{object}: {found}");
+        assert!(found.property().as_str().ends_with(property), "{found}");
+    }
+    let wide = with_object(&format!("[ shnex:pathValues ( {wide} ) ]"));
+    assert_eq!(*error(&wide).problem(), ShapeProblem::TooManyRules(10_000));
+    let global = ":A a sh:TripleRule ; sh:subject :a ; sh:predicate :p ; sh:object
+        [ <http://www.w3.org/ns/shacl-node-expr#var> \"focusNode\" ] .";
+    let failure = Failure(EvaluationFailure::NoFocusNode);
+    assert_eq!(*error(global).problem(), failure);
+    // A shape says how to calculate the property, so its values are not only those of the data.
+    let derived = with_object("[ shnex:pathValues :p ]") + " [ sh:path :p ; sh:values 1 ] .";
+    assert_eq!(*error(&derived).problem(), Unsupported);
+    let both = ":A a sh:TripleRule, sh:SPARQLRule ; sh:construct \"\" .";
+    assert_eq!(*error(both).problem(), Unsupported);
+    let ordered = ":X a sh:RuleSet ; sh:ruleProcessor \"SRL\" ; sh:hasRule :A .
+        :A a sh:TripleRule ; sh:subject :a ; sh:predicate :p ; sh:object :b .";
+    assert_eq!(*error(ordered).problem(), ShapeProblem::ProcessorOfSparql);
+    let temporary = ":A a sh:TripleRule ; sh:subject :a ; sh:predicate sh:tempTriple ;
+        sh:object true .";
+    assert_eq!(*error(temporary).problem(), Unsupported);
 }

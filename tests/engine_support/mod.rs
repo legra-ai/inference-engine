@@ -11,6 +11,20 @@ use std::{
 
 const SHACL: &str = "http://www.w3.org/ns/shacl#";
 
+/// A small generator, so that each case can be run again by its number.
+pub struct Choice(pub u64);
+impl Choice {
+    pub fn below(&mut self, end: usize) -> usize {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut value = self.0;
+        value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        usize::try_from((value ^ (value >> 31)) % end as u64).unwrap()
+    }
+    pub fn of<'a>(&mut self, choices: &[&'a str]) -> &'a str {
+        choices[self.below(choices.len())]
+    }
+}
 /// Reads N-Quads, one statement on a line.
 pub struct Reader(LineSyntax);
 impl Reader {
