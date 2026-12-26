@@ -183,7 +183,11 @@ impl<'g> Reader<'g> {
                 continue;
             };
             if v::UNSUPPORTED.contains(&name) {
-                return Err(values.error(property.as_str(), ShapeProblem::Unsupported));
+                let problem = match v::DERIVED.contains(&property.as_str()) {
+                    true => ShapeProblem::OnlyForRules,
+                    false => ShapeProblem::Unsupported,
+                };
+                return Err(values.error(property.as_str(), problem));
             }
             if !v::SUPPORTED.contains(&name) && !v::DESCRIPTIVE.contains(&name) {
                 return Err(values.ill_formed(property.as_str(), IllFormed::UnknownTerm));

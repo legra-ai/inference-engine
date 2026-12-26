@@ -186,6 +186,8 @@ pub enum ShapeProblem {
     IllFormed(IllFormed),
     /// This version does not have the construct yet.
     Unsupported,
+    /// This version has the construct for rules, and not yet for checking data.
+    OnlyForRules,
     /// The pattern cannot be used.
     Pattern(PatternError),
     /// The shape refers to itself, directly or through others.
@@ -271,6 +273,9 @@ impl fmt::Display for ShapeError {
         match &self.0.problem {
             ShapeProblem::IllFormed(reason) => write!(f, " {reason}"),
             ShapeProblem::Unsupported => f.write_str(" is not supported yet"),
+            ShapeProblem::OnlyForRules => {
+                f.write_str(" is not supported yet for checking data, only for rules")
+            }
             ShapeProblem::Pattern(error) => write!(f, ": {error}"),
             ShapeProblem::Query(error) => write!(f, ": {error}"),
             ShapeProblem::RuleType => f.write_str(
