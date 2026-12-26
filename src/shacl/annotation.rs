@@ -6,22 +6,22 @@ use shacl_structural_model::Severity;
 use std::collections::{HashMap, HashSet};
 
 /// A constraint, and the statements that declare it.
-pub(super) struct Declared<'g> {
-    pub constraint: Constraint,
+pub(super) struct Declared<'g, C = Constraint> {
+    pub constraint: C,
     /// The parameters, each with its value if the shape can have several.
     // bounded: by the parameters of a constraint.
     by: Vec<(&'g str, Option<&'g Term>)>,
 }
-impl<'g> Declared<'g> {
+impl<'g, C> Declared<'g, C> {
     /// By a parameter that a shape has once.
-    pub fn once(property: &'g str, constraint: Constraint) -> Self {
+    pub fn once(property: &'g str, constraint: C) -> Self {
         Self {
             constraint,
             by: vec![(property, None)],
         }
     }
     /// By one of the values of a parameter.
-    pub fn by(property: &'g str, value: &'g Term, constraint: Constraint) -> Self {
+    pub fn by(property: &'g str, value: &'g Term, constraint: C) -> Self {
         Self {
             constraint,
             by: vec![(property, Some(value))],
@@ -124,10 +124,10 @@ impl<'g> Annotations<'g> {
         value.map_or(Ok(false), |value| shape.switched_off(value))
     }
     /// What is said about a constraint. `None` if it is deactivated.
-    pub fn about(
+    pub fn about<C>(
         &self,
         shape: Values<'g>,
-        declared: &Declared<'_>,
+        declared: &Declared<'_, C>,
     ) -> Result<Option<Annotation>, ShapeError> {
         let by = &declared.by;
         if !self.0.contains_key(shape.id) {

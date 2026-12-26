@@ -1,3 +1,5 @@
+#[cfg(feature = "engine")]
+use super::sparql::QueryReader;
 use super::{
     Entailment, IllFormed, Shape, ShapeError, ShapeIndex, ShapeProblem, ShapeTarget, Shapes,
     ShapesGraph, annotation::Annotations, by_types::ByTypes, discovery::Kinds, error::Role,
@@ -19,8 +21,20 @@ pub(super) struct Reader<'g> {
     annotations: Annotations<'g>,
     /// The shapes that have each property shape.
     parents: HashMap<&'g Term, Vec<&'g Term>>,
+    /// The values of `sh:sparql`.
+    // bounded: by the statements of the shapes graph.
+    constraints: HashSet<&'g Term>,
+    #[cfg(feature = "engine")]
+    queries: QueryReader<'g>,
 }
 impl<'g> Reader<'g> {
+    /// What only the engine can do.
+    const NOT_HERE: &'static [&'static str] = if cfg!(feature = "engine") {
+        &[]
+    } else {
+        &["sparql"]
+    };
+
     /// For all shapes of the graph.
     pub fn new(graph: &'g ShapesGraph) -> Result<Self, ShapeError> {
         Self::of(graph, |kinds| kinds.shapes(graph))
@@ -52,9 +66,13 @@ impl<'g> Reader<'g> {
         graph: &'g ShapesGraph,
         shapes: impl FnOnce(&Kinds<'g>) -> Vec<&'g Term>,
     ) -> Result<Self, ShapeError> {
+        let kinds = Kinds::new(graph);
         let mut reader = Self {
             graph,
-            kinds: Kinds::new(graph),
+            #[cfg(feature = "engine")]
+            queries: QueryReader::new(graph, &kinds),
+            kinds,
+            constraints: HashSet::new(),
             active: Vec::new(),
             places: HashMap::new(),
             entailments: Vec::new(),
@@ -66,6 +84,7 @@ impl<'g> Reader<'g> {
             for property in graph.objects(parent, v::PROPERTY) {
                 reader.parents.entry(property).or_default().push(parent);
             }
+            reader.constraints.extend(graph.objects(parent, v::SPARQL));
         }
         for id in shapes(&reader.kinds) {
             let values = reader.values(id);
@@ -92,6 +111,7 @@ impl<'g> Reader<'g> {
         let mut entailments = BTreeSet::new();
         for id in self.graph.subjects() {
             let values = self.values(id);
+            #[cfg(not(feature = "engine"))]
             if self.kinds.components.has(id) {
                 return Err(values.error(v::COMPONENT, ShapeProblem::Unsupported));
             }
@@ -126,8 +146,23 @@ impl<'g> Reader<'g> {
         places
     }
     pub fn read(&self) -> Result<Shapes, ShapeError> {
-        let shapes = self.active.iter().map(|id| self.shape(id));
-        let shapes = shapes.collect::<Result<Vec<_>, _>>()?;
+        // bounded: by the statements of the shapes graph.
+        let mut shapes = Vec::with_capacity(self.active.len());
+        #[cfg(feature = "engine")]
+        let mut ignored = Vec::new();
+        for id in &self.active {
+            #[cfg_attr(not(feature = "engine"), allow(unused_mut))]
+            let mut shape = self.shape(id)?;
+            #[cfg(feature = "engine")]
+            {
+                let values = self.values(id);
+                let path = shape.path.as_ref();
+                let queries = self.queries.of_shape(values, path, &self.annotations)?;
+                shape.queries = queries.constraints;
+                ignored.extend(queries.ignored);
+            }
+            shapes.push(shape);
+        }
         if let Some((index, problem)) = Recursion::find(&shapes) {
             let values = self.values(self.active[index.0]);
             let property = match problem {
@@ -141,11 +176,13 @@ impl<'g> Reader<'g> {
             hierarchy: self.graph.hierarchy(),
             by_types: ByTypes::new(self.graph, &self.kinds),
             entailments: self.entailments.clone(),
+            #[cfg(feature = "engine")]
+            ignored,
         })
     }
     fn shape(&self, id: &'g Term) -> Result<Shape, ShapeError> {
         let values = self.values(id);
-        Self::refuse_other_terms(values)?;
+        self.refuse_other_terms(values)?;
         let mut declared = values.constraints()?;
         declared.extend(values.relations()?);
         declared.extend(values.shape_constraints()?);
@@ -173,16 +210,24 @@ impl<'g> Reader<'g> {
             constraints,
             properties: self.properties(values)?,
             annotations,
+            #[cfg(feature = "engine")]
+            queries: Vec::new(),
             severity: severity.transpose()?.unwrap_or_default(),
             messages: values.messages(values.all(v::MESSAGE))?,
         })
     }
-    fn refuse_other_terms(values: Values<'_>) -> Result<(), ShapeError> {
+    fn refuse_other_terms(&self, values: Values<'_>) -> Result<(), ShapeError> {
         for (property, _) in values.graph.about(values.id) {
             let Some(name) = v::local(property.as_str()) else {
                 continue;
             };
-            if v::UNSUPPORTED.contains(&name) {
+            if v::OF_QUERIES.contains(&name) {
+                if !self.constraints.contains(values.id) {
+                    return Err(values.ill_formed(property.as_str(), IllFormed::NoConstraint));
+                }
+                continue;
+            }
+            if v::UNSUPPORTED.contains(&name) || Self::NOT_HERE.contains(&name) {
                 let problem = match v::DERIVED.contains(&property.as_str()) {
                     true => ShapeProblem::OnlyForRules,
                     false => ShapeProblem::Unsupported,

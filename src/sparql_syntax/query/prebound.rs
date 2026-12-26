@@ -9,7 +9,7 @@ use rdf_structural_model::Term;
 use std::{error::Error, fmt};
 
 /// What a query gets from outside.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Prebound {
     /// The variables that have another value each time the query runs, in the order of the
     /// columns with their values.
@@ -48,7 +48,7 @@ impl Prebound {
 
 /// Why a query cannot run with these values.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum QueryError {
+pub enum QueryError {
     /// It is no query.
     Syntax(SyntaxError),
     /// `MINUS` in a query with values from outside.
@@ -62,6 +62,8 @@ pub(crate) enum QueryError {
     },
 }
 impl QueryError {
+    /// Where the problem is.
+    #[must_use]
     pub const fn position(&self) -> Position {
         match self {
             Self::Syntax(error) => error.position(),

@@ -2,6 +2,8 @@
 use super::KnownCheck;
 use super::pattern::PatternError;
 use crate::sparql_rl::{CheckError, ConstructError};
+#[cfg(feature = "engine")]
+use crate::sparql_syntax::query::QueryError;
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
 use std::{error::Error, fmt};
@@ -15,6 +17,10 @@ pub(super) enum Role {
     RuleSet,
     /// Something that declares prefixes.
     Prefixes,
+    /// A value of `sh:sparql`.
+    Constraint,
+    Component,
+    Validator,
 }
 impl Role {
     const fn word(self) -> &'static str {
@@ -24,6 +30,9 @@ impl Role {
             Self::Template => "rule template",
             Self::RuleSet => "rule set",
             Self::Prefixes => "prefixes of",
+            Self::Constraint => "SPARQL constraint",
+            Self::Component => "constraint component",
+            Self::Validator => "validator",
         }
     }
 }
@@ -117,6 +126,12 @@ pub enum IllFormed {
     NoPath,
     /// The function takes fewer or more arguments.
     Arguments,
+    /// The query has another form than `SELECT` or `ASK`, as its property says.
+    QueryForm,
+    /// The query does not select `$this`.
+    NoFocusNode,
+    /// Nothing uses the shape as a SPARQL constraint.
+    NoConstraint,
 }
 impl fmt::Display for IllFormed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -147,6 +162,9 @@ impl fmt::Display for IllFormed {
             Self::NoPart => "is no part of the node expression that has it",
             Self::NoPath => "needs a property path",
             Self::Arguments => "has too few or too many arguments",
+            Self::QueryForm => "needs a query that starts with SELECT, or with ASK for sh:ask",
+            Self::NoFocusNode => "needs a query that selects $this",
+            Self::NoConstraint => "has no effect here, as no sh:sparql leads to it",
         })
     }
 }
@@ -194,6 +212,9 @@ pub enum ShapeProblem {
     Recursive,
     /// The query of a rule cannot be used.
     Query(Box<ConstructError>),
+    /// The query of a constraint cannot be used.
+    #[cfg(feature = "engine")]
+    Constraint(Box<QueryError>),
     /// No type of the rule is one that this version runs.
     RuleType,
     /// This version does not know the processor.
@@ -278,6 +299,8 @@ impl fmt::Display for ShapeError {
             }
             ShapeProblem::Pattern(error) => write!(f, ": {error}"),
             ShapeProblem::Query(error) => write!(f, ": {error}"),
+            #[cfg(feature = "engine")]
+            ShapeProblem::Constraint(error) => write!(f, ": {error}"),
             ShapeProblem::RuleType => f.write_str(
                 " has none of the types that can run, which are sh:SPARQLRule, sh:TripleRule and \
                  the instances of sh:SPARQLRuleTemplate",
@@ -313,6 +336,8 @@ impl Error for ShapeError {
         match &self.0.problem {
             ShapeProblem::Pattern(error) => Some(error),
             ShapeProblem::Query(error) => Some(error.as_ref()),
+            #[cfg(feature = "engine")]
+            ShapeProblem::Constraint(error) => Some(error.as_ref()),
             ShapeProblem::RuleSet(error) => Some(error.as_ref()),
             _ => None,
         }

@@ -1,3 +1,5 @@
+#[cfg(feature = "engine")]
+use super::sparql::QueryConstraint;
 use super::{Count, annotation::Annotation, pattern::TextPattern};
 use iri_rfc3987::Iri;
 use rdf_structural_model::{Literal, Term};
@@ -67,6 +69,8 @@ pub struct Shape {
     pub(super) nested: Vec<Nested>,
     pub(super) annotations: Vec<Annotation>,
     pub(super) properties: Vec<ShapeIndex>,
+    #[cfg(feature = "engine")]
+    pub(super) queries: Vec<QueryConstraint>,
     pub(super) severity: Severity,
     pub(super) messages: Vec<Literal>,
 }
@@ -95,6 +99,11 @@ impl Shape {
     #[must_use]
     pub fn constraints(&self) -> &[Constraint] {
         &self.constraints
+    }
+    /// Its constraints that are SPARQL queries.
+    #[cfg(feature = "engine")]
+    pub(crate) fn queries(&self) -> &[QueryConstraint] {
+        &self.queries
     }
     /// The shapes that its constraints refer to, at the places of these.
     #[must_use]

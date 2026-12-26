@@ -1,11 +1,10 @@
 //! One rule, and the rules of SPARQL RL that it stands for.
 use super::{
-    checks::Checks, place::Place, prefixes::Declarations, template::Arguments,
-    translation::Translation, triple::TripleRule,
+    checks::Checks, place::Place, template::Arguments, translation::Translation, triple::TripleRule,
 };
 use crate::shacl::{
     IllFormed, OrderedValue, ShapeError, ShapeProblem, ShapesGraph, discovery::Kinds, error::Role,
-    expression::ExpressionReader, values::Values, vocabulary as v,
+    expression::ExpressionReader, prefixes::Declarations, values::Values, vocabulary as v,
 };
 use crate::sparql_rl::{
     Conforming, ConstructError, ConstructQuery, Element, PredicatePattern, Rule, RuleFocus,

@@ -129,9 +129,10 @@ impl<'g> Kinds<'g> {
         all.retain(|shape| is_both(shape));
         all
     }
-    /// The nodes that rules, templates and rule sets consist of. None of them is a shape.
+    /// The nodes that rules, templates, rule sets and constraint components consist of. None of
+    /// them is a shape.
     // bounded: by the statements of the shapes graph.
-    fn parts_of_rules(&self, graph: &'g ShapesGraph) -> HashSet<&'g Term> {
+    fn other_parts(&self, graph: &'g ShapesGraph) -> HashSet<&'g Term> {
         let mut parts = HashSet::new();
         for node in graph.subjects() {
             let is_template = self.templates.has(node);
@@ -141,8 +142,15 @@ impl<'g> Kinds<'g> {
             for property in [v::RULE, v::HAS_RULE, v::INCLUDES] {
                 parts.extend(graph.objects(node, property));
             }
-            if is_template {
+            let is_component = self.components.has(node);
+            if is_template || is_component {
                 parts.extend(graph.objects(node, v::PARAMETER));
+            }
+            if is_component {
+                parts.insert(node);
+                for property in v::VALIDATORS {
+                    parts.extend(graph.objects(node, property));
+                }
             }
         }
         parts
@@ -165,7 +173,7 @@ impl<'g> Kinds<'g> {
                         })
                 })
         };
-        let others = self.parts_of_rules(graph);
+        let others = self.other_parts(graph);
         let nodes = graph.subjects().filter(|node| !others.contains(node));
         for node in nodes.filter(|node| is_shape(node)) {
             seen.insert(node);

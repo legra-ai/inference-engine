@@ -1,0 +1,269 @@
+//! From a shapes graph to the queries of its shapes.
+use super::{
+    Ignored, IgnoredReason, MessageTemplate, QueryConstraint, QueryKind,
+    component::{Components, CustomComponent},
+};
+use crate::{
+    shacl::{
+        IllFormed, ShapeError, ShapeProblem, ShapesGraph,
+        annotation::{Annotation, Annotations, Declared},
+        discovery::Kinds,
+        error::Role,
+        prefixes::Declarations,
+        values::Values,
+        vocabulary as v,
+    },
+    sparql_syntax::{
+        ParseOptions, Path, Variable,
+        query::{PathVariable, Prebound, Query, QueryForm},
+    },
+};
+use iri_rfc3987::Iri;
+use rdf_structural_model::{Literal, Term};
+use shacl_structural_model::ShaclPath;
+
+/// Reads the constraints of shapes that are queries.
+pub(in crate::shacl) struct QueryReader<'g> {
+    prefixes: Declarations<'g>,
+    components: Components<'g>,
+}
+/// A shape while its queries are read.
+struct Owner<'a, 'g> {
+    values: Values<'g>,
+    path: Option<&'a ShaclPath>,
+    annotations: &'a Annotations<'g>,
+}
+/// The queries of one shape.
+#[derive(Default)]
+pub(in crate::shacl) struct Queries {
+    // bounded: by the statements of the shapes graph, as is the other one.
+    pub constraints: Vec<QueryConstraint>,
+    pub ignored: Vec<Ignored>,
+}
+impl<'g> QueryReader<'g> {
+    pub fn new(graph: &'g ShapesGraph, kinds: &Kinds<'g>) -> Self {
+        Self {
+            prefixes: Declarations::new(graph, kinds),
+            components: Components::new(graph, kinds),
+        }
+    }
+    pub fn of_shape(
+        &self,
+        values: Values<'g>,
+        path: Option<&ShaclPath>,
+        annotations: &Annotations<'g>,
+    ) -> Result<Queries, ShapeError> {
+        let owner = Owner {
+            values,
+            path,
+            annotations,
+        };
+        let mut found = Queries::default();
+        for id in values.all(v::SPARQL) {
+            found.constraints.extend(self.constraint(&owner, id)?);
+        }
+        for component in self.components.of(values)? {
+            self.uses(&owner, &component, &mut found)?;
+        }
+        Ok(found)
+    }
+    /// A value of `sh:sparql`. `None` if it is deactivated.
+    fn constraint(
+        &self,
+        owner: &Owner<'_, 'g>,
+        id: &'g Term,
+    ) -> Result<Option<QueryConstraint>, ShapeError> {
+        if !matches!(id, Term::Iri(_) | Term::BlankNode(_)) {
+            return Err(owner.values.ill_formed(v::SPARQL, IllFormed::NoNode));
+        }
+        let values = Values {
+            id,
+            role: Role::Constraint,
+            ..owner.values
+        };
+        let declared = Declared::by(v::SPARQL, id, ());
+        let annotation = owner.annotations.about(owner.values, &declared)?;
+        let (Some(annotation), false) = (annotation, values.deactivated()?) else {
+            return Ok(None);
+        };
+        let severity = values.one(v::SEVERITY)?;
+        let severity = severity.map(|severity| values.severity(severity));
+        let messages = values.messages(values.all(v::MESSAGE))?;
+        let prebound = Prebound {
+            columns: vec![Variable::new("this".to_owned())],
+            constants: Vec::new(),
+            unbound: Vec::new(),
+            path: owner.path_variable(),
+        };
+        Ok(Some(QueryConstraint {
+            component: Iri::parse_owned(v::SPARQL_COMPONENT.to_owned())
+                .expect("the vocabulary has only IRIs"),
+            source: Some(id.clone()),
+            kind: QueryKind::Solutions,
+            query: self.query(values, QueryKind::Solutions, &prebound)?,
+            prebound,
+            severity: severity.transpose()?.or(annotation.severity),
+            messages: Self::first_of([messages, annotation.messages]),
+        }))
+    }
+    /// Each constraint that a shape has by the parameters of a component.
+    fn uses(
+        &self,
+        owner: &Owner<'_, 'g>,
+        component: &CustomComponent<'g>,
+        found: &mut Queries,
+    ) -> Result<(), ShapeError> {
+        let mut ignore = |reason| {
+            found.ignored.push(Ignored {
+                shape: owner.values.id.clone(),
+                component: component.iri.clone(),
+                reason,
+            });
+        };
+        let is_missing = |path: &Iri<String>| owner.values.all(path.as_str()).next().is_none();
+        let mut parameters = component.parameters.iter();
+        let missing = parameters.find(|one| !one.is_optional && is_missing(one.path));
+        if let Some(missing) = missing {
+            ignore(IgnoredReason::Incomplete(missing.path.clone()));
+            return Ok(());
+        }
+        let Some((validator, kind)) = component.validator(owner.path.is_some()) else {
+            ignore(IgnoredReason::NoValidator);
+            return Ok(());
+        };
+        if let [only] = &component.parameters[..] {
+            // Each value of the only parameter is a constraint.
+            for value in owner.values.all(only.path.as_str()) {
+                let declared = Declared::by(only.path.as_str(), value, ());
+                if let Some(annotation) = owner.annotations.about(owner.values, &declared)? {
+                    let constants = vec![(only.variable.clone(), value.clone())];
+                    let given = Given {
+                        constants,
+                        unbound: Vec::new(),
+                        annotation,
+                    };
+                    let used = self.used(owner, component, (validator, kind), given)?;
+                    found.constraints.push(used);
+                }
+            }
+            return Ok(());
+        }
+        // bounded: by the parameters of the component, as is the other one.
+        let (mut constants, mut unbound) = (Vec::new(), Vec::new());
+        let mut declared: Option<Declared<'g, ()>> = None;
+        for parameter in &component.parameters {
+            let path = parameter.path.as_str();
+            let Some(value) = owner.values.one(path)? else {
+                unbound.push(parameter.variable.clone());
+                continue;
+            };
+            constants.push((parameter.variable.clone(), value.clone()));
+            declared = Some(match declared {
+                Some(declared) => declared.with(path),
+                None => Declared::once(path, ()),
+            });
+        }
+        let Some(declared) = declared else {
+            return Ok(());
+        };
+        if let Some(annotation) = owner.annotations.about(owner.values, &declared)? {
+            let given = Given {
+                constants,
+                unbound,
+                annotation,
+            };
+            let used = self.used(owner, component, (validator, kind), given)?;
+            found.constraints.push(used);
+        }
+        Ok(())
+    }
+    fn used(
+        &self,
+        owner: &Owner<'_, 'g>,
+        component: &CustomComponent<'g>,
+        (validator, kind): (Values<'g>, QueryKind),
+        given: Given,
+    ) -> Result<QueryConstraint, ShapeError> {
+        let names: &[&str] = match kind {
+            QueryKind::Solutions => &["this"],
+            QueryKind::Values => &["this", "value"],
+        };
+        let columns = names.iter().map(|name| Variable::new((*name).to_owned()));
+        let prebound = Prebound {
+            columns: columns.collect(),
+            constants: given.constants,
+            unbound: given.unbound,
+            path: match kind {
+                QueryKind::Solutions => owner.path_variable(),
+                QueryKind::Values => PathVariable::Ordinary,
+            },
+        };
+        let messages = |values: Values<'g>| values.messages(values.all(v::MESSAGE));
+        Ok(QueryConstraint {
+            component: component.iri.clone(),
+            source: None,
+            kind,
+            query: self.query(validator, kind, &prebound)?,
+            prebound,
+            severity: given.annotation.severity,
+            messages: Self::first_of([
+                given.annotation.messages,
+                messages(validator)?,
+                messages(component.values)?,
+            ]),
+        })
+    }
+    /// The first ones of which there are some.
+    fn first_of<const N: usize>(messages: [Vec<Literal>; N]) -> Vec<MessageTemplate> {
+        let mut messages = messages.into_iter().filter(|messages| !messages.is_empty());
+        let messages = messages.next().into_iter().flatten();
+        messages.map(MessageTemplate::new).collect()
+    }
+    fn query(
+        &self,
+        values: Values<'g>,
+        kind: QueryKind,
+        prebound: &Prebound,
+    ) -> Result<Query, ShapeError> {
+        let property = match kind {
+            QueryKind::Solutions => v::SELECT,
+            QueryKind::Values => v::ASK,
+        };
+        let text = values.string(property)?;
+        let text = text.ok_or_else(|| values.ill_formed(property, IllFormed::Missing))?;
+        let prefixes = self.prefixes.of(values)?;
+        let prefixes = prefixes.iter().map(|(name, iri)| (*name, iri));
+        let query = Query::read(text, &ParseOptions::default(), prefixes, prebound);
+        let query = query.map_err(|error| {
+            let problem = ShapeProblem::Constraint(Box::new(error));
+            values.error(property, problem)
+        })?;
+        match (&query.form, kind) {
+            (QueryForm::Ask, QueryKind::Values) => Ok(query),
+            (QueryForm::Select, QueryKind::Solutions) => {
+                // `SELECT *` has it if the pattern does, which the evaluation knows.
+                let has_focus_node = query
+                    .columns()
+                    .is_none_or(|mut columns| columns.any(|column| column.name() == "this"));
+                has_focus_node
+                    .then_some(query)
+                    .ok_or_else(|| values.ill_formed(property, IllFormed::NoFocusNode))
+            }
+            _ => Err(values.ill_formed(property, IllFormed::QueryForm)),
+        }
+    }
+}
+/// What a shape has for the parameters of a component.
+struct Given {
+    // bounded: by the parameters, as is the other one.
+    constants: Vec<(Variable, Term)>,
+    unbound: Vec<Variable>,
+    annotation: Annotation,
+}
+impl Owner<'_, '_> {
+    fn path_variable(&self) -> PathVariable {
+        self.path.map_or(PathVariable::Predicate, |path| {
+            PathVariable::Path(Path::from(path))
+        })
+    }
+}
