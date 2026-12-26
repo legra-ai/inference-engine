@@ -52,7 +52,7 @@ page. Its first lines say how to mark up an example. Add a test there for a new 
 With the latest GraphArch installed, build and verify the actual publication:
 
 ```sh
-grapharch build --offline --strict .
+grapharch build --offline --strict . --output output/grapharch
 python3 -m unittest discover -s tests -p test_grapharch_publication.py
 ```
 
