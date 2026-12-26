@@ -25,6 +25,8 @@
 mod checked;
 mod construct;
 mod dependency;
+// Queries of SHACL rules use the rest of it, and only the engine runs those.
+#[cfg_attr(not(feature = "engine"), allow(dead_code))]
 mod element;
 mod error;
 mod executable;
@@ -58,8 +60,11 @@ pub use crate::sparql_syntax::{
     SyntaxErrorReason, SyntaxLimits, Variable,
 };
 
+#[cfg(feature = "engine")]
 pub(crate) use crate::sparql_syntax::{AggregateArgument, AggregateCall, AggregateFunction};
+#[cfg(feature = "engine")]
 pub(crate) use crate::sparql_syntax::{PredicatePattern, TermPattern, TriplePattern};
+#[cfg(feature = "engine")]
 pub(crate) use construct::{BoundValue, ConstructQuery, Origin, RuleFocus};
 pub(crate) use element::{
     AggregateAssignment, Conforming, Element, Group, MatchedGraph, Negation, RuleElement, Target,

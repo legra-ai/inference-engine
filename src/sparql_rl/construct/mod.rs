@@ -5,18 +5,28 @@
 //! whole group, wherever it stands, and a `BIND` without a value leaves its variable unbound. In
 //! a rule, both take effect where they stand, and nothing is ever unbound.
 
+#[cfg(feature = "engine")]
 mod binding;
+#[cfg(feature = "engine")]
 mod compile;
+#[cfg(feature = "engine")]
 mod condition;
 mod error;
+#[cfg(feature = "engine")]
 mod query;
-#[cfg(test)]
+#[cfg(all(test, feature = "engine"))]
 mod tests;
+#[cfg(feature = "engine")]
 mod translate;
+#[cfg(feature = "engine")]
 mod unbound;
 
+#[cfg(feature = "engine")]
 pub(crate) use binding::BoundValue;
+#[cfg(feature = "engine")]
 pub(crate) use compile::{Origin, RuleFocus};
 pub use error::{ConstructError, UnsupportedSparql};
+#[cfg(feature = "engine")]
 pub(crate) use query::{ConstructQuery, Projection};
+#[cfg(feature = "engine")]
 pub(in crate::sparql_rl) use query::{Part, PartKind, Pattern, SubSelect};

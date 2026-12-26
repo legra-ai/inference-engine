@@ -2,6 +2,7 @@ use crate::sparql_syntax::lexer::Lexer;
 use crate::sparql_syntax::prologue::Prologue;
 use crate::sparql_syntax::token::{Punctuation, Token};
 use crate::sparql_syntax::{BlankNode, ParseOptions, Position, SyntaxError, SyntaxErrorReason};
+#[cfg(feature = "engine")]
 use iri_rfc3987::Iri;
 use std::mem;
 
@@ -42,6 +43,7 @@ impl<'a> Parser<'a> {
         })
     }
     /// Read a SPARQL query with these prefixes, which its text can replace.
+    #[cfg(feature = "engine")]
     pub fn for_queries<'p>(
         mut self,
         prefixes: impl IntoIterator<Item = (&'p str, &'p Iri<String>)>,
