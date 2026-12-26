@@ -7,7 +7,7 @@ use super::{
     writer::{Writer, WriterThread},
 };
 use crate::engine::{
-    Delivery, ShapesOutcome,
+    Delivery, ShaclOutcome,
     delivery::{DeliveryPart, Record},
 };
 use std::{io, pin::Pin, sync::Arc};
@@ -60,12 +60,12 @@ impl Outputs {
         &self,
         metadata: Option<&Metadata>,
         results: &Results,
-        shapes: &ShapesOutcome,
+        shacl: &ShaclOutcome,
     ) -> io::Result<u64> {
         let mut statements = 0;
         if let Some(metadata) = metadata {
             let FormattedFile { style, writer } = self.metadata.as_ref().unwrap_or(&self.facts);
-            statements = metadata.write(results, shapes, *style, writer).await?;
+            statements = metadata.write(results, shacl, *style, writer).await?;
         }
         if let Some(file) = &self.metadata {
             file.writer.finish().await?;

@@ -24,37 +24,55 @@ impl Instances {
         names: [Id; 2],
     ) -> io::Result<Self> {
         let [rdf_type, below] = names.map(Id::number);
-        let mut classes = Self::classes(env, &[runs, &hierarchy.0].concat(), plan, below).await?;
-        let mut session: Session = env.sort();
-        let mut typed = Joined::open(env, runs, Order::Pos, rdf_type).await?;
-        if let Some(classes) = classes.single(env).await? {
-            Self::join(classes, &mut typed, &[], &mut session).await?;
-        }
-        Ok(Self(session.finish().await?))
-    }
-    /// The sets with all classes below their own.
-    async fn classes(
-        env: &Arc<Env>,
-        runs: &[Arc<Run>],
-        plan: &Plan,
-        below: u64,
-    ) -> io::Result<Tiers<Row, 2>> {
         let mut first: Session = env.sort_few();
         for (set, classes) in plan.classes.sets.iter().enumerate() {
             for class in classes {
                 first.extend(&[[set as u64, class.number()]]).await?;
             }
         }
-        let mut latest = first.finish().await?;
+        let sets = Sets {
+            env,
+            below,
+            stated: &plan.hierarchy,
+        };
+        let runs_with_classes = [runs, &hierarchy.0].concat();
+        let first = first.finish().await?;
+        let mut classes = sets.with_subclasses(&runs_with_classes, first).await?;
+        let mut session: Session = env.sort();
+        let mut typed = Joined::open(env, runs, Order::Pos, rdf_type).await?;
+        if let Some(classes) = classes.single(env).await? {
+            Sets::join(classes, &mut typed, &[], &mut session).await?;
+        }
+        Ok(Self(session.finish().await?))
+    }
+}
+
+/// Finds the classes below those of each set.
+pub(in crate::engine::store) struct Sets<'a> {
+    pub env: &'a Arc<Env>,
+    /// `rdfs:subClassOf`.
+    pub below: u64,
+    /// More pairs of a class and one above it, in the order of the latter.
+    pub stated: &'a [[Id; 2]],
+}
+impl Sets<'_> {
+    /// The sets, with all classes below their own.
+    pub async fn with_subclasses(
+        &self,
+        runs: &[Arc<Run>],
+        first: Rows,
+    ) -> io::Result<Tiers<Row, 2>> {
+        let env = self.env;
+        let mut latest = first;
         let mut known = Tiers::default();
-        let mut subclasses = Joined::open(env, runs, Order::Pos, below).await?;
+        let mut subclasses = Joined::open(env, runs, Order::Pos, self.below).await?;
         while !latest.is_empty() {
             known.push(env, latest.clone()).await?;
             let mut next: Session = env.sort_few();
             for run in known.runs() {
                 next = next.without(run.clone());
             }
-            Self::join(&latest, &mut subclasses, &plan.hierarchy, &mut next).await?;
+            Self::join(&latest, &mut subclasses, self.stated, &mut next).await?;
             latest = next.finish().await?;
         }
         Ok(known)

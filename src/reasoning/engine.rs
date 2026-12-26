@@ -1,5 +1,5 @@
 use super::{
-    EqualityConflicts, EqualityVocabulary, ExecutionProfile, FirstConflict, Limit,
+    EqualityConflicts, EqualityVocabulary, ExecutionProfile, FirstConflict, LayeredProgram, Limit,
     OwlViolationSink, OwlViolations, ReasoningError, ReasoningStore, RuleBlock, RuleProgram,
     RuleSelection, RunLimits, RunReport, Staging,
     consistency::{Checks, FirstViolation},
@@ -115,6 +115,15 @@ impl Reasoner {
         }
         self.profile = None;
         self
+    }
+    /// An executor for each layer of a program, in their order. Each applies the rules of this
+    /// one too, and goes on with the store of the one before it.
+    pub(crate) fn with_layers(&self, program: &LayeredProgram) -> Vec<Self> {
+        let layers = program.layers().iter();
+        // bounded: the layers of one finite program.
+        layers
+            .map(|layer| self.clone().with_program(layer))
+            .collect()
     }
     /// The rules of a run in which the store kept representatives, or did not.
     pub(super) fn applied(&self, merged: bool) -> &RuleProgram {
@@ -265,8 +274,10 @@ impl Reasoner {
         let singles = singles.as_ref();
         // What the rules that go on have read.
         let mut read: Option<S::Snapshot> = None;
+        self.program.find_subclasses(store).await?;
         for stage in program.stages.iter() {
             let stratum = Stratum {
+                program: &self.program,
                 stage,
                 singles,
                 lists: lists.as_mut(),
@@ -310,6 +321,7 @@ impl Reasoner {
         report: &mut RunReport,
     ) -> Result<S::Snapshot, ReasoningError<S::Error>> {
         let Stratum {
+            program,
             stage,
             singles,
             mut lists,
@@ -342,7 +354,8 @@ impl Reasoner {
                     .await?;
             }
             Self::check_cancelled(store)?;
-            if staging.inferred() == report.inferred {
+            let is_closed = staging.inferred() == report.inferred;
+            if is_closed && !program.find_subclasses(store).await? {
                 return Ok(view);
             }
             report.inferred = staging.inferred();
@@ -363,6 +376,7 @@ impl Reasoner {
 
 /// Rules that are applied until none derives anything new.
 struct Stratum<'a, T> {
+    program: &'a RuleProgram,
     stage: Stage<'a, T>,
     /// Those for restrictions to one value.
     singles: Option<&'a Singles<T>>,

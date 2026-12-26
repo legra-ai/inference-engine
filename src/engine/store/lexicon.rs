@@ -192,7 +192,8 @@ impl Lexicon {
     }
     /// Remember the triple terms from now on, for [`Self::enter_components`].
     pub async fn watch_triple_terms(&self) {
-        self.added.lock().await.triple_terms = Some(self.env.sort());
+        let mut added = self.added.lock().await;
+        added.triple_terms.get_or_insert_with(|| self.env.sort());
     }
     /// Give each component of the watched triple terms an entry, at any depth, so that the
     /// literals in them are compared with others by their values.

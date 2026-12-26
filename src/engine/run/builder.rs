@@ -10,15 +10,16 @@ use super::{
 };
 use crate::{
     engine::{
-        Limits, Program, Rules, Settings, ShapesRefusal,
+        Limits, Program, RuleNames, Rules, RulesWanted, Settings, ShaclRules, ShapesApart,
+        ShapesFailure, ShapesRefusal,
         choice::{Emit, SameAs},
         datatypes::Mentions,
         profile::{self, IgnoredDatatype, LiteralMeaning, RuleSet},
         settings::ScratchFiles,
-        store::TermLimits,
+        store::{TermLimits, validation::Hierarchy},
         unvalued::Unvalued,
     },
-    shacl::{Shapes, ShapesGraph},
+    shacl::{Purpose, Shapes, ShapesGraph},
     sparql_rl::ExecutableRuleSet,
 };
 use iri_rfc3987::Iri;
@@ -139,6 +140,10 @@ impl Engine {
     /// Shapes see what is stated, and not what is derived. Nothing is loaded for `owl:imports`:
     /// add the statements of imported shapes yourself. A blank node is the same here and in the
     /// data if it has the same scope and label.
+    ///
+    /// SHACL rules of the shapes graph run together with the rules of the engine. With
+    /// [`Self::findings_only`] they do only if `sh:entailment` asks for them, and the shapes
+    /// then see what they infer.
     pub fn shapes(mut self, shapes: ShapesGraph) -> Self {
         self.shapes = Some(Arc::new(shapes));
         self
@@ -289,9 +294,18 @@ impl Engine {
         let datatypes = rules.datatypes(&self.ignored);
         let hides_axioms = rules.closure() && !self.include_axioms;
         let program = self.program(&rules, datatypes)?;
-        let holds_back = program.as_ref().is_some_and(|p| p.rules.has_negation());
         let nodes = Arc::new(Nodes::new(self.own_scope.clone()));
-        let shapes = self.known_shapes(&nodes)?;
+        let wanted = RulesWanted {
+            purpose: match self.emit {
+                Emit::Nothing => Purpose::Validation,
+                Emit::All | Emit::Asserted | Emit::Inferred => Purpose::Inference,
+            },
+            unvalued: rules
+                .closure()
+                .then(|| Unvalued::new(datatypes, self.terms())),
+            has_others: program.is_some(),
+        };
+        let shapes = self.known_shapes(&nodes, &wanted)?;
         Ok(Job {
             settings: Settings {
                 memory: self.memory,
@@ -301,7 +315,6 @@ impl Engine {
                 max_inferred: self.limits.inferred.get(),
                 terms: self.terms(),
                 emit: self.emit,
-                holds_back,
                 same_as: rules.equality().then_some(self.same_as),
                 numeric_identity: self.numeric_identity,
                 datatypes,
@@ -313,27 +326,32 @@ impl Engine {
                 selection: rules.selection().clone(),
                 closure: rules.closure(),
                 program,
+                validates_program: false,
                 datatypes,
                 include_axioms: self.include_axioms,
                 strict: None,
                 limits: self.limits,
             },
             labels: self.program.clone(),
-            holds_back,
             nodes,
             shapes,
-            needs_shapes: self.emit == Emit::Nothing,
+            wanted,
             with_imports: !rules.checks(),
         })
     }
     /// The shapes of the caller, with the blank nodes as the dictionary has them.
-    fn known_shapes(&self, nodes: &Nodes) -> Result<Option<Arc<Shapes>>, NoJob> {
+    fn known_shapes(
+        &self,
+        nodes: &Nodes,
+        wanted: &RulesWanted,
+    ) -> Result<Option<ShapesApart>, NoJob> {
         let Some(graph) = &self.shapes else {
             return Ok(None);
         };
         let refused = |error| NoJob::Shapes(ShapesRefusal::Shape(error));
         // An error has the names of the caller.
         Shapes::read(graph).map_err(refused)?;
+        ShaclRules::read(graph, Hierarchy::default(), wanted)?;
         let encoder = Encoder {
             nodes,
             limits: self.terms(),
@@ -344,7 +362,11 @@ impl Engine {
             Ok(refused) => NoJob::Statement(*refused),
             Err(error) => NoJob::Constant(io::Error::other(error)),
         })?;
-        Ok(Some(Arc::new(Shapes::read(&graph).map_err(refused)?)))
+        Ok(Some(ShapesApart {
+            shapes: Arc::new(Shapes::read(&graph).map_err(refused)?),
+            rules: ShaclRules::read(&graph, Hierarchy::default(), wanted)?,
+            unfollowed: Vec::new(),
+        }))
     }
     /// The rules of the caller. One that states a literal without a value is refused if the
     /// run checks literals, as it would make a problem of its own in each graph.
@@ -368,8 +390,9 @@ impl Engine {
         }
         let mentions = Mentions::of_program(program)?;
         Ok(Some(Program {
-            rules: program.clone(),
+            rules: program.clone().into(),
             mentions,
+            names: RuleNames::default(),
         }))
     }
 }
@@ -379,6 +402,14 @@ enum NoJob {
     Shapes(ShapesRefusal),
     Statement(RefusedStatement),
     Constant(io::Error),
+}
+impl From<ShapesFailure> for NoJob {
+    fn from(error: ShapesFailure) -> Self {
+        match error {
+            ShapesFailure::Refused(refusal) => Self::Shapes(refusal),
+            ShapesFailure::Storage(error) => Self::Constant(error),
+        }
+    }
 }
 impl From<io::Error> for NoJob {
     fn from(error: io::Error) -> Self {

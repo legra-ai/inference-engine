@@ -37,6 +37,17 @@ impl<T: Clone> ResolvedProgram<T> {
     }
 }
 impl RuleProgram {
+    /// Let the store add new subclasses to the relations that have some. Returns whether it did.
+    pub(in crate::reasoning) async fn find_subclasses<S: ReasoningStore>(
+        &self,
+        store: &mut S,
+    ) -> Result<bool, ReasoningError<S::Error>> {
+        if !self.relations.have_subclasses() {
+            return Ok(false);
+        }
+        let found = store.find_subclasses(self).await;
+        found.map_err(ReasoningError::Storage)
+    }
     /// Look up each constant once.
     pub(crate) async fn resolve<S: ReasoningStore>(
         &self,

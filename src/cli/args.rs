@@ -10,7 +10,8 @@ use super::{
     profile::{IgnoredDatatype, LiteralMeaning, RuleSet, Rules},
     rule_files::RuleChoice,
 };
-use crate::engine::{self, Limits, Program, ScratchFiles, Settings};
+use crate::engine::{self, Limits, Program, ScratchFiles, Settings, unvalued::Unvalued};
+use crate::shacl;
 use clap::Parser;
 use rdf_reasoning::{NumericIdentityPolicy, RdfMappedDatatypeSet};
 use std::{
@@ -57,7 +58,8 @@ pub(super) struct Args {
     /// owl-consistency, or of a file with SPARQL 1.2 RL rules: its name ends in .srl or has
     /// a folder, as ./my-rules. Separate with commas or repeat; the result is the union. The
     /// default, rdfs,owl-relational,owl-equality,owl-consistency,owl-lists, is owl2-rl.
-    /// Any --rules replaces it.
+    /// Any --rules replaces it. SHACL rules among the inputs, or in the files of --shapes, run
+    /// too, and with "none" only they do.
     #[arg(
         long = "rules",
         value_name = "RULES",
@@ -65,9 +67,9 @@ pub(super) struct Args {
         default_values = crate::DEFAULT_RULE_SETS
     )]
     pub rule_sets: Vec<RuleChoice>,
-    /// Check the data against the SHACL shapes of this file, whose statements are no data.
-    /// Repeat for more files. Shapes among the inputs are then only data; without this
-    /// option they are used.
+    /// Check the data against the SHACL shapes of this file, and apply its SHACL rules. Its
+    /// statements are no data. Repeat for more files. Shapes and rules among the inputs are
+    /// then only data; without this option they are used.
     #[arg(long, value_name = "FILE")]
     pub shapes: Vec<PathBuf>,
     /// Do not interpret a datatype, such as xsd:date, rdf:JSON or a full IRI, or all
@@ -218,7 +220,6 @@ impl Args {
             max_inferred: self.max_inferred.get(),
             terms: self.term_limits(),
             emit: self.emit,
-            holds_back: false,
             same_as: rules.equality().then(|| self.same_as()),
             numeric_identity: self.numeric_identity(),
             datatypes: self.recognized_datatypes(),
@@ -253,6 +254,7 @@ impl Args {
             selection: rules.selection().clone(),
             closure: rules.closure(),
             program,
+            validates_program: false,
             datatypes: self.recognized_datatypes(),
             include_axioms: self.include_axioms,
             strict: self.strict.then_some(&Stderr as _),
@@ -264,6 +266,19 @@ impl Args {
                 term_bytes: self.max_term_bytes,
                 depth: self.max_depth,
             },
+        }
+    }
+    /// The rules of a shapes graph that the run takes.
+    pub fn wanted_rules(&self) -> engine::RulesWanted {
+        let limits = self.term_limits();
+        let closure = self.rules().closure();
+        engine::RulesWanted {
+            purpose: match self.purpose {
+                Purpose::Infer => shacl::Purpose::Inference,
+                Purpose::Check => shacl::Purpose::Validation,
+            },
+            unvalued: closure.then(|| Unvalued::new(self.recognized_datatypes(), limits)),
+            has_others: self.rule_files().next().is_some(),
         }
     }
     /// How large a term may be.
@@ -292,7 +307,7 @@ impl Args {
             .iter()
             .filter_map(|choice| match choice {
                 RuleChoice::Named(set) => Some(*set),
-                RuleChoice::File(_) => None,
+                RuleChoice::File(_) | RuleChoice::None => None,
             })
             .collect();
         Rules::new(&named, meaning)
@@ -300,7 +315,7 @@ impl Args {
     /// The rule files, as given.
     pub fn rule_files(&self) -> impl Iterator<Item = &Path> {
         self.rule_sets.iter().filter_map(|choice| match choice {
-            RuleChoice::Named(_) => None,
+            RuleChoice::Named(_) | RuleChoice::None => None,
             RuleChoice::File(path) => Some(path.as_path()),
         })
     }
@@ -311,7 +326,10 @@ impl Args {
         let files = self.rule_files().map(|path| path.display().to_string());
         // bounded: one per command-line argument.
         let names: Vec<_> = named.into_iter().chain(files).collect();
-        names.join(",")
+        match names.is_empty() {
+            true => "none".to_owned(),
+            false => names.join(","),
+        }
     }
     /// Whether the run reports the quality of the data, which only some rules and shapes
     /// check.

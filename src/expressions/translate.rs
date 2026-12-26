@@ -114,6 +114,10 @@ impl<T, E, F: FnMut(&Term) -> Result<T, E>> Translator<F> {
                     self.value(else_branch)?,
                 ])));
             }
+            B::Coalesce(choices) => {
+                let choices = choices.iter().map(|choice| self.value(choice));
+                return Ok(Expression::Coalesce(choices.collect::<Result<_, _>>()?));
+            }
             // Which one it is, is known once the rule is complete.
             B::FreshBNode => return Ok(Self::new_term(NewTerm::BlankNode)),
             B::Uuid => return Ok(Self::new_term(NewTerm::Uuid)),

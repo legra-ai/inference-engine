@@ -49,6 +49,7 @@ default features to omit the command's parsing and storage dependencies.
 | `owl-relational` | The thirty-six OWL 2 RL clauses without lists or `owl:sameAs`: inverse, symmetric and transitive properties, equivalent classes and properties, `owl:hasValue`, `owl:someValuesFrom`, `owl:allValuesFrom` and the `scm-*` schema rules. With `rdfs` it also has the facts that OWL 2 RL states (`prp-ap`, `cls-thing`, `cls-nothing1`, `dt-type1`) and the datatype `rdf:PlainLiteral`. Needs `rdfs-owl-common`. |
 | `owl-equality` | `owl:sameAs`, by itself and from functional and inverse functional properties, restrictions to at most one value and keys: what `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`, `prp-fp`, `prp-ifp`, `cls-maxc2`, `cls-maxqc3`, `cls-maxqc4` and `prp-key` derive, with a check for terms that cannot be equal (`eq-diff1`). Literals with the same value are equal as well (`dt-eq`). |
 | `owl-lists` | Seven OWL 2 RL rules about lists: property chains, intersections, unions and `owl:oneOf` (`prp-spo2`, `cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`, `scm-int`, `scm-uni`). Needs `rdfs-owl-common`. |
+| `none` | No named rules, only the [rules in SHACL](#rules-in-shacl) that the run has. It does not go together with others. |
 | A file, `my-rules.srl` | The rules of the file, written in [SPARQL 1.2 RL](sparql-rl.md), and its `DATA`. A value is a file if it ends in `.srl` or has a folder in it, such as `./my-rules`. |
 | `owl-consistency` | The sixteen OWL 2 RL rules that conclude `false`, all but the one about datatypes, which `rdfs` has. It derives nothing and reports facts that contradict each other: `eq-diff1`, `eq-diff2`, `eq-diff3`, `prp-irp`, `prp-asyp`, `prp-pdw`, `prp-adp`, `prp-npa1`, `prp-npa2`, `cls-nothing2`, `cls-com`, `cls-maxc1`, `cls-maxqc1`, `cls-maxqc2`, `cax-dw`, `cax-adc`. |
 
@@ -85,7 +86,7 @@ One line on stderr says what a run with an `owl-` block is: `all rules of OWL 2 
 selected ones. A run with all rules is still not OWL 2 RL if `--numeric-identity` or
 `--ignore-datatype` change what its values mean. The line says so, and the metadata then has
 the names of the five blocks and not `owl2-rl`. The name `owl-horst` is refused.
-Rules in SHACL do not run yet, but the command [checks data against shapes](#check-data-against-shapes).
+[Rules in SHACL](#rules-in-shacl) need no option.
 See [Current capabilities](alpha-scope.md) and [Rule sets](rdfs-subclass.md).
 
 ## Facts that contradict each other
@@ -207,7 +208,8 @@ facts. Its report has one warning that names the shape.
 **Shapes are checked against the statements of the input**, not against inferred facts. Say
 `ex:owner` has the range `ex:Person`, and somebody enters a building as an owner. The rule for ranges
 makes the building a person, so with inferred facts a shape that requires a person would find nothing.
-The only inference that counts is the one SHACL asks for: an instance of a subclass is one of the
+A `check` whose shapes ask for [rules in SHACL](#rules-in-shacl) sees what these infer too.
+The only other inference that counts is the one SHACL asks for: an instance of a subclass is one of the
 class, by the `rdfs:subClassOf` statements of the same graph and of the graphs with shapes.
 
 The severity of a shape decides what a result means:
@@ -228,6 +230,45 @@ Nothing is loaded that you do not give: `owl:imports` in a shapes file and `sh:s
 data are not followed. The report has an `sh:Info` that says so.
 
 [ADR 0025](adr/0025-shacl-validation.md) has the reasons, and what comes next.
+
+### Rules in SHACL
+
+A shapes graph can also have rules that infer facts:
+[SHACL 1.2 Inference Rules](https://www.w3.org/TR/shacl12-inference-rules/), which is a draft. A rule is a SPARQL
+`CONSTRUCT` query. It belongs to a shape, and then `$this` is each target node of the shape, or it stands
+alone. [Rules to copy](guides/rule-examples.md#write-the-rule-in-shacl) has an example.
+
+A normal run uses the rules among its inputs, together with those of `--rules`:
+
+```sh
+inference-engine data.ttl shacl-rules.ttl
+```
+
+`--rules none` runs the SHACL rules alone. `--shapes FILE` reads rules as well as shapes, and rules
+among the inputs are then only data. If `sh:entailment` names rule sets, only their rules run.
+
+`check` runs SHACL rules only if the shapes graph asks for them, as the standard says: with
+`sh:entailment sh:RulesEntailment` for all, or with the name of a rule set. The shapes are then checked
+against the statements of the input and what these rules infer.
+
+| Part of SHACL rules | What is supported |
+| --- | --- |
+| Rules | `sh:SPARQLRule`, alone or with `sh:rule`; rule templates; `sh:RuleSet`; `sh:deactivated` |
+| Targets | The same as for shapes. A node that a rule makes an instance of the class is a target too. |
+| Order | `sh:layer`: a layer starts when the ones before it have nothing new. `sh:order` is read, and changes nothing yet. |
+| Queries | Patterns, paths with `/` and `^`, `FILTER`, `BIND`, `GRAPH <urn:graph:base>` for the stated facts, and `FILTER NOT EXISTS` with such a `GRAPH` in it |
+| Names | `sh:prefixes` and `sh:declare`, also from other shapes graphs of the run |
+
+A rule set with `sh:ruleProcessor "SRL"` runs in the order of [SPARQL 1.2 RL](sparql-rl.md), and can then have
+`FILTER NOT EXISTS` about facts that its rules infer.
+
+**All rules run or none.** If one of them needs something else, such as `sh:TripleRule`,
+`sh:condition`, `sh:runOnce` or `OPTIONAL`, no SHACL rule runs. A run with `--shapes`, or a `check`
+that asks for the rules, ends with status 2. A normal run with such rules among its inputs writes its other
+facts, and its report has one warning that names the rule. SHACL rules and an `.srl` file
+do not run together, as nothing says which come first.
+
+[ADR 0026](adr/0026-shacl-inference-rules.md) has the reasons, and what comes next.
 
 ### Statements that the rules do not use
 

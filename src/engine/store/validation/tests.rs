@@ -3,7 +3,7 @@ mod inputs;
 mod plain;
 mod random;
 mod w3c;
-use super::{Hierarchy, ShapeResults, Validator};
+use super::{Basis, Hierarchy, ShapeResults, Validator};
 use crate::{
     engine::{
         Settings,
@@ -84,7 +84,7 @@ async fn load(settings: Settings, graphs: &[(Option<&str>, &[Triple])]) -> Handl
 }
 async fn validate_all(storage: &Handle, shapes: &Shapes, hierarchy: Hierarchy) -> ShapeResults {
     let shapes = Arc::new(shapes.clone());
-    let validator = Validator::new(storage.clone(), shapes, hierarchy)
+    let validator = Validator::new(storage.clone(), shapes, hierarchy, Basis::Stated)
         .await
         .unwrap();
     let mut last: Option<GraphId> = None;

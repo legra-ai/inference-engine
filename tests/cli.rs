@@ -392,7 +392,7 @@ fn rule_sets_combine_by_union() {
     assert!(!owl.iter().any(|l| l.contains("rdf-schema#Resource")));
     assert!(owl.len() < union.len());
     assert!(!facts(&["--rules", "rdfs"]).iter().any(|l| l == symmetric));
-    for refused in ["owl-horst", "rdfs,owl-horst", "none", "my-rules.dl"] {
+    for refused in ["owl-horst", "rdfs,owl-horst", "none,rdfs", "my-rules.dl"] {
         let o = run(&["--rules", refused, input]);
         assert!(!o.status.success(), "{refused}");
         assert!(o.stdout.is_empty());

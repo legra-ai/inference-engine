@@ -215,7 +215,7 @@ fn what_is_not_well_formed_is_refused() {
             ":S sh:nodeKind ( sh:IRIOrLiteral ) .",
             IllFormed::NoNodeKind,
         ),
-        (":S a sh:PropertyShape .", IllFormed::NoPath),
+        (":S a sh:PropertyShape .", IllFormed::Missing),
         (
             ":S a sh:NodeShape ; sh:path :p .",
             IllFormed::PathOfNodeShape,

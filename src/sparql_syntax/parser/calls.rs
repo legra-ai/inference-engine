@@ -44,7 +44,9 @@ impl Parser<'_> {
         let function = match &self.token {
             Token::Word(word) => {
                 let unknown = || self.error(SyntaxErrorReason::UnknownFunction(word.clone()));
-                BuiltInFunction::named(word).ok_or_else(unknown)?
+                let function = BuiltInFunction::named(word);
+                let function = function.filter(|one| self.reads_queries || !one.is_for_queries());
+                function.ok_or_else(unknown)?
             }
             _ => return Err(self.unexpected("a function")),
         };
@@ -59,6 +61,13 @@ impl Parser<'_> {
             BuiltInFunction::Iri | BuiltInFunction::Uri => self.current_base()?,
             _ => None,
         };
+        if function == BuiltInFunction::Bound && !matches!(arguments[0], Expression::Variable(_)) {
+            let reason = SyntaxErrorReason::Unexpected {
+                expected: "a variable".to_owned(),
+                found: "another expression".to_owned(),
+            };
+            return Err(SyntaxError::new(position, reason));
+        }
         let call = BuiltInCall {
             function,
             arguments,

@@ -91,7 +91,9 @@ impl Handle {
         let Some(same_as) = shared.same_as else {
             return Ok(());
         };
-        shared.lexicon.enter_components().await?;
+        if shared.named.get().is_some_and(|named| named.opens) {
+            shared.lexicon.enter_components().await?;
+        }
         let vocabulary = Vocabulary {
             handle: self,
             end: shared.lexicon.next().await,

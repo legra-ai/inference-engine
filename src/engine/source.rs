@@ -9,8 +9,8 @@ use super::{
 };
 use crate::reasoning::{
     Cardinality, EqualityRound, Inference, ListRound, LiteralTyping, MalformedList, NegationCheck,
-    OverturnedNegation, PairRound, ReasoningStore, Roots, RoundStep, RuleConstant, RuleRound,
-    TripleCursor, TripleSource,
+    OverturnedNegation, PairRound, ReasoningStore, Roots, RoundStep, RuleConstant, RuleProgram,
+    RuleRound, TripleCursor, TripleSource,
 };
 use std::{
     hash::{BuildHasher, BuildHasherDefault, DefaultHasher},
@@ -236,6 +236,11 @@ impl ReasoningStore for Store {
         self.novel += novel;
         self.listed = Some(matches);
         Ok(Some(left))
+    }
+    async fn find_subclasses(&mut self, program: &RuleProgram) -> io::Result<bool> {
+        self.work.step()?;
+        self.novel += self.graph.settle().await?;
+        Box::pin(self.graph.find_subclasses(program)).await
     }
     async fn cardinality(&mut self, literal: &Id) -> io::Result<Cardinality> {
         self.work.step()?;

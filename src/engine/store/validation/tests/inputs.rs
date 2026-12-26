@@ -2,7 +2,8 @@
 use super::{load, triples, validate_all};
 use crate::{
     engine::{Settings, store::validation::InputShapes},
-    shacl::Shapes,
+    shacl::{InferenceRules, Purpose, Shapes},
+    sparql_rl::RuleLimits,
 };
 
 const SHAPES: &str = ":S sh:targetClass :C ; sh:property :P .
@@ -100,4 +101,38 @@ async fn an_endless_list_ends_the_search_and_is_refused() {
     let storage = load(Settings::default(), &[(None, &data)]).await;
     let shapes = storage.input_shapes().await.unwrap();
     Shapes::read(&shapes.graph).unwrap_err();
+}
+
+const RULES: &str = "
+    :S a sh:NodeShape ; sh:targetClass :C ; sh:rule [ a :Copy ; :from :p ; sh:layer 2 ] .
+    :Copy a sh:SPARQLRuleTemplate ; rdfs:subClassOf sh:Rule ; sh:prefixes :Names ;
+      sh:parameter [ sh:path :from ] ; sh:construct \"CONSTRUCT { $this x:q ?y } { $this $from ?y }\" .
+    :Names sh:declare [ sh:prefix \"x\" ; sh:namespace \"http://example.org/x#\" ] .
+    :One a sh:SPARQLRule ; sh:construct \"CONSTRUCT { ?a :r ?b } { ?a :p ?b }\" .
+    :Set a sh:RuleSet ; sh:hasRule :One .
+    [] a sh:ShapesGraph ; sh:declare [ sh:prefix \"\" ; sh:namespace \"http://example.org/\" ] .";
+
+#[tokio::test]
+async fn rules_are_found_with_what_they_need() {
+    let read = async |graphs: &[(Option<&str>, &str)], purpose| {
+        let graphs: Vec<_> = graphs
+            .iter()
+            .map(|(name, text)| (*name, triples(text)))
+            .collect();
+        let graphs: Vec<_> = graphs.iter().map(|(name, all)| (*name, &all[..])).collect();
+        let storage = load(Settings::default(), &graphs).await;
+        let InputShapes { graph, .. } = storage.input_shapes().await.unwrap();
+        InferenceRules::read(&graph, purpose, &RuleLimits::standard())
+            .unwrap_or_else(|error| panic!("{error}"))
+            .map_or(0, |rules| rules.rules)
+    };
+    let entailment = ":G sh:entailment :Set .";
+    for name in [None, Some("urn:s")] {
+        assert_eq!(read(&[(name, RULES)], Purpose::Inference).await, 2);
+        assert_eq!(read(&[(name, RULES)], Purpose::Validation).await, 0);
+        let graphs = [(name, RULES), (Some("urn:e"), entailment)];
+        assert_eq!(read(&graphs, Purpose::Inference).await, 1);
+        assert_eq!(read(&graphs, Purpose::Validation).await, 1);
+    }
+    assert_eq!(read(&[(None, SHAPES)], Purpose::Inference).await, 0);
 }

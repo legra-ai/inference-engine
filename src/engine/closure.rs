@@ -18,8 +18,8 @@ use crate::{
     reasoning::{
         Cardinality, EqualityRound, Inference, ListRound, LiteralTyping, LiteralTypingLimits,
         MalformedList, NegationCheck, OccurrenceLimits, OverturnedNegation, PairRound,
-        Rdf12WitnessStore, ReasoningStore, RoundStep, RuleConstant, RuleRound, RuleSelection,
-        RunLimits, SourceLiteralLimits,
+        Rdf12WitnessStore, ReasoningStore, RoundStep, RuleConstant, RuleProgram, RuleRound,
+        RuleSelection, RunLimits, SourceLiteralLimits,
     },
 };
 use rdf_reasoning::{Rdf12ExistentialAxiomId, RdfMappedDatatypeSet, RdfSelectedDatatype};
@@ -79,7 +79,7 @@ impl Closures {
         let program = rules.program.as_ref();
         let longest = limits.term_bytes.get();
         Self {
-            programmed: program.map(|p| closure.clone().with_program(p.rules.clone())),
+            programmed: program.map(|p| closure.clone().with_layers(p.rules.clone())),
             closure,
             mentioned: program.map(|p| p.mentions).unwrap_or_default(),
             recognized: rules.datatypes,
@@ -280,6 +280,9 @@ impl ReasoningStore for ClosureStore {
         typing: LiteralTyping<'_, Snapshot>,
     ) -> io::Result<Option<u64>> {
         self.store.type_literals(typing).await
+    }
+    async fn find_subclasses(&mut self, program: &RuleProgram) -> io::Result<bool> {
+        self.store.find_subclasses(program).await
     }
     async fn cardinality(&mut self, literal: &Id) -> io::Result<Cardinality> {
         self.store.cardinality(literal).await

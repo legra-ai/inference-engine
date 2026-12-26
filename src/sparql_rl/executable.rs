@@ -1,4 +1,4 @@
-use super::{CheckedRuleSet, LoweringError, RuleLabel, RuleLimits};
+use super::{CheckedRuleSet, LoweringError, Position, RuleLabel, RuleLimits};
 use crate::reasoning::{ProgramError, RuleProgram, RuleReference};
 use serde::Serialize;
 use std::{error::Error, fmt, sync::Arc};
@@ -79,6 +79,16 @@ pub enum ExecutionError {
         /// Why not.
         error: Box<ProgramError>,
     },
+}
+impl ExecutionError {
+    /// Where in the text it is, if it is about one place.
+    #[must_use]
+    pub fn position(&self) -> Option<Position> {
+        match self {
+            Self::Lowering(error) => Some(error.position),
+            Self::Program { rule, .. } => rule.as_ref().map(|rule| rule.position),
+        }
+    }
 }
 impl From<LoweringError> for ExecutionError {
     fn from(error: LoweringError) -> Self {

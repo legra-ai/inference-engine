@@ -84,11 +84,19 @@ functions! {
     Subject "SUBJECT" 1 Some(1);
     Predicate "PREDICATE" 1 Some(1);
     Object "OBJECT" 1 Some(1);
+    Bound "BOUND" 1 Some(1);
+    Coalesce "COALESCE" 1 None;
 }
 impl BuiltInFunction {
     pub(super) fn named(word: &str) -> Option<Self> {
         let mut all = Self::ALL.iter().copied();
         all.find(|function| function.keyword().eq_ignore_ascii_case(word))
+    }
+    /// Whether SPARQL queries have it, and rules of SPARQL RL do not. There every variable has
+    /// a value.
+    #[must_use]
+    pub const fn is_for_queries(self) -> bool {
+        matches!(self, Self::Bound | Self::Coalesce)
     }
     pub(super) fn takes(self, arguments: usize) -> bool {
         arguments >= self.least_arguments()

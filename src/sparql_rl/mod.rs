@@ -23,6 +23,7 @@
 //! ```
 
 mod checked;
+mod construct;
 mod dependency;
 mod element;
 mod error;
@@ -37,6 +38,7 @@ mod union;
 mod well_formed;
 
 pub use checked::CheckedRuleSet;
+pub use construct::{ConstructError, OrderMatters, UnsupportedSparql};
 pub use dependency::{Dependency, DependencyGraph, DependencyKind};
 pub use error::{CheckError, ParseError, UnstratifiableRules};
 pub use executable::{ExecutableRuleSet, ExecutionError};
@@ -56,8 +58,12 @@ pub use crate::sparql_syntax::{
     SyntaxErrorReason, SyntaxLimits, Variable,
 };
 
+pub(crate) use crate::sparql_syntax::{PredicatePattern, TermPattern, TriplePattern};
+pub(crate) use construct::{BoundValue, ConstructQuery};
+pub(crate) use element::Target;
+pub(crate) use rule::Rule;
+
 use element::{
     AggregateAssignment, Assignment, Element, Group, MatchedGraph, Negation, RuleElement,
 };
-use rule::Rule;
 use rule_set::DataBlock;

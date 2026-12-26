@@ -83,7 +83,7 @@ impl Rdfs12Closure {
         let config = self.config;
         let mut report = Rdfs12TolerantReport::default();
         self.state_facts(store, &mut report.closure).await?;
-        let named = ProgramTerms::of(store, self.program.as_deref()).await?;
+        let named = ProgramTerms::of(store, self.whole()).await?;
         let source = store.snapshot().await.map_err(ReasoningError::Storage)?;
         let mut unvalued = UnvaluedLiterals::new(sink);
         let preflight =
@@ -182,9 +182,9 @@ impl Rdfs12Closure {
             graph,
             refuted: Arc::new([]),
         });
+        let mut place = 0;
         let closure = loop {
-            let mut finished = self
-                .reasoner
+            let mut finished = self.reasoners[place]
                 .extend(&mut guard, closed.as_ref(), &mut Reported)
                 .await?;
             let run = finished.report;
@@ -201,7 +201,13 @@ impl Rdfs12Closure {
             let included =
                 Self::include(&mut guard, &closure, &catalogue, &terms, limits.inferred()).await?;
             if included == 0 {
-                self.reasoner
+                place += 1;
+                if place < self.reasoners.len() {
+                    // The rules of the next layer have read nothing yet.
+                    closed = None;
+                    continue;
+                }
+                self.last_reasoner()
                     .check(&mut guard, &mut finished, &mut Reported)
                     .await?;
                 let examined = finished.report.matches - run.matches;

@@ -1,5 +1,6 @@
 //! Which nodes of the shapes graph are shapes.
 use super::{ShapesGraph, vocabulary as v};
+use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
 use std::collections::{HashMap, HashSet};
 
@@ -31,6 +32,10 @@ impl<'g> Instances<'g> {
     fn names(classes: &HashSet<&str>, term: &Term) -> bool {
         matches!(term, Term::Iri(iri) if classes.contains(iri.as_str()))
     }
+    /// Whether a class is the class or one of its subclasses.
+    pub fn has_class(&self, class: &Term) -> bool {
+        Self::names(&self.classes, class)
+    }
     pub fn has(&self, node: &Term) -> bool {
         let mut types = self.graph.objects(node, v::TYPE);
         types.any(|class| Self::names(&self.classes, class))
@@ -43,6 +48,13 @@ pub(super) struct Kinds<'g> {
     pub property_shapes: Instances<'g>,
     pub classes: Instances<'g>,
     pub components: Instances<'g>,
+    pub rules: Instances<'g>,
+    pub sparql_rules: Instances<'g>,
+    pub templates: Instances<'g>,
+    pub rule_sets: Instances<'g>,
+    /// Graphs whose prefixes are for all queries.
+    pub declaring: Instances<'g>,
+    below: Below<'g>,
 }
 impl<'g> Kinds<'g> {
     pub fn new(graph: &'g ShapesGraph) -> Self {
@@ -58,12 +70,68 @@ impl<'g> Kinds<'g> {
                 }
             }
         }
+        let of = |class, known: &[&'static str]| Instances::of(graph, &below, class, known);
         Self {
-            node_shapes: Instances::of(graph, &below, v::NODE_SHAPE, &[v::SHAPE_CLASS]),
-            property_shapes: Instances::of(graph, &below, v::PROPERTY_SHAPE, &[]),
-            classes: Instances::of(graph, &below, v::CLASS, &[v::SHAPE_CLASS]),
-            components: Instances::of(graph, &below, v::COMPONENT, &[]),
+            node_shapes: of(v::NODE_SHAPE, &[v::SHAPE_CLASS]),
+            property_shapes: of(v::PROPERTY_SHAPE, &[]),
+            classes: of(v::CLASS, &[v::SHAPE_CLASS]),
+            components: of(v::COMPONENT, &[]),
+            rules: of(v::RULE_CLASS, &[v::SPARQL_RULE, v::TRIPLE_RULE]),
+            sparql_rules: of(v::SPARQL_RULE, &[]),
+            templates: of(v::TEMPLATE, &[]),
+            rule_sets: of(v::RULE_SET, &[]),
+            declaring: of(v::DECLARING[0], &v::DECLARING[1..]),
+            below,
         }
+    }
+    /// A class and all below it, as far as the shapes graph says.
+    pub fn with_subclasses(&self, class: &Iri<String>) -> Vec<Iri<String>> {
+        // bounded: by the statements of the shapes graph.
+        let mut found = vec![class.as_str()];
+        let mut seen = HashSet::from([class.as_str()]);
+        let mut place = 0;
+        while let Some(class) = found.get(place) {
+            place += 1;
+            let below = self.below.get(class).into_iter().flatten();
+            let new: Vec<_> = below.filter(|class| seen.insert(class)).copied().collect();
+            found.extend(new);
+        }
+        let iris = found
+            .into_iter()
+            .map(|iri| Iri::parse_owned(iri.to_owned()));
+        iris.map(|iri| iri.expect("the graph has only IRIs"))
+            .collect()
+    }
+    /// A class and all above it, the nearest first.
+    pub fn above(&self, graph: &'g ShapesGraph, class: &'g Term) -> Vec<&'g Term> {
+        // bounded: by the statements of the shapes graph.
+        let mut found = vec![class];
+        let mut seen = HashSet::from([class]);
+        let mut place = 0;
+        while let Some(class) = found.get(place).copied() {
+            place += 1;
+            let above = graph.objects(class, v::SUBCLASS);
+            found.extend(above.filter(|class| seen.insert(class)));
+        }
+        found
+    }
+    /// The nodes that rules, templates and rule sets consist of. None of them is a shape.
+    // bounded: by the statements of the shapes graph.
+    fn parts_of_rules(&self, graph: &'g ShapesGraph) -> HashSet<&'g Term> {
+        let mut parts = HashSet::new();
+        for node in graph.subjects() {
+            let is_template = self.templates.has(node);
+            if is_template || self.rules.has(node) || self.rule_sets.has(node) {
+                parts.insert(node);
+            }
+            for property in [v::RULE, v::HAS_RULE, v::INCLUDES] {
+                parts.extend(graph.objects(node, property));
+            }
+            if is_template {
+                parts.extend(graph.objects(node, v::PARAMETER));
+            }
+        }
+        parts
     }
     /// Every shape, without duplicates and in the order of the graph. Values of
     /// `sh:property` come after the subjects.
@@ -83,7 +151,9 @@ impl<'g> Kinds<'g> {
                         })
                 })
         };
-        for node in graph.subjects().filter(|node| is_shape(node)) {
+        let others = self.parts_of_rules(graph);
+        let nodes = graph.subjects().filter(|node| !others.contains(node));
+        for node in nodes.filter(|node| is_shape(node)) {
             seen.insert(node);
             found.push(node);
         }

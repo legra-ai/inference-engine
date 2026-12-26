@@ -78,6 +78,10 @@ impl BuiltInCall {
             Function::Predicate => {
                 BindExpr::TripleTermFunction(TripleTermFunction::Predicate(next()?))
             }
+            Function::Coalesce => {
+                let choices = self.arguments.iter().map(Expression::value);
+                BindExpr::Coalesce(choices.collect::<Lowered<_>>()?)
+            }
             Function::Object => BindExpr::TripleTermFunction(TripleTermFunction::Object(next()?)),
             // The model's NOW can differ between two solutions, and its BNODE with an
             // argument is the same for all of them. Here it is the other way round.
@@ -87,6 +91,8 @@ impl BuiltInCall {
             | Function::StrLangDir
             | Function::HasLang
             | Function::HasLangDir
+            // A translation from SPARQL finds out where it is true.
+            | Function::Bound
             // These are conditions.
             | Function::LangMatches
             | Function::Contains

@@ -157,7 +157,7 @@ not change: it ends on none of these results.
 | 2 | The rest of SHACL 1.0 Core: all paths, languages, pairs of properties, `sh:closed`, logic, nested and qualified shapes, `--shapes-on inferred`, `sh:entailment` |
 | 3 | What SHACL 1.2 Core adds: `sh:targetWhere`, `sh:condition`, lists, `sh:subsetOf`, `sh:someValue`, reifiers, `sh:rootClass`, `sh:uniqueValuesFor`, closing by types |
 | 4 | SPARQL constraints and components. They need `FILTER`, `SET` and `GROUP` of [ADR 0023](0023-running-sparql-rl-rules.md), and an evaluator for `SELECT` on top |
-| 5 | Node expressions, and SHACL Inference Rules before validation, with the controller that the library has |
+| 5 | Node expressions. [ADR 0026](0026-shacl-inference-rules.md) has SHACL Inference Rules and their own slices |
 | 6 | pyshacl-turbo uses the engine |
 
 Each slice is released when it is ready. Until slice 2 is done, the documentation does not call this

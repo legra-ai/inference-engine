@@ -1,0 +1,172 @@
+//! The engine as a library applies SHACL rules as the command does.
+#![cfg(feature = "cli")]
+mod engine_support;
+use engine_support::{Batches, Reader, command, written};
+use inference_engine::{
+    engine::{
+        Collected, Engine, EngineError, FindingDetails, FindingKind, RuleSet, RunEnd, ShapesRefusal,
+    },
+    shacl::ShapesGraph,
+};
+use rdf_structural_model::{Quad, Subject, Term};
+use std::{collections::HashSet, convert::Infallible};
+
+const TYPE: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>";
+const SH: &str = "http://www.w3.org/ns/shacl#";
+
+fn rule(name: &str, query: &str) -> String {
+    format!("<urn:{name}> {TYPE} <{SH}SPARQLRule> .\n<urn:{name}> <{SH}construct> \"{query}\" .\n")
+}
+fn rules() -> String {
+    let shape = format!(
+        "<urn:S> <{SH}targetClass> <urn:C> .\n<urn:S> <{SH}rule> <urn:One> .\n\
+         <urn:Two> <{SH}layer> \"1\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n\
+         <urn:S> <{SH}property> _:q .\n_:q <{SH}path> <urn:q> .\n\
+         _:q <{SH}minCount> \"1\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n"
+    );
+    let one = rule("One", "CONSTRUCT { $this <urn:q> ?y } { $this <urn:p> ?y }");
+    let two = rule("Two", "CONSTRUCT { ?y <urn:r> ?x } { ?x <urn:q> ?y }");
+    [shape, one, two].concat()
+}
+fn data() -> String {
+    format!(
+        "<urn:a> {TYPE} <urn:D> .\n<urn:a> <urn:p> _:b .\n<urn:z> <urn:p> _:b .\n\
+         <urn:D> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:C> .\n\
+         <urn:c> {TYPE} <urn:C> <urn:g> .\n<urn:c> <urn:p> <urn:e> <urn:g> .\n"
+    )
+}
+fn shapes(quads: &[Quad]) -> ShapesGraph {
+    let mut graph = ShapesGraph::default();
+    for quad in quads {
+        let triple = quad.triple();
+        let subject = match triple.subject().clone() {
+            Subject::Iri(iri) => Term::Iri(iri),
+            Subject::BlankNode(node) => Term::BlankNode(node),
+            Subject::Extension(never) => match never {},
+        };
+        let (predicate, object) = (triple.predicate().clone(), triple.object().clone());
+        graph.insert(subject, predicate, object).unwrap();
+    }
+    graph
+}
+fn engine(rules: &[&str]) -> Engine {
+    Engine::new().rule_sets(rules.iter().map(|name| name.parse::<RuleSet>().unwrap()))
+}
+type Ended = Result<RunEnd, EngineError<Infallible, Infallible>>;
+async fn run(engine: &Engine, quads: &[Quad]) -> (Ended, Collected) {
+    let mut results = Collected::default();
+    let end = engine.run(Batches::new(quads, 5), &mut results).await;
+    (end, results)
+}
+
+#[tokio::test]
+async fn a_run_infers_what_the_command_infers() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("data.nq"), data()).unwrap();
+    std::fs::write(directory.path().join("rules.nq"), rules()).unwrap();
+    let reader = Reader::new();
+    let (data, rules) = (reader.quads(&data()), reader.quads(&rules()));
+    let both = [&data[..], &rules].concat();
+    for sets in [&[][..], &["rdfs"], &["owl2-rl"]] {
+        let name = sets.first().copied().unwrap_or("none");
+        for (files, engine, quads) in [
+            (&["rules.nq"][..], engine(sets), &both),
+            (
+                &["--shapes", "rules.nq"],
+                engine(sets).shapes(shapes(&rules)),
+                &data,
+            ),
+        ] {
+            let options = ["-q", "--no-metadata", "--emit", "inferred", "--rules", name];
+            let output = command(
+                directory.path(),
+                &[&options[..], &["data.nq"], files].concat(),
+            );
+            // The command tells the blank nodes of its files apart.
+            let output = written(&output).replace("_:input1_", "_:");
+            let expected: HashSet<_> = reader.quads(&output).into_iter().collect();
+            let (end, results) = run(&engine, quads).await;
+            assert!(matches!(end.unwrap(), RunEnd::Complete(_)));
+            let facts: HashSet<_> = results.facts.iter().cloned().collect();
+            let missing: Vec<_> = expected.difference(&facts).collect();
+            let more: Vec<_> = facts.difference(&expected).collect();
+            assert!(
+                missing.is_empty() && more.is_empty(),
+                "{name} {files:?}: {missing:#?} {more:#?}"
+            );
+            let ours = facts.iter().filter(|fact| {
+                let predicate = fact.triple().predicate().to_string();
+                ["urn:q", "urn:r"].contains(&predicate.as_str())
+            });
+            assert_eq!(ours.count(), 4, "{name} {files:?}");
+            // A run that infers checks what is stated.
+            assert_eq!(results.findings.len(), 2, "{:?}", results.findings);
+        }
+    }
+}
+
+#[tokio::test]
+async fn rules_that_cannot_be_used_are_a_finding() {
+    let reader = Reader::new();
+    let bad = rule(
+        "Bad",
+        "CONSTRUCT { ?x <urn:q> ?y } { ?x <urn:p> ?y OPTIONAL { ?y ?p ?o } }",
+    );
+    let quads = reader.quads(&[rules(), data(), bad].concat());
+    let (end, results) = run(&engine(&["rdfs"]), &quads).await;
+    assert!(!end.unwrap().is_clean());
+    let mut unused = results.findings.iter();
+    let finding = unused.find(|f| f.kind == FindingKind::UnusedRules).unwrap();
+    assert_eq!(finding.focus, reader.term("<urn:Bad>"));
+    let FindingDetails::UnusedShapes(ShapesRefusal::Shape(refused)) = &finding.details else {
+        panic!("{finding:?}");
+    };
+    let refused = refused.clone();
+    let no_fact = |fact: &Quad| fact.triple().predicate().as_str() != "urn:q";
+    assert!(results.facts.iter().all(no_fact), "no other rule runs");
+    // The shapes are good all the same.
+    let kinds = results.findings.iter();
+    assert_eq!(
+        kinds
+            .filter(|f| matches!(f.kind, FindingKind::Shape(_)))
+            .count(),
+        2
+    );
+
+    // Nothing asks a check for the rules.
+    let (end, _) = run(&engine(&["rdfs"]).findings_only(), &quads).await;
+    assert!(matches!(end.unwrap(), RunEnd::Complete(_)));
+    let asks = format!("<urn:G> <{SH}entailment> <{SH}RulesEntailment> .\n");
+    let quads = [quads, reader.quads(&asks)].concat();
+    let checks = [
+        run(&engine(&["rdfs"]).findings_only(), &quads).await,
+        run(&engine(&["rdfs"]).shapes(shapes(&quads)), &[]).await,
+    ];
+    for (end, _) in checks {
+        let Err(EngineError::Shapes(ShapesRefusal::Shape(error))) = end else {
+            panic!("{end:?}");
+        };
+        assert_eq!(error, refused);
+    }
+}
+
+#[tokio::test]
+async fn an_overturned_not_has_the_name_of_its_rule() {
+    let reader = Reader::new();
+    let not = "CONSTRUCT { ?x <urn:q> ?y } { ?x <urn:p> ?y FILTER NOT EXISTS { ?x a <urn:K> } }";
+    let not = rule("Not", not).replace("<urn:Not>", "_:not");
+    let set = format!(
+        "<urn:Set> {TYPE} <{SH}RuleSet> .\n<urn:Set> <{SH}ruleProcessor> \"SRL\" .\n\
+         <urn:Set> <{SH}hasRule> _:not .\n<urn:G> <{SH}entailment> <urn:Set> .\n"
+    );
+    let data = "<urn:a> <urn:p> <urn:b> .\n\
+                <urn:q> <http://www.w3.org/2000/01/rdf-schema#domain> <urn:K> .\n";
+    let quads = reader.quads(&[&not, &set, data].concat());
+    let (end, _) = run(&engine(&["rdfs"]), &quads).await;
+    let Err(EngineError::Overturned(error)) = end else {
+        panic!("{end:?}");
+    };
+    assert_eq!(*error.shape_rule.unwrap().id(), reader.term("_:not"));
+    let expected = ["<urn:a>", TYPE, "<urn:K>"].map(|text| reader.term(text));
+    assert_eq!((error.rule, error.facts), (None, vec![expected]));
+}

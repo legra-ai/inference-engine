@@ -8,6 +8,7 @@ use super::{
     run::Keys,
     service::Handle,
     stated::Stated,
+    subclasses::Subclasses,
     tiers::Tiers,
 };
 use crate::engine::{
@@ -25,6 +26,8 @@ enum Purpose {
     Axioms,
     /// Only for the rows themselves.
     Base,
+    /// A graph of the input to look at, of which nothing is written.
+    Copy,
 }
 
 /// The rows of one graph. Other graphs have nothing to do with it.
@@ -40,6 +43,8 @@ pub(crate) struct Graph {
     pub(super) input: Option<Relation>,
     /// How many rows the relations of groups have.
     pub(super) groups: u64,
+    /// What its relations of classes with their subclasses have.
+    pub(super) subclasses: Subclasses,
     /// The rows of the relations that only the program knows.
     pub(super) own: Relation,
     /// What rules required to be absent, for a check at the end.
@@ -107,8 +112,8 @@ impl Handle {
         purpose: Purpose,
     ) -> Graph {
         let equality = self.0.equality();
-        let holds_back = !equality && self.0.holds_back && purpose == Purpose::Output;
-        let classes = equality.then(|| {
+        let holds_back = !equality && self.0.holds_back() && purpose == Purpose::Output;
+        let classes = (equality && purpose != Purpose::Copy).then(|| {
             let asserted = relation.runs().map(|(_, keys)| keys);
             Classes::new(asserted.collect())
         });
@@ -118,6 +123,7 @@ impl Handle {
             structures: None,
             input: None,
             groups: 0,
+            subclasses: Subclasses::default(),
             own: Relation::default(),
             used: Tiers::default(),
             waiting: 0,
@@ -220,7 +226,7 @@ impl Graph {
                 }
                 shared.learn(axioms);
             }
-            Purpose::Base => {}
+            Purpose::Base | Purpose::Copy => {}
         }
         Ok(rows)
     }
@@ -334,6 +340,18 @@ impl Graph {
             view = view.with_input(input.view());
         }
         view
+    }
+    /// The same statements in a graph of its own, before anything is derived. Nothing that it
+    /// infers is written or counted, and equal terms have no representatives.
+    pub async fn copy(&self) -> io::Result<Self> {
+        let env = self.env().clone();
+        // Runs do not change, so these are the same ones and take no space.
+        let mut relation = Relation::default();
+        for keys in self.stated().runs.iter() {
+            relation.push(&env, keys.clone()).await?;
+        }
+        let (name, mentions) = (self.name, self.mentions);
+        Ok(self.handle.graph(name, mentions, relation, Purpose::Copy))
     }
     /// The rows of the input, before anything is derived.
     pub fn stated_view(&mut self) -> View {

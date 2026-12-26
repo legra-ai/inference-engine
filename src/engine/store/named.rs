@@ -70,8 +70,13 @@ impl Named {
     }
 }
 impl Handle {
-    /// Put the terms of a program into the dictionary, before those of the input. They count
-    /// as terms of the input when somebody asks which names or literals it has.
+    /// Remember the triple terms of the input for rules that are found in it.
+    pub async fn expect_rules(&self) {
+        self.0.lexicon.watch_triple_terms().await;
+    }
+    /// Put the terms of a program into the dictionary: before those of the input, or after
+    /// them if [`Self::expect_rules`] came first. They count as terms of the input when
+    /// somebody asks which names or literals it has.
     pub async fn name_terms(&self, program: &RuleProgram) -> io::Result<()> {
         let lexicon = &self.0.lexicon;
         let opens = program.reads_triple_terms();

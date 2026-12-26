@@ -64,9 +64,6 @@ impl DependencyGraph {
     // bounded: `RuleLimits::body_elements`.
     fn reads(rule: &Rule) -> Vec<(&TriplePattern, DependencyKind)> {
         let mut reads = Vec::new();
-        if rule.graph == MatchedGraph::Base {
-            return reads;
-        }
         let outside = if rule.runs_once() {
             DependencyKind::Closed
         } else {
@@ -74,6 +71,8 @@ impl DependencyGraph {
         };
         for part in &rule.body {
             match &part.element {
+                Element::Target(target) => reads.push((&target.pattern, outside)),
+                _ if rule.graph == MatchedGraph::Base => {}
                 Element::Triple(pattern) => reads.push((pattern, outside)),
                 Element::Not(inner) if inner.graph == MatchedGraph::Everything => {
                     reads.extend(Self::closed(&inner.body));

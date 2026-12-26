@@ -161,6 +161,10 @@ impl<'a> WellFormedness<'a> {
                     }
                     continue;
                 }
+                Element::Target(target) => {
+                    let mut define = |variable| scope.define(variable);
+                    target.pattern.visit_variables(&mut define);
+                }
                 Element::Filter(condition) => scope.check_values(position, condition)?,
                 Element::Set(set) => {
                     scope.check_values(position, &set.expression)?;

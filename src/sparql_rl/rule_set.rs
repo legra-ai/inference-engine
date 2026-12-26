@@ -9,7 +9,7 @@ use iri_rfc3987::Iri;
 use serde::Serialize;
 
 /// A rule set as its text says it, with shorthand and paths written out as triples.
-/// Only [`RuleSet::parse`] makes one, so its size and nesting are within limits.
+/// Only a parser makes one, so its size and nesting are within limits.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct RuleSet {
     // bounded: written out in a text of limited length.
@@ -42,6 +42,13 @@ pub struct DataBlock {
 }
 
 impl RuleSet {
+    /// Rules that come from queries.
+    pub(crate) fn of(rules: Vec<Rule>) -> Self {
+        Self {
+            rules,
+            ..Self::default()
+        }
+    }
     /// Read a text. This checks only the grammar.
     ///
     /// # Errors

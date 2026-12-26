@@ -87,6 +87,7 @@ pub use occurrence::{
 pub use occurrence_typing::{OccurrenceTypingError, OccurrenceTypingReport, Rdf12OccurrenceTyper};
 pub use profile::{ExecutionProfile, ProfileError};
 pub use program::{BASE_TRIPLE_RELATION, ProgramError, RuleConstant, RuleProgram, RuleReference};
+pub(crate) use program::{LayeredProgram, SUBCLASSES};
 pub use proposition::{PropositionLimits, PropositionReport, Rdf12PropositionConstructor};
 pub use scan::{TripleCursor, TripleSource};
 pub use seeding::Rdf12AxiomSeeder;
@@ -252,6 +253,17 @@ pub trait ReasoningStore: Send {
     ) -> impl Future<Output = Result<Option<Vec<usize>>, Self::Error>> + Send {
         let _ = round;
         async { Ok(None) }
+    }
+    /// Add to each relation of a class with its subclasses that `program` reads those that the
+    /// facts have by now. Returns whether there are new ones. Programs with such relations come
+    /// only from this crate, for a store that has this.
+    #[doc(hidden)]
+    fn find_subclasses(
+        &mut self,
+        program: &RuleProgram,
+    ) -> impl Future<Output = Result<bool, Self::Error>> + Send {
+        let _ = program;
+        async { Ok(false) }
     }
     /// The next two different literals with the same value, if this store compares values.
     ///

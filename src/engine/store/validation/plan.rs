@@ -91,9 +91,17 @@ pub(super) struct Plan {
     /// Subclasses and their superclasses that the shapes graph has, by superclass.
     pub hierarchy: Vec<[Id; 2]>,
 }
+/// Which statements of a graph shapes are checked against.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Basis {
+    /// Those of the input. A term that it does not have is in none of them.
+    Stated,
+    /// Those too that rules infer from here on, also with terms that are new.
+    Inferred,
+}
 impl Plan {
-    pub async fn new(lexicon: &Lexicon, shapes: &Shapes) -> io::Result<Self> {
-        let terms = Terms::look_up(lexicon, shapes).await?;
+    pub async fn new(lexicon: &Lexicon, shapes: &Shapes, basis: Basis) -> io::Result<Self> {
+        let terms = Terms::look_up(lexicon, shapes, basis).await?;
         let mut classes = ClassSets::default();
         let layers = Self::layers(shapes);
         let planned = shapes.iter().zip(&layers);
@@ -166,7 +174,7 @@ struct Terms<'s> {
     known: HashMap<Term<&'s str>, Id>,
 }
 impl<'s> Terms<'s> {
-    async fn look_up(lexicon: &Lexicon, shapes: &'s Shapes) -> io::Result<Self> {
+    async fn look_up(lexicon: &Lexicon, shapes: &'s Shapes, basis: Basis) -> io::Result<Self> {
         // bounded: by the statements of the shapes graph, as are the others.
         let mut wanted = HashSet::new();
         // A focus node needs an identifier even if the data does not mention it. So does a
@@ -195,6 +203,9 @@ impl<'s> Terms<'s> {
                     _ => {}
                 }
             }
+        }
+        if basis == Basis::Inferred {
+            needed.extend(wanted.drain());
         }
         let mut known = HashMap::new();
         let (batch, terms) = Self::batch(lexicon, wanted)?;

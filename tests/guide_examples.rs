@@ -296,7 +296,7 @@ fn check_data() {
 #[test]
 fn rule_examples() {
     let (_, commands, checks) = follow("guides/rule-examples.md");
-    assert_eq!((commands, checks), (8, 8));
+    assert_eq!((commands, checks), (9, 9));
 }
 
 #[test]
