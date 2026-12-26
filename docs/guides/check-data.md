@@ -150,7 +150,7 @@ Bob has none:
 Shapes look at what your files say, and not at what the rules add. Otherwise a rule could hide the
 mistake that a shape looks for. With `--shapes-on inferred` they see both.
 
-The command knows all of SHACL Core 1.0. If your shapes need something else, it says what,
+The command knows all of SHACL Core 1.0, and most of the draft of 1.2. If your shapes need something else, it says what,
 and checks with none of them. The [reference](../cli.md#check-data-against-shapes) has the list, and [Shapes to copy](shape-examples.md) has more examples.
 
 ## What it checks

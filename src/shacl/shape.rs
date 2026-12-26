@@ -1,4 +1,4 @@
-use super::{Count, pattern::TextPattern};
+use super::{Count, annotation::Annotation, pattern::TextPattern};
 use iri_rfc3987::Iri;
 use rdf_structural_model::{Literal, Term};
 use shacl_structural_model::{Component, Severity, ShaclPath};
@@ -28,6 +28,9 @@ pub enum ShapeTarget {
     SubjectsOf(Iri<String>),
     /// The values of this property.
     ObjectsOf(Iri<String>),
+    /// Every node of the data that conforms to a shape. `None` for a deactivated one, which every
+    /// node conforms to.
+    Where(Option<ShapeIndex>),
 }
 
 /// The shapes that a constraint refers to. `None` for a deactivated one, which every node conforms
@@ -58,9 +61,11 @@ pub struct Shape {
     pub(super) path: Option<ShaclPath>,
     // bounded: by the statements of the shapes graph, as all below.
     pub(super) targets: Vec<ShapeTarget>,
+    pub(super) conditions: Vec<ShapeIndex>,
     pub(super) constraints: Vec<Constraint>,
     /// At the places of the constraints.
     pub(super) nested: Vec<Nested>,
+    pub(super) annotations: Vec<Annotation>,
     pub(super) properties: Vec<ShapeIndex>,
     pub(super) severity: Severity,
     pub(super) messages: Vec<Literal>,
@@ -81,6 +86,11 @@ impl Shape {
     pub fn targets(&self) -> &[ShapeTarget] {
         &self.targets
     }
+    /// The shapes that a focus node has to conform to. The shape is not used for any other.
+    #[must_use]
+    pub fn conditions(&self) -> &[ShapeIndex] {
+        &self.conditions
+    }
     /// Its constraints.
     #[must_use]
     pub fn constraints(&self) -> &[Constraint] {
@@ -96,6 +106,7 @@ impl Shape {
     pub(crate) fn other_path(constraint: &Constraint) -> Option<&ShaclPath> {
         match constraint {
             Component::Equals(path)
+            | Component::SubsetOf(path)
             | Component::Disjoint(path)
             | Component::LessThan(path)
             | Component::LessThanOrEquals(path) => Some(path),
@@ -106,14 +117,22 @@ impl Shape {
     pub(crate) fn other_paths(&self) -> impl Iterator<Item = &ShaclPath> {
         self.constraints.iter().filter_map(Self::other_path)
     }
+    /// The shapes that say which nodes it is for.
+    pub(crate) fn conforming(&self) -> impl Iterator<Item = ShapeIndex> {
+        let targets = self.targets.iter().filter_map(|target| match target {
+            ShapeTarget::Where(shape) => *shape,
+            _ => None,
+        });
+        self.conditions.iter().copied().chain(targets)
+    }
     /// Every shape that it refers to, sometimes twice.
     pub(crate) fn references(&self) -> impl Iterator<Item = ShapeIndex> {
         let nested = self.nested.iter();
         let nested = nested.flat_map(|nested| nested.members.iter().chain(&nested.siblings));
-        self.properties
-            .iter()
-            .copied()
+        let properties = self.properties.iter().copied();
+        properties
             .chain(nested.flatten().copied())
+            .chain(self.conforming())
     }
     /// The property shapes that each of its value nodes is checked with.
     #[must_use]
@@ -124,6 +143,26 @@ impl Shape {
     #[must_use]
     pub const fn severity(&self) -> &Severity {
         &self.severity
+    }
+    /// The severity of the results of the constraint at a place, which can have its own.
+    ///
+    /// # Panics
+    /// There is no constraint at this place.
+    #[must_use]
+    pub fn severity_of(&self, constraint: usize) -> &Severity {
+        let severity = self.annotations[constraint].severity.as_ref();
+        severity.unwrap_or(&self.severity)
+    }
+    /// The messages of the results of the constraint at a place, which can have its own.
+    ///
+    /// # Panics
+    /// There is no constraint at this place.
+    #[must_use]
+    pub fn messages_of(&self, constraint: usize) -> &[Literal] {
+        match &self.annotations[constraint].messages[..] {
+            [] => &self.messages,
+            messages => messages,
+        }
     }
     /// The messages of its results. Without any, the validator words one.
     #[must_use]

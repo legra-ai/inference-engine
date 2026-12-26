@@ -1,8 +1,12 @@
-use super::{Basis, Hierarchy, Output, Plan, ShapeResults, output::ResultSession, pass::Pass};
+use super::{
+    Basis, Hierarchy, Plan, ShapeResults,
+    output::ResultSession,
+    pass::{Opening, Pass},
+};
 use crate::{
     engine::{
-        id::{GraphId, Id},
-        store::{Graph, Handle, Stated, View},
+        id::GraphId,
+        store::{Graph, Handle, Stated, View, equality::Classes},
     },
     shacl::Shapes,
 };
@@ -14,8 +18,6 @@ pub(crate) struct Validator {
     storage: Handle,
     shapes: Arc<Shapes>,
     plan: Arc<Plan>,
-    /// `rdf:type` and `rdfs:subClassOf`.
-    names: [Id; 2],
     hierarchy: Hierarchy,
     results: Arc<Mutex<ResultSession>>,
 }
@@ -29,11 +31,10 @@ impl Validator {
         basis: Basis,
     ) -> io::Result<Self> {
         let lexicon = &storage.0.lexicon;
-        let names = Pass::names(lexicon).await?;
+        Pass::names(lexicon).await?;
         Ok(Self {
             plan: Arc::new(Plan::new(lexicon, &shapes, basis).await?),
             results: Arc::new(Mutex::new(storage.0.env.sort_few())),
-            names,
             hierarchy,
             shapes,
             storage,
@@ -41,8 +42,7 @@ impl Validator {
     }
     /// Check the statements of one graph.
     pub async fn validate(&self, graph: GraphId, statements: &View) -> io::Result<()> {
-        self.check(graph, statements, self.plan.clone(), self.names)
-            .await
+        self.check(graph, statements, self.plan.clone(), None).await
     }
     /// Check a graph with all that was derived from it. Of equal terms it has only the
     /// representative.
@@ -54,13 +54,9 @@ impl Validator {
         let Some(classes) = classes else {
             return self.validate(graph.name, &statements).await;
         };
-        let mut names = self.names;
-        for name in &mut names {
-            *name = classes.representative(*name).await?;
-        }
         let lexicon = &self.storage.0.lexicon;
         let plan = Plan::represented(lexicon, &self.shapes, classes).await?;
-        self.check(graph.name, &statements, Arc::new(plan), names)
+        self.check(graph.name, &statements, Arc::new(plan), Some(classes))
             .await
     }
     async fn check(
@@ -68,20 +64,18 @@ impl Validator {
         graph: GraphId,
         statements: &View,
         plan: Arc<Plan>,
-        names: [Id; 2],
+        classes: Option<&Classes>,
     ) -> io::Result<()> {
-        let env = &self.storage.0.env;
-        let pass = Arc::new(Pass {
-            env: env.clone(),
-            output: Output::new(env, &plan, &self.results),
+        let opening = Opening {
+            storage: &self.storage,
             plan,
-            graph: graph.name().map_or(0, Id::number),
-            runs: statements.runs(),
-            only: None,
-        });
-        let texts = self.storage.0.lexicon.texts();
-        pass.run(&self.hierarchy, names, texts).await?;
-        Ok(())
+            graph,
+            statements,
+            hierarchy: &self.hierarchy,
+            classes,
+            results: self.results.clone(),
+        };
+        Box::pin(Pass::open(opening)).await?.report().await
     }
     /// What was found in all graphs.
     pub async fn finish(self) -> io::Result<ShapeResults> {

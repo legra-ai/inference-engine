@@ -26,7 +26,7 @@ macro_rules! shnex {
 pub(crate) const TYPE: &str = rdf!("type");
 pub(crate) const FIRST: &str = rdf!("first");
 pub(crate) const REST: &str = rdf!("rest");
-pub(super) const NIL: &str = rdf!("nil");
+pub(crate) const NIL: &str = rdf!("nil");
 pub(crate) const REIFIES: &str = rdf!("reifies");
 /// The datatypes that a message can have.
 pub(super) const TEXTS: [&str; 4] = [
@@ -47,6 +47,7 @@ pub(crate) const NODE_SHAPE: &str = sh!("NodeShape");
 pub(crate) const PROPERTY_SHAPE: &str = sh!("PropertyShape");
 pub(crate) const SHAPE_CLASS: &str = sh!("ShapeClass");
 pub(crate) const COMPONENT: &str = sh!("ConstraintComponent");
+pub(crate) const TARGET_CLASS: &str = sh!("targetClass");
 pub(crate) const PATH: &str = sh!("path");
 pub(super) const PROPERTY: &str = sh!("property");
 pub(super) const DEACTIVATED: &str = sh!("deactivated");
@@ -107,8 +108,16 @@ pub(crate) const EQUALS: &str = sh!("equals");
 pub(crate) const DISJOINT: &str = sh!("disjoint");
 pub(crate) const LESS_THAN: &str = sh!("lessThan");
 pub(crate) const LESS_THAN_OR_EQUALS: &str = sh!("lessThanOrEquals");
-pub(super) const CLOSED: &str = sh!("closed");
-pub(super) const BY_TYPES: &str = sh!("ByTypes");
+pub(crate) const SUBSET_OF: &str = sh!("subsetOf");
+pub(super) const SINGLE_LINE: &str = sh!("singleLine");
+pub(super) const MEMBER_SHAPE: &str = sh!("memberShape");
+pub(super) const UNIQUE_MEMBERS: &str = sh!("uniqueMembers");
+pub(super) const SOME_VALUE: &str = sh!("someValue");
+pub(crate) const UNIQUE_VALUES: &str = sh!("uniqueValuesFor");
+pub(super) const REIFIER_SHAPE: &str = sh!("reifierShape");
+pub(super) const REIFICATION_REQUIRED: &str = sh!("reificationRequired");
+pub(crate) const CLOSED: &str = sh!("closed");
+pub(crate) const BY_TYPES: &str = sh!("ByTypes");
 pub(crate) const IGNORED: &str = sh!("ignoredProperties");
 
 pub(super) const INVERSE: &str = sh!("inversePath");
@@ -139,11 +148,12 @@ pub(super) const HAS_RULE: &str = sh!("hasRule");
 pub(super) const INCLUDES: &str = sh!("includesRuleSet");
 pub(super) const PROCESSOR: &str = sh!("ruleProcessor");
 pub(super) const SHAPE: &str = sh!("shape");
-/// Targets that are not supported yet.
-pub(super) const OTHER_TARGETS: [&str; 2] = [sh!("targetWhere"), sh!("target")];
+pub(super) const TARGET_WHERE: &str = sh!("targetWhere");
+/// Targets that are not supported yet for rules.
+pub(super) const OTHER_TARGETS: [&str; 2] = [TARGET_WHERE, sh!("target")];
 
 /// Predicates that make their subject a shape: targets and parameters that are supported.
-pub(crate) const SUPPORTED: [&str; 39] = [
+pub(crate) const SUPPORTED: [&str; 52] = [
     "targetClass",
     "targetNode",
     "targetObjectsOf",
@@ -183,26 +193,26 @@ pub(crate) const SUPPORTED: [&str; 39] = [
     "qualifiedMaxCount",
     "closed",
     "ignoredProperties",
-];
-/// The same, but not supported yet. A shape that has one is refused.
-pub(crate) const UNSUPPORTED: [&str; 28] = [
-    "targetWhere",
-    "target",
-    "condition",
-    "values",
-    "defaultValue",
     "singleLine",
+    "subsetOf",
+    "someValue",
+    "rootClass",
     "memberShape",
     "minListLength",
     "maxListLength",
     "uniqueMembers",
-    "subsetOf",
-    "nodeByExpression",
-    "someValue",
     "reifierShape",
     "reificationRequired",
-    "rootClass",
     "uniqueValuesFor",
+    "targetWhere",
+    "condition",
+];
+/// The same, but not supported yet. A shape that has one is refused.
+pub(crate) const UNSUPPORTED: [&str; 15] = [
+    "target",
+    "values",
+    "defaultValue",
+    "nodeByExpression",
     "sparql",
     "expression",
     "js",
@@ -214,6 +224,17 @@ pub(crate) const UNSUPPORTED: [&str; 28] = [
     "select",
     "ask",
     "construct",
+];
+/// Those that say what a shape is for and what it calculates, and declare no constraint.
+pub(super) const NO_CONSTRAINTS: [&str; 8] = [
+    "targetWhere",
+    "condition",
+    "targetClass",
+    "targetNode",
+    "targetObjectsOf",
+    "targetSubjectsOf",
+    "path",
+    "rule",
 ];
 /// What says something about a shape without an effect on the validation.
 pub(super) const DESCRIPTIVE: [&str; 17] = [

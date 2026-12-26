@@ -1,18 +1,19 @@
-//! The instances of the classes that shapes name.
-use super::{Hierarchy, Plan, joined::Joined};
+//! The instances of the classes that shapes name, and the classes below them.
+use super::{Hierarchy, Plan, joined::Joined, plan::Relation};
 use crate::engine::{
     id::Id,
     store::{Env, key::Order, run::Run, tiers::Tiers},
 };
-use sort_governor::{ColumnRun, ColumnSession};
+use sort_governor::{ColumnCursor, ColumnRun, ColumnSession};
 use std::{io, sync::Arc};
 
-/// The number of a set of classes, and a class or an instance of it.
+/// The number of a set of classes, and a class or what belongs to it.
 type Row = [u64; 2];
 type Rows = ColumnRun<Row, 2, Env>;
 type Session = ColumnSession<Row, 2, Env>;
 
-/// Every instance of each set of classes, and of all classes below them.
+/// What belongs to each set of classes: every instance of these and of all classes below them, or
+/// these classes themselves.
 pub(super) struct Instances(pub Rows);
 impl Instances {
     /// `names` are `rdf:type` and `rdfs:subClassOf`.
@@ -25,7 +26,7 @@ impl Instances {
     ) -> io::Result<Self> {
         let [rdf_type, below] = names.map(Id::number);
         let mut first: Session = env.sort_few();
-        for (set, classes) in plan.classes.sets.iter().enumerate() {
+        for (set, (_, classes)) in plan.classes.sets.iter().enumerate() {
             for class in classes {
                 first.extend(&[[set as u64, class.number()]]).await?;
             }
@@ -41,7 +42,19 @@ impl Instances {
         let mut session: Session = env.sort();
         let mut typed = Joined::open(env, runs, Order::Pos, rdf_type).await?;
         if let Some(classes) = classes.single(env).await? {
-            Sets::join(classes, &mut typed, &[], &mut session).await?;
+            let is_wanted = |set: u64| plan.classes.sets[set as usize].0 == Relation::Subclass;
+            let mut rows = classes.cursor();
+            while let Some(rows) = rows.next().await? {
+                // bounded: one block of rows.
+                let wanted = rows.iter().filter(|[set, _]| is_wanted(*set)).copied();
+                session.extend(&wanted.collect::<Vec<_>>()).await?;
+            }
+            let instances = plan.classes.sets.iter().enumerate();
+            for (set, _) in instances.filter(|(_, (relation, _))| *relation == Relation::Instance) {
+                let set = set as u64;
+                let classes = classes.range([set, 0]..[set + 1, 0]);
+                Sets::join(classes, &mut typed, &[], &mut session).await?;
+            }
         }
         Ok(Self(session.finish().await?))
     }
@@ -72,7 +85,7 @@ impl Sets<'_> {
             for run in known.runs() {
                 next = next.without(run.clone());
             }
-            Self::join(&latest, &mut subclasses, self.stated, &mut next).await?;
+            Self::join(latest.cursor(), &mut subclasses, self.stated, &mut next).await?;
             latest = next.finish().await?;
         }
         Ok(known)
@@ -80,7 +93,7 @@ impl Sets<'_> {
     /// For each class of each set, what the statements say about it. `stated` are more such
     /// pairs, by the class that comes second.
     async fn join(
-        classes: &Rows,
+        mut classes: ColumnCursor<Row, 2, Env>,
         joined: &mut Joined,
         stated: &[[Id; 2]],
         found: &mut Session,
@@ -89,7 +102,6 @@ impl Sets<'_> {
         // bounded: one block of rows, as is `waiting` with a few more.
         let mut subjects = Vec::new();
         let mut waiting: Vec<Row> = Vec::new();
-        let mut classes = classes.cursor();
         while let Some(rows) = classes.next().await? {
             for [set, class] in rows {
                 // The classes start from the lowest again, as they do in each call.

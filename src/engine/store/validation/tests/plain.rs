@@ -2,11 +2,11 @@
 use super::{Found, Triple, text};
 use crate::shacl::{
     Borrowed as _, Constraint, Nested, OrderedValue, ReadablePath, Shape, ShapeIndex, ShapeTarget,
-    Shapes, ValueTest,
+    Shapes, ValueTest, vocabulary as v,
 };
 use iri_rfc3987::Iri;
-use rdf_structural_model::Term;
-use shacl_structural_model::{Component, Severity, ShaclPath};
+use rdf_structural_model::{Subject, Term};
+use shacl_structural_model::{Closedness, Component, Severity, ShaclPath};
 use std::{
     cmp::Ordering,
     collections::{BTreeMap, HashSet},
@@ -26,26 +26,7 @@ impl<'a> Plain<'a> {
     pub fn validate(&self) -> BTreeMap<Found, u64> {
         let mut found = BTreeMap::new();
         for shape in self.shapes.iter() {
-            // A node that several targets have is one focus node.
-            let mut nodes: HashSet<&'a Term> = HashSet::new();
-            for target in shape.targets() {
-                let more: Vec<&'a Term> = match target {
-                    ShapeTarget::Node(node) => vec![node],
-                    ShapeTarget::Class(class) => {
-                        let subjects = self.data.iter().map(|[s, ..]| s);
-                        subjects
-                            .filter(|node| self.is_instance(node, class))
-                            .collect()
-                    }
-                    ShapeTarget::SubjectsOf(property) => {
-                        self.having(property).map(|[s, ..]| s).collect()
-                    }
-                    ShapeTarget::ObjectsOf(property) => {
-                        self.having(property).map(|[.., o]| o).collect()
-                    }
-                };
-                nodes.extend(more);
-            }
+            let nodes = self.targets(shape);
             for node in nodes {
                 self.check(shape, node, &mut found);
             }
@@ -54,6 +35,35 @@ impl<'a> Plain<'a> {
             .into_iter()
             .map(|((key, _), times)| (key, times))
             .collect()
+    }
+    fn targets(&self, shape: &'a Shape) -> HashSet<&'a Term> {
+        // A node that several targets have is one focus node.
+        let mut nodes: HashSet<&'a Term> = HashSet::new();
+        for target in shape.targets() {
+            let more: Vec<&'a Term> = match target {
+                ShapeTarget::Node(node) => vec![node],
+                ShapeTarget::Class(class) => {
+                    let subjects = self.data.iter().map(|[s, ..]| s);
+                    subjects
+                        .filter(|node| self.is_instance(node, class))
+                        .collect()
+                }
+                ShapeTarget::Where(shape) => {
+                    let nodes = self.data.iter().flat_map(|[s, _, o]| [s, o]);
+                    nodes
+                        .filter(|node| self.conforms(shape.as_ref(), node))
+                        .collect()
+                }
+                ShapeTarget::SubjectsOf(property) => {
+                    self.having(property).map(|[s, ..]| s).collect()
+                }
+                ShapeTarget::ObjectsOf(property) => {
+                    self.having(property).map(|[.., o]| o).collect()
+                }
+            };
+            nodes.extend(more);
+        }
+        nodes
     }
     fn having(&self, property: &Iri<String>) -> impl Iterator<Item = &'a Triple> {
         let is_it = move |p: &Term| matches!(p, Term::Iri(iri) if iri == property);
@@ -65,14 +75,21 @@ impl<'a> Plain<'a> {
         about.map(|[.., o]| o).collect()
     }
     fn is_instance(&self, node: &Term, class: &Iri<String>) -> bool {
-        // bounded: the classes of a test.
-        let mut seen: Vec<&Term> = self.objects(node, TYPE);
+        self.is_below(self.objects(node, TYPE), class)
+    }
+    /// Whether one of some classes is the class, or below it. The shapes graph can say so, too.
+    fn is_below(&self, classes: Vec<&'a Term>, class: &Iri<String>) -> bool {
+        let mut seen: Vec<_> = classes.into_iter().cloned().collect();
         let mut next = 0;
-        while let Some(known) = seen.get(next).copied() {
-            if matches!(known, Term::Iri(iri) if iri == class) {
+        while let Some(known) = seen.get(next).cloned() {
+            if matches!(&known, Term::Iri(iri) if iri == class) {
                 return true;
             }
-            for above in self.objects(known, SUBCLASS) {
+            let stated = self.objects(&known, SUBCLASS).into_iter().cloned();
+            let of_shapes = self.shapes.hierarchy().iter();
+            let of_shapes = of_shapes.filter(|[below, _]| known == Term::Iri(below.clone()));
+            let above = stated.chain(of_shapes.map(|[_, above]| Term::Iri(above.clone())));
+            for above in above.collect::<Vec<_>>() {
                 if !seen.contains(&above) {
                     seen.push(above);
                 }
@@ -80,6 +97,23 @@ impl<'a> Plain<'a> {
             next += 1;
         }
         false
+    }
+    fn list(&self, head: &'a Term) -> Option<Vec<&'a Term>> {
+        // bounded: the statements of a test.
+        let (mut cells, mut members) = (vec![head], Vec::new());
+        while text(cells[cells.len() - 1]) != format!("<{}>", v::NIL) {
+            let cell = cells[cells.len() - 1];
+            let [first, rest] = [v::FIRST, v::REST].map(|property| self.objects(cell, property));
+            let ([member], [next]) = (&first[..], &rest[..]) else {
+                return None;
+            };
+            if cells.contains(next) {
+                return None;
+            }
+            members.push(*member);
+            cells.push(next);
+        }
+        Some(members)
     }
     /// The values of a path, each once.
     fn reached(&self, path: &ShaclPath, from: &'a Term, inverse: bool) -> Vec<&'a Term> {
@@ -149,11 +183,17 @@ impl<'a> Plain<'a> {
         })
     }
     fn check(&self, shape: &Shape, focus: &'a Term, found: &mut BTreeMap<Checked, u64>) {
+        let mut conditions = shape.conditions().iter();
+        if !conditions.all(|condition| self.conforms(Some(condition), focus)) {
+            return;
+        }
         let path = shape.path();
         let values = path.map_or_else(|| vec![focus], |path| self.reached(path, focus, false));
         let shown = path.map_or_else(String::new, |path| ReadablePath(path).to_string());
-        let matters = matches!(shape.severity(), Severity::Violation | Severity::Warning);
-        for (constraint, nested) in shape.constraints().iter().zip(shape.nested()) {
+        let constraints = shape.constraints().iter().zip(shape.nested());
+        for (place, (constraint, nested)) in constraints.enumerate() {
+            let severity = shape.severity_of(place);
+            let matters = matches!(severity, Severity::Violation | Severity::Warning);
             let mut add = |path: &str, value: Option<&Term>| {
                 let name = format!("{constraint:?} {path}");
                 let key = (shape.id().clone(), name, None, text(focus), value.map(text));
@@ -201,6 +241,19 @@ impl<'a> Plain<'a> {
                     }
                     true
                 }
+                Component::SubsetOf(other) => {
+                    let others = self.reached(other, focus, false);
+                    for value in values.iter().filter(|value| !others.contains(value)) {
+                        add(&shown, Some(value));
+                    }
+                    true
+                }
+                Component::SomeValue(_) => {
+                    let shape = nested.members()[0];
+                    values
+                        .iter()
+                        .any(|value| self.conforms(shape.as_ref(), value))
+                }
                 Component::Disjoint(other) => {
                     let others = self.reached(other, focus, false);
                     for value in values.iter().filter(|value| others.contains(value)) {
@@ -224,13 +277,84 @@ impl<'a> Plain<'a> {
                     }
                     true
                 }
+                Component::UniqueValuesFor(names) => {
+                    let values_of = |node: &Term| {
+                        let names = names.iter();
+                        let values =
+                            names.map(|name| self.objects(node, name.as_str()).into_iter());
+                        values.map(Iterator::collect).collect::<Vec<HashSet<_>>>()
+                    };
+                    let targets = self.targets(shape);
+                    for value in &values {
+                        let own = values_of(value);
+                        let mut others = targets.iter().filter(|other| *other != value);
+                        if own.iter().any(|values| !values.is_empty())
+                            && others.any(|other| values_of(other) == own)
+                        {
+                            add(&shown, None);
+                        }
+                    }
+                    true
+                }
+                Component::ReifierShape {
+                    reification_required,
+                    ..
+                } => {
+                    let property: Term = Term::iri(shown[1..shown.len() - 1].parse().unwrap());
+                    for value in &values {
+                        let is_it = |o: &Term| match o {
+                            Term::Triple(triple) => {
+                                let subject = match triple.subject() {
+                                    Subject::Iri(iri) => Term::Iri(iri.clone()),
+                                    Subject::BlankNode(node) => Term::BlankNode(node.clone()),
+                                    Subject::Extension(never) => match *never {},
+                                };
+                                let predicate = Term::Iri(triple.predicate().clone());
+                                subject == *focus
+                                    && predicate == property
+                                    && triple.object() == *value
+                            }
+                            _ => false,
+                        };
+                        let reifies = v::REIFIES.parse().unwrap();
+                        let reifiers = self.having(&reifies).filter(|[.., o]| is_it(o));
+                        let reifiers: Vec<_> = reifiers.map(|[r, ..]| r).collect();
+                        if reifiers.is_empty() && *reification_required == Some(true) {
+                            add(&shown, Some(value));
+                        }
+                        for reifier in reifiers {
+                            if !self.conforms(nested.members()[0].as_ref(), reifier) {
+                                add(&shown, Some(value));
+                            }
+                        }
+                    }
+                    true
+                }
                 Component::Closed {
-                    ignored_properties, ..
+                    closedness,
+                    ignored_properties,
                 } => {
                     for value in &values {
+                        let mut allowed = ignored_properties.clone();
+                        if *closedness == Closedness::ByTypes {
+                            let all = &self.shapes.by_types().0;
+                            let types = self.objects(value, TYPE);
+                            let places = (0..all.len()).filter(|n| types.contains(&&all[*n].id));
+                            let mut open: Vec<_> = places.collect();
+                            let mut next = 0;
+                            while let Some(place) = open.get(next).copied() {
+                                allowed.extend(all[place].properties.iter().cloned());
+                                for more in &all[place].more {
+                                    if !open.contains(more) {
+                                        open.push(*more);
+                                    }
+                                }
+                                next += 1;
+                            }
+                        }
                         for [s, p, o] in self.data {
                             let Term::Iri(property) = p else { panic!() };
-                            if s == *value && !ignored_properties.contains(property) {
+                            if s == *value && !allowed.contains(property) {
                                 add(&format!("<{property}>"), Some(o));
                             }
                         }
@@ -267,6 +391,28 @@ impl<'a> Plain<'a> {
         match constraint {
             Component::In(members) => members.contains(value),
             Component::Class(classes) => classes.iter().any(|class| self.is_instance(value, class)),
+            Component::RootClass(classes) => {
+                matches!(value, Term::Iri(_))
+                    && classes
+                        .iter()
+                        .any(|class| self.is_below(vec![value], class))
+            }
+            Component::MinListLength(least) => {
+                let list = self.list(value);
+                list.is_some_and(|list| least.is_reached_by(list.len() as u64))
+            }
+            Component::MaxListLength(most) => {
+                let list = self.list(value);
+                list.is_some_and(|list| !most.is_exceeded_by(list.len() as u64))
+            }
+            Component::UniqueMembers(is_on) => self.list(value).is_some_and(|list| {
+                let distinct: HashSet<_> = list.iter().collect();
+                !is_on || distinct.len() == list.len()
+            }),
+            Component::MemberShape(_) => self.list(value).is_some_and(|list| {
+                let mut list = list.into_iter();
+                list.all(|member| self.conforms(members[0].as_ref(), member))
+            }),
             Component::Node(_) | Component::And(_) => count() == members.len(),
             Component::Not(_) => count() == 0,
             Component::Or(_) => count() > 0,

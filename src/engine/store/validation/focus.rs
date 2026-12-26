@@ -1,67 +1,104 @@
 //! The nodes that shapes are for.
-use super::{
-    Target,
-    instances::Instances,
-    output::{FocusRow, Found},
-    pass::Pass,
-    plan::ShapeUse,
-};
+use super::{Target, matching::Matching, output::Found, pass::Pass, plan::ShapeUse};
 use crate::engine::{
     id::Id,
     store::{
         key::{Key, KeyRange, Order},
-        run::Copied,
+        run::{Copied, KeyCursor},
     },
 };
-use std::io;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io,
+    sync::Arc,
+};
 
+/// What the target nodes of a shape are wanted for.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Aim {
+    /// To check them.
+    Check(ShapeUse),
+    /// To compare them with each other, for the constraint with this number.
+    Compare(u64),
+}
+/// The shapes whose target nodes are wanted, by their places.
+#[derive(Debug, Default)]
+pub(super) struct Aims(
+    // bounded: by the statements of the shapes graph.
+    BTreeMap<usize, Vec<Aim>>,
+);
+impl Aims {
+    pub fn add(&mut self, place: usize, aim: Aim) {
+        self.0.entry(place).or_default().push(aim);
+    }
+}
 impl Pass {
-    /// Give every shape the focus nodes of its targets.
-    pub async fn aim(&self, instances: &Instances) -> io::Result<()> {
+    /// Find the nodes of the targets of some shapes.
+    pub async fn aim(self: &Arc<Self>, aims: &Aims) -> io::Result<()> {
+        let targets = aims
+            .0
+            .keys()
+            .flat_map(|place| &self.plan.at(*place).targets);
+        let matching = targets.filter_map(|target| match target {
+            Target::Where(shape) => Some(*shape),
+            _ => None,
+        });
+        let matching = self.matching(&matching.collect::<BTreeSet<_>>()).await?;
         let mut found = self.found();
-        for (place, shape) in self.plan.iter().enumerate() {
-            let Some(aimed) = self.aimed(place) else {
-                continue;
-            };
-            let layer = self.plan.layer(aimed);
-            for target in &shape.targets {
-                let row = |node| (layer, [aimed.number(), node, 0]);
-                match *target {
-                    Target::Node(node) => found.focus.push(row(node.number())),
-                    Target::Class(set) => {
-                        let set = u64::from(set);
-                        let mut members = instances.0.range([set, 0]..[set + 1, 0]);
-                        while let Some(members) = members.next().await? {
-                            found
-                                .focus
-                                .extend(members.iter().map(|[_, node]| row(*node)));
-                            found.hand_over(&self.output).await?;
-                        }
-                    }
-                    Target::SubjectsOf(property) => {
-                        self.ends(property.number(), Order::Pso, &mut found, row)
-                            .await?;
-                    }
-                    Target::ObjectsOf(property) => {
-                        self.ends(property.number(), Order::Pos, &mut found, row)
-                            .await?;
-                    }
-                }
+        for (place, aims) in &aims.0 {
+            for target in &self.plan.at(*place).targets {
+                self.aim_at(*target, aims, &matching, &mut found).await?;
                 found.hand_over(&self.output).await?;
             }
         }
-        self.follow_links(&mut found).await?;
+        self.follow_links(aims, &mut found).await?;
         found.finish(&self.output).await
     }
-    /// What the targets of a shape are for. `None` for nothing.
-    fn aimed(&self, place: usize) -> Option<ShapeUse> {
-        match &self.only {
-            None => Some(ShapeUse::reporting(place)),
-            Some(only) => only.contains(&place).then(|| ShapeUse::deciding(place)),
+    async fn aim_at(
+        &self,
+        target: Target,
+        aims: &[Aim],
+        matching: &Matching,
+        found: &mut Found<'_>,
+    ) -> io::Result<()> {
+        match target {
+            Target::Node(node) => found.aimed(aims, node.number()),
+            Target::Class(set) => {
+                let set = u64::from(set);
+                let mut members = self.instances.0.range([set, 0]..[set + 1, 0]);
+                while let Some(members) = members.next().await? {
+                    for [_, node] in members {
+                        found.aimed(aims, *node);
+                    }
+                    found.hand_over(&self.output).await?;
+                }
+            }
+            Target::Where(shape) => {
+                let mut nodes = matching.of(shape);
+                while let Some(nodes) = nodes.next().await? {
+                    for [_, node] in nodes {
+                        found.aimed(aims, *node);
+                    }
+                    found.hand_over(&self.output).await?;
+                }
+            }
+            Target::SubjectsOf(property) => {
+                let mut ends = Ends::of(self, property, Order::Pso);
+                while ends.next(|node| found.aimed(aims, node)).await? {
+                    found.hand_over(&self.output).await?;
+                }
+            }
+            Target::ObjectsOf(property) => {
+                let mut ends = Ends::of(self, property, Order::Pos);
+                while ends.next(|node| found.aimed(aims, node)).await? {
+                    found.hand_over(&self.output).await?;
+                }
+            }
         }
+        Ok(())
     }
     /// Nodes of the data can name shapes themselves, with `sh:shape`.
-    async fn follow_links(&self, found: &mut Found<'_>) -> io::Result<()> {
+    async fn follow_links(&self, aims: &Aims, found: &mut Found<'_>) -> io::Result<()> {
         let Some(link) = self.plan.link else {
             return Ok(());
         };
@@ -71,11 +108,9 @@ impl Pass {
             while let Some(keys) = rows.next().await? {
                 for [_, shape, node] in keys.iter().map(|key| key.fields()) {
                     let named = self.plan.names.get(&Id::from_number(shape));
-                    for index in named.into_iter().flatten() {
-                        if let Some(aimed) = self.aimed(*index) {
-                            let layer = self.plan.layer(aimed);
-                            found.focus.push((layer, [aimed.number(), node, 0]));
-                        }
+                    let named = named.into_iter().flatten();
+                    for aims in named.filter_map(|place| aims.0.get(place)) {
+                        found.aimed(aims, node);
                     }
                 }
                 found.hand_over(&self.output).await?;
@@ -83,34 +118,66 @@ impl Pass {
         }
         Ok(())
     }
-    /// The terms that come right after the property in an order.
-    async fn ends(
-        &self,
-        property: u64,
-        order: Order,
-        found: &mut Found<'_>,
-        row: impl Fn(u64) -> (usize, FocusRow),
-    ) -> io::Result<()> {
-        let range = KeyRange::prefix(&[property]);
-        let copied = Copied {
-            order,
-            predicate: (order != Order::Pos).then_some(property),
-        };
-        for run in &self.runs {
-            if run.keys.estimate(range) == 0 {
-                continue;
-            }
-            let mut last = 0;
-            let mut rows = run.ordered(&self.env, copied).await?.range(range);
-            while let Some(keys) = rows.next().await? {
-                for node in keys.iter().map(|key: &Key| key.fields()[1]) {
-                    if std::mem::replace(&mut last, node) != node {
-                        found.focus.push(row(node));
-                    }
-                }
-                found.hand_over(&self.output).await?;
+}
+impl Found<'_> {
+    fn aimed(&mut self, aims: &[Aim], node: u64) {
+        for aim in aims {
+            match aim {
+                Aim::Check(shape) => self.focus_on(*shape, node),
+                Aim::Compare(number) => self.compared.push([*number, node]),
             }
         }
-        Ok(())
+    }
+}
+
+/// Reads the terms that come right after a property in an order.
+pub(super) struct Ends<'p> {
+    pass: &'p Pass,
+    range: KeyRange,
+    copied: Copied,
+    /// The run that is read next.
+    place: usize,
+    rows: Option<KeyCursor>,
+    last: u64,
+}
+impl<'p> Ends<'p> {
+    pub fn of(pass: &'p Pass, property: Id, order: Order) -> Self {
+        let property = property.number();
+        Self {
+            pass,
+            range: KeyRange::prefix(&[property]),
+            copied: Copied {
+                order,
+                predicate: (order != Order::Pos).then_some(property),
+            },
+            place: 0,
+            rows: None,
+            last: 0,
+        }
+    }
+    /// Read a block of them. The same one can come from several runs. `false` at the end.
+    pub async fn next(&mut self, mut take: impl FnMut(u64)) -> io::Result<bool> {
+        loop {
+            if let Some(rows) = &mut self.rows
+                && let Some(keys) = rows.next().await?
+            {
+                for node in keys.iter().map(|key: &Key| key.fields()[1]) {
+                    if std::mem::replace(&mut self.last, node) != node {
+                        take(node);
+                    }
+                }
+                return Ok(true);
+            }
+            let Some(run) = self.pass.runs.get(self.place) else {
+                return Ok(false);
+            };
+            self.place += 1;
+            self.last = 0;
+            self.rows = None;
+            if run.keys.estimate(self.range) > 0 {
+                let run = run.ordered(&self.pass.env, self.copied).await?;
+                self.rows = Some(run.range(self.range));
+            }
+        }
     }
 }

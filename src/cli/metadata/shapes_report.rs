@@ -41,7 +41,7 @@ impl Report<'_> {
         if let Some(value) = &found.value {
             out.state_text(&result, sh::VALUE, value)?;
         }
-        let severity = NamedNode::trusted(found.shape().severity().as_iri().to_owned());
+        let severity = NamedNode::trusted(found.severity().as_iri().to_owned());
         out.state(&result, sh::RESULT_SEVERITY, severity)?;
         let component = NamedNode::known(found.component());
         out.state(&result, sh::SOURCE_CONSTRAINT_COMPONENT, component)?;

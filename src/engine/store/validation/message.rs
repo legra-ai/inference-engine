@@ -2,7 +2,7 @@
 use super::ShapeResult;
 use crate::{engine::store::EncodedTerm, shacl::ReadablePath};
 use rdf_structural_model::Term;
-use shacl_structural_model::{Component, ShaclPath};
+use shacl_structural_model::{Closedness, Component, ShaclPath};
 use std::fmt::Display;
 
 impl ShapeResult {
@@ -16,6 +16,10 @@ impl ShapeResult {
             Component::Class(classes) => {
                 let classes = Self::listed(classes.iter().map(|class| format!("<{class}>")));
                 format!("The value is no instance of {classes}.")
+            }
+            Component::RootClass(classes) => {
+                let classes = Self::listed(classes.iter().map(|class| format!("<{class}>")));
+                format!("The value is neither {classes} nor a subclass.")
             }
             Component::Datatype(datatypes) => {
                 let datatypes = Self::listed(datatypes.iter().map(|iri| format!("<{iri}>")));
@@ -68,6 +72,27 @@ impl ShapeResult {
                 let path = ReadablePath(path);
                 format!("The value is not a value of both the path of the shape and {path}.")
             }
+            Component::SubsetOf(path) => {
+                format!("The value is no value of {}.", ReadablePath(path))
+            }
+            Component::SingleLine(_) => "The value has a line break.".to_owned(),
+            Component::MinListLength(count) => {
+                format!("The value is no list with at least {count} members.")
+            }
+            Component::MaxListLength(count) => {
+                format!("The value is no list with at most {count} members.")
+            }
+            Component::UniqueMembers(true) => {
+                "The value is no list, or has a member more than once.".to_owned()
+            }
+            Component::UniqueMembers(false) => "The value is no list.".to_owned(),
+            Component::MemberShape(shape) => format!(
+                "The value is no list, or has a member that does not conform to the shape {}.",
+                Self::name(shape)
+            ),
+            Component::SomeValue(shape) => {
+                format!("No value conforms to the shape {}.", Self::name(shape))
+            }
             Component::Disjoint(path) => {
                 format!("The value is a value of {}, too.", ReadablePath(path))
             }
@@ -107,6 +132,27 @@ impl ShapeResult {
                 };
                 format!("{relation} than {count} {values} to the shape {shape}.")
             }
+            Component::UniqueValuesFor(names) => {
+                let names = names.iter().map(|name| format!("<{name}>"));
+                // bounded: by the statements of the shape.
+                let names = names.collect::<Vec<_>>().join(" and ");
+                format!("Another target node of the shape has the same values for {names}.")
+            }
+            Component::ReifierShape {
+                shape,
+                reification_required,
+            } => {
+                let shape = Self::name(shape);
+                let missing = match reification_required {
+                    Some(true) => "The statement with the value has no reifier, or one",
+                    _ => "The statement with the value has a reifier",
+                };
+                format!("{missing} that does not conform to the shape {shape}.")
+            }
+            Component::Closed {
+                closedness: Closedness::ByTypes,
+                ..
+            } => "No type of the node allows this property.".to_owned(),
             Component::Closed { .. } => {
                 "The shape is closed and does not allow this property.".to_owned()
             }

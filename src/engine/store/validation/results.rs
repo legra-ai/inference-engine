@@ -88,7 +88,7 @@ impl ShapeResults {
     }
     /// Count the results, and pick the first ones, violations before others.
     pub async fn overview(&self) -> io::Result<(SeverityCounts, Vec<ShapeResult>)> {
-        let severities: Vec<_> = self.shapes.iter().map(Shape::severity).collect();
+        let shapes: Vec<_> = self.shapes.iter().collect();
         let mut counts = SeverityCounts::default();
         // bounded: `FirstFindings::COUNT` each.
         let mut first = [Vec::new(), Vec::new()];
@@ -96,7 +96,7 @@ impl ShapeResults {
         while let Some(rows) = rows.next().await? {
             for row in rows {
                 let violated = Violated::new(*row);
-                let severity = severities[violated.shape];
+                let severity = shapes[violated.shape].severity_of(violated.constraint);
                 counts.add(severity);
                 let list = &mut first[usize::from(*severity != Severity::Violation)];
                 if list.len() < FirstFindings::COUNT {
@@ -175,10 +175,13 @@ impl ShapeResult {
     pub fn source(&self) -> io::Result<String> {
         EncodedTerm::text_of(self.shape().id())
     }
-    /// The messages of the shape, or one that says why the constraint does not hold.
+    pub fn severity(&self) -> &Severity {
+        self.shape().severity_of(self.violated.constraint)
+    }
+    /// The messages of the constraint or the shape, or one that says why the constraint does not hold.
     // bounded: by the shape.
     pub fn messages(&self) -> Vec<Literal> {
-        match self.shape().messages() {
+        match self.shape().messages_of(self.violated.constraint) {
             [] => vec![Literal::string(self.reason())],
             messages => messages.to_vec(),
         }
@@ -221,6 +224,16 @@ impl ShapeResult {
             } => component!("QualifiedMinCount"),
             Component::QualifiedValueShape { .. } => component!("QualifiedMaxCount"),
             Component::Closed { .. } => component!("Closed"),
+            Component::SingleLine(_) => component!("SingleLine"),
+            Component::SubsetOf(_) => component!("SubsetOf"),
+            Component::SomeValue(_) => component!("SomeValue"),
+            Component::MinListLength(_) => component!("MinListLength"),
+            Component::MaxListLength(_) => component!("MaxListLength"),
+            Component::UniqueMembers(_) => component!("UniqueMembers"),
+            Component::MemberShape(_) => component!("MemberShape"),
+            Component::RootClass(_) => component!("RootClass"),
+            Component::UniqueValuesFor(_) => component!("UniqueValuesFor"),
+            Component::ReifierShape { .. } => component!("ReifierShape"),
             other => unreachable!("the reader refuses {other:?}"),
         }
     }

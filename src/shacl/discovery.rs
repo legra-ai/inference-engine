@@ -117,6 +117,18 @@ impl<'g> Kinds<'g> {
         }
         found
     }
+    /// The shapes that a node has to conform to for a condition. A shape that is a class stands for
+    /// those above it, too.
+    // bounded: by the statements of the shapes graph.
+    pub fn of_condition(&self, graph: &'g ShapesGraph, shape: &'g Term) -> Vec<&'g Term> {
+        let is_both = |shape: &Term| self.node_shapes.has(shape) && self.classes.has(shape);
+        if !is_both(shape) {
+            return vec![shape];
+        }
+        let mut all = self.above(graph, shape);
+        all.retain(|shape| is_both(shape));
+        all
+    }
     /// The nodes that rules, templates and rule sets consist of. None of them is a shape.
     // bounded: by the statements of the shapes graph.
     fn parts_of_rules(&self, graph: &'g ShapesGraph) -> HashSet<&'g Term> {

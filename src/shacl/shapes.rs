@@ -1,4 +1,6 @@
-use super::{Entailment, Shape, ShapeError, ShapeIndex, ShapesGraph, reader::Reader};
+use super::{
+    Entailment, Shape, ShapeError, ShapeIndex, ShapesGraph, by_types::ByTypes, reader::Reader,
+};
 use iri_rfc3987::Iri;
 
 /// All shapes of a shapes graph that are not deactivated.
@@ -7,6 +9,7 @@ pub struct Shapes {
     // bounded: by the statements of the shapes graph.
     pub(super) shapes: Vec<Shape>,
     pub(super) hierarchy: Vec<[Iri<String>; 2]>,
+    pub(super) by_types: ByTypes,
     /// Each once.
     // bounded: by the kinds of entailment.
     pub(super) entailments: Vec<Entailment>,
@@ -44,6 +47,11 @@ impl Shapes {
     #[must_use]
     pub fn hierarchy(&self) -> &[[Iri<String>; 2]] {
         &self.hierarchy
+    }
+    /// What the types of a node allow, for the shapes that are closed by them.
+    #[cfg(feature = "engine")]
+    pub(crate) const fn by_types(&self) -> &ByTypes {
+        &self.by_types
     }
     /// The shape at a place that one of these shapes refers to.
     ///

@@ -24,6 +24,9 @@ and the report.
 | Compare two properties | [An end after the start](#an-end-after-the-start) |
 | Follow several links | [A manager in the same company](#a-manager-in-the-same-company) |
 | Find misspelled properties | [Only known properties](#only-known-properties) |
+| Find duplicates | [An identifier that is used twice](#an-identifier-that-is-used-twice) |
+| Check only some things | [A rule for some things only](#a-rule-for-some-things-only) |
+| Require a source | [A source for each statement](#a-source-for-each-statement) |
 | Advise, without failing | [A warning for a missing description](#a-warning-for-a-missing-description) |
 | Check results and not only data | [Check what rules found](#check-what-rules-found) |
 
@@ -305,6 +308,104 @@ inference-engine check cards.ttl card-shapes.ttl -o report.nq
 - Violation of a shape: <https://example.org/card2> <https://example.org/phnoe> "+31 20 555 0102": The shape is closed and does not allow this property.
 ```
 
+## An identifier that is used twice
+
+Save this as `parts.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+ex:bolt a ex:Part ; ex:number 1001 ; ex:maker ex:Acme .
+ex:nut a ex:Part ; ex:number 1001 ; ex:maker ex:Globex .
+ex:screw a ex:Part ; ex:number 1001 ; ex:maker ex:Acme .
+```
+
+Each maker numbers its own parts, so number and maker together must be unique. `sh:uniqueValuesFor` has one property, or
+a list of them. Save this as `part-shapes.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+ex:PartShape sh:targetClass ex:Part ; sh:uniqueValuesFor ( ex:number ex:maker ) ;
+  sh:message "A maker uses a number once." .
+```
+
+```sh
+inference-engine check parts.ttl part-shapes.ttl -o report.nq
+```
+
+```text
+- Violation of a shape: <https://example.org/bolt>: A maker uses a number once.
+- Violation of a shape: <https://example.org/screw>: A maker uses a number once.
+```
+
+A part without any of these values is fine. Add `sh:minCount 1` for the properties to require them.
+
+## A rule for some things only
+
+Save this as `parcels.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+ex:parcel1 a ex:Parcel ; ex:country "NL" .
+ex:parcel2 a ex:Parcel ; ex:country "US" .
+ex:parcel3 a ex:Parcel ; ex:country "US" ; ex:customsForm ex:form3 .
+```
+
+Only parcels to other countries need a customs form. `sh:condition` has a shape, and things that do not conform to it are not
+checked. Save this as `parcel-shapes.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+ex:ParcelShape sh:targetClass ex:Parcel ; sh:condition ex:Abroad ;
+  sh:property [ sh:path ex:customsForm ; sh:minCount 1 ;
+    sh:message "A parcel to another country needs a customs form." ] .
+ex:Abroad sh:not [ sh:path ex:country ; sh:hasValue "NL" ] .
+```
+
+```sh
+inference-engine check parcels.ttl parcel-shapes.ttl -o report.nq
+```
+
+```text
+- Violation of a shape: <https://example.org/parcel2> <https://example.org/customsForm>: A parcel to another country needs a customs form.
+```
+
+## A source for each statement
+
+In RDF 1.2 a statement can have annotations. Save this as `facts.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+ex:Acme ex:employees 120 {| ex:source ex:report2026 |} .
+ex:Globex ex:employees 80 .
+ex:Initech ex:employees 45 {| ex:checkedBy ex:Ann |} .
+```
+
+`sh:reifierShape` checks what is said about each statement, and `sh:reificationRequired` requires that something is.
+Save this as `source-shapes.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+ex:FactShape sh:targetSubjectsOf ex:employees ; sh:property ex:EmployeesShape .
+ex:EmployeesShape sh:path ex:employees ; sh:reifierShape ex:SourceShape ; sh:reificationRequired true ;
+  sh:message "Say where this number comes from." .
+ex:SourceShape a sh:NodeShape ; sh:property [ sh:path ex:source ; sh:minCount 1 ] .
+```
+
+```sh
+inference-engine check facts.ttl source-shapes.ttl -o report.nq
+```
+
+```text
+- Violation of a shape: <https://example.org/Globex> <https://example.org/employees> "80"^^<http://www.w3.org/2001/XMLSchema#integer>: Say where this number comes from.
+- Violation of a shape: <https://example.org/Initech> <https://example.org/employees> "45"^^<http://www.w3.org/2001/XMLSchema#integer>: Say where this number comes from.
+```
+
 ## A warning for a missing description
 
 Save this as `datasets.ttl`:
@@ -384,7 +485,7 @@ inference-engine check order.ttl limit-shapes.ttl --rules total.srl --shapes-on 
 - **The shapes are part of the output.** A shapes file that you give as an input is data too. Give it with
   `--shapes name-shapes.ttl` instead to keep it out.
 - **`the shapes cannot be used`.** The command knows
-  [SHACL Core 1.0](../cli.md#check-data-against-shapes). If a shape needs something else, such as
+  [SHACL Core](../cli.md#check-data-against-shapes). If a shape needs something else, such as
   `sh:sparql`, the command names it and checks with none of the shapes.
 - **Nothing is found.** Look for the line with the number of shapes. A shape without a target checks
   nothing, and `sh:targetClass` only finds things that have the class in your data.

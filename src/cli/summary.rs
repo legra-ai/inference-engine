@@ -66,7 +66,7 @@ impl Summary {
         Ok(line)
     }
     fn shape_line(&self, result: &ShapeResult) -> String {
-        let title = match result.shape().severity() {
+        let title = match result.severity() {
             Severity::Violation => "Violation of a shape",
             Severity::Warning => "Warning of a shape",
             _ => "Note of a shape",

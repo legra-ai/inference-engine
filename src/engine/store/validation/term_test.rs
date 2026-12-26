@@ -27,6 +27,8 @@ enum Needs {
     Literal,
     /// A literal or an IRI.
     Text,
+    /// Any other node conforms.
+    LiteralOnly,
 }
 impl TermTest {
     pub fn new(constraint: &Constraint, test: ValueTest) -> Self {
@@ -41,6 +43,7 @@ impl TermTest {
             Component::MinLength(_) | Component::MaxLength(_) | Component::Pattern { .. } => {
                 Needs::Text
             }
+            Component::SingleLine(_) => Needs::LiteralOnly,
             _ => Needs::Literal,
         };
         Self { test, needs }
@@ -58,6 +61,7 @@ impl TermTest {
                 _ => Some(false),
             },
             Needs::Literal => (!class.is_literal()).then_some(false),
+            Needs::LiteralOnly => (!class.is_literal()).then_some(true),
             Needs::Text => {
                 let is_iri = matches!(class, TermClass::Iri | TermClass::ContainerIri);
                 (!is_iri && !class.is_literal()).then_some(false)

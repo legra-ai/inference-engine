@@ -1,6 +1,7 @@
 //! The properties that values have and must not have.
 use super::{
     Check, Output,
+    by_types::TypeReader,
     output::{Applied, Asked, Found, RefusedRow, Rows},
     pass::{Pass, Range},
     plan::ShapeUse,
@@ -64,6 +65,7 @@ impl Pass {
             let run = run.ordered(&self.env, by_subject).await?;
             statements.push(run.range(KeyRange::ALL));
         }
+        let mut types = TypeReader::open(&self).await?;
         let mut last = None;
         let mut rows = values.range(range);
         while let Some(rows) = rows.next().await? {
@@ -72,6 +74,13 @@ impl Pass {
                 let about = KeyRange::prefix(&[value]);
                 // The rows of a value can go on in the next block.
                 let again = last.replace(value) == Some(value);
+                let by_types = rows.iter().any(|[_, shape, place, ..]| {
+                    let planned = self.plan.shape(ShapeUse::from_number(*shape));
+                    matches!(planned.checks[*place as usize], Check::ClosedByTypes(_))
+                });
+                if by_types {
+                    types.turn_to(value, again).await?;
+                }
                 for statements in &mut statements {
                     if again {
                         statements.restart(KeyRange {
@@ -95,9 +104,14 @@ impl Pass {
                                     },
                                 };
                                 let planned = self.plan.shape(asked.shape);
-                                if let Check::Closed(allowed) = &planned.checks[*place as usize]
-                                    && !allowed.contains(&property)
-                                {
+                                let is_allowed = match &planned.checks[*place as usize] {
+                                    Check::Closed(allowed) => allowed.contains(&property),
+                                    Check::ClosedByTypes(allowed) => {
+                                        allowed.contains(&property) || types.allows(property)
+                                    }
+                                    _ => true,
+                                };
+                                if !is_allowed {
                                     // A node says the same only once, and so does a node shape.
                                     if !asked.shape.reports() || planned.is_of_node() {
                                         found.violated_at(asked, property, object);

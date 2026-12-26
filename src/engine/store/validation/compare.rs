@@ -65,30 +65,29 @@ impl Pass {
     fn settle(&self, row: PairRow, is_in_both: bool, found: &mut Found<'_>) {
         let asked = Self::asked(row);
         let check = &self.plan.shape(asked.shape).checks[asked.place as usize];
-        if is_in_both == matches!(check, Check::Disjoint) {
+        let is_violated = match check {
+            Check::Disjoint => is_in_both,
+            Check::SubsetOf => !is_in_both && row[4] == 0,
+            _ => !is_in_both,
+        };
+        if is_violated {
             found.violated(asked, row[3]);
         }
     }
     /// Find the values that are not less than all of the other path.
-    pub async fn compare_order(self: &Arc<Self>, texts: &Arc<Texts>) -> io::Result<()> {
+    pub async fn compare_order(self: &Arc<Self>) -> io::Result<()> {
         let values = Output::take(&self.output.ordered).await?;
         let parts = Self::parts(&values, 3).into_iter();
         let mut tasks = Tasks::new(self.env.budget.workers(), parts, |range| {
-            self.clone()
-                .compare_order_of(values.clone(), range, texts.clone())
+            self.clone().compare_order_of(values.clone(), range)
         });
         while tasks.next().await?.is_some() {}
         Ok(())
     }
-    async fn compare_order_of(
-        self: Arc<Self>,
-        values: Rows<6>,
-        range: Range<6>,
-        texts: Arc<Texts>,
-    ) -> io::Result<()> {
+    async fn compare_order_of(self: Arc<Self>, values: Rows<6>, range: Range<6>) -> io::Result<()> {
         let mut found = self.found();
-        let mut reader = ValueReader::new(&texts);
-        let mut others = ValueReader::new(&texts);
+        let mut reader = ValueReader::new(&self.texts);
+        let mut others = ValueReader::new(&self.texts);
         let mut left = Left::default();
         let mut rows = values.range(range);
         while let Some(rows) = rows.next().await? {

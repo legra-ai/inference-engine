@@ -1,12 +1,15 @@
 //! The nodes that conform to the conditions of rules.
 use super::{
-    Basis, Hierarchy, Output, Plan,
+    Basis, Hierarchy, Plan,
     output::{ResultSession, Rows},
-    pass::Pass,
+    pass::{Decided, Opening, Pass},
     plan::ShapeUse,
 };
 use crate::{
-    engine::store::{Env, Handle, View, equality::Classes},
+    engine::{
+        id::GraphId,
+        store::{Env, Handle, View, equality::Classes},
+    },
     shacl::Conditions,
 };
 use sort_governor::ColumnSession;
@@ -44,13 +47,9 @@ impl KnownConditions {
     ) -> io::Result<Rows<2>> {
         let env = &storage.0.env;
         let lexicon = &storage.0.lexicon;
-        let mut names = Pass::names(lexicon).await?;
         let plan = match classes {
             None => self.plan.clone(),
             Some(classes) => {
-                for name in &mut names {
-                    *name = classes.representative(*name).await?;
-                }
                 let shapes = &self.conditions.shapes;
                 let mut plan = Plan::represented(lexicon, shapes, classes).await?;
                 plan.decides = true;
@@ -60,31 +59,30 @@ impl KnownConditions {
         let roots = self.conditions.roots.iter();
         let roots = roots.filter(|(_, condition)| wanted.contains(condition));
         let results: Arc<Mutex<ResultSession>> = Arc::new(Mutex::new(env.sort_few()));
-        let pass = Arc::new(Pass {
-            env: env.clone(),
-            graph: 0,
-            runs: view.runs(),
-            only: Some(roots.map(|(shape, _)| shape.place()).collect()),
-            output: Output::new(env, &plan, &results),
+        let opening = Opening {
+            storage,
             plan,
-        });
-        let nodes = pass.run(hierarchy, names, lexicon.texts()).await?;
-        let failing = Output::take(&pass.output.failing[0]).await?;
-        self.others(env, &nodes, failing).await
+            graph: GraphId::DEFAULT,
+            statements: view,
+            hierarchy,
+            classes,
+            results,
+        };
+        let pass = Box::pin(Pass::open(opening)).await?;
+        let roots = roots.map(|(shape, _)| shape.place());
+        let decided = pass.decide_targets(roots).await?;
+        self.others(env, decided).await
     }
     /// The nodes that were looked at and did not fail. Nothing refers to the shapes that stand for
     /// conditions, so all of them are in the first layer.
-    async fn others(
-        &self,
-        env: &Arc<Env>,
-        nodes: &Rows<3>,
-        failing: Rows<2>,
-    ) -> io::Result<Rows<2>> {
+    async fn others(&self, env: &Arc<Env>, decided: Decided) -> io::Result<Rows<2>> {
         let roots = &self.conditions.roots;
         let first = roots.first().map_or(0, |(shape, _)| shape.place());
         let mut left: Session = env.sort_few();
-        left = left.without(failing);
-        let mut rows = nodes.cursor();
+        for failing in decided.failing.into_iter().take(1) {
+            left = left.without(failing);
+        }
+        let mut rows = decided.first.cursor();
         while let Some(rows) = rows.next().await? {
             // bounded: one block of rows.
             let nodes: Vec<_> = rows

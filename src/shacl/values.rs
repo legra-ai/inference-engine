@@ -5,6 +5,7 @@ use super::{
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::{Literal, Term};
+use shacl_structural_model::Severity;
 use std::collections::HashSet;
 
 /// One node of the shapes graph that is read as a shape.
@@ -75,10 +76,34 @@ impl<'g> Values<'g> {
     pub fn deactivated(self) -> Result<bool, ShapeError> {
         match self.one(v::DEACTIVATED)? {
             None => Ok(false),
-            Some(value @ Term::Literal(_)) => self.boolean(v::DEACTIVATED, value),
-            // A node expression.
-            Some(_) => Err(self.error(v::DEACTIVATED, ShapeProblem::Unsupported)),
+            Some(value) => self.switched_off(value),
         }
+    }
+    /// Whether a value of `sh:deactivated` says so.
+    pub fn switched_off(self, value: &'g Term) -> Result<bool, ShapeError> {
+        match value {
+            Term::Literal(_) => self.boolean(v::DEACTIVATED, value),
+            // A node expression.
+            _ => Err(self.error(v::DEACTIVATED, ShapeProblem::Unsupported)),
+        }
+    }
+    pub fn severity(self, value: &Term) -> Result<Severity, ShapeError> {
+        let iri = self.iri(v::SEVERITY, value)?;
+        Severity::from_iri(iri.as_str()).map_err(|_| self.ill_formed(v::SEVERITY, IllFormed::NoIri))
+    }
+    pub fn messages<'m>(
+        self,
+        messages: impl Iterator<Item = &'m Term>,
+    ) -> Result<Vec<Literal>, ShapeError> {
+        let messages = messages.map(|message| {
+            let error = || self.ill_formed(v::MESSAGE, IllFormed::NotA("text"));
+            let Term::Literal(text) = message else {
+                return Err(error());
+            };
+            let known = v::TEXTS.contains(&text.metadata().datatype().as_str());
+            known.then(|| text.clone()).ok_or_else(error)
+        });
+        messages.collect()
     }
     /// The number of a layer, or an order.
     pub fn number(self, property: &str) -> Result<Option<OrderedValue>, ShapeError> {

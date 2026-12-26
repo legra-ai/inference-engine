@@ -58,7 +58,10 @@ impl From<Route> for Path {
     }
 }
 impl Step {
-    const fn order(self) -> Order {
+    pub const fn property(self) -> Id {
+        self.property
+    }
+    pub const fn order(self) -> Order {
         if self.inverse { Order::Pos } else { Order::Pso }
     }
     /// Inferred tuples can have a literal as subject, and facts of RDF cannot.

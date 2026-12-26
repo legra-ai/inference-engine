@@ -1,7 +1,10 @@
 //! Validation of small graphs, and of random ones against a plain evaluation.
 mod inputs;
+mod lists;
+mod matching;
 mod plain;
 mod random;
+mod reifiers;
 mod w3c;
 use super::{Basis, Hierarchy, ShapeResults, Validator};
 use crate::{

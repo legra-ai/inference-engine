@@ -165,17 +165,96 @@ fn deactivated_shapes_are_left_out() {
 }
 
 #[test]
+fn a_constraint_can_have_its_own_severity_and_messages() {
+    let shape = only(
+        ":S sh:severity sh:Warning ; sh:message \"all\" ;
+           sh:minLength 1 {| sh:severity sh:Info |} ;
+           sh:class :A, :B {| sh:message \"no B\" |} ;
+           sh:pattern \"a\" ; sh:flags \"i\" {| sh:severity sh:Violation ; sh:message \"no a\" |} .",
+    );
+    let stated = shape.constraints().iter().enumerate();
+    let mut stated: Vec<_> = stated
+        .map(|(place, constraint)| {
+            let kind = match constraint {
+                Component::Class(names) => names.iter().next().unwrap().as_str(),
+                Component::MinLength(_) => "length",
+                _ => "pattern",
+            };
+            let message = shape.messages_of(place)[0].lexical();
+            (kind, shape.severity_of(place).clone(), message)
+        })
+        .collect();
+    stated.sort_unstable_by_key(|(kind, ..)| *kind);
+    assert_eq!(
+        stated,
+        [
+            ("http://example.org/A", Severity::Warning, "all"),
+            ("http://example.org/B", Severity::Warning, "no B"),
+            ("length", Severity::Info, "all"),
+            ("pattern", Severity::Violation, "no a"),
+        ]
+    );
+}
+
+#[test]
+fn a_constraint_can_be_deactivated() {
+    let shape = only(
+        ":S sh:minLength 1 {| sh:deactivated true |} ; sh:maxLength 2 {| sh:deactivated false |} ;
+           sh:pattern \"a\" ; sh:flags \"i\" {| sh:deactivated true |} ;
+           sh:class :A {| sh:deactivated true |}, :B .",
+    );
+    let names: Vec<_> = shape
+        .constraints()
+        .iter()
+        .map(|c| format!("{c:?}"))
+        .collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(names[0].contains("/B") && names[1].starts_with("MaxLength"));
+    let shapes = read(
+        ":S sh:closed true ; sh:property :P {| sh:deactivated true |} . :P sh:path :p ; sh:minCount 1 .",
+    );
+    let shape = shapes.iter().next().unwrap();
+    assert!(shape.properties().is_empty());
+    let Component::Closed {
+        ignored_properties, ..
+    } = &shape.constraints()[0]
+    else {
+        panic!("{shape:?}");
+    };
+    // The property is still one of the shape.
+    assert_eq!(ignored_properties.len(), 1);
+}
+
+#[test]
+fn what_is_said_about_a_constraint_has_to_be_well_formed() {
+    for (statement, reason) in [
+        ("sh:severity sh:Info, sh:Warning", IllFormed::SeveralValues),
+        ("sh:severity \"Info\"", IllFormed::NoIri),
+        ("sh:message :a", IllFormed::NotA("text")),
+        ("sh:deactivated true, false", IllFormed::SeveralValues),
+        ("sh:deactivated 1", IllFormed::NotA("xsd:boolean")),
+    ] {
+        let shape = format!(":S sh:minLength 1 {{| {statement} |}} .");
+        assert_eq!(
+            error(&shape).problem(),
+            &ShapeProblem::IllFormed(reason),
+            "{shape}"
+        );
+    }
+}
+
+#[test]
 fn what_is_not_supported_is_refused() {
     for shape in [
-        ":S sh:targetNode :a ; sh:closed sh:ByTypes .",
-        ":S sh:targetNode :a ; sh:minListLength 1 .",
+        ":S sh:targetNode :a ; sh:expression [] .",
         ":S sh:targetNode :a ; sh:property [ sh:path :p ; sh:sparql [] ] .",
         ":S sh:targetNode [ sh:nodes :a ] .",
         ":S sh:targetNode :a ; sh:deactivated :expression .",
         ":C a sh:ConstraintComponent . :S sh:targetNode :a .",
         ":S sh:targetNode :a ; sh:parameter [ sh:path :p ] .",
         ":G sh:entailment <http://www.w3.org/ns/entailment/OWL-Direct> .",
-        ":S sh:targetNode :a . [] rdf:reifies :t ; sh:severity sh:Info .",
+        ":S sh:targetClass :A {| sh:deactivated true |} ; sh:minLength 1 .",
+        ":S sh:condition :A {| sh:deactivated true |} ; sh:minLength 1 .",
     ] {
         assert_eq!(
             error(shape).problem(),
@@ -211,6 +290,15 @@ fn what_is_not_well_formed_is_refused() {
         ),
         (":S sh:nodeKind :IRI .", IllFormed::NoNodeKind),
         (":S sh:uniqueLang true .", IllFormed::OnlyForProperties),
+        (":S sh:reifierShape :T .", IllFormed::OnlyForProperties),
+        (
+            ":S sh:path ( :p :q ) ; sh:reifierShape :T .",
+            IllFormed::LongPath,
+        ),
+        (
+            ":S sh:path :p ; sh:reificationRequired true .",
+            IllFormed::RequiredAlone,
+        ),
         (":S sh:lessThan :p .", IllFormed::OnlyForProperties),
         (
             ":S sh:qualifiedValueShape [] ; sh:qualifiedMinCount 1 .",
@@ -277,11 +365,32 @@ fn a_shape_that_leads_to_itself_is_refused() {
 }
 
 #[test]
+fn conditions_count_for_what_leads_to_itself_and_have_a_depth() {
+    for shape in [
+        ":S sh:condition [ sh:node :S ] .",
+        ":S sh:targetWhere :S .",
+        ":S sh:property :T . :T sh:path :p ; sh:condition [ sh:targetWhere :S ] .",
+    ] {
+        assert_eq!(error(shape).problem(), &ShapeProblem::Recursive, "{shape}");
+    }
+    let nested = |count: usize| {
+        let shapes = (0..count).map(|n| match n % 2 {
+            0 => format!(":S{n} sh:targetWhere :S{} .", n + 1),
+            _ => format!(":S{n} sh:node [ sh:condition :S{} ] .", n + 1),
+        });
+        shapes.collect::<String>() + &format!(":S{count} sh:minLength 1 .")
+    };
+    read(&nested(64));
+    assert_eq!(error(&nested(65)).problem(), &ShapeProblem::TooLarge);
+    assert_eq!(error(&nested(5_000)).problem(), &ShapeProblem::TooLarge);
+}
+
+#[test]
 fn messages_name_the_shape_and_the_property() {
     let shown = |turtle: &str| error(turtle).to_string();
     assert_eq!(
-        shown(":S sh:rootClass :T ."),
-        "shape <http://example.org/S>: sh:rootClass is not supported yet"
+        shown(":S sh:expression :T ."),
+        "shape <http://example.org/S>: sh:expression is not supported yet"
     );
     assert_eq!(
         shown(":S sh:property [ sh:path :p ; sh:pattern \"(a\" ] ."),

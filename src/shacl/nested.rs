@@ -1,13 +1,23 @@
 //! The shapes that values have to conform to.
 use super::{
-    Constraint, Nested, ShapeError, ShapesGraph, reader::Reader, values::Values, vocabulary as v,
+    Constraint, IllFormed, Nested, ShapeError, ShapesGraph, annotation::Declared, reader::Reader,
+    values::Values, vocabulary as v,
 };
 use rdf_structural_model::Term;
 use shacl_structural_model::Component;
 use std::collections::HashSet;
 
-/// Constraints whose value is a shape.
-const ONE: [&str; 3] = [v::NODE, v::NOT, v::QUALIFIED];
+/// Those whose value is a shape: constraints, and what says which nodes a shape is for.
+const ONE: [&str; 8] = [
+    v::CONDITION,
+    v::TARGET_WHERE,
+    v::REIFIER_SHAPE,
+    v::NODE,
+    v::NOT,
+    v::QUALIFIED,
+    v::SOME_VALUE,
+    v::MEMBER_SHAPE,
+];
 /// Constraints whose value is a list of shapes.
 const SEVERAL: [&str; 3] = [v::AND, v::OR, v::XONE];
 
@@ -37,8 +47,15 @@ impl ShapesGraph {
 }
 impl<'g> Values<'g> {
     /// The constraints that are about other shapes, but for those of `sh:property`.
-    pub fn shape_constraints(self) -> Result<Vec<Constraint>, ShapeError> {
+    pub fn shape_constraints(self) -> Result<Vec<Declared<'g>>, ShapeError> {
         type OfMembers = fn(Vec<Term>) -> Constraint;
+        type OfShape = fn(Term) -> Constraint;
+        const SINGLE: [(&str, OfShape); 4] = [
+            (v::NODE, Component::Node),
+            (v::NOT, Component::Not),
+            (v::MEMBER_SHAPE, Component::MemberShape),
+            (v::SOME_VALUE, Component::SomeValue),
+        ];
         const LISTS: [(&str, OfMembers); 3] = [
             (v::AND, Component::And),
             (v::OR, Component::Or),
@@ -46,23 +63,47 @@ impl<'g> Values<'g> {
         ];
         // bounded: by the statements of the shape.
         let mut found = Vec::new();
-        for shape in self.all(v::NODE) {
-            found.push(Component::Node(shape.clone()));
-        }
-        for shape in self.all(v::NOT) {
-            found.push(Component::Not(shape.clone()));
+        for (property, constraint) in SINGLE {
+            for shape in self.all(property) {
+                found.push(Declared::by(property, shape, constraint(shape.clone())));
+            }
         }
         for (property, constraint) in LISTS {
             for list in self.all(property) {
                 let members = self.list(property, list)?;
-                found.push(constraint(members.into_iter().cloned().collect()));
+                let constraint = constraint(members.into_iter().cloned().collect());
+                found.push(Declared::by(property, list, constraint));
             }
         }
         self.qualified(&mut found)?;
+        self.reifiers(&mut found)?;
         Ok(found)
     }
+    /// The shapes for those nodes that say something about the statements with the values.
+    fn reifiers(self, found: &mut Vec<Declared<'g>>) -> Result<(), ShapeError> {
+        let is_stated = self.all(v::REIFICATION_REQUIRED).next().is_some();
+        let required = self.flag(v::REIFICATION_REQUIRED)?;
+        let mut shapes = self.all(v::REIFIER_SHAPE).peekable();
+        if shapes.peek().is_none() {
+            let alone = self.ill_formed(v::REIFICATION_REQUIRED, IllFormed::RequiredAlone);
+            return if is_stated { Err(alone) } else { Ok(()) };
+        }
+        self.needs_path(v::REIFIER_SHAPE)?;
+        if !matches!(self.one(v::PATH)?, Some(Term::Iri(_))) {
+            return Err(self.ill_formed(v::REIFIER_SHAPE, IllFormed::LongPath));
+        }
+        for shape in shapes {
+            let constraint = Component::ReifierShape {
+                shape: shape.clone(),
+                reification_required: is_stated.then_some(required),
+            };
+            let declared = Declared::by(v::REIFIER_SHAPE, shape, constraint);
+            found.push(declared.with(v::REIFICATION_REQUIRED));
+        }
+        Ok(())
+    }
     /// The two limits are constraints of their own.
-    fn qualified(self, found: &mut Vec<Constraint>) -> Result<(), ShapeError> {
+    fn qualified(self, found: &mut Vec<Declared<'g>>) -> Result<(), ShapeError> {
         let counts = [self.count(v::QUALIFIED_MIN)?, self.count(v::QUALIFIED_MAX)?];
         // A constraint has a shape and a count. One without the other says nothing.
         let Some(shape) = self.one(v::QUALIFIED)? else {
@@ -71,14 +112,20 @@ impl<'g> Values<'g> {
         self.needs_path(v::QUALIFIED)?;
         let [min_count, max_count] = counts;
         let disjoint = self.flag(v::QUALIFIED_DISJOINT)?;
-        for (min_count, max_count) in [(min_count, None), (None, max_count)] {
+        let limits = [
+            (v::QUALIFIED_MIN, min_count, None),
+            (v::QUALIFIED_MAX, None, max_count),
+        ];
+        for (property, min_count, max_count) in limits {
             if min_count.is_some() || max_count.is_some() {
-                found.push(Component::QualifiedValueShape {
+                let constraint = Component::QualifiedValueShape {
                     shape: shape.clone(),
                     min_count,
                     max_count,
                     disjoint,
-                });
+                };
+                let declared = Declared::once(v::QUALIFIED, constraint);
+                found.push(declared.with(v::QUALIFIED_DISJOINT).with(property));
             }
         }
         Ok(())
@@ -89,7 +136,11 @@ impl Reader<'_> {
     pub(super) fn nested(&self, values: Values<'_>, constraint: &Constraint) -> Nested {
         let places = |shapes: &[Term]| shapes.iter().map(|shape| self.place(shape)).collect();
         match constraint {
-            Component::Node(shape) | Component::Not(shape) => Nested {
+            Component::Node(shape)
+            | Component::Not(shape)
+            | Component::SomeValue(shape)
+            | Component::MemberShape(shape)
+            | Component::ReifierShape { shape, .. } => Nested {
                 members: places(std::slice::from_ref(shape)),
                 siblings: Vec::new(),
             },

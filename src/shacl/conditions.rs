@@ -20,7 +20,6 @@ pub(crate) struct Conditions {
 }
 /// Puts them together, rule by rule.
 pub(super) struct ConditionsReader<'g> {
-    graph: &'g ShapesGraph,
     kinds: &'g Kinds<'g>,
     reader: Reader<'g>,
     shapes: Shapes,
@@ -48,37 +47,18 @@ impl<'g> ConditionsReader<'g> {
                     // the shapes graph lacks them.
                     return Err(rule.error(v::CONDITION, ShapeProblem::NothingKnown));
                 }
-                wanted.extend(Self::with_superclasses(graph, kinds, shape));
+                wanted.push(shape);
             }
         }
         let reader = Reader::from(graph, wanted)?;
-        let mut shapes = reader.read()?;
-        for shape in &mut shapes.shapes {
-            // Here they are only for the nodes of the rules.
-            shape.targets.clear();
-        }
+        let shapes = reader.read()?;
         Ok(Self {
-            graph,
             kinds,
             reader,
             shapes,
             numbers: HashMap::new(),
             roots: Vec::new(),
         })
-    }
-    /// A shape that is a class stands for those above it, too.
-    fn with_superclasses(
-        graph: &'g ShapesGraph,
-        kinds: &Kinds<'g>,
-        shape: &'g Term,
-    ) -> Vec<&'g Term> {
-        let is_both = |shape: &Term| kinds.node_shapes.has(shape) && kinds.classes.has(shape);
-        if !is_both(shape) {
-            return vec![shape];
-        }
-        let mut all = kinds.above(graph, shape);
-        all.retain(|shape| is_both(shape));
-        all
     }
     /// The number of the condition of a rule that belongs to these shapes. `None` if every node
     /// conforms.
@@ -88,11 +68,7 @@ impl<'g> ConditionsReader<'g> {
         owners: &[Values<'g>],
     ) -> Result<Option<usize>, ShapeError> {
         let shapes = rule.all(v::CONDITION);
-        let shapes = shapes.flat_map(|id| Self::with_superclasses(self.graph, self.kinds, id));
-        // Every node conforms to a deactivated shape.
-        let mut shapes: Vec<_> = shapes.filter_map(|id| self.reader.place(id)).collect();
-        shapes.sort_unstable();
-        shapes.dedup();
+        let shapes = self.reader.conditions(shapes);
         if shapes.is_empty() || owners.is_empty() {
             return Ok(None);
         }
@@ -106,6 +82,8 @@ impl<'g> ConditionsReader<'g> {
                 targets: self.kinds.targets(*owner)?,
                 constraints: Vec::new(),
                 nested: Vec::new(),
+                annotations: Vec::new(),
+                conditions: Vec::new(),
                 properties: shapes.clone(),
                 severity: Severity::default(),
                 messages: Vec::new(),

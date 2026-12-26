@@ -189,24 +189,32 @@ somebody who could switch your shapes off.
 
 | Part of SHACL | What is supported |
 | --- | --- |
-| Targets | `sh:targetNode`, `sh:targetClass`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`, shapes that are classes, `sh:shape` in the data |
+| Targets | `sh:targetNode`, `sh:targetClass`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`, `sh:targetWhere`, shapes that are classes, `sh:shape` in the data |
 | Paths | All: a property, `sh:inversePath`, a list of steps, `sh:alternativePath`, `sh:zeroOrMorePath`, `sh:oneOrMorePath`, `sh:zeroOrOnePath` |
-| Values | `sh:class`, `sh:datatype`, `sh:nodeKind`, `sh:in`, `sh:hasValue` |
+| Values | `sh:class`, `sh:rootClass`, `sh:datatype`, `sh:nodeKind`, `sh:in`, `sh:hasValue`, `sh:uniqueValuesFor` |
 | Number of values | `sh:minCount`, `sh:maxCount` |
-| Size and text | `sh:minInclusive`, `sh:maxInclusive`, `sh:minExclusive`, `sh:maxExclusive`, `sh:minLength`, `sh:maxLength`, `sh:pattern`, `sh:languageIn`, `sh:uniqueLang` |
-| Two properties | `sh:equals`, `sh:disjoint`, `sh:lessThan`, `sh:lessThanOrEquals` |
-| Other properties | `sh:closed`, `sh:ignoredProperties` |
-| Shapes in shapes | `sh:property`, `sh:node`, `sh:not`, `sh:and`, `sh:or`, `sh:xone`, `sh:qualifiedValueShape` with its counts and `sh:qualifiedValueShapesDisjoint` |
-| About a shape | `sh:deactivated`, `sh:severity`, `sh:message` |
+| Size and text | `sh:minInclusive`, `sh:maxInclusive`, `sh:minExclusive`, `sh:maxExclusive`, `sh:minLength`, `sh:maxLength`, `sh:pattern`, `sh:singleLine`, `sh:languageIn`, `sh:uniqueLang` |
+| Lists | `sh:minListLength`, `sh:maxListLength`, `sh:uniqueMembers`, `sh:memberShape` |
+| Two properties | `sh:equals`, `sh:subsetOf`, `sh:disjoint`, `sh:lessThan`, `sh:lessThanOrEquals` |
+| Other properties | `sh:closed`, also `sh:ByTypes`, and `sh:ignoredProperties` |
+| Statements about statements | `sh:reifierShape`, `sh:reificationRequired` |
+| Shapes in shapes | `sh:property`, `sh:node`, `sh:not`, `sh:and`, `sh:or`, `sh:xone`, `sh:someValue`, `sh:qualifiedValueShape` with its counts and `sh:qualifiedValueShapesDisjoint` |
+| About a shape | `sh:condition`, `sh:deactivated`, `sh:severity`, `sh:message`. The last three also for [a single constraint](#say-something-about-one-constraint) |
 | Inference | `sh:entailment` for RDFS and OWL 2 RL |
 
-This is all of SHACL Core 1.0. What SHACL 1.2 adds is there in part, such as a list of classes for
-`sh:class`, or a path for `sh:equals`. SPARQL in shapes is not there yet.
+This is all of SHACL Core 1.0, and SHACL Core 1.2 as in the
+[draft of 17 December 2026](https://www.w3.org/TR/2026/WD-shacl12-core-20261217/), apart from node expressions:
+`sh:values`, `sh:defaultValue`, and an expression in place of a target or of `true`. SHACL 1.2 is not final, so what
+it adds can still change. SPARQL in shapes is not there yet.
 
 If a shape has something else, is not well-formed or refers to itself, no shape is used, as a report
 from some of them could be taken for all. `check` then ends with status 2, and so does every run with
 `--shapes`, before it opens an output. A normal run with such shapes among its inputs still writes its
 facts. Its report has one warning that names the shape.
+
+`sh:condition` and `sh:targetWhere` name shapes that say which nodes another shape is for. Such shapes can have
+conditions of their own, up to 64 deep. `sh:targetWhere` looks at every node of the data, unless the shape needs a class or a
+value for a property, so it is faster with one of these.
 
 **Shapes are checked against the statements of the input**, not against inferred facts, unless you ask for it. Say
 `ex:owner` has the range `ex:Person`, and somebody enters a building as an owner. The rule for ranges
@@ -240,6 +248,17 @@ The severity of a shape decides what a result means:
 
 In SHACL 1.0 a result of any severity makes `sh:conforms` false. SHACL 1.2 lets the report say which
 ones do, with `sh:conformanceDisallows`.
+
+#### Say something about one constraint
+
+An annotation on a statement of a shape is about that constraint alone. It comes before what the shape says:
+
+```turtle
+ex:NameShape sh:path ex:name ;
+  sh:minCount 1 ;
+  sh:maxLength 40 {| sh:severity sh:Warning ; sh:message "A long name is cut off on labels." |} ;
+  sh:pattern "^[A-Z]" {| sh:deactivated true |} .
+```
 
 The same severities decide whether a value conforms to a shape in `sh:node`, `sh:or` and the like.
 

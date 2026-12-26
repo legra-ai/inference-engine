@@ -1,8 +1,9 @@
 //! The identifiers of the terms that shapes name.
 use super::{
     Basis, Check, TermTest,
+    lists::ListTerms,
     paths::{Path, Route},
-    plan::{ClassSets, Members, Planned, ShapeUse, Target, Verdict},
+    plan::{ClassSets, ListTest, Members, Planned, Relation, ShapeUse, Target, Verdict},
 };
 use crate::{
     engine::{
@@ -10,11 +11,14 @@ use crate::{
         rdf::BlankLabels,
         store::{Batch, EncodedTerm, lexicon::Lexicon},
     },
-    shacl::{Borrowed as _, Constraint, Nested, Shape, ShapeTarget, Shapes, ValueTest},
+    shacl::{
+        Borrowed as _, Constraint, Count, Nested, Shape, ShapeIndex, ShapeTarget, Shapes,
+        ValueTest, vocabulary as v,
+    },
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
-use shacl_structural_model::{Component, Severity, ShaclPath};
+use shacl_structural_model::{Closedness, Component, Severity, ShaclPath};
 use std::{
     collections::{HashMap, HashSet},
     io, iter,
@@ -23,6 +27,12 @@ use std::{
 /// The property by which a node of the data names a shape for itself.
 pub(super) fn link() -> Term<&'static str> {
     let iri = Iri::parse("http://www.w3.org/ns/shacl#shape");
+    Term::Iri(iri.expect("the vocabulary has valid names"))
+}
+
+/// The property of the nodes that say something about a statement.
+pub(super) fn reifies() -> Term<&'static str> {
+    let iri = Iri::parse(v::REIFIES);
     Term::Iri(iri.expect("the vocabulary has valid names"))
 }
 
@@ -35,6 +45,8 @@ fn named(iri: &Iri<String>) -> Term<&str> {
 pub(super) struct Terms<'s> {
     // bounded: by the statements of the shapes graph.
     pub known: HashMap<Term<&'s str>, Id>,
+    /// If any shape is about lists.
+    pub lists: Option<ListTerms>,
 }
 impl<'s> Terms<'s> {
     pub async fn look_up(lexicon: &Lexicon, shapes: &'s Shapes, basis: Basis) -> io::Result<Self> {
@@ -45,6 +57,11 @@ impl<'s> Terms<'s> {
         let mut needed = HashSet::new();
         needed.extend(shapes.hierarchy().iter().flatten().map(named));
         wanted.insert(link());
+        wanted.insert(reifies());
+        for allowing in &shapes.by_types().0 {
+            wanted.insert(allowing.id.borrowed());
+            wanted.extend(allowing.properties.iter().map(named));
+        }
         for shape in shapes.iter() {
             wanted.extend(matches!(shape.id(), Term::Iri(_)).then(|| shape.id().borrowed()));
             for path in shape.path().into_iter().chain(shape.other_paths()) {
@@ -56,11 +73,16 @@ impl<'s> Terms<'s> {
                     ShapeTarget::Class(iri)
                     | ShapeTarget::SubjectsOf(iri)
                     | ShapeTarget::ObjectsOf(iri) => wanted.insert(named(iri)),
+                    ShapeTarget::Where(_) => false,
                 };
             }
             for constraint in shape.constraints() {
                 match constraint {
-                    Component::Class(names) => wanted.extend(names.iter().map(named)),
+                    Component::Class(names)
+                    | Component::RootClass(names)
+                    | Component::UniqueValuesFor(names) => {
+                        wanted.extend(names.iter().map(named));
+                    }
                     Component::HasValue(value) => _ = wanted.insert(value.borrowed()),
                     Component::In(members) => wanted.extend(members.iter().map(Term::borrowed)),
                     Component::Closed {
@@ -70,6 +92,16 @@ impl<'s> Terms<'s> {
                 }
             }
         }
+        let mut constraints = shapes.iter().flat_map(Shape::constraints);
+        let lists = if constraints.any(Self::is_about_lists) {
+            Some(ListTerms {
+                first: lexicon.resolve_iri(v::FIRST).await?,
+                rest: lexicon.resolve_iri(v::REST).await?,
+                nil: lexicon.resolve_iri(v::NIL).await?,
+            })
+        } else {
+            None
+        };
         if basis == Basis::Inferred {
             needed.extend(wanted.drain());
         }
@@ -80,7 +112,22 @@ impl<'s> Terms<'s> {
         let (batch, terms) = Self::batch(lexicon, needed)?;
         let ids = lexicon.resolve(&[batch.seal()]).await?.swap_remove(0);
         known.extend(terms.map(|(term, place)| (term, ids[place as usize])));
-        Ok(Self { known })
+        Ok(Self { known, lists })
+    }
+    const fn is_about_lists(constraint: &Constraint) -> bool {
+        matches!(
+            constraint,
+            Component::MemberShape(_)
+                | Component::MinListLength(_)
+                | Component::MaxListLength(_)
+                | Component::UniqueMembers(_)
+        )
+    }
+    /// All identifiers, to put others in their place.
+    pub fn ids(&mut self) -> impl Iterator<Item = &mut Id> {
+        let lists = self.lists.iter_mut();
+        let lists = lists.flat_map(|lists| [&mut lists.first, &mut lists.rest, &mut lists.nil]);
+        self.known.values_mut().chain(lists)
     }
     /// The terms and their places in a batch.
     fn batch(
@@ -118,32 +165,57 @@ impl<'s> Terms<'s> {
         Path::from(Route::new(path, false, &|iri| self.iri(iri)))
     }
     pub fn planned(&self, shape: &Shape, classes: &mut ClassSets) -> Planned {
-        let mut set = |names: &mut dyn Iterator<Item = &Iri<String>>| {
-            classes.number(names.filter_map(|name| self.iri(name)).collect())
+        let mut set = |relation, names: &mut dyn Iterator<Item = &Iri<String>>| {
+            let names = names.filter_map(|name| self.iri(name));
+            classes.number(relation, names.collect())
         };
         let targets = shape.targets().iter().filter_map(|target| {
             Some(match target {
                 ShapeTarget::Node(node) => Target::Node(self.term(node)?),
-                ShapeTarget::Class(class) => Target::Class(set(&mut iter::once(class))),
+                ShapeTarget::Class(class) => {
+                    Target::Class(set(Relation::Instance, &mut iter::once(class)))
+                }
                 ShapeTarget::SubjectsOf(property) => Target::SubjectsOf(self.iri(property)?),
                 ShapeTarget::ObjectsOf(property) => Target::ObjectsOf(self.iri(property)?),
+                ShapeTarget::Where(shape) => Target::Where(shape.map(ShapeIndex::place)),
             })
         });
         let targets = targets.collect();
         let checks = shape.constraints().iter().zip(shape.nested());
         let checks = checks.map(|(constraint, nested)| match constraint {
-            Component::Class(names) => Check::Class(set(&mut names.iter())),
+            Component::Class(names) => Check::Class(set(Relation::Instance, &mut names.iter())),
+            Component::RootClass(names) => {
+                Check::RootClass(set(Relation::Subclass, &mut names.iter()))
+            }
+            Component::ReifierShape {
+                reification_required,
+                ..
+            } => {
+                let nested = nested.members()[0];
+                Check::Reifiers {
+                    shape: nested.map(|shape| ShapeUse::deciding(shape.place())),
+                    property: match shape.path() {
+                        Some(ShaclPath::Predicate(property)) => self.iri(property),
+                        _ => None,
+                    },
+                    required: *reification_required == Some(true),
+                }
+            }
             other => self.check(other, nested),
         });
         let others = shape.constraints().iter().enumerate();
         let others =
             others.filter_map(|(place, other)| Some((place, self.path(Shape::other_path(other)?))));
+        let severities = (0..shape.constraints().len()).map(|place| shape.severity_of(place));
+        let matters =
+            severities.map(|severity| matches!(severity, Severity::Violation | Severity::Warning));
         Planned {
             path: shape.path().map_or(Path::Itself, |path| self.path(path)),
             checks: checks.collect(),
             others: others.collect(),
-            matters: matches!(shape.severity(), Severity::Violation | Severity::Warning),
+            matters: matters.collect(),
             targets,
+            conditions: shape.conditions().iter().map(|c| c.place()).collect(),
             properties: shape
                 .properties()
                 .iter()
@@ -168,20 +240,39 @@ impl<'s> Terms<'s> {
                 Check::In(members.iter().filter_map(|term| self.term(term)).collect())
             }
             Component::Equals(_) => Check::Equals,
+            Component::SubsetOf(_) => Check::SubsetOf,
             Component::Disjoint(_) => Check::Disjoint,
             Component::LessThan(_) => Check::Less { or_equal: false },
             Component::LessThanOrEquals(_) => Check::Less { or_equal: true },
             Component::UniqueLang(_) => Check::UniqueLang,
             Component::Closed {
-                ignored_properties, ..
+                closedness,
+                ignored_properties,
             } => {
                 let allowed = ignored_properties.iter().filter_map(|iri| self.iri(iri));
-                Check::Closed(allowed.map(Id::number).collect())
+                let allowed = allowed.map(Id::number).collect();
+                match closedness {
+                    Closedness::ByTypes => Check::ClosedByTypes(allowed),
+                    _ => Check::Closed(allowed),
+                }
             }
+            Component::UniqueValuesFor(names) => Check::Unique {
+                number: 0,
+                properties: names.iter().filter_map(|name| self.iri(name)).collect(),
+            },
             Component::Node(_) | Component::And(_) => members(Verdict::All),
             Component::Not(_) => members(Verdict::None),
             Component::Or(_) => members(Verdict::Any),
             Component::Xone(_) => members(Verdict::One),
+            Component::MinListLength(count) => Check::List(ListTest::AtLeast(*count)),
+            Component::MaxListLength(count) => Check::List(ListTest::AtMost(*count)),
+            Component::UniqueMembers(is_on) => Check::List(ListTest::Unique(*is_on)),
+            Component::MemberShape(_) => {
+                let shape = nested.members()[0];
+                let shape = shape.map(|shape| ShapeUse::deciding(shape.place()));
+                Check::List(ListTest::Members(shape))
+            }
+            Component::SomeValue(_) => members(Verdict::AtLeast(Count::ONE)),
             Component::QualifiedValueShape {
                 min_count,
                 max_count,

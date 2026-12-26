@@ -69,7 +69,10 @@ pub(super) struct Names {
     pub(super) known: HashMap<&'static str, u64>,
 }
 impl Names {
-    const STRUCTURE: [&'static str; 6] = [
+    const STRUCTURE: [&'static str; 9] = [
+        v::CLOSED,
+        v::BY_TYPES,
+        v::TARGET_CLASS,
         v::TYPE,
         v::SUBCLASS,
         v::FIRST,
@@ -111,7 +114,9 @@ impl Names {
     /// The parts of a triple rule, each an expression.
     const OF_TRIPLES: [&'static str; 3] = [v::SUBJECT, v::PREDICATE, v::OBJECT];
     /// The parameters of shapes that can have a list, apart from those that are not supported.
-    const LISTS: [&'static str; 9] = [
+    const LISTS: [&'static str; 11] = [
+        v::UNIQUE_VALUES,
+        "http://www.w3.org/ns/shacl#rootClass",
         "http://www.w3.org/ns/shacl#in",
         "http://www.w3.org/ns/shacl#class",
         "http://www.w3.org/ns/shacl#datatype",
@@ -123,8 +128,9 @@ impl Names {
         v::IGNORED,
     ];
     /// The parameters whose value is a path, and so can be a list.
-    const PATHS: [&'static str; 5] = [
+    const PATHS: [&'static str; 6] = [
         v::PATH,
+        v::SUBSET_OF,
         v::EQUALS,
         v::DISJOINT,
         v::LESS_THAN,

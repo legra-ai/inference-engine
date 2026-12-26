@@ -97,6 +97,10 @@ pub enum IllFormed {
     UnknownTerm,
     /// It has no effect without `sh:pattern`.
     FlagsAlone,
+    /// It has no effect without `sh:reifierShape`.
+    RequiredAlone,
+    /// The path of the shape has to be a property.
+    LongPath,
     /// Another declaration has the same name with another meaning.
     Conflict,
     /// The last part of its IRI cannot be the name of a variable, or has a meaning of its own.
@@ -131,6 +135,8 @@ impl fmt::Display for IllFormed {
             Self::NoNode => "needs an IRI or a blank node",
             Self::UnknownTerm => "is no term of SHACL",
             Self::FlagsAlone => "has no effect without sh:pattern",
+            Self::RequiredAlone => "has no effect without sh:reifierShape",
+            Self::LongPath => "needs a shape whose sh:path is a single property",
             Self::Conflict => "has the same name as another one, with another meaning",
             Self::NoParameterName => "cannot be the name of a parameter",
             Self::NoRuleClass => "has to say that a rule template is a subclass of sh:Rule",
