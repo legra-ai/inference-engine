@@ -1,6 +1,6 @@
 ---
 title: Forward and backward chaining
-description: Two moments to work out what follows from your data, and what each of them costs.
+description: Two moments to work out what follows from your data, what each of them costs, and which databases do which.
 permalink: /guides/forward-and-backward/
 parent: Guides
 nav_order: 3
@@ -79,6 +79,67 @@ large data of which only a small part is ever asked for. Some systems combine th
   earlier result.
 - **The output is larger than the input.** [Choose the rules](choose-rules.md) to get only the
   facts you need, and use `--emit inferred` to keep them in a separate file.
+
+## What databases do
+
+Several RDF databases have reasoning built in. This is what their documentation said in December
+2026 about answering your queries:
+
+| Product | Forward | Backward | How |
+| --- | :---: | :---: | --- |
+| [Stardog](https://docs.stardog.com/inference-engine/) | – | ✓ | Rewrites each query. Only an [older option for `owl:sameAs`](https://docs.stardog.com/inference-engine/advanced-reasoning-features) stores results |
+| [GraphDB](https://graphdb.ontotext.com/documentation/master/reasoning.html) | ✓ | – | Stores what follows when you load data, and keeps it up to date |
+| [AllegroGraph](https://franz.com/agraph/support/documentation/materializer.html) | ✓ | ✓ | RDFS++ while it answers. OWL 2 RL with a command that stores the new facts |
+| [Virtuoso Open Source](https://docs.openlinksw.com/virtuoso/rdfsparqlruleimpl/) | – | ✓ | Follows subclasses, subproperties and some of OWL while it answers |
+| [Virtuoso, commercial](https://docs.openlinksw.com/virtuoso/rdfsparqlrule/) | – | ✓ | The same, and [rules of your own](https://community.openlinksw.com/t/vos-7-2-6-vs-vos-7-2-5-and-vos-vs-vee/1865) |
+| [RDFox](https://docs.oxfordsemantic.tech/reasoning.html) | ✓ | – | Stores what follows, and updates it when data or rules change |
+| [Legra](https://about.legra.ai/) | ✓ | ✓ | Stores what follows, and rewrites the query where that is not ready yet |
+| [Apache Jena](https://jena.apache.org/documentation/inference/) | ✓ | ✓ | A Java library with a rule engine for each, and one that combines them |
+| [Eclipse RDF4J](https://rdf4j.org/documentation/reference/configuration/) | ✓ | – | An optional layer that stores what follows from RDF Schema |
+| [MarkLogic](https://docs.progress.com/bundle/marklogic-server-develop-with-semantic-graphs-12/page/topics/inferencing.html) | – | ✓ | Applies the sets of rules that you choose for a query or a database |
+| [Oracle Database](https://docs.oracle.com/en/database/oracle/oracle-database/26/rdfrm/rdf-data-database.html) | ✓ | – | A command stores what follows in an inferred graph |
+| [Altair Graph Lakehouse](https://help.altair.com/graphlakehouse/userdoc/inferences.htm) | ✓ | – | A command stores what follows in a graph that you name |
+
+Legra comes from the makers of inference-engine and is still in development. Its row is our own
+description.
+
+A tick says that a product has this kind of reasoning, not which rules it knows. That differs a
+lot, so check the documentation for the rules you need. Is something missing or no longer right?
+[Tell us](https://github.com/legra-ai/inference-engine/issues).
+
+## Add reasoning to a database that has none
+
+Many other databases only find what you put in, such as
+[Oxigraph](https://github.com/oxigraph/oxigraph) and
+[Amazon Neptune](https://docs.aws.amazon.com/prescriptive-guidance/latest/semantic-layer-agentic-ai-ontology-reasoning-virtual-knowledge-graph/technology-tradeoffs-alternatives.html).
+Run inference-engine before you load your data, and they find what follows from it too:
+
+```sh
+inference-engine ship.ttl --rules owl-relational --no-metadata -o complete.nq
+```
+
+```bash
+oxigraph load --location ship-db --file complete.nq
+```
+
+Now ask what the valve is part of:
+
+```sparql
+PREFIX ex: <https://example.org/>
+SELECT ?whole WHERE { ex:Valve ex:partOf ?whole }
+```
+
+```text
+<https://example.org/Pump>
+<https://example.org/Engine>
+<https://example.org/Ship>
+```
+
+With only `ship.ttl` loaded, the answer is just the pump.
+
+This works for data that you load in batches. The database does not reason about what you change in
+it later. So change your own files, run the command again, and load the result into an empty
+database. Otherwise facts that no longer follow stay behind.
 
 ## Other names
 
