@@ -1,50 +1,106 @@
 //! Where the rows of a validation go: those of a worker, and those of all.
-use super::Plan;
+use super::{
+    Check, Plan,
+    plan::{ShapeUse, Verdict},
+};
 use crate::engine::store::Env;
-use sort_governor::ColumnSession;
+use sort_governor::{ColumnRow, ColumnRun, ColumnSession};
 use std::{io, sync::Arc};
 use tokio::sync::Mutex;
 
-/// A shape, a node that it is for, and how often: 0 for a target, which counts once however many
-/// there are, and else as often as the shape above was applied to the node with this value.
-/// There can be equal rows, which add up.
+/// The use of a shape, a node that it is for, and how often: 0 for a target, which counts once
+/// however many there are, and for a shape that decides, and else as often as the shape above was
+/// applied to the node with this value. There can be equal rows, which add up.
 pub(super) type FocusRow = [u64; 3];
-/// A value whose text has to be read, the shape, the place of the constraint, the focus
-/// node, and how often the shape is applied to it.
+/// A value whose text has to be read, the use of the shape, the place of the constraint, the
+/// focus node, and how often the shape is applied to it.
 pub(super) type TestRow = [u64; 5];
 /// A set of classes, a value that has to be an instance of one, and the rest as before.
 pub(super) type ClassRow = [u64; 6];
-/// A nested shape, a value that is checked with it, the shape that refers to it, and the node
-/// whose value it is.
-pub(super) type TraceRow = [u64; 4];
-/// The shape, the place of the constraint, the graph or 0, the focus node, the value or 0, and
-/// how often the shape is applied to the node. The rest is there once.
-pub(super) type ResultRow = [u64; 6];
-pub(super) type ResultSession = ColumnSession<ResultRow, 6, Env>;
+/// The use of the shape, the place of the constraint, the focus node, a value, whether it is one
+/// of the other path, and how often.
+pub(super) type PairRow = [u64; 6];
+/// The same with the two parts of the hash of a language before the value.
+pub(super) type LanguageRow = [u64; 7];
+/// The use of the shape, the place of the constraint, the focus node, a property, its object, the
+/// value that has them, and how often.
+pub(super) type RefusedRow = [u64; 7];
+/// A shape that decides, a value, the use of the shape that asks, the place of its constraint or
+/// [`Asked::PROPERTY`], the place among the members, the focus node, and how often.
+pub(super) type NestedRow = [u64; 7];
+/// The use of the shape that asked, the place of its constraint, the focus node, the value or 0,
+/// the place among the members, whether the value conforms, and how often.
+pub(super) type OutcomeRow = [u64; 7];
+/// The use of a shape, and a node that does not conform to it.
+pub(super) type FailingRow = [u64; 2];
+/// The shape, the place of the constraint, the graph or 0, the focus node, a property that is not
+/// that of the shape or 0, the value or 0, and how often the shape is applied to the node. The
+/// rest is there once.
+pub(super) type ResultRow = [u64; 7];
+pub(super) type ResultSession = ColumnSession<ResultRow, 7, Env>;
+pub(super) type Rows<const N: usize> = ColumnRun<[u64; N], N, Env>;
+type Shared<const N: usize> = Mutex<ColumnSession<[u64; N], N, Env>>;
 
 /// The rows of one graph that all workers find.
 pub(super) struct Output {
     /// The focus nodes of the shapes of each layer.
-    // bounded: as deep as shapes are nested.
-    pub focus: Vec<Mutex<ColumnSession<FocusRow, 3, Env>>>,
-    pub tests: Mutex<ColumnSession<TestRow, 5, Env>>,
-    pub classes: Mutex<ColumnSession<ClassRow, 6, Env>>,
+    // bounded: as deep as shapes are nested, as are the other ones by layer.
+    pub focus: Vec<Shared<3>>,
+    pub tests: Shared<5>,
+    pub classes: Shared<6>,
+    /// For `sh:equals` and `sh:disjoint`.
+    pub pairs: Shared<6>,
+    /// For the constraints about order. The value comes after the column that says whose it is.
+    pub ordered: Shared<6>,
+    pub languages: Shared<7>,
+    /// In the order of [`TestRow`].
+    pub closed: Shared<5>,
+    /// Properties that a closed property shape does not allow for its values.
+    pub refused: Shared<7>,
+    /// By the layer of the shape that decides.
+    pub nested: Vec<Shared<7>>,
+    /// By the layer of the shape that asked.
+    pub outcomes: Vec<Shared<7>>,
+    /// By the layer of the shape.
+    pub failing: Vec<Shared<2>>,
     pub results: Arc<Mutex<ResultSession>>,
-    pub traces: Mutex<ColumnSession<TraceRow, 4, Env>>,
 }
 impl Output {
     /// Rows that a worker collects before it hands them over.
     pub const TOGETHER: usize = 4096;
 
     pub fn new(env: &Arc<Env>, plan: &Plan, results: &Arc<Mutex<ResultSession>>) -> Self {
-        let layers = plan.layers.iter();
+        fn few<const N: usize>(env: &Arc<Env>, layers: usize) -> Vec<Shared<N>>
+        where
+            [u64; N]: ColumnRow<N>,
+        {
+            (0..layers).map(|_| Mutex::new(env.sort_few())).collect()
+        }
+        let layers = plan.layers.len();
+        let deciding = if plan.decides { layers } else { 0 };
         Self {
-            focus: layers.map(|_| Mutex::new(env.sort_all())).collect(),
+            focus: (0..layers).map(|_| Mutex::new(env.sort_all())).collect(),
             tests: Mutex::new(env.sort_few()),
             classes: Mutex::new(env.sort_few()),
+            pairs: Mutex::new(env.sort_few()),
+            ordered: Mutex::new(env.sort_few()),
+            languages: Mutex::new(env.sort_few()),
+            closed: Mutex::new(env.sort_few()),
+            refused: Mutex::new(env.sort_few()),
+            nested: few(env, deciding),
+            outcomes: few(env, deciding),
+            failing: few(env, deciding),
             results: results.clone(),
-            traces: Mutex::new(env.sort_few()),
         }
+    }
+    /// The rows of a session so far, which is empty after that.
+    pub async fn take<const N: usize>(session: &Shared<N>) -> io::Result<Rows<N>>
+    where
+        [u64; N]: ColumnRow<N>,
+    {
+        let mut session = session.lock().await;
+        let empty = session.fork();
+        Ok(std::mem::replace(&mut *session, empty).finish().await?)
     }
 }
 
@@ -55,66 +111,158 @@ pub(super) struct Applied {
     pub focus: u64,
     pub times: u64,
 }
+/// A constraint of a shape in one use, and a focus node.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Asked {
+    pub shape: ShapeUse,
+    /// The place of the constraint.
+    pub place: u64,
+    pub node: Applied,
+}
+impl Asked {
+    /// Instead of the place of a constraint, for the property shapes of a shape that decides.
+    pub const PROPERTY: u64 = u64::MAX;
+}
 
 /// Rows of one worker.
-pub(super) struct Found {
-    pub graph: u64,
+pub(super) struct Found<'p> {
+    plan: &'p Plan,
+    graph: u64,
     // bounded: about `Output::TOGETHER` rows, as all below.
     pub focus: Vec<(usize, FocusRow)>,
     pub tests: Vec<TestRow>,
     pub classes: Vec<ClassRow>,
-    pub results: Vec<ResultRow>,
-    pub traces: Vec<TraceRow>,
+    pub pairs: Vec<PairRow>,
+    pub ordered: Vec<PairRow>,
+    pub languages: Vec<LanguageRow>,
+    pub closed: Vec<TestRow>,
+    pub refused: Vec<RefusedRow>,
+    pub nested: Vec<(usize, NestedRow)>,
+    outcomes: Vec<(usize, OutcomeRow)>,
+    failing: Vec<(usize, FailingRow)>,
+    results: Vec<ResultRow>,
 }
-impl Found {
-    pub const fn new(graph: u64) -> Self {
+impl<'p> Found<'p> {
+    pub const fn new(plan: &'p Plan, graph: u64) -> Self {
         Self {
+            plan,
             graph,
             focus: Vec::new(),
             tests: Vec::new(),
             classes: Vec::new(),
+            pairs: Vec::new(),
+            ordered: Vec::new(),
+            languages: Vec::new(),
+            closed: Vec::new(),
+            refused: Vec::new(),
+            nested: Vec::new(),
+            outcomes: Vec::new(),
+            failing: Vec::new(),
             results: Vec::new(),
-            traces: Vec::new(),
         }
     }
-    /// A constraint does not hold.
-    pub fn result(&mut self, [shape, place]: [u64; 2], node: Applied, value: u64) {
+    /// A constraint does not hold. The value is 0 if it is about all values together.
+    pub fn violated(&mut self, asked: Asked, value: u64) {
+        self.violated_at(asked, 0, value);
+    }
+    /// The same for a value of a property that is not the path of the shape.
+    pub fn violated_at(&mut self, asked: Asked, property: u64, value: u64) {
+        let Asked { shape, place, node } = asked;
         let Applied { focus, times } = node;
-        self.results
-            .push([shape, place, self.graph, focus, value, times]);
+        if shape.reports() {
+            let shape = shape.place() as u64;
+            let row = [shape, place, self.graph, focus, property, value, times];
+            self.results.push(row);
+        } else if self.plan.shape(shape).matters {
+            self.fails(shape, focus);
+        }
+    }
+    fn fails(&mut self, shape: ShapeUse, focus: u64) {
+        let row = [shape.number(), focus];
+        self.failing.push((self.plan.layer(shape), row));
+    }
+    /// Whether a value conforms to a member of a constraint, or to a property shape.
+    pub fn decided(&mut self, asked: Asked, member: u64, value: u64, conforms: bool) {
+        let Asked { shape, place, node } = asked;
+        if place == Asked::PROPERTY {
+            if !conforms {
+                self.fails(shape, node.focus);
+            }
+            return;
+        }
+        let Check::Members(members) = &self.plan.shape(shape).checks[place as usize] else {
+            return;
+        };
+        let counts = match members.verdict {
+            Verdict::All | Verdict::None => {
+                if conforms == matches!(members.verdict, Verdict::None) {
+                    self.violated(asked, value);
+                }
+                false
+            }
+            Verdict::Any => !conforms,
+            Verdict::One => true,
+            Verdict::AtLeast(_) | Verdict::AtMost(_) => conforms,
+        };
+        if counts {
+            self.outcome(asked, member, value, conforms);
+        }
+    }
+    /// Keep what has to be counted.
+    pub fn outcome(&mut self, asked: Asked, member: u64, value: u64, conforms: bool) {
+        let Asked { shape, place, node } = asked;
+        let Applied { focus, times } = node;
+        let number = shape.number();
+        let row = [number, place, focus, value, member, conforms.into(), times];
+        self.outcomes.push((self.plan.layer(shape), row));
     }
     /// Hand the rows over if there are many.
     pub async fn hand_over(&mut self, output: &Output) -> io::Result<()> {
-        let rows = self.focus.len() + self.tests.len() + self.classes.len();
-        let rows = rows + self.results.len() + self.traces.len();
-        if rows < Output::TOGETHER {
+        let rows = self.focus.len() + self.tests.len() + self.classes.len() + self.pairs.len();
+        let rows = rows + self.ordered.len() + self.languages.len() + self.closed.len();
+        let rows = rows + self.nested.len() + self.outcomes.len() + self.failing.len();
+        if rows + self.refused.len() + self.results.len() < Output::TOGETHER {
             return Ok(());
         }
         self.finish(output).await
     }
     pub async fn finish(&mut self, output: &Output) -> io::Result<()> {
-        self.focus.sort_unstable();
-        for layer in self.focus.chunk_by(|(a, _), (b, _)| a == b) {
+        Self::give_layers(&mut self.focus, &output.focus).await?;
+        Self::give_layers(&mut self.nested, &output.nested).await?;
+        Self::give_layers(&mut self.outcomes, &output.outcomes).await?;
+        Self::give_layers(&mut self.failing, &output.failing).await?;
+        Self::give(&mut self.tests, &output.tests).await?;
+        Self::give(&mut self.classes, &output.classes).await?;
+        Self::give(&mut self.pairs, &output.pairs).await?;
+        Self::give(&mut self.ordered, &output.ordered).await?;
+        Self::give(&mut self.languages, &output.languages).await?;
+        Self::give(&mut self.closed, &output.closed).await?;
+        Self::give(&mut self.refused, &output.refused).await?;
+        Self::give(&mut self.results, &output.results).await
+    }
+    async fn give<const N: usize>(rows: &mut Vec<[u64; N]>, to: &Shared<N>) -> io::Result<()>
+    where
+        [u64; N]: ColumnRow<N>,
+    {
+        if !rows.is_empty() {
+            to.lock().await.extend(rows).await?;
+            rows.clear();
+        }
+        Ok(())
+    }
+    async fn give_layers<const N: usize>(
+        rows: &mut Vec<(usize, [u64; N])>,
+        to: &[Shared<N>],
+    ) -> io::Result<()>
+    where
+        [u64; N]: ColumnRow<N>,
+    {
+        rows.sort_unstable();
+        for layer in rows.chunk_by(|(a, _), (b, _)| a == b) {
             let rows: Vec<_> = layer.iter().map(|(_, row)| *row).collect();
-            output.focus[layer[0].0].lock().await.extend(&rows).await?;
+            to[layer[0].0].lock().await.extend(&rows).await?;
         }
-        self.focus.clear();
-        if !self.tests.is_empty() {
-            output.tests.lock().await.extend(&self.tests).await?;
-            self.tests.clear();
-        }
-        if !self.classes.is_empty() {
-            output.classes.lock().await.extend(&self.classes).await?;
-            self.classes.clear();
-        }
-        if !self.results.is_empty() {
-            output.results.lock().await.extend(&self.results).await?;
-            self.results.clear();
-        }
-        if !self.traces.is_empty() {
-            output.traces.lock().await.extend(&self.traces).await?;
-            self.traces.clear();
-        }
+        rows.clear();
         Ok(())
     }
 }

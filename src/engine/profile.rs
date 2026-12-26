@@ -1,6 +1,9 @@
 //! What a run executes: rule blocks, with or without the complete RDFS closure.
 use super::datatypes::Mentions;
-use crate::reasoning::{LiteralRuleSelection, ProfileError, RuleBlock, RuleSelection};
+use crate::{
+    reasoning::{LiteralRuleSelection, ProfileError, RuleBlock, RuleSelection},
+    shacl::Entailment,
+};
 use rdf_reasoning::{
     NumericIdentityPolicy, Preset, RdfMappedDatatype, RdfMappedDatatypeSet, RdfSelectedDatatype,
 };
@@ -129,6 +132,17 @@ impl Rules {
     /// Whether the run computes the RDFS closure.
     pub const fn closure(&self) -> bool {
         self.closure
+    }
+    /// Whether the run infers what a shapes graph can ask for.
+    pub fn entails(&self, entailment: Entailment) -> bool {
+        let is_owl = || self.selection.includes(&RuleSelection::owl2_rl());
+        match entailment {
+            Entailment::Rdfs => self.closure,
+            Entailment::Owl2Rl => {
+                self.closure && is_owl() && self.meaning == LiteralMeaning::Standard
+            }
+            Entailment::Rules => false,
+        }
     }
     /// Whether terms that are equal get one representative.
     pub fn equality(&self) -> bool {

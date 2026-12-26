@@ -20,8 +20,8 @@ mod shape_files;
 mod summary;
 mod writer;
 use crate::engine::{
-    Evaluation, ShapesOutcome, choice, datatypes, finding, id, profile, source, spelled, store,
-    work,
+    Evaluation, ShapesOutcome, Validation, choice, datatypes, finding, id, profile, source,
+    spelled, store, work,
 };
 use args::{Args, Emit};
 use check::{Outcome, Purpose};
@@ -111,10 +111,11 @@ pub fn run(args: Vec<OsString>) -> u8 {
 async fn close(
     evaluation: &mut Evaluation,
     store: source::Store,
+    validation: Option<&mut Validation>,
     origin: &RuleOrigin,
 ) -> anyhow::Result<u64> {
     let (storage, graph) = (store.storage.clone(), store.graph.name);
-    match evaluation.close(store).await {
+    match evaluation.close(store, validation).await {
         Ok(None) => Ok(0),
         Ok(Some(negation)) => {
             storage.report_overturned(graph, &negation).await?;
@@ -185,15 +186,17 @@ async fn execute(
             if let Some(validation) = &mut validation {
                 evaluation.validate(validation, &mut store).await?;
             }
-            without_rules += close(&mut evaluation, store, &origin).await?;
+            without_rules += close(&mut evaluation, store, validation.as_mut(), &origin).await?;
         }
     }
-    if let Some(mut validation) = validation {
-        evaluation.validate_implied(&mut validation).await?;
-        outcome.shapes = ShapesOutcome::Checked(Box::new(validation.finish().await?));
+    if let Some(validation) = &mut validation {
+        evaluation.validate_implied(validation).await?;
     }
     if let Some(store) = evaluation.implied_graph() {
-        without_rules += close(&mut evaluation, store, &origin).await?;
+        without_rules += close(&mut evaluation, store, validation.as_mut(), &origin).await?;
+    }
+    if let Some(validation) = validation {
+        outcome.shapes = ShapesOutcome::Checked(Box::new(validation.finish().await?));
     }
     let summary = files.as_ref().map(RuleFiles::summary);
     let has_shapes = outcome.is_reported() || without_rules > 0;
@@ -209,6 +212,7 @@ async fn execute(
             has_shapes,
             &marking,
         )
+        .with_shapes_on(outcome.seen())
     });
     let results = storage.finish().await?;
     let described = outputs

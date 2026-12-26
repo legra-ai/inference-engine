@@ -211,7 +211,7 @@ fn what_cannot_run_is_refused() {
         ),
         // It has no effect on a rule without a shape, and has to be well-formed there too.
         (
-            format!(":A {COPY} ; sh:condition [ sh:closed true ] ."),
+            format!(":A {COPY} ; sh:condition [ sh:closed sh:ByTypes ] ."),
             ShapeProblem::Unsupported,
         ),
         (

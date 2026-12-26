@@ -33,6 +33,10 @@ impl Axioms {
         self.known.insert(triple);
         Ok(())
     }
+    /// Whether the output has none of them.
+    pub const fn are_hidden(&self) -> bool {
+        self.hidden
+    }
     /// Whether an inferred triple is left out of the output.
     pub fn hides(&self, triple: &[Id; 3]) -> bool {
         self.hidden

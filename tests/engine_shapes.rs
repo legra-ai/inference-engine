@@ -5,11 +5,12 @@ use engine_support::{Batches, Reader, Reported, command, written};
 use inference_engine::{
     engine::{
         Collected, Engine, EngineError, FindingDetails, FindingKind, RuleSet, RunEnd, Severity,
-        ShapesRefusal,
+        ShapesOn, ShapesRefusal,
     },
-    shacl::ShapesGraph,
+    shacl::{Entailment, Shapes, ShapesGraph},
 };
 use rdf_structural_model::{GraphName, Quad, Subject, Term};
+use shacl_structural_model::ShaclPath;
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     convert::Infallible,
@@ -150,7 +151,8 @@ async fn a_finding_has_the_shape_and_what_it_says() {
     assert_eq!(constraint.component(), min_count);
     assert_eq!(name.kind.iri(), min_count);
     assert_eq!(name.focus, Reader::new().term("<urn:a>"));
-    assert_eq!(name.path.as_ref().unwrap().as_str(), "urn:name");
+    let property = ShaclPath::Predicate("urn:name".parse().unwrap());
+    assert_eq!(name.path, Some(property));
     let FindingDetails::Shape(details) = &name.details else {
         panic!("{name:?}");
     };
@@ -236,6 +238,110 @@ async fn shapes_that_cannot_be_used() {
         panic!("{end:?}");
     };
     assert_eq!(error, refused);
+}
+
+#[tokio::test]
+async fn shapes_can_see_what_is_inferred() {
+    let reader = Reader::new();
+    let data = ":knows rdfs:domain :Student\n:e :knows :b\n";
+    let text = n_quads(&format!("{SHAPES}{DATA}{data}"));
+    let entailment = "_:g sh:entailment :RDFS";
+    let asking = reader.quads(&format!(
+        "{text}{}",
+        n_quads(entailment).replace("urn:RDFS", "http://www.w3.org/ns/entailment/RDFS")
+    ));
+    let quads = reader.quads(&text);
+    let nameless = |results: &Collected| {
+        let findings = results.findings.iter();
+        let mut nameless = findings.filter(|finding| finding.message == "a name is needed");
+        nameless.any(|finding| finding.focus == reader.term("<urn:e>"))
+    };
+    let stated = rdfs().shapes_on(ShapesOn::Stated);
+    let inferred = rdfs().shapes_on(ShapesOn::Inferred);
+    for (engine, quads, is_found) in [
+        (rdfs(), &quads, false),
+        (stated.clone(), &quads, false),
+        (inferred.clone(), &quads, true),
+        (rdfs(), &asking, true),
+        (inferred, &asking, true),
+    ] {
+        for engine in [engine.clone().findings_only(), engine] {
+            let (end, results) = run(&engine, quads).await;
+            assert!(!end.unwrap().is_clean());
+            assert_eq!(nameless(&results), is_found);
+        }
+    }
+    let (end, _) = run(&stated.findings_only(), &asking).await;
+    let refused = ShapesRefusal::NotSeen(Entailment::Rdfs);
+    assert!(matches!(end, Err(EngineError::Shapes(error)) if error == refused));
+    let core = Engine::new().rule_sets(["rdfs-core".parse::<RuleSet>().unwrap()]);
+    let (end, _) = run(&core.findings_only(), &asking).await;
+    let refused = ShapesRefusal::NotInferred(Entailment::Rdfs);
+    assert!(matches!(end, Err(EngineError::Shapes(error)) if error == refused));
+}
+
+/// A report has the whole path, as the shapes graph has it.
+#[tokio::test]
+async fn a_path_of_several_steps_is_in_the_finding_and_the_report() {
+    let directory = tempfile::tempdir().unwrap();
+    let reader = Reader::new();
+    let text = n_quads(
+        ":S sh:targetNode :a
+:S sh:property _:p
+_:p sh:minCount \"1\"^^xsd:integer
+_:p sh:path _:steps
+_:steps rdf:first _:back
+_:steps rdf:rest _:last
+_:back sh:inversePath :child
+_:last rdf:first :name
+_:last rdf:rest rdf:nil
+:a :p :b",
+    );
+    std::fs::write(directory.path().join("d.nq"), &text).unwrap();
+    let checked = command(directory.path(), &["check", "d.nq"]);
+    let command = reader.quads(&written(&checked));
+    let name = GraphName::Iri(iri_rfc3987::Iri::parse("urn:report").unwrap().into());
+    let engine = Engine::new().report_in(name).findings_only();
+    let (_, results) = run(&engine, &reader.quads(&text)).await;
+    let step = |name: &str| ShaclPath::Predicate(name.parse().unwrap());
+    let path = ShaclPath::Sequence(vec![
+        ShaclPath::Inverse(Box::new(step("urn:child"))),
+        step("urn:name"),
+    ]);
+    assert_eq!(results.findings[0].path, Some(path.clone()));
+    for report in [command, results.facts] {
+        // The result as a shape with this path.
+        let mut shape = ShapesGraph::default();
+        for quad in &report {
+            let triple = quad.triple();
+            let name = triple.predicate().as_str();
+            let ends = |end: &&str| name.ends_with(end);
+            if !["#resultPath", "#inversePath", "#first", "#rest"]
+                .iter()
+                .any(ends)
+            {
+                continue;
+            }
+            let subject = match triple.subject().clone() {
+                Subject::Iri(iri) => Term::Iri(iri),
+                Subject::BlankNode(node) => Term::BlankNode(node),
+                Subject::Extension(never) => match never {},
+            };
+            if name.ends_with("#resultPath") {
+                let kind = reader.term("<http://www.w3.org/ns/shacl#PropertyShape>");
+                let rdf_type = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+                let rdf_type = rdf_type.parse().unwrap();
+                shape.insert(subject.clone(), rdf_type, kind).unwrap();
+            }
+            let name = name.replace("#resultPath", "#path").parse().unwrap();
+            shape
+                .insert(subject, name, triple.object().clone())
+                .unwrap();
+        }
+        let shapes = Shapes::read(&shape).unwrap();
+        let paths: Vec<_> = shapes.iter().map(|shape| shape.path().cloned()).collect();
+        assert_eq!(paths, [Some(path.clone())]);
+    }
 }
 
 /// What a report says, node by node, without the names of the nodes.

@@ -33,11 +33,13 @@ mod count;
 // The rest of these modules is for rules, which only the engine runs.
 #[cfg_attr(not(feature = "engine"), allow(dead_code))]
 mod discovery;
+mod entailment;
 #[cfg_attr(not(feature = "engine"), allow(dead_code))]
 mod error;
 #[cfg(feature = "engine")]
 mod expression;
 mod graph;
+mod nested;
 mod ordered_value;
 mod parameter;
 #[cfg_attr(not(feature = "engine"), allow(dead_code))]
@@ -46,6 +48,7 @@ pub mod pattern;
 #[cfg_attr(not(feature = "engine"), allow(dead_code))]
 mod reader;
 mod recursion;
+mod relation;
 #[cfg(feature = "engine")]
 mod rules;
 mod shape;
@@ -58,17 +61,22 @@ mod value_test;
 mod values;
 #[cfg_attr(not(feature = "engine"), allow(dead_code))]
 pub(crate) mod vocabulary;
+#[cfg(feature = "engine")]
+mod written_path;
 
 #[cfg(any(test, feature = "engine"))]
 pub(crate) use borrowed::Borrowed;
 #[cfg(feature = "engine")]
 pub(crate) use conditions::Conditions;
 pub use count::Count;
+pub use entailment::Entailment;
 pub use error::{EvaluationFailure, IllFormed, ShapeError, ShapeName, ShapeProblem};
 pub use graph::{GraphTooLarge, ShapesGraph};
 pub(crate) use ordered_value::OrderedValue;
 #[cfg(feature = "engine")]
 pub(crate) use rules::{InferenceRules, Purpose};
-pub use shape::{Constraint, Shape, ShapeIndex, ShapeTarget};
+pub use shape::{Constraint, Nested, Shape, ShapeIndex, ShapeTarget};
 pub use shapes::Shapes;
 pub use value_test::ValueTest;
+#[cfg(feature = "engine")]
+pub(crate) use written_path::{PathNode, PathStatements, ReadablePath};

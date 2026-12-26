@@ -11,6 +11,7 @@ use crate::{
 };
 use oxttl::TurtleParser;
 use rdf_structural_model::Term;
+use shacl_structural_model::ShaclPath;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     path::{Path, PathBuf},
@@ -98,7 +99,9 @@ async fn found(data: &File, shapes: &Shapes) -> Vec<Row> {
 async fn found_with_own_shapes(data: &File) -> Option<Vec<Row>> {
     let storage = load(Settings::default(), &[(None, &data.triples)]).await;
     let InputShapes { graph, hierarchy } = storage.input_shapes().await.unwrap();
-    let shapes = Shapes::read(&graph).ok()?;
+    let shapes = Shapes::read(&graph)
+        .inspect_err(|error| eprintln!("{error}"))
+        .ok()?;
     Some(rows(validate_all(&storage, &shapes, hierarchy).await).await)
 }
 async fn rows(results: ShapeResults) -> Vec<Row> {
@@ -106,9 +109,10 @@ async fn rows(results: ShapeResults) -> Vec<Row> {
     let mut reader = results.read();
     while let Some(result) = reader.next().await.unwrap() {
         let shape = result.shape();
-        let path = shape.path().map(|path| match path {
-            shacl_structural_model::ShaclPath::Predicate(path) => Term::Iri(path.clone()),
-            _ => unreachable!(),
+        let path = result.path().map(|path| match &*path {
+            ShaclPath::Predicate(path) => format!("<{path}>"),
+            // Its nodes have other labels here.
+            _ => "_:".to_owned(),
         });
         let node = |text: Option<&String>| match text {
             None => "-".to_owned(),
@@ -117,7 +121,7 @@ async fn rows(results: ShapeResults) -> Vec<Row> {
         };
         let row = [
             node(Some(&result.focus)),
-            name(path.as_ref()),
+            path.unwrap_or_else(|| "-".to_owned()),
             node(result.value.as_ref()),
             format!("<{}>", result.component()),
             format!("<{}>", shape.severity().as_iri()),

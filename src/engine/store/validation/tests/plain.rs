@@ -1,10 +1,19 @@
 //! Validation as the text of the standard has it: one node after the other.
 use super::{Found, Triple, text};
-use crate::shacl::{Borrowed as _, Constraint, Shape, ShapeTarget, Shapes, ValueTest};
+use crate::shacl::{
+    Borrowed as _, Constraint, Nested, OrderedValue, ReadablePath, Shape, ShapeIndex, ShapeTarget,
+    Shapes, ValueTest,
+};
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
-use shacl_structural_model::{Component, ShaclPath};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use shacl_structural_model::{Component, Severity, ShaclPath};
+use std::{
+    cmp::Ordering,
+    collections::{BTreeMap, HashSet},
+};
+
+/// A result, and whether the node does not conform because of it.
+type Checked = (Found, bool);
 
 const TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const SUBCLASS: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
@@ -18,9 +27,9 @@ impl<'a> Plain<'a> {
         let mut found = BTreeMap::new();
         for shape in self.shapes.iter() {
             // A node that several targets have is one focus node.
-            let mut nodes: HashSet<&Term> = HashSet::new();
+            let mut nodes: HashSet<&'a Term> = HashSet::new();
             for target in shape.targets() {
-                let more: Vec<&Term> = match target {
+                let more: Vec<&'a Term> = match target {
                     ShapeTarget::Node(node) => vec![node],
                     ShapeTarget::Class(class) => {
                         let subjects = self.data.iter().map(|[s, ..]| s);
@@ -42,6 +51,9 @@ impl<'a> Plain<'a> {
             }
         }
         found
+            .into_iter()
+            .map(|((key, _), times)| (key, times))
+            .collect()
     }
     fn having(&self, property: &Iri<String>) -> impl Iterator<Item = &'a Triple> {
         let is_it = move |p: &Term| matches!(p, Term::Iri(iri) if iri == property);
@@ -69,54 +81,209 @@ impl<'a> Plain<'a> {
         }
         false
     }
-    fn check(&self, shape: &Shape, focus: &Term, found: &mut BTreeMap<Found, u64>) {
-        let itself = [focus.clone()];
-        let values: BTreeSet<_> = match shape.path() {
-            None => itself.iter().map(text).collect(),
-            Some(ShaclPath::Predicate(property)) => self
-                .objects(focus, property.as_str())
-                .into_iter()
-                .map(text)
-                .collect(),
-            Some(_) => unreachable!(),
-        };
-        let terms: Vec<&Term> = match shape.path() {
-            None => itself.iter().collect(),
-            Some(ShaclPath::Predicate(property)) => self.objects(focus, property.as_str()),
-            Some(_) => unreachable!(),
-        };
-        for constraint in shape.constraints() {
-            let mut add = |value: Option<&Term>| {
-                let name = format!("{constraint:?}");
-                let key = (shape.id().clone(), name, None, text(focus), value.map(text));
-                *found.entry(key).or_insert(0) += 1;
-            };
-            match constraint {
-                Component::MinCount(least) if !least.is_reached_by(values.len() as u64) => {
-                    add(None)
+    /// The values of a path, each once.
+    fn reached(&self, path: &ShaclPath, from: &'a Term, inverse: bool) -> Vec<&'a Term> {
+        let mut found: Vec<&'a Term> = Vec::new();
+        let mut add = |more: Vec<&'a Term>| {
+            for term in more {
+                if !found.contains(&term) {
+                    found.push(term);
                 }
-                Component::MaxCount(most) if most.is_exceeded_by(values.len() as u64) => add(None),
-                Component::MinCount(_) | Component::MaxCount(_) => {}
-                Component::HasValue(value) if !terms.contains(&value) => add(None),
-                Component::HasValue(_) => {}
-                other => {
-                    for value in terms.iter().filter(|value| !self.holds(other, value)) {
-                        add(Some(value));
+            }
+        };
+        let closure = |route: &ShaclPath, mut open: Vec<&'a Term>| {
+            let mut next = 0;
+            while let Some(node) = open.get(next).copied() {
+                for term in self.reached(route, node, inverse) {
+                    if !open.contains(&term) {
+                        open.push(term);
                     }
                 }
+                next += 1;
+            }
+            open
+        };
+        match path {
+            ShaclPath::Predicate(iri) if inverse => {
+                let about = self.having(iri).filter(|[.., o]| o == from);
+                add(about.map(|[s, ..]| s).collect());
+            }
+            ShaclPath::Predicate(iri) => add(self.objects(from, iri.as_str())),
+            ShaclPath::Sequence(parts) => {
+                let mut parts: Vec<_> = parts.iter().collect();
+                if inverse {
+                    parts.reverse();
+                }
+                let mut nodes = vec![from];
+                for part in parts {
+                    let next = nodes
+                        .iter()
+                        .flat_map(|node| self.reached(part, node, inverse));
+                    nodes = next.collect();
+                }
+                add(nodes);
+            }
+            ShaclPath::Alternative(parts) => {
+                for part in parts {
+                    add(self.reached(part, from, inverse));
+                }
+            }
+            ShaclPath::Inverse(path) => add(self.reached(path, from, !inverse)),
+            ShaclPath::ZeroOrOne(path) => {
+                add(vec![from]);
+                add(self.reached(path, from, inverse));
+            }
+            ShaclPath::ZeroOrMore(path) => add(closure(path, vec![from])),
+            ShaclPath::OneOrMore(path) => {
+                add(closure(path, self.reached(path, from, inverse)));
+            }
+        }
+        found
+    }
+    fn conforms(&self, shape: Option<&ShapeIndex>, node: &'a Term) -> bool {
+        // Every node conforms to a deactivated shape.
+        shape.is_none_or(|shape| {
+            let mut found = BTreeMap::new();
+            self.check(self.shapes.get(*shape), node, &mut found);
+            found.keys().all(|(.., matters)| !matters)
+        })
+    }
+    fn check(&self, shape: &Shape, focus: &'a Term, found: &mut BTreeMap<Checked, u64>) {
+        let path = shape.path();
+        let values = path.map_or_else(|| vec![focus], |path| self.reached(path, focus, false));
+        let shown = path.map_or_else(String::new, |path| ReadablePath(path).to_string());
+        let matters = matches!(shape.severity(), Severity::Violation | Severity::Warning);
+        for (constraint, nested) in shape.constraints().iter().zip(shape.nested()) {
+            let mut add = |path: &str, value: Option<&Term>| {
+                let name = format!("{constraint:?} {path}");
+                let key = (shape.id().clone(), name, None, text(focus), value.map(text));
+                *found.entry((key, matters)).or_insert(0) += 1;
+            };
+            let count = values.len() as u64;
+            let holds = match constraint {
+                Component::MinCount(least) => least.is_reached_by(count),
+                Component::MaxCount(most) => !most.is_exceeded_by(count),
+                Component::HasValue(value) => values.contains(&value),
+                Component::QualifiedValueShape {
+                    min_count,
+                    max_count,
+                    ..
+                } => {
+                    let own = nested.members().iter();
+                    let is_it = |value: &&&'a Term| {
+                        own.clone()
+                            .all(|shape| self.conforms(shape.as_ref(), value))
+                            && !nested
+                                .siblings()
+                                .iter()
+                                .any(|shape| self.conforms(shape.as_ref(), value))
+                    };
+                    let count = values.iter().filter(is_it).count() as u64;
+                    min_count.is_none_or(|least| least.is_reached_by(count))
+                        && max_count.is_none_or(|most| !most.is_exceeded_by(count))
+                }
+                Component::UniqueLang(_) => {
+                    let mut tags: BTreeMap<String, u64> = BTreeMap::new();
+                    for tag in values.iter().filter_map(|value| Self::language(value)) {
+                        *tags.entry(tag).or_default() += 1;
+                    }
+                    let repeated = tags.values().filter(|count| **count > 1);
+                    repeated.for_each(|_| add(&shown, None));
+                    true
+                }
+                Component::Equals(other) => {
+                    let others = self.reached(other, focus, false);
+                    for value in values.iter().filter(|value| !others.contains(value)) {
+                        add(&shown, Some(value));
+                    }
+                    for value in others.iter().filter(|value| !values.contains(value)) {
+                        add(&shown, Some(value));
+                    }
+                    true
+                }
+                Component::Disjoint(other) => {
+                    let others = self.reached(other, focus, false);
+                    for value in values.iter().filter(|value| others.contains(value)) {
+                        add(&shown, Some(value));
+                    }
+                    true
+                }
+                Component::LessThan(other) | Component::LessThanOrEquals(other) => {
+                    let or_equal = matches!(constraint, Component::LessThanOrEquals(_));
+                    for value in &values {
+                        for other in self.reached(other, focus, false) {
+                            let is_less = match Self::order(value, other) {
+                                Some(Ordering::Less) => true,
+                                Some(Ordering::Equal) => or_equal,
+                                _ => false,
+                            };
+                            if !is_less {
+                                add(&shown, Some(value));
+                            }
+                        }
+                    }
+                    true
+                }
+                Component::Closed {
+                    ignored_properties, ..
+                } => {
+                    for value in &values {
+                        for [s, p, o] in self.data {
+                            let Term::Iri(property) = p else { panic!() };
+                            if s == *value && !ignored_properties.contains(property) {
+                                add(&format!("<{property}>"), Some(o));
+                            }
+                        }
+                    }
+                    true
+                }
+                other => {
+                    for value in &values {
+                        if !self.holds(other, nested, value) {
+                            add(&shown, Some(value));
+                        }
+                    }
+                    true
+                }
+            };
+            if !holds {
+                add(&shown, None);
             }
         }
         for property in shape.properties() {
-            for value in &terms {
+            for value in &values {
                 self.check(self.shapes.get(*property), value, found);
             }
         }
     }
-    fn holds(&self, constraint: &Constraint, value: &Term) -> bool {
+    fn holds(&self, constraint: &Constraint, nested: &Nested, value: &'a Term) -> bool {
+        let members = nested.members();
+        let count = || {
+            let conforming = members
+                .iter()
+                .filter(|shape| self.conforms(shape.as_ref(), value));
+            conforming.count()
+        };
         match constraint {
             Component::In(members) => members.contains(value),
             Component::Class(classes) => classes.iter().any(|class| self.is_instance(value, class)),
+            Component::Node(_) | Component::And(_) => count() == members.len(),
+            Component::Not(_) => count() == 0,
+            Component::Or(_) => count() > 0,
+            Component::Xone(_) => count() == 1,
             other => ValueTest::of(other).unwrap().accepts(&value.borrowed()),
         }
+    }
+    fn language(value: &Term) -> Option<String> {
+        let shown = text(value);
+        let (_, tag) = shown.rsplit_once("\"@")?;
+        Some(tag.to_lowercase())
+    }
+    fn order(a: &Term, b: &Term) -> Option<Ordering> {
+        let value = |term: &Term| match term.borrowed() {
+            Term::Literal(literal) => OrderedValue::of(&literal),
+            _ => None,
+        };
+        value(a)?.compare(&value(b)?)
     }
 }

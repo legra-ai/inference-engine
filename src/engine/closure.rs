@@ -9,6 +9,7 @@ use super::{
     source::{Snapshot, Store},
     store::{Base, EncodedTerm},
     terms::Terms,
+    validation::Validation,
 };
 use crate::{
     entailment::{
@@ -134,7 +135,12 @@ impl Closures {
 
     /// Close one graph and record its findings. A strict run instead says why no
     /// interpretation satisfies the graph, and fails.
-    pub async fn run(&mut self, store: Store, with_program: bool) -> Result<(), EvaluationError> {
+    pub async fn run(
+        &mut self,
+        store: Store,
+        with_program: bool,
+        validation: Option<&mut Validation>,
+    ) -> Result<(), EvaluationError> {
         let mentions = self.relevant(&store, with_program);
         let empty = if self.include_axioms {
             None
@@ -147,6 +153,9 @@ impl Closures {
             empty,
         };
         let mut store = Box::pin(self.close(store, mentions, with_program)).await?;
+        if let Some(validation) = validation {
+            validation.check_closed(&mut store.store.graph).await?;
+        }
         store.store.graph.complete().await?;
         Ok(())
     }

@@ -30,6 +30,27 @@ pub enum ShapeTarget {
     ObjectsOf(Iri<String>),
 }
 
+/// The shapes that a constraint refers to. `None` for a deactivated one, which every node conforms
+/// to.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Nested {
+    // bounded: by the statements of the shapes graph, as is the other one.
+    pub(super) members: Vec<Option<ShapeIndex>>,
+    pub(super) siblings: Vec<Option<ShapeIndex>>,
+}
+impl Nested {
+    /// Those that the constraint names, in its order.
+    #[must_use]
+    pub fn members(&self) -> &[Option<ShapeIndex>] {
+        &self.members
+    }
+    /// Those that a value of a qualified shape must not conform to.
+    #[must_use]
+    pub fn siblings(&self) -> &[Option<ShapeIndex>] {
+        &self.siblings
+    }
+}
+
 /// A shape that takes part in the validation.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shape {
@@ -38,6 +59,8 @@ pub struct Shape {
     // bounded: by the statements of the shapes graph, as all below.
     pub(super) targets: Vec<ShapeTarget>,
     pub(super) constraints: Vec<Constraint>,
+    /// At the places of the constraints.
+    pub(super) nested: Vec<Nested>,
     pub(super) properties: Vec<ShapeIndex>,
     pub(super) severity: Severity,
     pub(super) messages: Vec<Literal>,
@@ -62,6 +85,35 @@ impl Shape {
     #[must_use]
     pub fn constraints(&self) -> &[Constraint] {
         &self.constraints
+    }
+    /// The shapes that its constraints refer to, at the places of these.
+    #[must_use]
+    pub fn nested(&self) -> &[Nested] {
+        &self.nested
+    }
+    /// The path whose values a constraint compares with those of the shape.
+    #[cfg(feature = "engine")]
+    pub(crate) fn other_path(constraint: &Constraint) -> Option<&ShaclPath> {
+        match constraint {
+            Component::Equals(path)
+            | Component::Disjoint(path)
+            | Component::LessThan(path)
+            | Component::LessThanOrEquals(path) => Some(path),
+            _ => None,
+        }
+    }
+    #[cfg(feature = "engine")]
+    pub(crate) fn other_paths(&self) -> impl Iterator<Item = &ShaclPath> {
+        self.constraints.iter().filter_map(Self::other_path)
+    }
+    /// Every shape that it refers to, sometimes twice.
+    pub(crate) fn references(&self) -> impl Iterator<Item = ShapeIndex> {
+        let nested = self.nested.iter();
+        let nested = nested.flat_map(|nested| nested.members.iter().chain(&nested.siblings));
+        self.properties
+            .iter()
+            .copied()
+            .chain(nested.flatten().copied())
     }
     /// The property shapes that each of its value nodes is checked with.
     #[must_use]

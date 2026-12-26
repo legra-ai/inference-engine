@@ -190,23 +190,45 @@ somebody who could switch your shapes off.
 | Part of SHACL | What is supported |
 | --- | --- |
 | Targets | `sh:targetNode`, `sh:targetClass`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`, shapes that are classes, `sh:shape` in the data |
-| Paths | One property |
+| Paths | All: a property, `sh:inversePath`, a list of steps, `sh:alternativePath`, `sh:zeroOrMorePath`, `sh:oneOrMorePath`, `sh:zeroOrOnePath` |
 | Values | `sh:class`, `sh:datatype`, `sh:nodeKind`, `sh:in`, `sh:hasValue` |
 | Number of values | `sh:minCount`, `sh:maxCount` |
-| Size and text | `sh:minInclusive`, `sh:maxInclusive`, `sh:minExclusive`, `sh:maxExclusive`, `sh:minLength`, `sh:maxLength`, `sh:pattern` |
-| Shapes | `sh:property`, `sh:deactivated`, `sh:severity`, `sh:message` |
+| Size and text | `sh:minInclusive`, `sh:maxInclusive`, `sh:minExclusive`, `sh:maxExclusive`, `sh:minLength`, `sh:maxLength`, `sh:pattern`, `sh:languageIn`, `sh:uniqueLang` |
+| Two properties | `sh:equals`, `sh:disjoint`, `sh:lessThan`, `sh:lessThanOrEquals` |
+| Other properties | `sh:closed`, `sh:ignoredProperties` |
+| Shapes in shapes | `sh:property`, `sh:node`, `sh:not`, `sh:and`, `sh:or`, `sh:xone`, `sh:qualifiedValueShape` with its counts and `sh:qualifiedValueShapesDisjoint` |
+| About a shape | `sh:deactivated`, `sh:severity`, `sh:message` |
+| Inference | `sh:entailment` for RDFS and OWL 2 RL |
+
+This is all of SHACL Core 1.0. What SHACL 1.2 adds is there in part, such as a list of classes for
+`sh:class`, or a path for `sh:equals`. SPARQL in shapes is not there yet.
 
 If a shape has something else, is not well-formed or refers to itself, no shape is used, as a report
 from some of them could be taken for all. `check` then ends with status 2, and so does every run with
 `--shapes`, before it opens an output. A normal run with such shapes among its inputs still writes its
 facts. Its report has one warning that names the shape.
 
-**Shapes are checked against the statements of the input**, not against inferred facts. Say
+**Shapes are checked against the statements of the input**, not against inferred facts, unless you ask for it. Say
 `ex:owner` has the range `ex:Person`, and somebody enters a building as an owner. The rule for ranges
 makes the building a person, so with inferred facts a shape that requires a person would find nothing.
-A `check` whose shapes ask for [rules in SHACL](#rules-in-shacl) sees what these infer too.
-The only other inference that counts is the one SHACL asks for: an instance of a subclass is one of the
+The only inference that always counts is the one SHACL asks for: an instance of a subclass is one of the
 class, by the `rdfs:subClassOf` statements of the same graph and of the graphs with shapes.
+
+`--shapes-on inferred` checks the statements and all that the rules of the run infer from them. Use it for
+shapes that require something that only a rule derives. Equal terms (`owl:sameAs`) are then one node, and
+results have the name that stands for all of them. What RDFS says about every graph, such as that `rdf:type` is a
+property, is left out, as in the output.
+
+A shapes graph can ask for inferred facts itself:
+
+| `sh:entailment` in the shapes graph | What the shapes see |
+| --- | --- |
+| `<http://www.w3.org/ns/entailment/RDFS>` | The same as with `--shapes-on inferred`. The rules have to include `rdfs`. |
+| `<http://www.w3.org/ns/owl-profile/RL>` | The same. The rules have to be `owl2-rl`, which is the default. |
+| `sh:RulesEntailment`, or a rule set | In a `check`, also what these [rules in SHACL](#rules-in-shacl) infer. |
+
+The command says so. It uses no shape if the rules of the run are not enough, if you gave
+`--shapes-on stated`, or if the shapes ask for something else.
 
 The severity of a shape decides what a result means:
 
@@ -219,8 +241,11 @@ The severity of a shape decides what a result means:
 In SHACL 1.0 a result of any severity makes `sh:conforms` false. SHACL 1.2 lets the report say which
 ones do, with `sh:conformanceDisallows`.
 
+The same severities decide whether a value conforms to a shape in `sh:node`, `sh:or` and the like.
+
 A result is in the report once. SHACL counts it once for each way in which nested shapes reach the
-node.
+node. `sh:uniqueLang`, `sh:closed` and `sh:qualifiedValueShapesDisjoint` are on with `true`, and not with
+`"1"^^xsd:boolean`, as in the W3C tests.
 
 Nothing is loaded that you do not give: `owl:imports` in a shapes file and `sh:shapesGraph` in the
 data are not followed. The report has an `sh:Info` that says so.

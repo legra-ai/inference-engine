@@ -64,6 +64,10 @@ impl<'m> Report<'m> {
         out.state(&result, rdf::TYPE, sh::VALIDATION_RESULT)?;
         Ok(result)
     }
+    /// The number of the result that was added last.
+    pub(super) const fn latest(&self) -> u64 {
+        self.results - 1
+    }
     pub(super) const fn run(&self) -> &'m Run {
         &self.metadata.run
     }

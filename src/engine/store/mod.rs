@@ -4,6 +4,7 @@ mod absent;
 mod axioms;
 mod batch;
 mod budget;
+mod closed_view;
 mod conditions;
 mod derive;
 mod dictionary;

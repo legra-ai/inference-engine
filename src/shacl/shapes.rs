@@ -1,4 +1,4 @@
-use super::{Shape, ShapeError, ShapeIndex, ShapesGraph, reader::Reader};
+use super::{Entailment, Shape, ShapeError, ShapeIndex, ShapesGraph, reader::Reader};
 use iri_rfc3987::Iri;
 
 /// All shapes of a shapes graph that are not deactivated.
@@ -7,6 +7,9 @@ pub struct Shapes {
     // bounded: by the statements of the shapes graph.
     pub(super) shapes: Vec<Shape>,
     pub(super) hierarchy: Vec<[Iri<String>; 2]>,
+    /// Each once.
+    // bounded: by the kinds of entailment.
+    pub(super) entailments: Vec<Entailment>,
 }
 impl Shapes {
     /// Find the shapes of a graph, and check them.
@@ -16,6 +19,11 @@ impl Shapes {
     /// or refers to itself.
     pub fn read(graph: &ShapesGraph) -> Result<Self, ShapeError> {
         Reader::new(graph)?.read()
+    }
+    /// What the shapes graph wants to be inferred before its shapes are used.
+    #[must_use]
+    pub fn entailments(&self) -> &[Entailment] {
+        &self.entailments
     }
     /// How many there are.
     #[must_use]

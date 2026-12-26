@@ -5,13 +5,13 @@ use super::{
 };
 use crate::engine::{
     Program, ShapeResult, ShapesApart, ShapesFailure, ShapesOfInput, ShapesRefusal, Unfollowed,
-    Validation, store::validation::Basis,
+    Validation,
 };
 use crate::shacl::Purpose;
 use iri_rfc3987::Iri;
 use rdf_structural_model::{GraphName, Term};
-use shacl_structural_model as shacl;
-use std::io;
+use shacl_structural_model::{self as shacl, ShaclPath};
+use std::{borrow::Cow, io};
 
 /// What a run takes from a shapes graph.
 #[derive(Default)]
@@ -45,8 +45,12 @@ impl Task {
             if let Some(rules) = apart.rules.take() {
                 found.program = Some(rules.start(storage).await?);
             }
-            let basis = self.basis(&found);
-            found.validation = Validation::with(storage.clone(), apart, basis).await?;
+            let has_program = found.program.is_some();
+            let validation = Validation::with(storage.clone(), apart, &self.view, has_program);
+            found.validation = validation.await.map_err(|failure| match failure {
+                ShapesFailure::Storage(error) => error.into(),
+                ShapesFailure::Refused(refusal) => Failure::Shapes(refusal),
+            })?;
             return Ok(found);
         }
         let (rules, shapes) = ShapesOfInput::read(storage, &self.wanted).await?.apart();
@@ -55,8 +59,9 @@ impl Task {
             Ok(None) => {}
             Err(refusal) => found.unused.push(Unused::Rules(self.without(refusal)?)),
         }
-        let (basis, with_imports) = (self.basis(&found), self.with_imports);
-        match Validation::of_input(storage.clone(), shapes, with_imports, basis).await {
+        let (has_program, with_imports) = (found.program.is_some(), self.with_imports);
+        let storage = storage.clone();
+        match Validation::of_input(storage, shapes, with_imports, &self.view, has_program).await {
             Ok(validation) => found.validation = validation,
             Err(ShapesFailure::Storage(error)) => return Err(error.into()),
             Err(ShapesFailure::Refused(refusal)) => {
@@ -64,13 +69,6 @@ impl Task {
             }
         }
         Ok(found)
-    }
-    /// What the shapes are checked against, once it is clear which rules run.
-    fn basis(&self, found: &FoundShapes) -> Basis {
-        match self.is_check() && found.program.is_some() {
-            true => Basis::Inferred,
-            false => Basis::Stated,
-        }
     }
     /// The same refusal with the names of the caller, if the run can go on.
     fn without(&self, refusal: ShapesRefusal) -> Result<ShapesRefusal, Failure> {
@@ -108,7 +106,7 @@ impl Task {
                 _ => Severity::Information,
             },
         };
-        let path = found.path().map(|path| self.decoder.iri(&path));
+        let path = found.path().map(Cow::into_owned);
         let value = found.value.as_deref().map(|value| self.decoder.term(value));
         Ok(Finding {
             kind: FindingKind::Shape(constraint),
@@ -123,7 +121,7 @@ impl Task {
                 times: found.times(),
             })),
             focus: self.decoder.term(&found.focus)?,
-            path: path.transpose()?,
+            path,
             value: value.transpose()?,
             contradicts: None,
             statement: None,
@@ -139,7 +137,8 @@ impl Task {
         };
         let (focus, path) = match &refusal {
             ShapesRefusal::Shape(error) => {
-                (error.shape().id().clone(), Some(error.property().clone()))
+                let property = ShaclPath::Predicate(error.property().clone());
+                (error.shape().id().clone(), Some(property))
             }
             // It is about all of them.
             _ => {
@@ -168,7 +167,7 @@ impl Task {
                 statements: links.count,
             },
             focus: self.decoder.term(&links.subject)?,
-            path: Some(property),
+            path: Some(ShaclPath::Predicate(property)),
             value: Some(self.decoder.term(&links.object)?),
             contradicts: None,
             statement: None,

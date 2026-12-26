@@ -8,10 +8,11 @@ use crate::{
     },
     shacl::{Constraint, Shape, Shapes},
 };
+use iri_rfc3987::Iri;
 use rdf_structural_model::Literal;
 use shacl_structural_model::{Component, Severity, ShaclPath};
 use sort_governor::{ColumnCursor, ColumnRun};
-use std::{collections::VecDeque, io, sync::Arc};
+use std::{borrow::Cow, collections::VecDeque, io, sync::Arc};
 
 /// A constraint that does not hold for a node.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -20,12 +21,14 @@ pub(crate) struct Violated {
     constraint: usize,
     pub graph: GraphId,
     pub focus: Id,
+    /// A property that is not that of the shape.
+    property: Option<Id>,
     /// `None` if the constraint is about all values together.
     pub value: Option<Id>,
     times: u64,
 }
 impl Violated {
-    fn new([shape, constraint, graph, focus, value, times]: ResultRow) -> Self {
+    fn new([shape, constraint, graph, focus, property, value, times]: ResultRow) -> Self {
         // No term has the number 0.
         let term = |number| (number != 0).then(|| Id::from_number(number));
         Self {
@@ -33,27 +36,33 @@ impl Violated {
             constraint: constraint as usize,
             graph: term(graph).map_or(GraphId::DEFAULT, GraphId::named),
             focus: Id::from_number(focus),
+            property: term(property),
             value: term(value),
             times,
         }
     }
     fn terms(&self) -> impl Iterator<Item = Id> {
-        [Some(self.focus), self.value, self.graph.name()]
-            .into_iter()
-            .flatten()
+        [
+            Some(self.focus),
+            self.property,
+            self.value,
+            self.graph.name(),
+        ]
+        .into_iter()
+        .flatten()
     }
 }
 /// The results for all graphs, by shape, constraint, graph and focus node.
 pub(crate) struct ShapeResults {
     storage: Handle,
     shapes: Arc<Shapes>,
-    run: ColumnRun<ResultRow, 6, Env>,
+    run: ColumnRun<ResultRow, 7, Env>,
 }
 impl ShapeResults {
     pub(super) const fn new(
         storage: Handle,
         shapes: Arc<Shapes>,
-        run: ColumnRun<ResultRow, 6, Env>,
+        run: ColumnRun<ResultRow, 7, Env>,
     ) -> Self {
         Self {
             storage,
@@ -69,7 +78,7 @@ impl ShapeResults {
     pub fn read(&self) -> ShapeResultReader {
         self.reader(self.run.cursor())
     }
-    fn reader(&self, rows: ColumnCursor<ResultRow, 6, Env>) -> ShapeResultReader {
+    fn reader(&self, rows: ColumnCursor<ResultRow, 7, Env>) -> ShapeResultReader {
         ShapeResultReader {
             shapes: self.shapes.clone(),
             rows,
@@ -97,7 +106,7 @@ impl ShapeResults {
         }
         let mut first = first.concat();
         first.truncate(FirstFindings::COUNT);
-        let mut reader = self.reader(self.run.range([u64::MAX; 6]..));
+        let mut reader = self.reader(self.run.range([u64::MAX; 7]..));
         let mut results = Vec::with_capacity(first.len());
         reader.expect(first).await?;
         while let Some(result) = reader.next().await? {
@@ -137,6 +146,7 @@ pub(crate) struct ShapeResult {
     violated: Violated,
     pub graph: Option<String>,
     pub focus: String,
+    property: Option<Iri<String>>,
     pub value: Option<String>,
 }
 impl ShapeResult {
@@ -154,12 +164,12 @@ impl ShapeResult {
     pub const fn times(&self) -> u64 {
         self.violated.times
     }
-    /// The property of the shape, or `None` for a node shape.
-    pub fn path(&self) -> Option<String> {
-        self.shape().path().map(|path| match path {
-            ShaclPath::Predicate(property) => format!("<{property}>"),
-            other => unreachable!("the reader refuses {other:?}"),
-        })
+    /// The path of the shape, or the property of a value that must not have it. `None` for
+    /// other results of a node shape.
+    pub fn path(&self) -> Option<Cow<'_, ShaclPath>> {
+        let property = self.property.clone().map(ShaclPath::Predicate);
+        let property = property.map(Cow::Owned);
+        property.or_else(|| self.shape().path().map(Cow::Borrowed))
     }
     /// The node of the shapes graph, in N-Triples syntax.
     pub fn source(&self) -> io::Result<String> {
@@ -195,6 +205,22 @@ impl ShapeResult {
             Component::Pattern { .. } => component!("Pattern"),
             Component::HasValue(_) => component!("HasValue"),
             Component::In(_) => component!("In"),
+            Component::LanguageIn(_) => component!("LanguageIn"),
+            Component::UniqueLang(_) => component!("UniqueLang"),
+            Component::Equals(_) => component!("Equals"),
+            Component::Disjoint(_) => component!("Disjoint"),
+            Component::LessThan(_) => component!("LessThan"),
+            Component::LessThanOrEquals(_) => component!("LessThanOrEquals"),
+            Component::Not(_) => component!("Not"),
+            Component::And(_) => component!("And"),
+            Component::Or(_) => component!("Or"),
+            Component::Xone(_) => component!("Xone"),
+            Component::Node(_) => component!("Node"),
+            Component::QualifiedValueShape {
+                max_count: None, ..
+            } => component!("QualifiedMinCount"),
+            Component::QualifiedValueShape { .. } => component!("QualifiedMaxCount"),
+            Component::Closed { .. } => component!("Closed"),
             other => unreachable!("the reader refuses {other:?}"),
         }
     }
@@ -202,7 +228,7 @@ impl ShapeResult {
 /// Reads results one by one. The texts of those that follow are fetched together.
 pub(crate) struct ShapeResultReader {
     shapes: Arc<Shapes>,
-    rows: ColumnCursor<ResultRow, 6, Env>,
+    rows: ColumnCursor<ResultRow, 7, Env>,
     // bounded: one block of rows.
     waiting: VecDeque<Violated>,
     texts: TextReader,
@@ -226,21 +252,28 @@ impl ShapeResultReader {
             return Ok(None);
         };
         let focus = self.texts.get(violated.focus).await?.to_owned();
-        let mut other = [None, None];
-        for (text, id) in other
-            .iter_mut()
-            .zip([violated.graph.name(), violated.value])
+        let mut other = [None, None, None];
+        for (text, id) in
+            other
+                .iter_mut()
+                .zip([violated.graph.name(), violated.value, violated.property])
         {
             if let Some(id) = id {
                 *text = Some(self.texts.get(id).await?.to_owned());
             }
         }
-        let [graph, value] = other;
+        let [graph, value, property] = other;
+        let property = property.map(|property| {
+            let iri = property.trim_start_matches('<').trim_end_matches('>');
+            let iri = Iri::parse_owned(iri.to_owned());
+            iri.map_err(|(error, _)| io::Error::other(error))
+        });
         Ok(Some(ShapeResult {
             shapes: self.shapes.clone(),
             violated,
             graph,
             focus,
+            property: property.transpose()?,
             value,
         }))
     }
