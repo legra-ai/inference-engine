@@ -40,8 +40,9 @@ if !end.is_clean() {
 
 - **Large graphs.** Implement `StatementSource` and `ResultSink` to give statements and take results
   in parts. The engine waits for both, so neither side has to keep everything in memory.
-- **Findings alone.** `Engine::findings_only` does what `inference-engine check` does, but without
-  shapes. The library does not check data against [SHACL shapes](cli.md#check-data-against-shapes) yet.
+- **Findings alone.** `Engine::findings_only` does what `inference-engine check` does.
+- **Shapes.** The engine checks your data against the [SHACL shapes](cli.md#check-data-against-shapes)
+  it finds in the data, or against others that you give with `Engine::shapes`.
 - **Your own rules.** `Engine::rules` adds rules written in [SPARQL 1.2 RL](sparql-rl.md).
 - **Limits.** You can limit memory, threads, scratch files, facts and work. A run that reaches a
   limit ends with `RunEnd::Limit`, and what it gave until then is true.

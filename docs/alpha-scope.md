@@ -133,9 +133,9 @@ Intel macOS and musl Linux are not currently release targets.
 ## Checking data against shapes
 
 The command [checks data against SHACL shapes](cli.md#check-data-against-shapes), with `check` and in a
-normal run. It has the most common parts of SHACL Core: targets, one property as path, classes,
+normal run, and so does the [library](library.md). They have the most common parts of SHACL Core: targets, one property as path, classes,
 datatypes, counts, ranges, lengths, patterns and lists of allowed values. If a shape needs another
-part, the command says which one, and uses none of the shapes. The library does not have this yet.
+part, the run says which one, and uses none of the shapes.
 
 Rules in SHACL do not run in the command. The library has a separate
 [SHACL 1.2 scheduling controller](shacl12.md), which executes parts of a rule schedule that the caller

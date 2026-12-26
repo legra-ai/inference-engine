@@ -53,7 +53,7 @@ default features to omit the command's parsing and storage dependencies.
 | `owl-consistency` | The sixteen OWL 2 RL rules that conclude `false`, all but the one about datatypes, which `rdfs` has. It derives nothing and reports facts that contradict each other: `eq-diff1`, `eq-diff2`, `eq-diff3`, `prp-irp`, `prp-asyp`, `prp-pdw`, `prp-adp`, `prp-npa1`, `prp-npa2`, `cls-nothing2`, `cls-com`, `cls-maxc1`, `cls-maxqc1`, `cls-maxqc2`, `cax-dw`, `cax-adc`. |
 
 Except for `owl2-rl` and `rdfs`, the blocks run only their rules, without axioms or datatypes.
-Of these, only `owl-equality` and `owl-consistency` check anything.
+Of these, only `owl-equality`, `owl-consistency` and `owl-lists` check anything.
 
 Rule sets combine. `--rules rdfs,owl-relational` and `--rules rdfs --rules
 owl-relational` run the same union of rules, in any order; a set that another
@@ -74,10 +74,10 @@ quadratically: today `rdfs,owl-relational,owl-equality,owl-consistency,owl-lists
 OWL 2 RL. Any `--rules` replaces this default.
 
 A list is only used if it is well formed: each cell has one `rdf:first` and one `rdf:rest`,
-and the last rest is `rdf:nil`. `owl-lists` derives nothing from others. The run ends with
-a notice on stderr that has their number and the first three. `--quiet` leaves the notice
-out, and `--strict` makes it an error. A property chain or a key can have 32 properties;
-a longer one is in the notice too. Keys (`owl:hasKey`) are lists that `owl-equality` reads,
+and the last rest is `rdf:nil`. Nothing is derived from others. Each of them is a finding of the
+kind `MalformedList` in the validation report, and a violation: `check` and `--strict` end with
+status 1. A property chain or a key can have 32 properties. A longer one is not used either, which
+is only a warning. Keys (`owl:hasKey`) are lists that `owl-equality` reads,
 and `owl:AllDifferent`, `owl:AllDisjointClasses` and `owl:AllDisjointProperties` have lists
 that `owl-consistency` reads.
 
@@ -445,8 +445,8 @@ when selected output contains named graphs. Use N-Quads or TriG for a dataset.
 After the facts, the command writes what it knows about the run itself:
 
 - **Quality**: a SHACL validation report with one result for each data error. Only
-  `rdfs`, `owl-equality`, `owl-consistency` and shapes check data, so only runs with one of
-  them write a report.
+  `rdfs`, `owl-equality`, `owl-consistency`, `owl-lists` and shapes check data, so only runs with
+  one of them write a report.
 - **Provenance**: a PROV description of the run, with its times, version, profile
   and inputs.
 - **Distribution**: a DCAT description of each input, with its media type, size and
