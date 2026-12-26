@@ -1,4 +1,5 @@
 //! Random patterns. Each can be written as it is, and with values in it for another engine.
+use super::steps::RandomPath;
 use std::fmt::Write as _;
 
 /// Numbers that are the same in every run.
@@ -33,8 +34,8 @@ const PROPERTIES: [&str; 4] = [":p", ":q", ":r", ":s"];
 
 #[derive(Clone, Debug)]
 pub(super) enum Element {
-    /// Triples and paths.
-    Triples(String),
+    /// Triples and paths, and the same without alternatives in the paths.
+    Triples(String, Vec<String>),
     Group(Vec<Element>),
     Union(Vec<Vec<Element>>),
     Optional(Vec<Element>),
@@ -48,6 +49,8 @@ pub(super) enum Element {
 pub(super) struct Writer<'v> {
     /// `VALUES` that stand wherever the draft joins values from outside.
     pub values: Option<&'v str>,
+    /// Whether paths can have alternatives.
+    pub has_alternatives: bool,
 }
 impl Writer<'_> {
     pub fn group(&self, elements: &[Element], out: &mut String) {
@@ -55,7 +58,7 @@ impl Writer<'_> {
         let first = elements.iter().find(|e| !matches!(e, Element::Filter(..)));
         let is_joined = matches!(
             first,
-            Some(Element::Triples(_) | Element::Group(_) | Element::Union(_) | Element::Values(_))
+            Some(Element::Triples(..) | Element::Group(_) | Element::Union(_) | Element::Values(_))
         );
         if !is_joined {
             out.push_str(self.values.unwrap_or_default());
@@ -67,9 +70,14 @@ impl Writer<'_> {
     }
     fn element(&self, element: &Element, out: &mut String) {
         match element {
-            Element::Triples(text) => {
-                out.push_str(self.values.unwrap_or_default());
-                out.push_str(text);
+            Element::Triples(text, alternatives) => {
+                if self.has_alternatives {
+                    return out.push_str(text);
+                }
+                for (place, text) in alternatives.iter().enumerate() {
+                    out.push_str(if place > 0 { "UNION " } else { "" });
+                    write!(out, "{{ {} {text}}} ", self.values.unwrap_or_default()).unwrap();
+                }
             }
             Element::Group(group) => self.group(group, out),
             Element::Union(parts) => {
@@ -132,33 +140,28 @@ impl Generator<'_> {
             _ => self.variable(),
         }
     }
-    fn step(&mut self, depth: usize) -> String {
-        let one = self.random.one(&PROPERTIES).to_owned();
-        if depth == 0 {
-            return one;
-        }
-        match self.random.below(8) {
-            0 => format!("^{one}"),
-            1 => format!("({}/{})", self.step(depth - 1), self.step(depth - 1)),
-            2 => format!("({}|{})", self.step(depth - 1), self.step(depth - 1)),
-            3 => format!("({})*", self.step(depth - 1)),
-            4 => format!("({})+", self.step(depth - 1)),
-            5 => format!("({})?", self.step(depth - 1)),
-            _ => one,
-        }
-    }
     fn triples(&mut self) -> Element {
         let mut text = String::new();
+        let mut alternatives = vec![String::new()];
         for _ in 0..=self.random.below(3) {
-            let predicate = match self.random.below(10) {
-                0 => self.variable(),
-                1..=3 if self.has_paths => self.step(2),
-                _ => self.random.one(&PROPERTIES).to_owned(),
+            let (predicate, paths) = match self.random.below(10) {
+                0 => (self.variable(), None),
+                1..=3 if self.has_paths => {
+                    let path = RandomPath::new(self.random, 2);
+                    (path.text(), Some(path.alternatives()))
+                }
+                _ => (self.random.one(&PROPERTIES).to_owned(), None),
             };
             let (subject, object) = (self.node(), self.object());
+            let paths = paths.unwrap_or_else(|| vec![predicate.clone()]);
             write!(text, "{subject} {predicate} {object} . ").unwrap();
+            let longer = alternatives.iter().flat_map(|before| {
+                let line = |path| format!("{before}{subject} {path} {object} . ");
+                paths.iter().map(line).collect::<Vec<_>>()
+            });
+            alternatives = longer.collect();
         }
-        Element::Triples(text)
+        Element::Triples(text, alternatives)
     }
     fn value(&mut self) -> String {
         let (a, b) = (self.variable(), self.variable());

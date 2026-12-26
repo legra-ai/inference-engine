@@ -1,9 +1,12 @@
 //! Queries of the specifications, and random ones against another SPARQL engine that runs once
 //! for each start.
 mod drafts;
+mod equality;
 mod generator;
+mod measure;
 mod random;
 mod reference;
+mod steps;
 
 use super::{
     query::{PreparedQuery, Solutions, Statements},
@@ -14,7 +17,7 @@ use crate::{
         Settings,
         id::Id,
         store::{
-            Handle,
+            Graph, Handle,
             validation::tests::{Triple, load, text, triples},
         },
     },
@@ -47,8 +50,11 @@ impl Data {
     async fn load(settings: Settings, triples: &[Triple]) -> Self {
         let storage = load(settings, &[(None, triples)]).await;
         let mut graph = storage.next_graph(None).await.unwrap().unwrap();
+        Self::of(storage, &mut graph).await
+    }
+    async fn of(storage: Handle, graph: &mut Graph) -> Self {
         let (view, _) = graph.view().await.unwrap();
-        let statements = Statements::of(&mut graph, &view).await.unwrap();
+        let statements = Statements::of(graph, &view).await.unwrap();
         Self {
             storage,
             statements,

@@ -129,7 +129,7 @@ async fn constants_are_bound_like_other_values() {
 #[tokio::test]
 async fn every_position_of_a_triple_can_have_a_value_from_outside() {
     let asked = Asked {
-        data: ":s :p 1 . :s :q 2 . <<( :s :p 1 )>> :x :x . :r :about <<( :s :p 1 )>> ; :p 3 .
+        data: ":s :p 1 . :s :q 2 . _:t :x :x . :r :about <<( :s :p 1 )>> ; :p 3 .
                _:n :p 4 . :list :first _:n .",
         starts: &[":p", ":q", ":absent", "<<( :s :p 1 )>>", "5"],
         constants: &[],
@@ -198,7 +198,7 @@ fn what_cannot_be_evaluated_is_refused_with_its_place() {
             (1, 32),
             "?x",
         ),
-        ("ASK { { SELECT ?x { ?x :p ?y } } }", (1, 7), "SELECT"),
+        ("ASK { { SELECT ?x { ?x :p ?y } } }", (1, 9), "SELECT"),
         ("SELECT ?x { ?x :p ?y } ORDER BY ?x", (1, 1), "ORDER BY"),
         ("SELECT ?x { ?x :p ?y } GROUP BY ?x", (1, 33), "GROUP BY"),
         ("ASK { ?x :p ?y FILTER(<urn:f>(?x)) }", (1, 16), "urn:f"),

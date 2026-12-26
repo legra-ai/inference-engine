@@ -13,7 +13,7 @@ use super::{
     values::Values,
 };
 use crate::engine::id::{Id, TermClass};
-use rdf_reasoning::RdfMappedDatatypeSet;
+use rdf_reasoning::{RdfMappedDatatype, RdfMappedDatatypeSet};
 use sort_governor::{ColumnRun, ColumnSession};
 use std::{collections::HashMap, io, sync::Arc};
 
@@ -141,9 +141,11 @@ impl Standing {
         if let Some((spelled, literals)) = &self.literals {
             // bounded: the given terms.
             let mut calculated: Vec<_> = terms.iter().map(|term| term.number()).collect();
-            calculated.retain(|term| {
-                let datatype = Id::from_number(*term).class().datatype();
-                datatype.is_some_and(|datatype| spelled.datatypes.contains(datatype))
+            // The input can have the value of one with a datatype that it does not have.
+            calculated.retain(|term| match Id::from_number(*term).class().datatype() {
+                Some(RdfMappedDatatype::Selected(_)) => true,
+                Some(datatype) => spelled.datatypes.contains(datatype),
+                None => false,
             });
             calculated.sort_unstable();
             calculated.dedup();

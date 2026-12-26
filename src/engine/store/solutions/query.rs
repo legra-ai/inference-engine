@@ -40,6 +40,10 @@ impl PreparedQuery {
 }
 
 /// The statements that queries read: a graph as it was at one moment.
+///
+/// Where a run makes terms equal, a graph has one name for them. The terms of a query and those
+/// from outside stand for that name, so `:a` finds the statements of `:b` after `:a owl:sameAs
+/// :b`, and `5` those of `05`.
 pub(crate) struct Statements {
     calculating: Calculating,
     // bounded: the runs of a view.
@@ -52,7 +56,7 @@ impl Statements {
             runs: view.runs(),
         })
     }
-    /// The identifiers of terms that no statement has to have.
+    /// The identifiers of terms, such as the values of starts. No statement has to have them.
     pub async fn identifiers(&self, terms: &[Term]) -> io::Result<Vec<Id>> {
         Calculator::new(&self.calculating).enter(terms.iter()).await
     }
@@ -63,6 +67,9 @@ impl Statements {
 
 /// The solutions of a query that ran once for each start (SHACL 1.2 SPARQL Extensions,
 /// "Pre-binding of Variables in SPARQL Queries"). All starts are evaluated together.
+///
+/// The texts of the store have every term of them, also one that the query made, for as long as
+/// the store lives. Such a term is in no statement, so no count or output of facts has it.
 pub(crate) struct Solutions {
     rows: Rows,
     columns: usize,

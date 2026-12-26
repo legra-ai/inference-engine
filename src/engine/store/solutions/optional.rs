@@ -4,7 +4,6 @@ use super::{
     frame::Frame,
     join::Join,
     plan::Calculation,
-    rows::RowSession,
     slot::{Slot, Slots},
 };
 use std::io;
@@ -23,26 +22,23 @@ impl Evaluation {
         if filters.is_empty() && join.is_certain() {
             return join.or_left().await;
         }
-        let before = before.numbered(&self.env).await?;
-        let mut read = wanted.clone();
+        let mut read = Slots::new();
         for filter in filters {
             read.append(&mut filter.mentioned());
         }
+        // A filter can hold for some starts only, and the rest is then left for the others.
+        let is_same = !read.iter().any(|slot| frame.varies(*slot));
+        let before = match is_same {
+            true => before,
+            false => frame.per_start(&self.env, before).await?,
+        };
+        let before = before.numbered(&self.env).await?;
+        read.extend(wanted);
         let joined = self.join(frame, &before, &found, &read).inner().await?;
         let matched = self.keep(frame, joined, filters, wanted).await?;
         let rest = self.others(frame, &before, &matched, wanted).await?;
 
-        let is_wanted = |slot| slot != Slot::Row;
-        let columns = matched.columns.iter().chain(&rest.columns).copied();
-        let columns = Bag::arranged(columns, is_wanted, &[]);
-        let mut session = RowSession::new(&self.env, columns.len());
-        for part in [&matched, &rest] {
-            let sources = part.sources(&columns);
-            part.copy_to(&mut session, &sources, |_| true).await?;
-        }
-        let mut all = Bag::finish(session, columns).await?;
-        all.certain = before.certain;
-        Ok(all)
+        Bag::stacked(&self.env, &[matched, rest]).await
     }
     /// The solutions that no other one fits with which they share a variable.
     pub async fn minus(

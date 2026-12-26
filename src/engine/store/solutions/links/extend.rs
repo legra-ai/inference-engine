@@ -158,15 +158,6 @@ impl Evaluation {
                     .await?,
             );
         }
-        let columns = found.iter().flat_map(|part| part.columns.iter().copied());
-        let columns = Bag::arranged(columns, |_| true, &[]);
-        let mut session = RowSession::new(&self.env, columns.len());
-        for part in &found {
-            let sources = part.sources(&columns);
-            part.copy_to(&mut session, &sources, |_| true).await?;
-        }
-        let mut all = Bag::finish(session, columns).await?;
-        all.certain.extend(&rows.certain);
-        Ok(all)
+        Bag::stacked(&self.env, &found).await
     }
 }

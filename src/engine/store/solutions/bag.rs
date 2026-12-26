@@ -148,6 +148,25 @@ impl Bag {
         }
         Ok(())
     }
+    /// All solutions of some relations.
+    pub async fn stacked(env: &Arc<Env>, parts: &[Self]) -> io::Result<Self> {
+        // A value from outside that a part has without a column would be missing in its rows.
+        let is_left_out = |slot| {
+            let mut parts = parts.iter();
+            slot == Slot::Row || parts.any(|part| part.certain.contains(&slot) && !part.has(slot))
+        };
+        let columns = parts.iter().flat_map(|part| part.columns.iter().copied());
+        let columns = Self::arranged(columns, |slot| !is_left_out(slot), &[]);
+        let mut session = RowSession::new(env, columns.len());
+        for part in parts {
+            let sources = part.sources(&columns);
+            Box::pin(part.copy_to(&mut session, &sources, |_| true)).await?;
+        }
+        let mut all = Self::finish(session, columns).await?;
+        let certain = parts.iter().map(|part| part.certain.clone());
+        all.certain = certain.reduce(|all, part| &all & &part).unwrap_or_default();
+        Ok(all)
+    }
     /// The solutions with their place as the first column.
     pub async fn numbered(&self, env: &Arc<Env>) -> io::Result<Self> {
         let mut columns = vec![Slot::Row];

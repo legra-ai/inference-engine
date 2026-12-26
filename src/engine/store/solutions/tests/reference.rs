@@ -47,7 +47,11 @@ impl Reference {
                 "PREFIX : <http://example.org/> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> \
                  {head} "
             );
-            Writer { values }.group(pattern, &mut query);
+            let writer = Writer {
+                values,
+                has_alternatives: false,
+            };
+            writer.group(pattern, &mut query);
             let parsed = SparqlEvaluator::new()
                 .without_optimizations()
                 .parse_query(&query);

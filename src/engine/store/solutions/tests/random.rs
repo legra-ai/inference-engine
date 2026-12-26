@@ -64,7 +64,11 @@ async fn compare(seeds: std::ops::Range<u64>, has_values: bool, has_paths: bool)
             let pattern = generator.group(2);
             let head = "SELECT ?a ?b ?c ?this ?that ?n0 ?n1";
             let mut query = format!("{head} ");
-            Writer { values: None }.group(&pattern, &mut query);
+            let writer = Writer {
+                values: None,
+                has_alternatives: true,
+            };
+            writer.group(&pattern, &mut query);
             let prebound = Prebound {
                 columns: variables(&names.iter().map(|name| &name[1..]).collect::<Vec<_>>()),
                 ..Prebound::default()

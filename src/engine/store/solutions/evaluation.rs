@@ -165,24 +165,7 @@ impl Evaluation {
                 *part = frame.per_start(&self.env, part.clone()).await?;
             }
         }
-        // One that every part has can be without a column in some of them.
-        let virtual_in = |part: &Bag, slot| part.certain.contains(&slot) && !part.has(slot);
-        let columns = provided
-            .iter()
-            .flat_map(|part| part.columns.iter().copied());
-        let columns = Bag::arranged(
-            columns,
-            |slot| !provided.iter().any(|part| virtual_in(part, slot)),
-            &[],
-        );
-        let mut session = RowSession::new(&self.env, columns.len());
-        for part in &provided {
-            let sources = part.sources(&columns);
-            part.copy_to(&mut session, &sources, |_| true).await?;
-        }
-        let mut found = Bag::finish(session, columns).await?;
-        found.certain = certain;
-        Ok(found)
+        Bag::stacked(&self.env, &provided).await
     }
     /// The solutions of `VALUES`.
     pub async fn table(&self, frame: &Frame, table: &Table) -> io::Result<Bag> {
