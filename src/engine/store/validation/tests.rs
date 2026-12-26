@@ -3,6 +3,7 @@ mod inputs;
 mod lists;
 mod matching;
 mod plain;
+mod queries;
 mod random;
 mod reifiers;
 mod w3c;

@@ -3,15 +3,15 @@ use crate::{engine::Settings, shacl::Shapes};
 use std::{collections::BTreeMap, fmt::Write as _, num::NonZeroUsize};
 
 /// Numbers that are the same in every run.
-struct Random(u64);
+pub(super) struct Random(pub(super) u64);
 impl Random {
-    fn below(&mut self, limit: u64) -> u64 {
+    pub(super) fn below(&mut self, limit: u64) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         (self.0 >> 8) % limit
     }
-    fn one<'a>(&mut self, all: &[&'a str]) -> &'a str {
+    pub(super) fn one<'a>(&mut self, all: &[&'a str]) -> &'a str {
         all[self.below(all.len() as u64) as usize]
     }
 }
@@ -59,7 +59,7 @@ const CONSTRAINTS: [&str; 20] = [
     "sh:pattern \"1\"",
 ];
 /// The last ones lead from any node to most others in a large random graph.
-const PATHS: [&str; 12] = [
+pub(super) const PATHS: [&str; 12] = [
     "[ sh:inversePath :p0 ]",
     "( :p0 :p1 )",
     "( [ sh:inversePath :p1 ] :p2 )",
@@ -148,7 +148,7 @@ const NESTED: &str = ":T0 sh:nodeKind sh:IRI .
     :T10 sh:path :p1 ; sh:minCount 1 .
     :Off sh:nodeKind sh:Literal ; sh:deactivated true .
 ";
-fn data(random: &mut Random, nodes: u64, count: u64) -> Vec<Triple> {
+pub(super) fn data(random: &mut Random, nodes: u64, count: u64) -> Vec<Triple> {
     let mut turtle = String::new();
     for _ in 0..count {
         let subject = random.below(nodes);
