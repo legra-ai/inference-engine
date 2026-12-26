@@ -1,4 +1,8 @@
 //! Applies the rules of a run to each graph in turn.
+mod drafts;
+mod explanation;
+
+use self::drafts::Drafts;
 use super::{
     Seen,
     closure::{ClosureNotes, Closures},
@@ -16,7 +20,7 @@ use crate::reasoning::{
     EqualityConflicts, LayeredProgram, LayeredReasoner, OverturnedNegation, OwlViolations,
     Reasoner, ReasoningStore, RuleReference, RuleSelection, RunLimits,
 };
-use crate::shacl::ShapeName;
+use crate::shacl::{KnownCheck, ShapeName};
 use rdf_reasoning::RdfMappedDatatypeSet;
 use std::{
     io,
@@ -49,6 +53,8 @@ pub(crate) struct Program {
     /// The datatypes that they mention.
     pub mentions: Mentions,
     pub names: RuleNames,
+    /// What can make a run fail, by number.
+    pub checks: Arc<[KnownCheck]>,
 }
 /// The rules of a shapes graph that the rules of a program are, if one of these has a `NOT`.
 #[derive(Clone, Default)]
@@ -82,6 +88,14 @@ impl Limits {
     }
 }
 
+/// How much of the program runs with the named rules.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Share {
+    All,
+    /// One of its parts, on a draft.
+    Part(usize),
+    Nothing,
+}
 enum Plan {
     Rules(LayeredReasoner),
     Closure(Box<Closures>),
@@ -95,9 +109,12 @@ pub(crate) struct Evaluation {
     is_revocable: bool,
     /// The named rules alone, for a graph where that happens. The closure has its own.
     without: Option<LayeredReasoner>,
+    /// How the program runs if some of its facts are no result.
+    drafts: Option<Drafts>,
     /// The program alone, if a validation sees what it infers.
     validated: Option<LayeredReasoner>,
     pub names: RuleNames,
+    checks: Arc<[KnownCheck]>,
     strict: Option<&'static dyn Announce>,
     /// Whether a run without input has facts all the same.
     has_facts_of_its_own: bool,
@@ -116,12 +133,15 @@ impl Evaluation {
             storage.hold_back();
         }
         let names = rules.program.as_ref().map(|program| program.names.clone());
+        let checks = rules.program.as_ref().map(|program| program.checks.clone());
         let mut evaluation = Self {
             plan: Plan::new(&rules, &storage),
             validated: Plan::validated(&rules),
             is_revocable: Plan::is_revocable(&rules),
             without: Plan::without(&rules, &storage),
+            drafts: Drafts::new(&rules, &Plan::selection(&rules, &storage)),
             names: names.unwrap_or_default(),
+            checks: checks.unwrap_or_default(),
             strict: rules.strict,
             has_facts_of_its_own: rules.include_axioms || rules.program.is_some(),
             graphs: 0,
@@ -137,7 +157,7 @@ impl Evaluation {
             let mentions = evaluation.storage.mentions().await;
             let empty = mentions.with(mentioned.unwrap_or_default());
             let store = evaluation.store(evaluation.storage.axioms(empty));
-            evaluation.run(store, true, None).await?;
+            evaluation.run(store, Share::All, None).await?;
         }
         Ok(evaluation)
     }
@@ -163,19 +183,33 @@ impl Evaluation {
         store: Store,
         validation: Option<&mut Validation>,
     ) -> Result<Option<OverturnedNegation<Id>>, EvaluationError> {
-        let mut validation = validation.filter(|one| one.seen() == Seen::Everything);
+        let validation = validation.filter(|one| one.seen() == Seen::Everything);
+        match Box::pin(self.derive(store, validation)).await {
+            Ok(overturned) => Ok(overturned),
+            Err(error) => Err(self.explained(error).await?),
+        }
+    }
+    async fn derive(
+        &mut self,
+        mut store: Store,
+        mut validation: Option<&mut Validation>,
+    ) -> Result<Option<OverturnedNegation<Id>>, EvaluationError> {
         self.graphs += 1;
+        if Box::pin(self.adopt(&mut store.graph)).await? {
+            Box::pin(self.run(store, Share::Nothing, validation)).await?;
+            return Ok(None);
+        }
         if !self.is_revocable || self.strict.is_some() {
-            Box::pin(self.run(store, true, validation)).await?;
+            Box::pin(self.run(store, Share::All, validation)).await?;
             return Ok(None);
         }
         let again = Box::new(self.store(store.graph.again().await?));
         self.storage.start_attempt().await;
-        let result = Box::pin(self.run(store, true, validation.as_deref_mut())).await;
+        let result = Box::pin(self.run(store, Share::All, validation.as_deref_mut())).await;
         let overturned = self.storage.take_overturned();
         self.storage.end_attempt(overturned.is_none()).await?;
         if overturned.is_some() {
-            Box::pin(self.run(*again, false, validation)).await?;
+            Box::pin(self.run(*again, Share::Nothing, validation)).await?;
         } else {
             result?;
         }
@@ -194,6 +228,16 @@ impl Evaluation {
         validation: &mut Validation,
         store: &mut Store,
     ) -> Result<(), EvaluationError> {
+        match Box::pin(self.look_at(validation, store)).await {
+            Ok(()) => Ok(()),
+            Err(error) => Err(self.explained(error).await?),
+        }
+    }
+    async fn look_at(
+        &self,
+        validation: &mut Validation,
+        store: &mut Store,
+    ) -> Result<(), EvaluationError> {
         if validation.seen() == Seen::Everything {
             validation.look(&mut store.graph).await?;
             return Ok(());
@@ -203,6 +247,10 @@ impl Evaluation {
             return Ok(());
         };
         let mut copy = self.store(store.graph.copy().await?);
+        if Box::pin(self.adopt_alone(&mut copy.graph)).await? {
+            validation.check(&mut copy.graph).await?;
+            return Ok(());
+        }
         copy.graph.open_triple_terms().await?;
         let (storage, graph) = (store.storage.clone(), store.graph.name);
         let mut conflicts = Findings { storage, graph };
@@ -237,21 +285,19 @@ impl Evaluation {
     async fn run(
         &mut self,
         mut store: Store,
-        with_program: bool,
+        share: Share,
         validation: Option<&mut Validation>,
     ) -> Result<(), EvaluationError> {
-        if store.graph.is_output() {
+        if store.graph.is_output() && share != Share::Nothing {
             store.graph.open_triple_terms().await?;
         }
         match &mut self.plan {
             Plan::Rules(reasoner) => {
-                let without = self.without.as_ref().filter(|_| !with_program);
+                let without = self.without.as_ref().filter(|_| share == Share::Nothing);
                 let reasoner = without.unwrap_or(reasoner);
                 Box::pin(Self::apply(reasoner, self.strict, store, validation)).await
             }
-            Plan::Closure(closures) => {
-                Box::pin(closures.run(store, with_program, validation)).await
-            }
+            Plan::Closure(closures) => Box::pin(closures.run(store, share, validation)).await,
         }
     }
     async fn apply(
@@ -309,11 +355,14 @@ impl Plan {
             return false;
         }
         let mut programs = rules.program.iter();
-        programs.any(|program| program.rules.whole().has_negation())
+        // On a draft, the rules run in steps, in which a conclusion stays.
+        programs.any(|p| !p.rules.takes_back() && p.rules.whole().has_negation())
     }
     /// The rules that a graph gets without the program, if it can come to that.
     fn without(rules: &Rules, storage: &Handle) -> Option<LayeredReasoner> {
-        if rules.closure || !Self::is_revocable(rules) {
+        let mut programs = rules.program.iter();
+        let has_drafts = programs.any(|program| program.rules.takes_back());
+        if rules.closure || !(has_drafts || Self::is_revocable(rules)) {
             return None;
         }
         let selection = Self::selection(rules, storage);

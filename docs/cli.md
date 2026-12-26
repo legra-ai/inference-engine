@@ -279,6 +279,7 @@ against the statements of the input and what these rules infer.
 | Order | `sh:layer`: a layer starts when the ones before it have nothing new. In a layer, `sh:order` and `sh:runOnce`, see [below](#the-order-of-rules-in-shacl). |
 | Queries | Patterns, paths with `/` and `^`, `FILTER`, `BIND`, `FILTER NOT EXISTS`, `SELECT` with `GROUP BY` and `COUNT` and the like, `GRAPH <urn:graph:base>` for the stated facts, new blank nodes |
 | Names | `sh:prefixes` and `sh:declare`, also from other shapes graphs of the run |
+| Facts for the run only | [Values that shapes calculate, and temporary facts](#facts-that-are-not-in-the-result) |
 
 #### Triple rules
 
@@ -306,11 +307,20 @@ fact for each combination. What RDF does not allow, such as a literal as subject
 | `[ shnex:instancesOf :Person ]` | The instances of a class and its subclasses |
 | `[ shnex:count … ]` | How many nodes a path or a class gives, or `0` |
 | `[ shnex:exists … ]` | `true` or `false` |
-| `[ shnex:if … ; shnex:then … ; shnex:else … ]` | One of two expressions. The condition is a `shnex:exists`. |
+| `[ shnex:if … ; shnex:then … ; shnex:else … ]` | One of two expressions. The condition is a `shnex:exists` or a function of SPARQL. |
 | `shnex:concat`, `shnex:distinct` | The nodes of several expressions, and each node once |
+| `[ sparql:multiply ( … … ) ]` | The result of an operator or function of SPARQL, in the namespace `http://www.w3.org/ns/sparql#`. If an argument gives no node, there is no result. |
 
-Other expressions are [refused](#what-is-refused), such as `shnex:sum`, `shnex:filterShape` and the
-functions of SPARQL. So is one that the standard says must fail, such as a path that starts from two nodes.
+The functions are those of [SPARQL 1.2 RL](sparql-rl.md), such as `sparql:plus`, `sparql:concat` and
+`sparql:less-than`. The other ones are refused: `bound`, `coalesce`, `if`, `logical-and`, `logical-or`, `now`, `rand`,
+`sameValue`, `hasLang`, hashes such as `sha256`, and those for the direction of a text.
+
+**A function that fails ends the run**, as the standard says. It fails if an argument gives several nodes, or if there
+is no result, as when a text is multiplied. The error names the function and the node, and the exit status is not 0. By then a part
+of the output [can be there](#direct-or-buffered-output).
+
+Other expressions are [refused](#what-is-refused), such as `shnex:sum` and `shnex:filterShape`.
+So is one that the standard says must always fail, such as a path that starts from two nodes.
 
 #### Rules for valid nodes only
 
@@ -332,6 +342,50 @@ A rule with several conditions needs all of them. They can have the constraints 
 [shapes](#check-data-against-shapes) can have, and see the facts that were inferred by then. A shape that is
 also a class stands for the shapes of its superclasses, too. Constraints with `sh:severity sh:Info` do
 not count. A rule without a shape has no target nodes, so a condition changes nothing there.
+
+#### Facts that are not in the result
+
+Some facts are only there to help the rules. The output, the counts and the findings do not have them.
+
+**A shape can say how to calculate a property**, with `sh:values`, or with `sh:defaultValue` if there is no other
+value. A rule that needs these values names the property with `sh:expectedPredicate`:
+
+```turtle
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+
+:RectangleShape sh:targetClass :Rectangle ;
+    sh:property [
+        sh:path :area ;
+        sh:values [ sparql:multiply ( [ shnex:pathValues :width ] [ shnex:pathValues :height ] ) ] ;
+    ] ;
+    sh:rule [
+        a sh:SPARQLRule ;
+        sh:expectedPredicate :area ;
+        sh:construct "CONSTRUCT { $this a :SmallRectangle } WHERE { $this :area ?a FILTER (?a < 100) }" ;
+    ] .
+```
+
+The values are calculated once, when the `sh:layer` of the rule starts, and all rules of that layer see them. After the
+layer they are gone, unless a rule inferred the same fact.
+
+Put such shapes among the inputs, and not in `--shapes` for now: checking data against `sh:values` and
+`sh:defaultValue` is not supported yet, and `--shapes` asks for that too.
+
+**A rule can mark a fact as temporary**, with a reifier that has `sh:tempTriple true`:
+
+```sparql
+CONSTRUCT {
+  ?x :step ?y .
+  _:r rdf:reifies <<( ?x :step ?y )>> ; sh:tempTriple true .
+} WHERE { ?x :knows ?y }
+```
+
+All rules of this and later layers see `:step`. At the end it is gone, with everything that rules said about its reifier.
+A statement of the input is never temporary.
+
+What a SHACL rule infers from such a fact stays. What `--rules` infers from it goes too, unless it also follows
+from facts that stay. If `owl:sameAs` or another rule for equal terms joins two terms only because of such a fact,
+the run ends with an error, as this is not supported yet.
 
 #### The order of rules in SHACL
 
@@ -367,7 +421,7 @@ A rule that makes new target nodes for itself, or that counts its own results, s
 
 #### What is refused
 
-**All rules run or none.** If one of them needs something else, such as `sh:expectedPredicate`,
+**All rules run or none.** If one of them needs something else, such as
 `shnex:sum` or `OPTIONAL`, no SHACL rule runs. A run with `--shapes`, or a `check`
 that asks for the rules, ends with status 2. A normal run with such rules among its inputs writes its other
 facts, and its report has one warning that names the rule. SHACL rules and an `.srl` file

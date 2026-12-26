@@ -38,7 +38,7 @@ impl Restatement {
     /// step does not need them: it compares whole rows.
     pub fn assign(rule: &Rule<Id>, steps: &mut [Step]) {
         let premises = rule.premises.iter();
-        let premises = premises.filter(|premise| premise.is_restated_by(&rule.head));
+        let premises = premises.filter(|premise| rule.can_restate(premise));
         // bounded: the premises of one finite rule.
         let mut open: Vec<_> = premises
             .map(|premise| Self::new(&rule.head, premise))

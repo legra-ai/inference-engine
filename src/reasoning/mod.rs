@@ -109,7 +109,8 @@ pub use target::{
 };
 pub use triple_terms::TripleTermParts;
 pub use types::{
-    AxiomFamily, Evidence, Inference, Limit, Premises, ReasoningError, RunLimits, RunReport,
+    AxiomFamily, Conclusions, Evidence, Inference, Limit, Premises, ReasoningError, RunLimits,
+    RunReport,
 };
 
 use std::{error::Error, future::Future};
@@ -278,6 +279,23 @@ pub trait ReasoningStore: Send {
         program: &RuleProgram,
     ) -> impl Future<Output = Result<(), Self::Error>> + Send {
         let _ = program;
+        async { Ok(()) }
+    }
+    /// Which kind of conclusions the next rules draw, for a store that treats them in different
+    /// ways. `None` means no step of a program in steps. As with [`Self::find_subclasses`], only
+    /// this crate has such programs.
+    #[doc(hidden)]
+    fn record_conclusions(&mut self, conclusions: Option<Conclusions>) {
+        let _ = conclusions;
+    }
+    /// A store around this one does not take a conclusion of the present step, as no graph with it
+    /// has a model.
+    #[doc(hidden)]
+    fn refuse_conclusion(
+        &mut self,
+        triple: &[Self::Term; 3],
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send {
+        let _ = triple;
         async { Ok(()) }
     }
     /// The next two different literals with the same value, if this store compares values.

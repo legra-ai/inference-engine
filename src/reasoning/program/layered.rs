@@ -14,6 +14,8 @@ pub(crate) struct LayeredProgram {
     layers: Vec<Layer<Arc<RuleProgram>>>,
     /// Everything that the layers mention.
     whole: Arc<RuleProgram>,
+    /// Whether some facts of the run are no result of it.
+    takes_back: bool,
 }
 /// The rules of one layer.
 #[derive(Clone, Debug)]
@@ -24,6 +26,8 @@ pub(crate) enum Layer<P> {
     /// starts, and a conclusion stays also if a `NOT` of its rule becomes false. Each program is
     /// one of [`RuleProgram::step`].
     InSteps {
+        /// One more step before all others. What it concludes is gone after this layer.
+        expected: Option<P>,
         /// The steps that are made one time, before the others.
         // bounded: the rules of one finite rule set, as `repeated`.
         once: Vec<P>,
@@ -33,16 +37,25 @@ pub(crate) enum Layer<P> {
 }
 impl<P> Layer<P> {
     pub fn programs(&self) -> impl Iterator<Item = &P> {
-        let (first, second) = match self {
-            Self::Together(program) => (std::slice::from_ref(program), &[][..]),
-            Self::InSteps { once, repeated } => (once.as_slice(), repeated.as_slice()),
+        let (expected, first, second) = match self {
+            Self::Together(program) => (None, std::slice::from_ref(program), &[][..]),
+            Self::InSteps {
+                expected,
+                once,
+                repeated,
+            } => (expected.as_ref(), once.as_slice(), repeated.as_slice()),
         };
-        first.iter().chain(second)
+        expected.into_iter().chain(first).chain(second)
     }
     fn map<Q>(&self, mut change: impl FnMut(&P) -> Q) -> Layer<Q> {
         match self {
             Self::Together(program) => Layer::Together(change(program)),
-            Self::InSteps { once, repeated } => Layer::InSteps {
+            Self::InSteps {
+                expected,
+                once,
+                repeated,
+            } => Layer::InSteps {
+                expected: expected.as_ref().map(&mut change),
                 once: once.iter().map(&mut change).collect(),
                 repeated: repeated.iter().map(&mut change).collect(),
             },
@@ -65,7 +78,43 @@ impl LayeredProgram {
                 .map(|layer| layer.map(&mut numbered))
                 .collect(),
             whole: Arc::new(whole),
+            takes_back: false,
         }
+    }
+    /// The same program, of which some facts are no result: those that a layer expects, or that
+    /// its rules mark as temporary. Every layer has to be in steps.
+    pub fn taking_back(self) -> Self {
+        Self {
+            takes_back: true,
+            ..self
+        }
+    }
+    pub const fn takes_back(&self) -> bool {
+        self.takes_back
+    }
+    /// The same layers in parts, each for a draft of its own. A layer that expects facts is the
+    /// last one of its part, so the next draft starts without them. Empty if every fact is a
+    /// result.
+    pub fn drafts(&self) -> Vec<Self> {
+        if !self.takes_back {
+            return Vec::new();
+        }
+        let expects = |layer: &Layer<_>| {
+            matches!(
+                layer,
+                Layer::InSteps {
+                    expected: Some(_),
+                    ..
+                }
+            )
+        };
+        let parts = self.layers.split_inclusive(expects);
+        let part = |layers: &[_]| Self {
+            layers: layers.to_vec(),
+            whole: self.whole.clone(),
+            takes_back: self.takes_back,
+        };
+        parts.map(part).collect()
     }
     pub fn layers(&self) -> &[Layer<Arc<RuleProgram>>] {
         &self.layers
@@ -80,6 +129,7 @@ impl From<Arc<RuleProgram>> for LayeredProgram {
         Self {
             layers: vec![Layer::Together(program.clone())],
             whole: program,
+            takes_back: false,
         }
     }
 }

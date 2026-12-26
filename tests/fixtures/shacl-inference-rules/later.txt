@@ -1,6 +1,3 @@
-expectedPredicate-also-inferred 4 sh:expectedPredicate
-expectedPredicate-example 4 sh:expectedPredicate
-expectedPredicate-layers 4 sh:expectedPredicate
 run-once-blank-node-feed 5 a property path with *
 run-once-example 5 a property path with *
 temp-triples-example 5 a property path with *

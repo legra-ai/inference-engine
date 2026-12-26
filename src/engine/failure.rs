@@ -1,6 +1,6 @@
 //! How the evaluation of a graph fails.
 use super::{id::Id, limit::Limit};
-use crate::{entailment::Rdfs12ClosureError, reasoning::ReasoningError};
+use crate::{entailment::Rdfs12ClosureError, reasoning::ReasoningError, shacl::ShapeError};
 use std::{error::Error, fmt, io};
 
 /// Why the evaluation of a graph has no result.
@@ -15,6 +15,14 @@ pub(crate) enum EvaluationError {
         /// Whether the contradiction was described.
         is_described: bool,
     },
+    /// A node expression of a rule or shape has failed for a focus node.
+    Expression {
+        error: ShapeError,
+        /// The node, in words. `None` for a rule without one.
+        focus: Option<String>,
+        /// The graph, in words.
+        graph: String,
+    },
     Storage(io::Error),
 }
 impl EvaluationError {
@@ -24,7 +32,7 @@ impl EvaluationError {
             Self::Rules(error) => Limit::of_rules(error),
             Self::Closure(error) => Limit::of_closure(error),
             Self::Storage(error) => Limit::of_storage(error),
-            Self::Inconsistent { .. } => None,
+            Self::Inconsistent { .. } | Self::Expression { .. } => None,
         }
     }
 }
@@ -49,6 +57,17 @@ impl fmt::Display for EvaluationError {
             Self::Rules(error) => error.fmt(f),
             Self::Closure(error) => error.fmt(f),
             Self::Storage(error) => error.fmt(f),
+            Self::Expression {
+                error,
+                focus,
+                graph,
+            } => {
+                error.fmt(f)?;
+                if let Some(focus) = focus {
+                    write!(f, ", for {focus}")?;
+                }
+                write!(f, " in {graph}")
+            }
             Self::Inconsistent {
                 graph,
                 is_described: true,
@@ -65,7 +84,7 @@ impl Error for EvaluationError {
             Self::Rules(error) => error.source(),
             Self::Storage(error) => error.source(),
             // Its text has that of its cause.
-            Self::Closure(_) | Self::Inconsistent { .. } => None,
+            Self::Closure(_) | Self::Inconsistent { .. } | Self::Expression { .. } => None,
         }
     }
 }

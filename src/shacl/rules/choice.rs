@@ -1,0 +1,61 @@
+//! The patterns that give the nodes of an expression.
+use crate::sparql_rl::{
+    Element, MatchedGraph, Negation, Position, RuleElement, TermPattern, Variable,
+};
+
+/// Nodes that one pattern gives.
+#[derive(Clone, Debug)]
+pub(super) struct Choice {
+    // bounded: by the size of one expression.
+    pub elements: Vec<RuleElement>,
+    /// A constant, or a variable that the pattern gives a value.
+    pub node: TermPattern,
+}
+impl Choice {
+    /// A node that is always there.
+    pub const fn of(node: TermPattern) -> Self {
+        Self {
+            elements: Vec::new(),
+            node,
+        }
+    }
+    /// What has to match for the node to be there. A function has a result, or the run fails.
+    pub fn presence(&self) -> Vec<RuleElement> {
+        let elements = self.elements.iter();
+        let patterns = elements.filter(|part| !matches!(part.element, Element::Set(_)));
+        patterns.cloned().collect()
+    }
+}
+impl Element {
+    /// In no text.
+    pub(super) const fn here(self) -> RuleElement {
+        RuleElement {
+            position: Position::START,
+            element: self,
+        }
+    }
+    pub(super) const fn absence(body: Vec<RuleElement>) -> Self {
+        Self::Not(Negation {
+            graph: MatchedGraph::Everything,
+            body,
+        })
+    }
+}
+impl RuleElement {
+    /// Whether it can be inside a `NOT` or `GROUP`: the engine has no absence of an absence or
+    /// of a number.
+    pub(super) const fn is_plain(&self) -> bool {
+        matches!(self.element, Element::Triple(_) | Element::Target(_))
+    }
+    /// Whether it is a pattern with this variable.
+    pub(super) fn has(&self, wanted: &Variable) -> bool {
+        let mut has = false;
+        let mut look = |variable: &Variable| has |= variable == wanted;
+        match &self.element {
+            Element::Triple(pattern) => pattern.visit_variables(&mut look),
+            Element::Target(target) => target.pattern.visit_variables(&mut look),
+            _ => {}
+        }
+        has
+    }
+}

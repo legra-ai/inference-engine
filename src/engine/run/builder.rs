@@ -403,6 +403,7 @@ impl Engine {
             rules: program.clone().into(),
             mentions,
             names: RuleNames::default(),
+            checks: Arc::default(),
         }))
     }
 }

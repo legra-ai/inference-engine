@@ -86,7 +86,8 @@ impl Derivation {
         reading: Reading<'_>,
         reservations: Reservations,
     ) -> io::Result<Self> {
-        let rows: u64 = reading.known.iter().map(Keys::rows).sum();
+        let runs = reading.view.runs();
+        let rows: u64 = runs.iter().map(|run| run.keys.rows()).sum();
         let workers = if rows > Self::SMALL {
             env.budget.workers()
         } else {

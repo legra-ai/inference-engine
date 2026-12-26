@@ -1,6 +1,7 @@
 //! Applies the rules of a round to a graph.
 use super::{
     derive::{Derivation, Event, Reading, Reservations},
+    drafts::Draft,
     graph::{AsView, Graph},
     relation::Relation,
 };
@@ -23,14 +24,20 @@ impl Graph {
         // Groups are complete when their rule starts. Later facts do not extend them, but the
         // end of the run finds out whether they would.
         let may_run = |rule: &&Rule<Id>| earlier.is_none() || rule.grouping.is_none();
-        let rules: Vec<_> = round.rules.iter().filter(may_run).cloned().collect();
+        let mut rules: Vec<_> = round.rules.iter().filter(may_run).cloned().collect();
+        // A rule can conclude an expected fact that it has read, and then this stays.
+        rules
+            .iter_mut()
+            .for_each(|rule| rule.restates = self.keeps_all());
+        let calculating = self.calculating(&rules, round.view.as_view()).await?;
+        let draft = self.draft.as_ref();
         let reading = Reading {
             rules: &rules,
             view: round.view.as_view(),
             earlier,
-            known: runs(&self.relation),
+            known: runs(draft.and_then(Draft::known).unwrap_or(&self.relation)),
             own: runs(&self.own),
-            calculating: self.calculating(&rules, round.view.as_view()).await?,
+            calculating,
         };
         Derivation::start(self.env(), reading, reservations).await
     }
@@ -53,7 +60,14 @@ impl Graph {
                 if !groupings.is_empty() {
                     self.group(groupings, grouped.as_ref()).await?;
                 }
-                Ok(Err([self.infer(found.keys).await?, found.matches]))
+                self.refuse_failures(&found.keys).await?;
+                let mut keys = found.keys;
+                if let Some(draft) = &mut self.draft {
+                    let env = self.handle.0.env.clone();
+                    keys = draft.take(&env, &self.relation, keys).await?;
+                    draft.expect(&env, &keys).await?;
+                }
+                Ok(Err([self.infer(keys).await?, found.matches]))
             }
         }
     }

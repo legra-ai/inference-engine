@@ -40,6 +40,8 @@ mod error;
 mod expression;
 mod graph;
 mod nested;
+#[cfg(feature = "engine")]
+mod operation;
 mod ordered_value;
 mod parameter;
 #[cfg_attr(not(feature = "engine"), allow(dead_code))]
@@ -74,7 +76,7 @@ pub use error::{EvaluationFailure, IllFormed, ShapeError, ShapeName, ShapeProble
 pub use graph::{GraphTooLarge, ShapesGraph};
 pub(crate) use ordered_value::OrderedValue;
 #[cfg(feature = "engine")]
-pub(crate) use rules::{InferenceRules, Purpose};
+pub(crate) use rules::{InferenceRules, KnownCheck, Purpose};
 pub use shape::{Constraint, Nested, Shape, ShapeIndex, ShapeTarget};
 pub use shapes::Shapes;
 pub use value_test::ValueTest;

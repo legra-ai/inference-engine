@@ -296,3 +296,12 @@ impl<E: Error + 'static> Error for ReasoningError<E> {
         }
     }
 }
+/// What becomes of what the rules of a step conclude, in a program for SHACL rules.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Conclusions {
+    /// They are a result, also if the same facts are gone later as expected ones.
+    Lasting,
+    /// The rules of the layer expect them. They are gone after it, unless a rule concluded them, too.
+    Expected,
+}

@@ -1,12 +1,15 @@
 //! From a shapes graph to programs.
 use super::{
     InferenceRules, Purpose,
+    checks::Checks,
+    derived::DerivedReader,
     prefixes::Declarations,
     rule::{RuleReader, ShapeRule},
     selection::{Selection, Selector},
+    temporary::Temporary,
 };
 use crate::{
-    reasoning::{Layer, RuleProgram},
+    reasoning::{Layer, LayeredProgram, RuleProgram},
     shacl::{
         IllFormed, OrderedValue, ShapeError, ShapeName, ShapeProblem, ShapesGraph,
         conditions::ConditionsReader, discovery::Kinds, error::Role, values::Values,
@@ -16,8 +19,15 @@ use crate::{
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::{Literal, Term};
-use std::cmp::Ordering;
+use std::{cmp::Ordering, collections::HashSet};
 
+/// The layers of a program, and what the engine has to know about them.
+struct Layered {
+    // bounded: the rules of the shapes graph.
+    layers: Vec<Layer<RuleProgram>>,
+    checks: Checks,
+    temporary: Temporary,
+}
 pub(super) struct RulesReader<'g> {
     reader: RuleReader<'g>,
 }
@@ -50,43 +60,75 @@ impl<'g> RulesReader<'g> {
         for rule in &mut rules {
             rule.condition = conditions.number(rule.values, &rule.owners)?;
         }
-        let (layers, names) = match selection.ordered_by {
+        let program = match selection.ordered_by {
             Some(set)
                 if rules
                     .iter()
                     .any(|rule| selection.ordered.contains(rule.values.id)) =>
             {
                 let (program, names) = self.in_order(set, &selection, &rules)?;
-                (vec![Layer::Together(program)], names)
+                InferenceRules::new(LayeredProgram::new(&[Layer::Together(program)]), names)
             }
-            _ => (self.in_layers(&rules)?, Vec::new()),
+            _ => self.in_layers(&rules)?,
         };
-        Ok(Some(InferenceRules::new(
-            graph,
-            rules.len(),
-            &layers,
-            names,
-            conditions.finish(),
-        )))
+        Ok(Some(InferenceRules {
+            rules: rules.len(),
+            hierarchy: graph.hierarchy(),
+            conditions: conditions.finish(),
+            ..program
+        }))
+    }
+    /// The layers one after the other. If some facts are no result, they run in steps, with
+    /// which the engine can tell those from the others.
+    fn in_layers(&self, rules: &[ShapeRule<'g>]) -> Result<InferenceRules, ShapeError> {
+        let expects = rules.iter().any(|rule| !rule.expected.is_empty());
+        let mut read = self.layers(rules, expects)?;
+        let mut if_temporary = None;
+        if !expects && read.temporary > Temporary::Never {
+            let in_steps = self.layers(rules, true)?;
+            match read.temporary {
+                Temporary::Always => read = in_steps,
+                _ => if_temporary = Some(LayeredProgram::new(&in_steps.layers).taking_back()),
+            }
+        }
+        let takes_back = expects || read.temporary == Temporary::Always;
+        let program = LayeredProgram::new(&read.layers);
+        Ok(InferenceRules {
+            checks: read.checks.0,
+            if_temporary,
+            ..InferenceRules::new(
+                match takes_back {
+                    true => program.taking_back(),
+                    false => program,
+                },
+                Vec::new(),
+            )
+        })
     }
     /// The program of each layer.
-    fn in_layers(&self, rules: &[ShapeRule<'g>]) -> Result<Vec<Layer<RuleProgram>>, ShapeError> {
+    fn layers(&self, rules: &[ShapeRule<'g>], only_steps: bool) -> Result<Layered, ShapeError> {
         let limits = self.reader.limits;
+        let mut checks = Checks::default();
+        let (mut temporary, mut makes_names) = (Temporary::Never, false);
         let mut layers = Vec::new();
         let mut index = 0;
         for layer in Self::numbered(rules.iter(), |rule| rule.layer.as_ref()) {
             // bounded: the rules of the shapes graph, as all lists here.
             let mut compiled = Vec::with_capacity(layer.len());
-            let mut in_steps = false;
+            let mut in_steps = only_steps;
+            let expected = layer.iter().flat_map(|rule| &rule.expected).collect();
+            let expected = self.expected(&expected, &mut index, &mut checks)?;
             for rule in layer {
                 Self::refuse_more_than(limits.rules(), index + rule.width(|_| 1), rule)?;
                 in_steps |= rule.runs_once;
                 let owner = index;
                 let mut programs = Vec::new();
-                let rules = rule.rules(None, limits)?;
+                let rules = rule.rules(None, limits, &mut checks)?;
                 Self::refuse_more_than(limits.rules(), index + rules.len(), rule)?;
                 for (one, focus) in rules {
                     in_steps |= one.depends_on_order();
+                    temporary = temporary.max(one.marks_temporary());
+                    makes_names |= one.makes_names();
                     let program = one.compile(index, &Origin { owner, focus }, limits);
                     programs.push(program.map_err(|error| Self::query(rule, error))?);
                     index += 1;
@@ -98,6 +140,7 @@ impl<'g> RulesReader<'g> {
                     let (once, repeated) =
                         compiled.into_iter().partition(|(rule, _)| rule.runs_once);
                     Layer::InSteps {
+                        expected,
                         once: Self::steps(once),
                         repeated: Self::steps(repeated),
                     }
@@ -110,7 +153,46 @@ impl<'g> RulesReader<'g> {
                 }
             });
         }
-        Ok(layers)
+        if temporary == Temporary::IfNamed && makes_names {
+            temporary = Temporary::Always;
+        }
+        Ok(Layered {
+            layers,
+            checks,
+            temporary,
+        })
+    }
+    /// The step that calculates the values which a layer expects. `None` if no shape does.
+    fn expected(
+        &self,
+        properties: &HashSet<&Iri<String>>,
+        index: &mut usize,
+        checks: &mut Checks,
+    ) -> Result<Option<RuleProgram>, ShapeError> {
+        if properties.is_empty() {
+            return Ok(None);
+        }
+        let limits = self.reader.limits;
+        let reader = DerivedReader {
+            rules: &self.reader,
+        };
+        // bounded: `RuleLimits::rules`.
+        let mut programs = Vec::new();
+        for shape in reader.read(properties, checks)? {
+            let owner = *index;
+            for (one, focus) in shape.rules {
+                let error = |problem| shape.owner.error(v::PATH, problem);
+                if *index >= limits.rules() {
+                    return Err(error(ShapeProblem::TooManyRules(limits.rules())));
+                }
+                let program = one.compile(*index, &Origin { owner, focus }, limits);
+                let program =
+                    program.map_err(|problem| error(ShapeProblem::Query(Box::new(problem))));
+                programs.push(program?);
+                *index += 1;
+            }
+        }
+        Ok((!programs.is_empty()).then(|| RuleProgram::step(&programs)))
     }
     /// One step for all rules with the same order.
     fn steps(rules: Vec<(&ShapeRule<'g>, Vec<RuleProgram>)>) -> Vec<RuleProgram> {
@@ -163,6 +245,8 @@ impl<'g> RulesReader<'g> {
         // bounded: `RuleLimits::rules`.
         let mut all: Vec<Rule> = Vec::new();
         let mut names = Vec::new();
+        // Rules in SPARQL have none.
+        let mut checks = Checks::default();
         for rule in rules {
             if !selection.ordered.contains(rule.values.id) {
                 return Err(set.error(v::PROCESSOR, ShapeProblem::ProcessorOfSome));
@@ -173,7 +257,7 @@ impl<'g> RulesReader<'g> {
             if rule.condition.is_some() {
                 return Err(rule.values.error(v::CONDITION, ShapeProblem::Unsupported));
             }
-            for property in [v::LAYER, v::ORDER, v::RUN_ONCE] {
+            for property in [v::LAYER, v::ORDER, v::RUN_ONCE, v::EXPECTED] {
                 if rule.values.all(property).next().is_some() {
                     return Err(rule.values.ill_formed(property, IllFormed::UpToProcessor));
                 }
@@ -181,7 +265,7 @@ impl<'g> RulesReader<'g> {
             let width = rule.width(|class| below(class).len());
             Self::refuse_more_than(limits.rules(), all.len() + width, rule)?;
             all.extend(
-                rule.rules(Some(&below), limits)?
+                rule.rules(Some(&below), limits, &mut checks)?
                     .into_iter()
                     .map(|(rule, _)| rule),
             );

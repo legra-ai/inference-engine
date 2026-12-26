@@ -1,3 +1,5 @@
+#[cfg(feature = "engine")]
+use super::KnownCheck;
 use super::pattern::PatternError;
 use crate::sparql_rl::{CheckError, ConstructError};
 use iri_rfc3987::Iri;
@@ -109,6 +111,8 @@ pub enum IllFormed {
     NoPart,
     /// Its value is no property path.
     NoPath,
+    /// The function takes fewer or more arguments.
+    Arguments,
 }
 impl fmt::Display for IllFormed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -136,6 +140,7 @@ impl fmt::Display for IllFormed {
             Self::NoExpression => "needs a node expression",
             Self::NoPart => "is no part of the node expression that has it",
             Self::NoPath => "needs a property path",
+            Self::Arguments => "has too few or too many arguments",
         })
     }
 }
@@ -149,6 +154,10 @@ pub enum EvaluationFailure {
     SeveralFocusNodes,
     /// A class is no IRI.
     NoClass,
+    /// An argument of a function gives several nodes.
+    SeveralValues,
+    /// The function has no result for its arguments.
+    NoResult,
 }
 impl fmt::Display for EvaluationFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -156,6 +165,10 @@ impl fmt::Display for EvaluationFailure {
             Self::NoFocusNode => "a rule that belongs to no shape has no focus node",
             Self::SeveralFocusNodes => "a path has to start from one node, and here are several",
             Self::NoClass => "a class has to be an IRI",
+            Self::SeveralValues => {
+                "an argument of a function has to be one node, and here are several"
+            }
+            Self::NoResult => "the function has no result for its arguments",
         })
     }
 }
@@ -218,6 +231,13 @@ impl ShapeError {
     pub(crate) fn renamed<E>(mut self, name: impl Fn(Term) -> Result<Term, E>) -> Result<Self, E> {
         self.0.shape = self.0.shape.renamed(name)?;
         Ok(self)
+    }
+    /// A node expression that is known by this property has failed.
+    #[cfg(feature = "engine")]
+    pub(crate) fn of_check(check: &KnownCheck) -> Self {
+        let property = Iri::<String>::known(check.property);
+        let problem = ShapeProblem::Failure(check.failure);
+        Self::new(check.shape.clone(), property, problem)
     }
     /// Which shape it is.
     #[must_use]

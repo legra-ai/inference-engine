@@ -1,5 +1,8 @@
 //! One rule, and the rules of SPARQL RL that it stands for.
-use super::{place::Place, prefixes::Declarations, template::Arguments, triple::TripleRule};
+use super::{
+    checks::Checks, place::Place, prefixes::Declarations, template::Arguments,
+    translation::Translation, triple::TripleRule,
+};
 use crate::shacl::{
     IllFormed, OrderedValue, ShapeError, ShapeProblem, ShapesGraph, discovery::Kinds, error::Role,
     expression::ExpressionReader, values::Values, vocabulary as v,
@@ -32,6 +35,9 @@ pub(super) struct ShapeRule<'g> {
     /// The number of its place in the layer, if it has one.
     pub order: Option<OrderedValue>,
     pub runs_once: bool,
+    /// Properties whose calculated values it reads.
+    // bounded: by the statements of the shapes graph.
+    pub expected: Vec<Iri<String>>,
     body: Body,
     // bounded: by the statements of the shapes graph.
     places: Vec<Place>,
@@ -76,9 +82,8 @@ impl<'g> RuleReader<'g> {
         if values.all(v::PROCESSOR).next().is_some() {
             return Err(values.error(v::PROCESSOR, ShapeProblem::Processor));
         }
-        if values.all(v::EXPECTED).next().is_some() {
-            return Err(values.error(v::EXPECTED, ShapeProblem::Unsupported));
-        }
+        let expected = values.all(v::EXPECTED);
+        let expected = expected.map(|property| values.iri(v::EXPECTED, property));
         let layer = values.number(v::LAYER)?;
         let order = values.number(v::ORDER)?;
         let once = values.one(v::RUN_ONCE)?;
@@ -89,6 +94,7 @@ impl<'g> RuleReader<'g> {
             layer,
             order,
             runs_once: runs_once.transpose()?.unwrap_or(false),
+            expected: expected.collect::<Result<_, _>>()?,
             body: self.body(values)?,
             places,
             owners,
@@ -225,8 +231,9 @@ impl ShapeRule<'_> {
         &self,
         below: Option<&Subclasses<'_>>,
         limits: &RuleLimits,
+        checks: &mut Checks,
     ) -> Result<Vec<(Rule, RuleFocus)>, ShapeError> {
-        let mut rules = self.rules_for_all(below, limits)?;
+        let mut rules = self.rules_for_all(below, limits, checks)?;
         if let Some(condition) = self.condition {
             for (rule, focus) in &mut rules {
                 let node = match focus {
@@ -246,13 +253,16 @@ impl ShapeRule<'_> {
         &self,
         below: Option<&Subclasses<'_>>,
         limits: &RuleLimits,
+        checks: &mut Checks,
     ) -> Result<Vec<(Rule, RuleFocus)>, ShapeError> {
         let body = match &self.body {
             Body::Query(query) => query,
             Body::Triple(triple) => {
                 let mut rules = Vec::new();
                 for place in &self.places {
-                    rules.extend(triple.rules(self.values, self.name().as_ref(), place, limits)?);
+                    let mut translation = Translation::new(self.values, place, limits);
+                    rules.extend(triple.rules(&mut translation, self.name().as_ref())?);
+                    rules.extend(translation.checks(checks)?);
                 }
                 return Ok(rules);
             }
@@ -284,7 +294,8 @@ impl ShapeRule<'_> {
             let rule = query.into_rule(self.name(), target);
             rules.push((rule.map_err(refused)?, focus));
         }
-        for (rule, _) in &rules {
+        // The language of these rules has no temporary facts, so its engines would keep them.
+        for (rule, _) in rules.iter().filter(|_| below.is_some()) {
             let is_temporary = |triple: &TriplePattern| matches!(&triple.predicate, PredicatePattern::Iri(iri) if iri.as_str() == v::TEMPORARY);
             if rule.head.iter().any(is_temporary) {
                 return Err(refused(ConstructError::Unsupported {
