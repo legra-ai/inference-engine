@@ -118,7 +118,7 @@ impl Atoms {
             ],
         })
     }
-    fn term(&self, term: &TermPattern, depth: usize) -> Result<Term, LoweringErrorReason> {
+    pub fn term(&self, term: &TermPattern, depth: usize) -> Result<Term, LoweringErrorReason> {
         Ok(match term {
             TermPattern::Variable(variable) => Term::Variable(variable.into()),
             TermPattern::Iri(iri) => Term::Constant(ConstantSymbol::new(iri.as_str())),

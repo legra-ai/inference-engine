@@ -3,7 +3,10 @@
 //! The other side does exactly what the draft says, with another SPARQL engine: it runs every
 //! query for every focus node in each iteration, and knows no order in which that is not needed.
 #![cfg(feature = "cli")]
+#[path = "shacl_rules_reference/condition.rs"]
+mod condition;
 mod engine_support;
+use condition::Shape;
 use engine_support::{Batches, Choice, Reader};
 use inference_engine::{
     engine::{Collected, Engine, FindingKind, RuleSet, RunEnd},
@@ -48,7 +51,12 @@ struct Rule {
     query: String,
     /// `None` for a rule of no shape.
     targets: Option<Vec<Target>>,
+    conditions: Vec<Shape>,
+    /// The shapes that are classes, among those of the case.
+    classes: Vec<usize>,
 }
+/// The classes that are shapes, too. The second one is below the first one.
+const CLASSES: [&str; 2] = ["urn:C", "urn:D"];
 #[derive(Debug)]
 enum Target {
     Class(&'static str),
@@ -57,7 +65,7 @@ enum Target {
     Node(String),
 }
 impl Rule {
-    fn new(choice: &mut Choice) -> Self {
+    fn new(choice: &mut Choice, with_conditions: bool) -> Self {
         let targets = (choice.below(3) > 0).then(|| {
             let targets = (0..=choice.below(2)).map(|_| match choice.below(4) {
                 0 | 1 => Target::Class(choice.class()),
@@ -109,7 +117,19 @@ impl Rule {
             _ => format!("{{ {this} {a} _:new . _:new {c} ?y }} WHERE {{ {this} {b} ?y }}"),
         };
         let query = format!("CONSTRUCT {query}");
+        let mut conditions = Vec::new();
+        let mut classes = Vec::new();
+        if with_conditions && choice.below(4) > 0 {
+            for _ in 0..1 + choice.below(2) {
+                match choice.below(5) {
+                    0 => classes.push(choice.below(2)),
+                    _ => conditions.push(Shape::new(choice, None, 2)),
+                }
+            }
+        }
         Self {
+            conditions,
+            classes,
             layer: choice.below(2),
             order: choice.below(3),
             once,
@@ -129,6 +149,14 @@ impl Rule {
         if self.once {
             let boolean = "http://www.w3.org/2001/XMLSchema#boolean";
             text += &format!("{rule} <{SH}runOnce> \"true\"^^<{boolean}> .\n");
+        }
+        for (number, shape) in self.conditions.iter().enumerate() {
+            let name = format!("urn:condition{place}_{number}");
+            text += &format!("{rule} <{SH}condition> <{name}> .\n");
+            shape.statements(&name, &mut text);
+        }
+        for class in &self.classes {
+            text += &format!("{rule} <{SH}condition> <{}> .\n", CLASSES[*class]);
         }
         let Some(targets) = &self.targets else {
             return text;
@@ -152,6 +180,7 @@ impl Rule {
 /// What the draft says, word for word.
 struct Reference {
     store: Store,
+    classes: Vec<Shape>,
     /// The rule sets that count as entailment, if there are some.
     entailment: Option<Engine>,
 }
@@ -159,7 +188,7 @@ impl Reference {
     fn iri(text: &str) -> NamedNode {
         NamedNode::new(text.trim_matches(['<', '>'])).unwrap()
     }
-    fn new(data: &str, entailment: Option<Engine>) -> Self {
+    fn new(data: &str, classes: Vec<Shape>, entailment: Option<Engine>) -> Self {
         let store = Store::new().unwrap();
         store
             .load_from_slice(oxigraph::io::RdfFormat::NTriples, data.as_bytes())
@@ -171,7 +200,11 @@ impl Reference {
             };
             store.insert(&base).unwrap();
         }
-        Self { store, entailment }
+        Self {
+            store,
+            classes,
+            entailment,
+        }
     }
     fn facts(&self) -> Vec<Triple> {
         let facts =
@@ -216,6 +249,32 @@ impl Reference {
             .filter(|(own, _)| subject.is_none_or(|wanted| wanted == own))
             .collect()
     }
+    fn instances(&self, class: &str) -> BTreeSet<String> {
+        let mut classes: BTreeSet<_> = [class.to_owned()].into();
+        let below = self.objects(None, BELOW);
+        loop {
+            let known = classes.len();
+            for (class, above) in &below {
+                if classes.contains(&above.to_string()) {
+                    classes.insert(class.to_string());
+                }
+            }
+            if classes.len() == known {
+                break;
+            }
+        }
+        let rows = self.objects(None, "a").into_iter();
+        let rows = rows.filter(|(_, class)| classes.contains(&class.to_string()));
+        rows.map(|(subject, _)| subject.to_string()).collect()
+    }
+    fn is_focus_node(&self, rule: &Rule, node: &OxTerm) -> bool {
+        let classes = rule
+            .classes
+            .iter()
+            .flat_map(|class| &self.classes[..=*class]);
+        let mut conditions = rule.conditions.iter().chain(classes);
+        conditions.all(|shape| shape.conforms(node, self))
+    }
     fn focus_nodes(&self, targets: &[Target]) -> BTreeSet<String> {
         let mut nodes = BTreeSet::new();
         for target in targets {
@@ -230,22 +289,7 @@ impl Reference {
                     nodes.extend(rows.map(|(_, object)| object.to_string()));
                 }
                 Target::Class(class) => {
-                    let mut classes: BTreeSet<_> = [(*class).to_owned()].into();
-                    let below = self.objects(None, BELOW);
-                    loop {
-                        let known = classes.len();
-                        for (class, above) in &below {
-                            if classes.contains(&above.to_string()) {
-                                classes.insert(class.to_string());
-                            }
-                        }
-                        if classes.len() == known {
-                            break;
-                        }
-                    }
-                    let rows = self.objects(None, "a").into_iter();
-                    let rows = rows.filter(|(_, class)| classes.contains(&class.to_string()));
-                    nodes.extend(rows.map(|(subject, _)| subject.to_string()));
+                    nodes.extend(self.instances(class));
                 }
             }
         }
@@ -266,8 +310,10 @@ impl Reference {
                 nodes
                     .map(|node| {
                         let known = terms.get(&node).cloned();
-                        Some(known.unwrap_or_else(|| Self::iri(&node).into()))
+                        known.unwrap_or_else(|| Self::iri(&node).into())
                     })
+                    .filter(|node| self.is_focus_node(rule, node))
+                    .map(Some)
                     .collect()
             }
         };
@@ -369,12 +415,19 @@ fn data(choice: &mut Choice) -> String {
     }
     data
 }
-fn shapes(rules: &[Rule]) -> ShapesGraph {
-    let text: String = rules
+fn shapes(rules: &[Rule], classes: &[Shape]) -> ShapesGraph {
+    let mut text: String = rules
         .iter()
         .zip(0..)
         .map(|(r, n)| r.statements(n))
         .collect();
+    for (name, shape) in CLASSES.iter().zip(classes) {
+        shape.statements(name, &mut text);
+        text += &format!("<{name}> <{TYPE}> <{SH}ShapeClass> .\n");
+    }
+    if !classes.is_empty() {
+        text += &format!("<{}> <{BELOW}> <{}> .\n", CLASSES[1], CLASSES[0]);
+    }
     // The queries can have `a`, and the statements cannot.
     let text = text.replace("Of> a .", &format!("Of> <{TYPE}> ."));
     let mut graph = ShapesGraph::default();
@@ -391,7 +444,7 @@ fn shapes(rules: &[Rule]) -> ShapesGraph {
 fn engine(sets: &[&str]) -> Engine {
     Engine::new().rule_sets(sets.iter().map(|name| name.parse::<RuleSet>().unwrap()))
 }
-async fn compare(sets: &[&str], count: u64) {
+async fn compare(sets: &[&str], with_conditions: bool, count: u64) {
     let (mut inferred, mut useful, mut endless) = (0, 0, 0);
     for case in 0..count {
         let choice = &mut Choice(case);
@@ -400,16 +453,18 @@ async fn compare(sets: &[&str], count: u64) {
         let stated: BTreeSet<_> = data.lines().collect();
         let data: String = stated.iter().map(|line| format!("{line}\n")).collect();
         let rules: Vec<_> = (0..2 + choice.below(4))
-            .map(|_| Rule::new(choice))
+            .map(|_| Rule::new(choice, with_conditions))
             .collect();
-        let reference = Reference::new(&data, (!sets.is_empty()).then(|| engine(sets)));
+        let classes = 0..if with_conditions { 2 } else { 0 };
+        let classes: Vec<_> = classes.map(|_| Shape::new(choice, None, 1)).collect();
+        let run = engine(sets).shapes(shapes(&rules, &classes));
+        let reference = Reference::new(&data, classes, (!sets.is_empty()).then(|| engine(sets)));
         if !reference.run(&rules).await {
             endless += 1;
             continue;
         }
         let quads = Reader::new().quads(&data);
         let mut results = Collected::default();
-        let run = engine(sets).shapes(shapes(&rules));
         let end = run.run(Batches::new(&quads, 100), &mut results).await;
         let end = end.unwrap_or_else(|error| panic!("{case}: {error}\n{data}{rules:#?}"));
         assert!(matches!(end, RunEnd::Complete(_)));
@@ -454,10 +509,18 @@ async fn compare(sets: &[&str], count: u64) {
 
 #[tokio::test]
 async fn rules_alone_infer_what_the_draft_says() {
-    compare(&[], 600).await;
+    compare(&[], false, 600).await;
 }
 #[tokio::test]
 async fn before_each_step_everything_is_entailed() {
     // It has no axioms, which the other side would have to know as well.
-    compare(&["rdfs-core"], 300).await;
+    compare(&["rdfs-core"], false, 300).await;
+}
+#[tokio::test]
+async fn focus_nodes_conform_to_the_conditions() {
+    compare(&[], true, 1000).await;
+}
+#[tokio::test]
+async fn conditions_see_what_is_entailed() {
+    compare(&["rdfs-core"], true, 300).await;
 }

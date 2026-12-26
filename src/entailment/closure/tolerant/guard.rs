@@ -251,6 +251,9 @@ where
     async fn find_subclasses(&mut self, program: &RuleProgram) -> Result<bool, S::Error> {
         self.store.find_subclasses(program).await
     }
+    async fn find_conforming(&mut self, program: &RuleProgram) -> Result<(), S::Error> {
+        self.store.find_conforming(program).await
+    }
     async fn begin_lists(
         &mut self,
         round: ListRound<'_, Self::Snapshot>,

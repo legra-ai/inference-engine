@@ -69,6 +69,7 @@ impl Search<'_> {
         }
         if self.has_rules().await? {
             self.rules().await?;
+            self.superclasses().await?;
             for predicate in &predicates.expressing {
                 self.statements(*predicate, None, |_, _| true).await?;
             }
@@ -216,28 +217,53 @@ impl Search<'_> {
         takes_list.extend(self.names.with_lists());
         let heads = self.found.iter().filter(|[_, p, _]| takes_list.contains(p));
         let heads = heads.map(|[.., object]| *object);
-        // bounded: by the statements that are found, as is `seen`.
-        let mut open: BTreeSet<_> = heads
+        // bounded: by the statements that are found.
+        let open: BTreeSet<_> = heads
             .filter(|head| !Id::from_number(*head).class().is_literal())
             .collect();
+        let is_next = |predicate, value: u64| {
+            predicate == rest || Id::from_number(value).class() == TermClass::Blank
+        };
+        self.follow(open, &[first, rest], is_next).await
+    }
+    /// Take the classes above the shapes of conditions, which a node has to conform to as well.
+    async fn superclasses(&mut self) -> Result<(), InputShapesError> {
+        let names = [v::CONDITION, v::SUBCLASS].map(|name| self.names.get(name));
+        let [Some(condition), Some(below)] = names else {
+            return Ok(());
+        };
+        let conditions = self.found.iter().filter(|[_, p, _]| *p == condition);
+        // bounded: by the statements that are found.
+        let shapes: BTreeSet<_> = conditions.map(|[.., shape]| *shape).collect();
+        self.follow(shapes, &[below], |_, _| true).await
+    }
+    /// Take what nodes have for some predicates, and then the same for the values that come next.
+    async fn follow(
+        &mut self,
+        mut open: BTreeSet<u64>,
+        predicates: &[u64],
+        is_next: impl Fn(u64, u64) -> bool,
+    ) -> Result<(), InputShapesError> {
+        // bounded: by the statements that are found.
         let mut seen = HashSet::new();
-        let mut cells = [first, rest].map(|_| None);
-        for (cell, predicate) in cells.iter_mut().zip([first, rest]) {
-            *cell = Some(Joined::open(self.env, &self.runs, Order::Pso, predicate).await?);
+        // bounded: one for each predicate.
+        let mut all = Vec::with_capacity(predicates.len());
+        for predicate in predicates {
+            let joined = Joined::open(self.env, &self.runs, Order::Pso, *predicate);
+            all.push((joined.await?, *predicate));
         }
         let mut values = Vec::new();
-        // Each round goes one cell further in all lists.
+        // Each round goes one step further from all nodes.
         while !open.is_empty() {
             let mut next = BTreeSet::new();
-            for (joined, predicate) in cells.iter_mut().flatten().zip([first, rest]) {
+            for (joined, predicate) in &mut all {
                 joined.restart();
-                for cell in &open {
-                    joined.find(*cell);
+                for node in &open {
+                    joined.find(*node);
                     while joined.next(&mut values).await? {
                         for value in &values {
-                            self.take([*cell, predicate, *value])?;
-                            let is_list = Id::from_number(*value).class() == TermClass::Blank;
-                            if predicate == rest || is_list {
+                            self.take([*node, *predicate, *value])?;
+                            if is_next(*predicate, *value) {
                                 next.insert(*value);
                             }
                         }
@@ -245,7 +271,7 @@ impl Search<'_> {
                 }
             }
             seen.extend(open);
-            next.retain(|cell| !seen.contains(cell));
+            next.retain(|node| !seen.contains(node));
             open = next;
         }
         Ok(())

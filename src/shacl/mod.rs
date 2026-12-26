@@ -27,6 +27,7 @@
 
 #[cfg(any(test, feature = "engine"))]
 mod borrowed;
+mod conditions;
 mod count;
 mod discovery;
 mod error;
@@ -50,6 +51,7 @@ pub(crate) mod vocabulary;
 
 #[cfg(any(test, feature = "engine"))]
 pub(crate) use borrowed::Borrowed;
+pub(crate) use conditions::Conditions;
 pub use count::Count;
 pub use error::{EvaluationFailure, IllFormed, ShapeError, ShapeName, ShapeProblem};
 pub use graph::{GraphTooLarge, ShapesGraph};

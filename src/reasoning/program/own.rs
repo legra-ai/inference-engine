@@ -7,6 +7,10 @@ use rdf_reasoning::TRIPLE_RELATION;
 /// rest. The executor finds its rows, and no rule concludes one.
 pub(crate) const SUBCLASSES: &str = "urn:inference-engine:subclasses:";
 
+/// The start of the name of a relation with the nodes that conform to a condition of SHACL rules,
+/// whose number is the rest. The executor finds them before each step.
+pub(crate) const CONFORMING: &str = "urn:inference-engine:conforming:";
+
 /// The relations that a translation made for itself, each at the place that its rows name.
 ///
 /// They have the solutions of a part of a rule, such as the inside of a `NOT`, with any
@@ -23,11 +27,16 @@ enum OwnName {
     Group(String),
     /// See [`SUBCLASSES`].
     Subclasses(String),
+    /// See [`CONFORMING`].
+    Conforming(String),
 }
 impl OwnName {
     fn text(&self) -> &str {
         match self {
-            Self::Absent(name) | Self::Group(name) | Self::Subclasses(name) => name,
+            Self::Absent(name)
+            | Self::Group(name)
+            | Self::Subclasses(name)
+            | Self::Conforming(name) => name,
         }
     }
 }
@@ -60,14 +69,36 @@ impl OwnRelations {
                 Literal::Positive(atom) if atom.predicate.as_str().starts_with(SUBCLASSES) => {
                     self.place(OwnName::Subclasses(atom.predicate.as_str().to_owned()));
                 }
+                Literal::Positive(atom) if atom.predicate.as_str().starts_with(CONFORMING) => {
+                    self.place(OwnName::Conforming(atom.predicate.as_str().to_owned()));
+                }
                 Literal::Aggregate(group) => self.read_by(&group.inner_body),
                 _ => {}
             }
         }
     }
-    /// Whether the relation at this place has the groups of a `GROUP`.
-    pub fn is_group(&self, place: usize) -> bool {
-        matches!(self.names[place], OwnName::Group(_))
+    /// Whether new facts can take rows out of the relation at this place, as they do with the
+    /// groups of a `GROUP`.
+    pub fn is_replaced(&self, place: usize) -> bool {
+        matches!(
+            self.names[place],
+            OwnName::Group(_) | OwnName::Conforming(_)
+        )
+    }
+    pub fn have_conforming(&self) -> bool {
+        let mut names = self.names.iter();
+        names.any(|name| matches!(name, OwnName::Conforming(_)))
+    }
+    /// The relations with conforming nodes, and the number of each condition.
+    #[cfg(feature = "engine")]
+    pub fn conforming(&self) -> impl Iterator<Item = (usize, usize)> {
+        let places = self.names.iter().enumerate();
+        places.filter_map(|(place, name)| match name {
+            OwnName::Conforming(name) => {
+                Some((place, name.strip_prefix(CONFORMING)?.parse().ok()?))
+            }
+            _ => None,
+        })
     }
     pub fn have_subclasses(&self) -> bool {
         let mut names = self.names.iter();
@@ -86,7 +117,9 @@ impl OwnRelations {
         let place = self.names.iter().position(|known| known.text() == name)?;
         Some(match self.names[place] {
             OwnName::Absent(_) => Relation::Own(place),
-            OwnName::Group(_) | OwnName::Subclasses(_) => Relation::Group(place),
+            OwnName::Group(_) | OwnName::Subclasses(_) | OwnName::Conforming(_) => {
+                Relation::Group(place)
+            }
         })
     }
     fn place(&mut self, name: OwnName) -> usize {
@@ -100,7 +133,9 @@ impl OwnRelations {
     /// Take in the relations of another program. The result has the new place of each.
     pub fn include(&mut self, other: &Self) -> Vec<usize> {
         let places = other.names.iter().map(|name| match name {
-            OwnName::Absent(_) | OwnName::Subclasses(_) => self.place(name.clone()),
+            OwnName::Absent(_) | OwnName::Subclasses(_) | OwnName::Conforming(_) => {
+                self.place(name.clone())
+            }
             OwnName::Group(_) => self.add(name.clone()),
         });
         // bounded: the relations of the other program.

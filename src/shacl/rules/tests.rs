@@ -4,6 +4,7 @@ use crate::{
     shacl::{EvaluationFailure, IllFormed, ShapeError, ShapeProblem, Shapes, tests::graph},
     sparql_rl::RuleLimits,
 };
+use std::collections::BTreeSet;
 
 /// Declares the prefix that the queries need.
 const DECLARED: &str = ": a sh:ShapesGraph ;
@@ -202,6 +203,22 @@ fn what_cannot_run_is_refused() {
         ),
         (
             format!(":A {COPY} ; sh:condition :S ."),
+            ShapeProblem::NothingKnown,
+        ),
+        (
+            format!(":A {COPY} ; sh:condition 1 ."),
+            ShapeProblem::IllFormed(IllFormed::NoShape),
+        ),
+        // It has no effect on a rule without a shape, and has to be well-formed there too.
+        (
+            format!(":A {COPY} ; sh:condition [ sh:closed true ] ."),
+            ShapeProblem::Unsupported,
+        ),
+        (
+            format!(
+                ":X a sh:RuleSet ; sh:ruleProcessor \"SRL\" ; sh:hasRule :A .
+                 :S sh:targetNode :a ; sh:rule :A . :A {COPY} ; sh:condition [ sh:class :C ] ."
+            ),
             ShapeProblem::Unsupported,
         ),
         (
@@ -436,4 +453,26 @@ fn expressions_that_cannot_be_used_are_refused() {
     let temporary = ":A a sh:TripleRule ; sh:subject :a ; sh:predicate sh:tempTriple ;
         sh:object true .";
     assert_eq!(*error(temporary).problem(), Unsupported);
+}
+#[test]
+fn equal_conditions_have_one_number() {
+    let this = "a sh:SPARQLRule ; sh:construct \"CONSTRUCT { $this :q 1 } { $this :p 1 }\"";
+    let rules = read(&format!(
+        ":S sh:targetNode :a ; sh:rule [ {this} ; sh:condition :C, :D ],
+             [ {this} ; sh:condition :D, :C, :Off ], [ {this} ; sh:condition :D ],
+             [ {this} ; sh:condition :Off ] .
+         :T sh:targetClass :K ; sh:rule [ {this} ; sh:condition :D ] .
+         :G {this} ; sh:condition :C .
+         :C sh:class :K . :D sh:nodeKind sh:IRI . :Off sh:in () ; sh:deactivated true ."
+    ));
+    let conditions = rules.conditions.as_ref().unwrap();
+    let numbers = conditions.roots.iter().map(|(_, number)| *number);
+    assert_eq!(numbers.collect::<BTreeSet<_>>(), BTreeSet::from([0, 1]));
+    assert_eq!(rules.program.whole().conforming().count(), 2);
+    assert!(matches!(rules.program.layers(), [Layer::InSteps { .. }]));
+    let without = read(&format!(
+        ":S sh:targetNode :a ; sh:rule [ {this} ; sh:condition :C ] . :C sh:class :K ; sh:deactivated true ."
+    ));
+    assert!(without.conditions.is_none());
+    assert!(matches!(without.program.layers(), [Layer::Together(_)]));
 }

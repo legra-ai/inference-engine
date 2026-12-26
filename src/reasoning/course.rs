@@ -237,6 +237,7 @@ impl<S: ReasoningStore> Step<'_, S> {
         merged: bool,
         report: &mut RunReport,
     ) -> Result<(), ReasoningError<S::Error>> {
+        self.program.find_conforming(store).await?;
         let resolved = self.program.resolve(store).await?;
         let is_first = self.resolved.is_none();
         if self.resolved.as_ref() != Some(&resolved) {

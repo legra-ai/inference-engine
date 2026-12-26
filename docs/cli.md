@@ -291,6 +291,27 @@ fact for each combination. What RDF does not allow, such as a literal as subject
 Other expressions are [refused](#what-is-refused), such as `shnex:sum`, `shnex:filterShape` and the
 functions of SPARQL. So is one that the standard says must fail, such as a path that starts from two nodes.
 
+#### Rules for valid nodes only
+
+With `sh:condition`, a rule runs only for the target nodes that conform to a shape. Here a rectangle without
+a height gets no area:
+
+```turtle
+:Complete a sh:NodeShape ;
+    sh:property [ sh:path :width ; sh:minCount 1 ], [ sh:path :height ; sh:minCount 1 ] .
+:RectangleShape sh:targetClass :Rectangle ;
+    sh:rule [
+        a sh:SPARQLRule ;
+        sh:condition :Complete ;
+        sh:construct "CONSTRUCT { $this :area ?a } WHERE { $this :width ?w ; :height ?h BIND (?w * ?h AS ?a) }" ;
+    ] .
+```
+
+A rule with several conditions needs all of them. They can have the constraints that
+[shapes](#check-data-against-shapes) can have, and see the facts that were inferred by then. A shape that is
+also a class stands for the shapes of its superclasses, too. Constraints with `sh:severity sh:Info` do
+not count. A rule without a shape has no target nodes, so a condition changes nothing there.
+
 #### The order of rules in SHACL
 
 The rules of a layer run again and again, until none of them has something new. In each round, those with
@@ -323,7 +344,7 @@ A rule that makes new target nodes for itself, or that counts its own results, s
 
 #### What is refused
 
-**All rules run or none.** If one of them needs something else, such as `sh:condition`,
+**All rules run or none.** If one of them needs something else, such as `sh:expectedPredicate`,
 `shnex:sum` or `OPTIONAL`, no SHACL rule runs. A run with `--shapes`, or a `check`
 that asks for the rules, ends with status 2. A normal run with such rules among its inputs writes its other
 facts, and its report has one warning that names the rule. SHACL rules and an `.srl` file

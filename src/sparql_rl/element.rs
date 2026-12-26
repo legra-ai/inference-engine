@@ -36,6 +36,8 @@ pub enum Element {
     Group(Group),
     /// The nodes that a rule of a SHACL shape is for. No text has it.
     Target(Target),
+    /// The node of such a rule conforms to some shapes. No text has it either.
+    Conforming(Conforming),
 }
 
 /// A pattern that matches everything, whatever graph the rule reads.
@@ -45,6 +47,15 @@ pub struct Target {
     pub pattern: TriplePattern,
     /// The class that the object of the pattern is, or that is above it.
     pub class: Option<Iri<String>>,
+}
+
+/// The `sh:condition` of a rule. The executor finds the nodes for which it holds.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Conforming {
+    /// The node that the rule is for.
+    pub node: TermPattern,
+    /// The number of the condition among those of the rules that run.
+    pub condition: usize,
 }
 
 impl Target {

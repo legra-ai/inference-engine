@@ -284,6 +284,9 @@ impl ReasoningStore for ClosureStore {
     async fn find_subclasses(&mut self, program: &RuleProgram) -> io::Result<bool> {
         self.store.find_subclasses(program).await
     }
+    async fn find_conforming(&mut self, program: &RuleProgram) -> io::Result<()> {
+        self.store.find_conforming(program).await
+    }
     async fn cardinality(&mut self, literal: &Id) -> io::Result<Cardinality> {
         self.store.cardinality(literal).await
     }

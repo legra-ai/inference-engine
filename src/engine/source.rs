@@ -242,6 +242,11 @@ impl ReasoningStore for Store {
         self.novel += self.graph.settle().await?;
         Box::pin(self.graph.find_subclasses(program)).await
     }
+    async fn find_conforming(&mut self, program: &RuleProgram) -> io::Result<()> {
+        self.work.step()?;
+        self.novel += self.graph.settle().await?;
+        Box::pin(self.graph.find_conforming(program)).await
+    }
     async fn cardinality(&mut self, literal: &Id) -> io::Result<Cardinality> {
         self.work.step()?;
         self.storage.cardinality(*literal).await

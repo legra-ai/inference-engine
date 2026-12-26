@@ -1,7 +1,7 @@
 use super::reader::RulesReader;
 use crate::{
     reasoning::{Layer, LayeredProgram, RuleProgram},
-    shacl::{ShapeError, ShapeName, ShapesGraph},
+    shacl::{Conditions, ShapeError, ShapeName, ShapesGraph},
     sparql_rl::RuleLimits,
 };
 
@@ -30,6 +30,8 @@ pub(crate) struct InferenceRules {
     /// Each class with one above it, as the shapes graph has them.
     // bounded: by the statements of the shapes graph.
     pub hierarchy: Vec<[Iri<String>; 2]>,
+    /// What the target nodes of some rules have to conform to.
+    pub conditions: Option<Conditions>,
 }
 impl InferenceRules {
     /// Find the rules of a shapes graph. `None` if none has to run.
@@ -49,11 +51,13 @@ impl InferenceRules {
         rules: usize,
         layers: &[Layer<RuleProgram>],
         names: Vec<ShapeName>,
+        conditions: Option<Conditions>,
     ) -> Self {
         Self {
             hierarchy: graph.hierarchy(),
             rules,
             names,
+            conditions,
             program: LayeredProgram::new(layers),
         }
     }

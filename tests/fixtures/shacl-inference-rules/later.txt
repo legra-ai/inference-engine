@@ -1,10 +1,7 @@
-TripleRule-example-squares 3 sh:condition
-condition-shape-class-superclass 3 sh:condition
+TripleRule-example-squares 5 sh:equals
 expectedPredicate-also-inferred 4 sh:expectedPredicate
 expectedPredicate-example 4 sh:expectedPredicate
 expectedPredicate-layers 4 sh:expectedPredicate
-rdfs/rectangle-condition 3 sh:condition
-rectangle-condition 3 sh:condition
 run-once-blank-node-feed 5 a property path with *
 run-once-example 5 a property path with *
 temp-triples-example 5 a property path with *

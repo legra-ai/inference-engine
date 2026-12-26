@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0026: SHACL Inference Rules
 
-Status: Accepted. [Slices 1 and 2](#slices) are implemented, and the triple rules of slice 3.
+Status: Accepted. [Slices 1 to 3](#slices) are implemented.
 
 ## Context
 
@@ -92,7 +92,13 @@ with the same checks and errors.
   read again for new facts, as the draft requires: a node that a rule makes an instance of a class
   is then a target. Instances of subclasses count, also of subclasses that a rule infers. A rule that
   makes blank nodes makes them once for each target, however many ways lead to it.
-- **Conditions** (`sh:condition`) are nested shapes, and use the passes of the validation.
+- **Conditions** (`sh:condition`) use the passes of the validation. Before each step they check the
+  targets of its rules against the shapes. A row for each value says which node it came from, and with
+  these rows a failure goes from a nested shape back to the target. The nodes that conform are the rows of a
+  relation, which the rule joins with. New facts can take nodes out of it as well, so it is made again each
+  time, and a layer with a condition always runs in steps. As in a report, results of `sh:Info` and lower do
+  not count. A rule set with `sh:ruleProcessor` cannot have conditions: the order that it finds is about the
+  patterns of the queries only.
 - **Triple rules** become patterns, one rule for each way in which their expressions give a triple. An
   expression gives a list, and what counts here is which nodes are in it. `shnex:count` counts the list,
   so it is only for expressions that give each node once. An expression whose failure depends on the
@@ -119,7 +125,7 @@ This is what ADR 0025 has for shapes.
 
 ### Slices
 
-The W3C has 49 tests for this. With slices 1 and 2 and triple rules, 39 of them pass.
+The W3C has 49 tests for this. With slices 1 to 3, 42 of them pass.
 The file `later.txt` beside those tests has the slice and the missing part for each of the others.
 
 | Slice | What it adds |

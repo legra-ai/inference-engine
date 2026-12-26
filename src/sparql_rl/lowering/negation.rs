@@ -73,7 +73,7 @@ impl ElementVariables {
                     pattern.visit_variables(&mut |name| found.add_matched(name.into()));
                 }
                 // None of these can be inside a NOT or GROUP.
-                Element::Not(_) | Element::Group(_) => {}
+                Element::Not(_) | Element::Group(_) | Element::Conforming(_) => {}
             }
         }
         found

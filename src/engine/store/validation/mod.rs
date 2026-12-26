@@ -2,6 +2,7 @@
 //!
 //! The work goes shape by shape and not node by node. Focus nodes, values and results are
 //! sorted rows, so no set of them is held in memory as a whole.
+mod conforming;
 mod focus;
 mod inputs;
 mod instances;
@@ -17,6 +18,7 @@ mod tests;
 mod unfollowed;
 mod validator;
 mod values;
+pub(crate) use conforming::KnownConditions;
 pub(crate) use inputs::{Hierarchy, InputShapes, InputShapesError};
 pub(super) use instances::Sets;
 use output::Output;

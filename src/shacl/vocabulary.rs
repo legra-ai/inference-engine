@@ -81,7 +81,7 @@ pub(super) const OPTIONAL: &str = sh!("optional");
 pub(super) const LAYER: &str = sh!("layer");
 pub(super) const ORDER: &str = sh!("order");
 pub(super) const RUN_ONCE: &str = sh!("runOnce");
-pub(super) const CONDITION: &str = sh!("condition");
+pub(crate) const CONDITION: &str = sh!("condition");
 pub(super) const EXPECTED: &str = sh!("expectedPredicate");
 pub(super) const TEMPORARY: &str = sh!("tempTriple");
 /// What a triple rule has.

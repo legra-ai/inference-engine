@@ -1,7 +1,4 @@
-use super::{
-    Basis, Hierarchy, Output, Plan, ShapeResults, instances::Instances, output::ResultSession,
-    pass::Pass,
-};
+use super::{Basis, Hierarchy, Output, Plan, ShapeResults, output::ResultSession, pass::Pass};
 use crate::{
     engine::{
         id::{GraphId, Id},
@@ -31,13 +28,8 @@ impl Validator {
         hierarchy: Hierarchy,
         basis: Basis,
     ) -> io::Result<Self> {
-        const TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
-        const SUBCLASS: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
         let lexicon = &storage.0.lexicon;
-        let names = [
-            lexicon.resolve_iri(TYPE).await?,
-            lexicon.resolve_iri(SUBCLASS).await?,
-        ];
+        let names = Pass::names(lexicon).await?;
         Ok(Self {
             plan: Arc::new(Plan::new(lexicon, &shapes, basis).await?),
             results: Arc::new(Mutex::new(storage.0.env.sort_few())),
@@ -55,16 +47,11 @@ impl Validator {
             plan: self.plan.clone(),
             graph: graph.name().map_or(0, Id::number),
             runs: statements.runs(),
+            only: None,
             output: Output::new(env, &self.plan, &self.results),
         });
-        let instances =
-            Instances::find(env, &pass.runs, &self.hierarchy, &self.plan, self.names).await?;
-        pass.aim(&instances).await?;
-        for layer in 0..self.plan.layers.len() {
-            pass.check(layer).await?;
-        }
-        pass.test_classes(&instances).await?;
-        pass.test_values(self.storage.0.lexicon.texts()).await
+        let texts = self.storage.0.lexicon.texts();
+        pass.run(&self.hierarchy, self.names, texts).await
     }
     /// What was found in all graphs.
     pub async fn finish(self) -> io::Result<ShapeResults> {

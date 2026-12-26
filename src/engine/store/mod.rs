@@ -4,6 +4,7 @@ mod absent;
 mod axioms;
 mod batch;
 mod budget;
+mod conditions;
 mod derive;
 mod dictionary;
 mod disk;

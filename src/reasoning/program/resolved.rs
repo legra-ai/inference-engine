@@ -48,6 +48,17 @@ impl RuleProgram {
         let found = store.find_subclasses(self).await;
         found.map_err(ReasoningError::Storage)
     }
+    /// Let the store find the nodes that conform to the conditions that the rules have.
+    pub(in crate::reasoning) async fn find_conforming<S: ReasoningStore>(
+        &self,
+        store: &mut S,
+    ) -> Result<(), ReasoningError<S::Error>> {
+        if !self.relations.have_conforming() {
+            return Ok(());
+        }
+        let found = store.find_conforming(self).await;
+        found.map_err(ReasoningError::Storage)
+    }
     /// Look up each constant once.
     pub(crate) async fn resolve<S: ReasoningStore>(
         &self,

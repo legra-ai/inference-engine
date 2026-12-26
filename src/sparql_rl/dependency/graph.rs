@@ -78,7 +78,8 @@ impl DependencyGraph {
                     reads.extend(Self::closed(&inner.body));
                 }
                 Element::Group(group) => reads.extend(Self::closed(&group.pattern)),
-                Element::Not(_) | Element::Filter(_) | Element::Set(_) => {}
+                Element::Not(_) | Element::Filter(_) | Element::Set(_) | Element::Conforming(_) => {
+                }
             }
         }
         reads

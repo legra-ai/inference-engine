@@ -5,8 +5,8 @@ use crate::shacl::{
     expression::ExpressionReader, values::Values, vocabulary as v,
 };
 use crate::sparql_rl::{
-    ConstructError, ConstructQuery, PredicatePattern, Rule, RuleFocus, RuleLimits, Target,
-    TermPattern, TriplePattern, UnsupportedSparql,
+    Conforming, ConstructError, ConstructQuery, Element, PredicatePattern, Rule, RuleFocus,
+    RuleLimits, Target, TermPattern, TriplePattern, UnsupportedSparql,
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
@@ -35,6 +35,10 @@ pub(super) struct ShapeRule<'g> {
     body: Body,
     // bounded: by the statements of the shapes graph.
     places: Vec<Place>,
+    /// The shapes that have it and are not deactivated.
+    pub owners: Vec<Values<'g>>,
+    /// The number of what its target nodes have to conform to.
+    pub condition: Option<usize>,
 }
 /// What a rule does.
 enum Body {
@@ -72,22 +76,23 @@ impl<'g> RuleReader<'g> {
         if values.all(v::PROCESSOR).next().is_some() {
             return Err(values.error(v::PROCESSOR, ShapeProblem::Processor));
         }
-        for property in [v::CONDITION, v::EXPECTED] {
-            if values.all(property).next().is_some() {
-                return Err(values.error(property, ShapeProblem::Unsupported));
-            }
+        if values.all(v::EXPECTED).next().is_some() {
+            return Err(values.error(v::EXPECTED, ShapeProblem::Unsupported));
         }
         let layer = values.number(v::LAYER)?;
         let order = values.number(v::ORDER)?;
         let once = values.one(v::RUN_ONCE)?;
         let runs_once = once.map(|once| values.boolean(v::RUN_ONCE, once));
+        let (places, owners) = self.places(values)?;
         Ok(Some(ShapeRule {
             values,
             layer,
             order,
             runs_once: runs_once.transpose()?.unwrap_or(false),
             body: self.body(values)?,
-            places: self.places(values)?,
+            places,
+            owners,
+            condition: None,
         }))
     }
     fn body(&self, rule: Values<'g>) -> Result<Body, ShapeError> {
@@ -151,9 +156,12 @@ impl<'g> RuleReader<'g> {
     fn refused(owner: Values<'_>, error: ConstructError) -> ShapeError {
         owner.error(v::CONSTRUCT, ShapeProblem::Query(Box::new(error)))
     }
-    /// What a rule is for: the targets of all shapes that have it, without repetition.
-    fn places(&self, rule: Values<'g>) -> Result<Vec<Place>, ShapeError> {
+    /// What a rule is for: the targets of all shapes that have it, without repetition, and
+    /// these shapes.
+    fn places(&self, rule: Values<'g>) -> Result<(Vec<Place>, Vec<Values<'g>>), ShapeError> {
+        // bounded: by the statements of the shapes graph, as is the other one.
         let mut places = Vec::new();
+        let mut owners = Vec::new();
         let mut has_shape = false;
         for shape in self.graph.subjects() {
             if !self.graph.objects(shape, v::RULE).any(|id| id == rule.id) {
@@ -173,6 +181,7 @@ impl<'g> RuleReader<'g> {
                     return Err(shape.error(property, ShapeProblem::Unsupported));
                 }
             }
+            owners.push(shape);
             let targets = self.kinds.targets(shape)?;
             let targets = targets.into_iter().map(Place::of);
             let by_name = match shape.id {
@@ -188,7 +197,7 @@ impl<'g> RuleReader<'g> {
         if !has_shape {
             places.push(Place::Global);
         }
-        Ok(places)
+        Ok((places, owners))
     }
 }
 impl ShapeRule<'_> {
@@ -213,6 +222,27 @@ impl ShapeRule<'_> {
     }
     /// The rules and what each runs for, with the subclasses that `below` gives written out.
     pub fn rules(
+        &self,
+        below: Option<&Subclasses<'_>>,
+        limits: &RuleLimits,
+    ) -> Result<Vec<(Rule, RuleFocus)>, ShapeError> {
+        let mut rules = self.rules_for_all(below, limits)?;
+        if let Some(condition) = self.condition {
+            for (rule, focus) in &mut rules {
+                let node = match focus {
+                    RuleFocus::Graph => continue,
+                    RuleFocus::Node(node) => node.term(),
+                    RuleFocus::Target => TermPattern::Variable(Target::node()),
+                };
+                let first = usize::from(matches!(focus, RuleFocus::Target));
+                let conforming = Element::Conforming(Conforming { node, condition });
+                rule.body.insert(first, conforming.here());
+            }
+        }
+        Ok(rules)
+    }
+    /// The same, whatever a node has to conform to.
+    fn rules_for_all(
         &self,
         below: Option<&Subclasses<'_>>,
         limits: &RuleLimits,
