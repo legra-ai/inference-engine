@@ -119,6 +119,8 @@ pub(super) struct Generator<'r> {
     /// Whether values come from outside. `MINUS` is not allowed then.
     pub has_values: bool,
     pub has_paths: bool,
+    /// Whether this is a pattern of an `EXISTS`.
+    pub is_asked: bool,
     /// Which of the terms the graph has as a subject or an object.
     pub nodes: &'r [&'static str],
 }
@@ -137,7 +139,14 @@ impl Generator<'_> {
             0 | 1 => self.random.one(&TERMS).to_owned(),
             2 => {
                 let property = self.random.one(&PROPERTIES[..2]);
-                format!("<<( {} {property} {} )>>", self.variable(), self.variable())
+                // "Any SPARQL triple pattern with a literal as subject will fail to match" (SPARQL
+                // 1.2, 18.1.3). The other engine has an error instead for a triple term with one,
+                // which an `EXISTS` hides.
+                let subject = match self.is_asked {
+                    true => self.random.one(&TERMS[..2]).to_owned(),
+                    false => self.variable(),
+                };
+                format!("<<( {subject} {property} {} )>>", self.variable())
             }
             _ => self.variable(),
         }
@@ -251,9 +260,10 @@ impl Generator<'_> {
             return Element::Filter(self.condition(), None);
         }
         // `MINUS` in an `EXISTS` is refused.
-        let before = std::mem::replace(&mut self.has_values, true);
+        let has_values = std::mem::replace(&mut self.has_values, true);
+        let is_asked = std::mem::replace(&mut self.is_asked, true);
         let pattern = self.group(depth - 1);
-        self.has_values = before;
+        (self.has_values, self.is_asked) = (has_values, is_asked);
         let text = match self.random.below(4) {
             0 => format!("EXISTS PATTERN || {}", self.condition()),
             1 => "EXISTS PATTERN".to_owned(),

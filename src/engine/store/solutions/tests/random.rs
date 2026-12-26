@@ -67,6 +67,7 @@ async fn compare(seeds: std::ops::Range<u64>, has_values: bool, has_paths: bool)
                 bound: 0,
                 has_values,
                 has_paths,
+                is_asked: false,
                 nodes: &nodes,
             };
             let pattern = generator.group(2);

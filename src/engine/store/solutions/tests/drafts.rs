@@ -142,6 +142,8 @@ async fn every_position_of_a_triple_can_have_a_value_from_outside() {
     assert_eq!(asked.places(query).await, [3]);
     let query = "SELECT ?v { ?r :about <<( :s $this ?v )>> }";
     assert_eq!(asked.places(query).await, [0]);
+    let query = "SELECT ?v { FILTER NOT EXISTS { ?r :about <<( $this :p ?v )>> } }";
+    assert_eq!(asked.places(query).await, [0, 1, 2, 3, 4]);
     let query = "SELECT ?o { $this :p ?o }";
     assert!(asked.places(query).await.is_empty());
 }
@@ -176,6 +178,19 @@ async fn a_path_of_no_length_between_variables_needs_a_node_of_the_graph() {
     assert_eq!(asked.places(query).await, [0, 1, 2, 3]);
     let query = "SELECT * { :absent :p* $this }";
     assert_eq!(asked.places(query).await, [3]);
+    // There is a variable between two steps, so also between two of no length.
+    for path in [":p*/:p?", "(:p*/:p?)+", "(^:p*/:p?)+"] {
+        let query = format!("SELECT ?v {{ :absent {path} ?v }}");
+        assert!(asked.places(&query).await.is_empty(), "{path}");
+        let query = format!("SELECT ?v {{ ?v {path} :absent }}");
+        assert!(asked.places(&query).await.is_empty(), "{path}");
+        let query = format!("ASK {{ :b {path} :b }}");
+        assert_eq!(asked.ask(&query).await, [0, 1, 2, 3], "{path}");
+    }
+    for path in [":p*/:p?", "(:p*)+", "(:p*/:p?)*", "(:p|:p?)+"] {
+        let query = format!("ASK {{ :absent {path} :absent }}");
+        assert_eq!(asked.ask(&query).await, [0, 1, 2, 3], "{path}");
+    }
 }
 #[tokio::test]
 async fn the_last_table_is_joined_before_the_values_of_select() {

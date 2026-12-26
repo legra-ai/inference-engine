@@ -71,6 +71,25 @@ impl Route {
             }
         }
     }
+    /// Whether a term leads to itself that the graph does not have, if the query names it at
+    /// these ends. Between two variables "t in nodes(G)" (SPARQL 1.2, 18.5), and there is one
+    /// between two steps.
+    fn stays(&self, is_named: [bool; 2]) -> bool {
+        let [first, last] = is_named;
+        match self {
+            Self::Step(_) | Self::Others { .. } => false,
+            Self::Sequence(parts) => parts.iter().enumerate().all(|(place, part)| {
+                let is_last = place + 1 == parts.len();
+                part.stays([first && place == 0, last && is_last])
+            }),
+            Self::Alternative(parts) => parts.iter().any(|part| part.stays(is_named)),
+            // It goes from the named end to a variable, whatever the other end is.
+            Self::Repeated { route, once: true } => {
+                (first || last) && route.stays([first, last && !first])
+            }
+            Self::Repeated { .. } | Self::Optional(_) => first || last,
+        }
+    }
     /// Whether a node leads to itself without a statement.
     fn can_stay(&self) -> bool {
         match self {
@@ -111,10 +130,9 @@ impl Evaluation {
             }
         }
         let mut starts = starts.finish().await?;
-        // Between two variables, a path of no length only is where the graph has the node
-        // (SPARQL 1.2, 18.5: "t in nodes(G)").
-        let are_variables = ends.iter().all(|end| matches!(end, Node::Slot(_)));
-        if are_variables && route.can_stay() && !positions[from].is_open() {
+        // Other terms have no statement to follow.
+        let is_named = [from, 1 - from].map(|end| !matches!(ends[end], Node::Slot(_)));
+        if route.can_stay() && !route.stays(is_named) && !positions[from].is_open() {
             starts = self.in_graph(&starts).await?;
         }
         let mut from_itself: PairSession = self.env.sort_few();
