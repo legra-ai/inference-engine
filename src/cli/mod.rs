@@ -235,10 +235,9 @@ async fn execute(
             );
         }
         eprint!(
-            "{}{}{}",
+            "{}{}",
             storage.combined().await?,
-            SpelledValues(storage.spelled_values()),
-            storage.unused_lists().await
+            SpelledValues(storage.spelled_values())
         );
     }
     let problems = Problems {

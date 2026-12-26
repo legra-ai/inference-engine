@@ -30,7 +30,11 @@ impl FindingKind {
             Self::MemberOfNothing => issue!("MemberOfNothing"),
             Self::NegativeAssertion => issue!("DeniedStatementHolds"),
             Self::MaximumCardinality => issue!("ValueWhereNoneAllowed"),
+            Self::IncompleteList | Self::AmbiguousList | Self::CyclicList => {
+                issue!("MalformedList")
+            }
             Self::UncheckedLiteral => issue!("UncheckedLiteral"),
+            Self::UnusedLongList => issue!("StatementWithoutEffect"),
         }
     }
     pub(crate) fn sentence(self, datatypes: RdfMappedDatatypeSet) -> String {
@@ -57,6 +61,17 @@ impl FindingKind {
             }
             Self::UncheckedLiteral => {
                 return format!("The literal is too large to check against {names}.");
+            }
+            Self::IncompleteList => {
+                "An item or the rest of the list is missing, so the list was not used."
+            }
+            Self::AmbiguousList => {
+                "An item of the list has several values, or several items follow it, so the list \
+                 was not used."
+            }
+            Self::CyclicList => "The list comes back to one of its own items, so it was not used.",
+            Self::UnusedLongList => {
+                "The list has more than 32 properties, which is not supported, so it was not used."
             }
             Self::EqualButStatedDifferent => {
                 "The statement makes two terms equal that are stated to be different."

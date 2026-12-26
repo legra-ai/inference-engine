@@ -60,8 +60,9 @@ The output leaves some things out, to keep it readable:
   integer" is used but not written.
 - If a rule would make a wrong statement, such as "1 is the same as 2" or "`5` is a text", this
   is reported as a finding and the statement is not written. Other facts stay.
-- A list that is not well formed, or a property chain or key with more than 32 properties, is
-  not used, and a notice says so.
+- A list that is not well formed, for example without an end, is not used. This is a violation in
+  the report, because the data breaks the syntax of OWL and conclusions can be missing.
+- A property chain or key with more than 32 properties is not used either. This is a warning.
 
 Two options change what values mean, and a run with them is not OWL 2 RL:
 `--numeric-identity` with another policy than the default, and `--ignore-datatype` with one of

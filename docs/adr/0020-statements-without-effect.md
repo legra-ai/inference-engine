@@ -47,7 +47,7 @@ A statement is reported for one of these causes, each in its own message:
 4. **`owl:imports`.** Imported documents are not loaded, so the message says that
    their statements were not read. Give them as inputs.
 
-A list that is malformed already has a notice of its own and is not reported again.
+A list that is malformed is a finding of its own and is not reported again.
 
 Terms that carry no logic are never reported: ontology headers, `owl:versionInfo`,
 `owl:versionIRI`, `owl:priorVersion`, `owl:deprecated`, declarations such as

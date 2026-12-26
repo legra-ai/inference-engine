@@ -134,9 +134,17 @@ impl Rules {
     pub fn equality(&self) -> bool {
         self.selection.contains(RuleBlock::OwlEquality)
     }
-    /// Whether the run can find that a graph is inconsistent.
+    /// Whether the run can find problems in the data.
     pub fn checks(&self) -> bool {
-        self.closure || self.equality() || self.selection.contains(RuleBlock::OwlConsistency)
+        let checking = [
+            RuleBlock::OwlEquality,
+            RuleBlock::OwlConsistency,
+            RuleBlock::OwlLists,
+        ];
+        self.closure
+            || checking
+                .into_iter()
+                .any(|block| self.selection.contains(block))
     }
     /// Whether no rule set is named, so that all rules come from rule files.
     pub fn is_empty(&self) -> bool {

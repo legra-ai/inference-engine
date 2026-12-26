@@ -367,14 +367,14 @@ fn long_lists_are_compared_without_pairs() {
 }
 
 #[test]
-fn a_list_that_is_none_is_a_notice_and_not_a_finding() {
+fn a_list_that_is_none_is_a_finding_about_the_list() {
     let text = "[] a owl:AllDisjointClasses ; owl:members ( :C :D ) . :x a :C , :D .\n\
         :broken a owl:AllDisjointClasses ; owl:members :nothing . :y a :E .\n\
         :other owl:members :nothing .";
     let (output, report) = turtle(text, &[]);
     assert!(output.status.success(), "{output:?}");
     assert!(
-        errors(&output).contains("1 OWL list is malformed"),
+        errors(&output).contains("1 OWL list with a missing item or end"),
         "{output:?}"
     );
     assert_eq!(report.matches("MemberOfDisjointClasses").count(), 1);

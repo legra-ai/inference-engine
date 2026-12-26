@@ -8,7 +8,6 @@ use super::{
     equality::{CombinedCounts, Identity, Ranks, Spelled},
     findings::{FindingRow, FindingRun},
     lexicon::Lexicon,
-    lists::UnusedLists,
     load::Loaded,
     named::Named,
     owl_uses::OwlUseSession,
@@ -68,7 +67,8 @@ pub(super) struct Shared {
     pub reading: OnceLock<OwlReading>,
     /// The statements of OWL that the rules do not use.
     pub owl_uses: Mutex<OwlUseSession>,
-    pub unused_lists: Mutex<UnusedLists>,
+    /// Whether a malformed list ends the run.
+    pub strict: bool,
     /// The `NOT` that ended the run.
     pub overturned: OnceLock<OverturnedNegation<Id>>,
 }
@@ -241,7 +241,7 @@ impl Handle {
             checked: settings.checked,
             reading: OnceLock::new(),
             owl_uses: Mutex::new(env.sort_few()),
-            unused_lists: Mutex::new(UnusedLists::new(settings.strict)),
+            strict: settings.strict,
             overturned: OnceLock::new(),
             env,
         };

@@ -41,7 +41,7 @@ selects which numbers are the same.
 owl-consistency derives nothing and reports facts that contradict each other, such as a
 member of two disjoint classes; --strict ends the run with an error instead.
 owl-lists is for property chains, intersections, unions and enumerations. Malformed lists
-are not used; stderr tells about them.
+are not used, and are data quality findings.
 Rule sets combine: --rules rdfs,owl-relational and --rules rdfs --rules owl-relational
 run the union of their rules. rdfs with the four owl- blocks is OWL 2 RL, all 78 rules,
 and owl2-rl is a name for it.
@@ -318,8 +318,8 @@ impl Args {
     pub fn quality(&self, has_shapes: bool) -> bool {
         !self.no_quality && (has_shapes || self.rules().checks())
     }
-    pub const NO_CHECKS: &str = "check needs shapes, or --rules rdfs, owl-equality or \
-                                 owl-consistency; other rules check nothing";
+    pub const NO_CHECKS: &str = "check needs shapes, or --rules rdfs, owl-equality, \
+                                 owl-consistency or owl-lists; other rules check nothing";
     /// Whether this is a check whose rules check nothing, so that it needs shapes.
     pub fn lacks_checks(&self) -> bool {
         self.purpose == Purpose::Check && !self.rules().checks()

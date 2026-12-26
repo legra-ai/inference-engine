@@ -6,7 +6,7 @@
 //! the members of a list, for each list.
 mod gather;
 mod shared;
-use super::{Env, Handle, relation::View};
+use super::{Env, relation::View};
 use crate::{
     engine::id::Id,
     reasoning::{OwlPairRule, PairLists, PairRound, TripleSource},
@@ -36,10 +36,11 @@ struct Lists {
     listed: Listed,
 }
 impl Lists {
-    async fn read<P>(handle: &Handle, round: &PairRound<'_, P>) -> io::Result<Self>
+    async fn read<P>(graph: &Graph, round: &PairRound<'_, P>) -> io::Result<Self>
     where
         P: TripleSource<Term = Id, Error = io::Error>,
     {
+        let handle = &graph.handle;
         let env = &handle.0.env;
         let mut axioms = env.sort_few();
         let mut listed = env.sort();
@@ -49,7 +50,7 @@ impl Lists {
             let mut members = match list.members {
                 Ok(members) => members,
                 Err(reason) => {
-                    handle.leave_out_list(has_list, reason).await?;
+                    handle.leave_out_list(graph.name, has_list, reason).await?;
                     continue;
                 }
             };
@@ -89,7 +90,7 @@ impl Graph {
     where
         P: AsView + TripleSource<Term = Id, Error = io::Error>,
     {
-        let lists = Lists::read(&self.handle, round).await?;
+        let lists = Lists::read(self, round).await?;
         let gather = Gather {
             env: self.env(),
             view: round.view.as_view(),

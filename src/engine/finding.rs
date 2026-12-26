@@ -1,7 +1,7 @@
 //! What the checks of datatypes, of equality and of consistency found, in terms of
 //! scratch storage.
 use super::id::{GraphId, Id, TermClass};
-use crate::reasoning::{OwlInconsistencyRule, OwlPairRule, OwlViolation};
+use crate::reasoning::{MalformedList, OwlInconsistencyRule, OwlPairRule, OwlViolation};
 use rdf_reasoning::{OwlContradictionRuleId, RdfMappedDatatypeSet};
 
 /// The kinds of problem, in the order in which they are listed.
@@ -42,12 +42,20 @@ pub enum FindingKind {
     NegativeAssertion,
     /// A term has a value where a restriction allows at most 0.
     MaximumCardinality,
+    /// OWL needs a list, and an item or the rest of it is missing.
+    IncompleteList,
+    /// OWL needs a list, and an item has several values, or several items follow it.
+    AmbiguousList,
+    /// OWL needs a list, and it comes back to one of its own items.
+    CyclicList,
     /// A literal is too large to check.
     UncheckedLiteral,
+    /// A list is longer than this engine can use.
+    UnusedLongList,
 }
 impl FindingKind {
     /// Every kind.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 22] = [
         Self::IllTypedLiteral,
         Self::LiteralOutsideDatatype,
         Self::DatatypeAsValue,
@@ -65,8 +73,27 @@ impl FindingKind {
         Self::MemberOfNothing,
         Self::NegativeAssertion,
         Self::MaximumCardinality,
+        Self::IncompleteList,
+        Self::AmbiguousList,
+        Self::CyclicList,
         Self::UncheckedLiteral,
+        Self::UnusedLongList,
     ];
+    /// Of a list that the rules cannot use.
+    pub(crate) const fn of_list(reason: MalformedList) -> Self {
+        match reason {
+            MalformedList::Incomplete => Self::IncompleteList,
+            MalformedList::Ambiguous => Self::AmbiguousList,
+            MalformedList::Cyclic => Self::CyclicList,
+            MalformedList::TooLong => Self::UnusedLongList,
+        }
+    }
+    const fn is_about_a_list(self) -> bool {
+        matches!(
+            self,
+            Self::IncompleteList | Self::AmbiguousList | Self::CyclicList | Self::UnusedLongList
+        )
+    }
     /// How many findings of this kind there are, for the summary.
     pub(crate) fn counted(self, count: u64) -> String {
         let (one, many, rest) = match self {
@@ -121,7 +148,15 @@ impl FindingKind {
                 "denied by a negative property assertion",
             ),
             Self::MaximumCardinality => ("value", "values", "where a restriction allows none"),
+            Self::IncompleteList => ("OWL list", "OWL lists", "with a missing item or end"),
+            Self::AmbiguousList => (
+                "OWL list",
+                "OWL lists",
+                "with several values or next items in one place",
+            ),
+            Self::CyclicList => ("OWL list", "OWL lists", "without an end"),
             Self::UncheckedLiteral => ("literal", "literals", "too large to check"),
+            Self::UnusedLongList => ("OWL list", "OWL lists", "too long to use"),
         };
         format!("{count} {} {rest}", if count == 1 { one } else { many })
     }
@@ -146,13 +181,15 @@ impl FindingKind {
             Self::MemberOfNothing => "Member of the empty class",
             Self::NegativeAssertion => "Denied statement holds",
             Self::MaximumCardinality => "Value where none is allowed",
+            Self::IncompleteList | Self::AmbiguousList | Self::CyclicList => "Malformed list",
             Self::UncheckedLiteral => "Literal not checked",
+            Self::UnusedLongList => "Statement without effect",
         }
     }
     /// Whether the data is wrong, and not only unchecked.
     #[must_use]
     pub const fn is_violation(self) -> bool {
-        !matches!(self, Self::UncheckedLiteral)
+        !matches!(self, Self::UncheckedLiteral | Self::UnusedLongList)
     }
     /// Whether the facts of the finding contradict each other by an inconsistency rule.
     /// All of them stay, and nothing that follows from them is left out.
@@ -229,6 +266,16 @@ impl Finding {
             kind,
             statement: Some(statement),
             member,
+            datatypes: RdfMappedDatatypeSet::EMPTY,
+        }
+    }
+    /// A list that the rules cannot use. The statement leads to its start.
+    pub fn of_list(graph: GraphId, statement: [Id; 3], reason: MalformedList) -> Self {
+        Self {
+            graph,
+            kind: FindingKind::of_list(reason),
+            member: statement[2],
+            statement: Some(statement),
             datatypes: RdfMappedDatatypeSet::EMPTY,
         }
     }
@@ -331,8 +378,10 @@ impl FindingCounts {
         let is_kept = |kind: FindingKind| {
             kind.is_kept() || !merged && kind == FindingKind::EqualButStatedDifferent
         };
-        let kept = self.iter().filter(|(kind, _)| is_kept(*kind)).count();
-        match (kept, self.iter().count() - kept) {
+        // A list has no part in a conflict.
+        let conflicts = || self.iter().filter(|(kind, _)| !kind.is_about_a_list());
+        let kept = conflicts().filter(|(kind, _)| is_kept(*kind)).count();
+        match (kept, conflicts().count() - kept) {
             (_, 0) => "",
             (0, _) => "; conflicting facts were not derived",
             _ => "; some of the conflicting facts were not derived",

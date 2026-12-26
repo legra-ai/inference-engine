@@ -246,7 +246,8 @@ impl ReasoningStore for Store {
         statement: [Id; 3],
         reason: MalformedList,
     ) -> io::Result<()> {
-        self.storage.leave_out_list(statement, reason).await
+        let graph = self.graph.name;
+        self.storage.leave_out_list(graph, statement, reason).await
     }
     async fn find_overturned(
         &mut self,
