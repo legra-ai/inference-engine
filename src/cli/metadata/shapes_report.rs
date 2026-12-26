@@ -43,9 +43,12 @@ impl Report<'_> {
         }
         let severity = NamedNode::trusted(found.severity().as_iri().to_owned());
         out.state(&result, sh::RESULT_SEVERITY, severity)?;
-        let component = NamedNode::known(found.component());
+        let component = NamedNode::trusted(found.component().to_owned());
         out.state(&result, sh::SOURCE_CONSTRAINT_COMPONENT, component)?;
         out.state_text(&result, sh::SOURCE_SHAPE, &found.source()?)?;
+        if let Some(source) = found.source_constraint()? {
+            out.state_text(&result, sh::SOURCE_CONSTRAINT, &source)?;
+        }
         for message in found.messages() {
             let message = EncodedTerm::text_of(&Term::Literal(message))?;
             out.state_text(&result, sh::RESULT_MESSAGE, &message)?;

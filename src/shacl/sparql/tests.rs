@@ -5,10 +5,13 @@ use crate::{
         reader::Reader,
         tests::{blank, graph, iri, term},
     },
-    sparql_syntax::query::{PathVariable, QueryError},
+    sparql_syntax::{
+        Variable,
+        query::{PathVariable, QueryError},
+    },
 };
 use oxttl::TurtleParser;
-use rdf_structural_model::Term;
+use rdf_structural_model::{Literal, Term};
 use shacl_structural_model::Severity;
 use std::{
     collections::BTreeSet,
@@ -46,7 +49,7 @@ fn names(constraint: &QueryConstraint) -> [String; 3] {
             other => format!("{}={other:?}", variable.name()),
         })
         .collect();
-    let of = |variables: &[crate::sparql_syntax::Variable]| {
+    let of = |variables: &[Variable]| {
         let names: Vec<_> = variables.iter().map(|variable| variable.name()).collect();
         names.join(" ")
     };
@@ -83,6 +86,34 @@ fn a_constraint_of_a_shape() {
     assert_eq!(only.severity, Some(Severity::Warning));
     assert_eq!(messages(only), ["{?type}"]);
     assert_eq!(only.prebound.path, PathVariable::Predicate);
+}
+#[test]
+fn messages_are_filled_for_each_result() {
+    let all = queries(
+        ":S sh:targetNode :a ; sh:sparql [ sh:select \"SELECT $this ?a ?b WHERE { ?a ?b $this }\" ;
+           sh:message \"1:{?a} {$b} {?c}\", \"é {?a}\"@nl ] .",
+    );
+    let (a, b) = (
+        Term::literal(Literal::string("2:x")),
+        iri("http://example.org/b"),
+    );
+    let value = |variable: &Variable| match variable.name() {
+        "a" => Some(&a),
+        "b" => Some(&b),
+        _ => None,
+    };
+    assert!(all[0].has_values_in_messages());
+    let found = all[0].messages_from(&all[0].filled(value));
+    let texts: Vec<_> = found.iter().map(Literal::lexical).collect();
+    assert_eq!(texts, ["1:2:x <http://example.org/b> {?c}", "é 2:x"]);
+    let written = all[0]
+        .messages
+        .iter()
+        .map(|message| message.literal.metadata());
+    assert!(found.iter().map(Literal::metadata).eq(written));
+    // One that a solution has itself.
+    let own = Literal::string("3:abc");
+    assert_eq!(all[0].messages_from(&own), std::slice::from_ref(&own));
 }
 #[test]
 fn the_path_of_a_property_shape_is_in_its_queries() {

@@ -97,6 +97,8 @@ pub(crate) use ordered_value::OrderedValue;
 pub(crate) use rules::{InferenceRules, KnownCheck, Purpose};
 pub use shape::{Constraint, Nested, Shape, ShapeIndex, ShapeTarget};
 pub use shapes::Shapes;
+#[cfg(feature = "engine")]
+pub(crate) use sparql::{QueryConstraint, QueryKind};
 pub use value_test::ValueTest;
 #[cfg(feature = "engine")]
 pub(crate) use written_path::{PathNode, PathStatements, ReadablePath};

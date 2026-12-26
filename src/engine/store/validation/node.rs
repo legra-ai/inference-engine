@@ -4,7 +4,10 @@ use super::{
     output::{Applied, Asked, Found},
     plan::{Members, ShapeUse, Verdict},
 };
-use crate::engine::id::{Id, TermClass};
+use crate::{
+    engine::id::{Id, TermClass},
+    shacl::QueryKind,
+};
 
 pub(super) struct Node<'p> {
     plan: &'p Plan,
@@ -47,7 +50,11 @@ impl<'p> Node<'p> {
             let asked = self.asked(place);
             let values = values.iter().copied();
             match check {
-                Check::MinCount(_) | Check::MaxCount(_) => {}
+                Check::MinCount(_) | Check::MaxCount(_) | Check::Query(QueryKind::Solutions) => {}
+                Check::Query(QueryKind::Values) => {
+                    let rows = values.map(|value| [number, place, focus, value, times]);
+                    found.queried.extend(rows);
+                }
                 Check::HasValue(wanted) => {
                     let wanted = wanted.map(Id::number);
                     self.has[index] |= values.into_iter().any(|value| Some(value) == wanted);
@@ -180,6 +187,12 @@ impl<'p> Node<'p> {
                 Check::MinCount(least) => least.is_reached_by(self.count),
                 Check::MaxCount(most) => !most.is_exceeded_by(self.count),
                 Check::HasValue(_) => self.has[index],
+                Check::Query(QueryKind::Solutions) => {
+                    let Applied { focus, times } = self.node;
+                    let row = [self.shape.number(), index as u64, focus, 0, times];
+                    found.queried.push(row);
+                    true
+                }
                 Check::Members(Members {
                     verdict: Verdict::AtLeast(least),
                     ..

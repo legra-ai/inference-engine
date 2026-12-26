@@ -6,7 +6,7 @@ mod plain;
 mod random;
 mod reifiers;
 mod w3c;
-use super::{Basis, Hierarchy, ShapeResults, Validator};
+use super::{Basis, Hierarchy, ShapeResults, Validator, results::Violation};
 use crate::{
     engine::{
         Settings,
@@ -114,7 +114,10 @@ async fn validate(
         let times = result.times();
         let path = result.path();
         let path = path.map_or_else(String::new, |path| ReadablePath(&path).to_string());
-        let constraint = format!("{:?} {path}", result.constraint());
+        let constraint = match result.constraint() {
+            Violation::Core(constraint) => format!("{constraint:?} {path}"),
+            Violation::Query(query) => format!("{query:?} {path}"),
+        };
         let key = (
             result.shape().id().clone(),
             constraint,

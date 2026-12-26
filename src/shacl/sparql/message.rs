@@ -1,6 +1,7 @@
 //! Messages with the values of a solution in them.
+use super::QueryConstraint;
 use crate::sparql_syntax::Variable;
-use rdf_structural_model::Literal;
+use rdf_structural_model::{Literal, Term};
 
 /// A part of a message.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -57,6 +58,64 @@ impl MessageTemplate {
             MessagePart::Value(variable) => Some(variable),
             MessagePart::Text(_) => None,
         })
+    }
+}
+impl MessageTemplate {
+    /// The text with the values in their places. A variable without a value stays as it is
+    /// written.
+    fn text<'v>(&self, value: &impl Fn(&Variable) -> Option<&'v Term>) -> String {
+        let parts = self.parts.iter().map(|part| match part {
+            MessagePart::Text(text) => text.clone(),
+            MessagePart::Value(variable) => match value(variable) {
+                Some(Term::Literal(literal)) => literal.lexical().to_owned(),
+                Some(Term::Iri(iri)) => format!("<{iri}>"),
+                Some(Term::BlankNode(_)) => "a blank node".to_owned(),
+                Some(_) => "a triple term".to_owned(),
+                None => format!("{{?{}}}", variable.name()),
+            },
+        });
+        parts.collect()
+    }
+    /// A literal of the same kind with another text.
+    fn with(&self, text: &str) -> Literal {
+        let literal = Literal::try_new(text.to_owned(), self.literal.metadata().clone());
+        literal.expect("a text can have every language")
+    }
+}
+impl QueryConstraint {
+    /// The datatype of a literal that has several messages. No report shows it.
+    const SEVERAL: &str = "urn:inference-engine:messages";
+
+    /// Whether each result has messages of its own.
+    pub fn has_values_in_messages(&self) -> bool {
+        self.messages
+            .iter()
+            .any(|message| message.variables().next().is_some())
+    }
+    /// All messages of one result, as one literal.
+    pub fn filled<'v>(&self, value: impl Fn(&Variable) -> Option<&'v Term>) -> Literal {
+        if let [only] = &self.messages[..] {
+            return only.with(&only.text(&value));
+        }
+        let texts = self.messages.iter().map(|message| message.text(&value));
+        // A text can have any character, so its length says where it ends.
+        let all: String = texts.map(|text| format!("{}:{text}", text.len())).collect();
+        let datatype = Self::SEVERAL.parse().expect("it is an IRI");
+        Literal::typed(&all, datatype).expect("no language belongs to the datatype")
+    }
+    /// The messages of a literal that [`Self::filled`] made. Any other one is a message itself.
+    pub fn messages_from(&self, literal: &Literal) -> Vec<Literal> {
+        if literal.metadata().datatype().as_str() != Self::SEVERAL {
+            return vec![literal.clone()];
+        }
+        let mut rest = literal.lexical();
+        let messages = self.messages.iter().map_while(|message| {
+            let (length, after) = rest.split_once(':')?;
+            let (text, after) = after.split_at_checked(length.parse().ok()?)?;
+            rest = after;
+            Some(message.with(text))
+        });
+        messages.collect()
     }
 }
 #[cfg(test)]

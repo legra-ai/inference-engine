@@ -144,7 +144,7 @@ async fn a_finding_has_the_shape_and_what_it_says() {
         .iter()
         .find(|finding| finding.message == "a name is needed")
         .unwrap();
-    let FindingKind::Shape(constraint) = name.kind else {
+    let FindingKind::Shape(constraint) = &name.kind else {
         panic!("{name:?}");
     };
     let min_count = "http://www.w3.org/ns/shacl#MinCountConstraintComponent";

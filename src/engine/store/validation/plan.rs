@@ -11,7 +11,7 @@ use crate::{
         id::Id,
         store::{Graph, View, lexicon::Lexicon},
     },
-    shacl::{Count, Shapes},
+    shacl::{Count, QueryKind, Shapes},
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -107,6 +107,8 @@ pub(super) enum Check {
     },
     Members(Members),
     List(ListTest),
+    /// A query decides.
+    Query(QueryKind),
 }
 /// What a list has to be like.
 #[derive(Clone, Copy, Debug)]

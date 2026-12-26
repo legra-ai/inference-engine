@@ -99,7 +99,7 @@ impl Task {
         let shape = found.shape();
         let messages = found.messages();
         let constraint = ViolatedConstraint {
-            component: found.component(),
+            component: found.component().to_owned(),
             severity: match found.severity() {
                 shacl::Severity::Violation => Severity::Violation,
                 shacl::Severity::Warning => Severity::Warning,

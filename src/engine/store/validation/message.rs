@@ -1,6 +1,9 @@
 //! What a result says if its shape has no message.
-use super::ShapeResult;
-use crate::{engine::store::EncodedTerm, shacl::ReadablePath};
+use super::{ShapeResult, results::Violation};
+use crate::{
+    engine::store::EncodedTerm,
+    shacl::{QueryKind, ReadablePath},
+};
 use rdf_structural_model::Term;
 use shacl_structural_model::{Closedness, Component, ShaclPath};
 use std::fmt::Display;
@@ -12,7 +15,11 @@ impl ShapeResult {
             let limit = Self::text(limit);
             format!("The value is not {relation} {limit}, or cannot be compared with it.")
         };
-        match self.constraint() {
+        let constraint = match self.constraint() {
+            Violation::Core(constraint) => constraint,
+            Violation::Query(query) => return Self::of_query(query.kind).to_owned(),
+        };
+        match constraint {
             Component::Class(classes) => {
                 let classes = Self::listed(classes.iter().map(|class| format!("<{class}>")));
                 format!("The value is no instance of {classes}.")
@@ -157,6 +164,12 @@ impl ShapeResult {
                 "The shape is closed and does not allow this property.".to_owned()
             }
             other => unreachable!("the reader refuses {other:?}"),
+        }
+    }
+    const fn of_query(kind: QueryKind) -> &'static str {
+        match kind {
+            QueryKind::Solutions => "The query of the constraint has a solution for the node.",
+            QueryKind::Values => "The query of the constraint says no for the value.",
         }
     }
     fn not_before(relation: &str, path: &ShaclPath) -> String {

@@ -100,10 +100,15 @@ impl Shape {
     pub fn constraints(&self) -> &[Constraint] {
         &self.constraints
     }
-    /// Its constraints that are SPARQL queries.
+    /// Its constraints that are SPARQL queries. Their places come after those of the others.
     #[cfg(feature = "engine")]
     pub(crate) fn queries(&self) -> &[QueryConstraint] {
         &self.queries
+    }
+    /// The query at a place, if it is not that of another constraint.
+    #[cfg(feature = "engine")]
+    pub(crate) fn query_at(&self, place: usize) -> Option<&QueryConstraint> {
+        self.queries.get(place.checked_sub(self.constraints.len())?)
     }
     /// The shapes that its constraints refer to, at the places of these.
     #[must_use]
@@ -159,6 +164,10 @@ impl Shape {
     /// There is no constraint at this place.
     #[must_use]
     pub fn severity_of(&self, constraint: usize) -> &Severity {
+        #[cfg(feature = "engine")]
+        if let Some(query) = self.query_at(constraint) {
+            return query.severity.as_ref().unwrap_or(&self.severity);
+        }
         let severity = self.annotations[constraint].severity.as_ref();
         severity.unwrap_or(&self.severity)
     }
