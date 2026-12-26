@@ -117,7 +117,7 @@ pub(super) const ONE_OR_MORE: &str = sh!("oneOrMorePath");
 pub(super) const ZERO_OR_ONE: &str = sh!("zeroOrOnePath");
 
 /// What a path other than a property or a sequence has.
-#[cfg(feature = "engine")]
+#[cfg(any(test, feature = "engine"))]
 pub(crate) const PATH_KINDS: [&str; 5] =
     [INVERSE, ALTERNATIVE, ZERO_OR_MORE, ONE_OR_MORE, ZERO_OR_ONE];
 
