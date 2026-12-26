@@ -1,14 +1,16 @@
 //! What a run does, and how much it may use.
 use super::{
     drive::Drive,
-    error::{EngineError, RefusedRule, RunEnd},
+    error::{EngineError, RefusedRule, RefusedStatement, RunEnd},
     job::Job,
     nodes::Nodes,
+    received::Encoder,
+    report::Report,
     traits::{ResultSink, StatementSource},
 };
 use crate::{
     engine::{
-        Limits, Program, Rules, Settings,
+        Limits, Program, Rules, Settings, ShapesRefusal,
         choice::{Emit, SameAs},
         datatypes::Mentions,
         profile::{self, IgnoredDatatype, LiteralMeaning, RuleSet},
@@ -16,22 +18,23 @@ use crate::{
         store::TermLimits,
         unvalued::Unvalued,
     },
-    reasoning::RuleBlock,
+    shacl::{Shapes, ShapesGraph},
     sparql_rl::ExecutableRuleSet,
 };
 use iri_rfc3987::Iri;
 use rdf_reasoning::{NumericIdentityPolicy, RdfMappedDatatypeSet, RdfSelectedDatatype};
+use rdf_structural_model::GraphName;
 use std::{
     io,
     num::{NonZeroU32, NonZeroU64, NonZeroUsize},
     sync::Arc,
 };
-use xsd_datatypes::XSD_NUMERIC_INTERPRETATION_MAX_BYTES;
 
 /// Derives what follows from statements, and finds what is wrong with them.
 ///
 /// It has the rules and the limits of its runs, and can run any number of times, also at the
-/// same time. Without other choices it does what the command does: all rules of OWL 2 RL.
+/// same time. Without other choices it does what the command does: all rules of OWL 2 RL, and
+/// a check against the SHACL shapes among the statements.
 ///
 /// ```
 /// use inference_engine::engine::{Collected, Engine, Statements};
@@ -64,12 +67,16 @@ pub struct Engine {
     // bounded: as many as the caller names.
     sets: Vec<RuleSet>,
     program: Option<ExecutableRuleSet>,
+    /// Shapes that are apart from the data.
+    shapes: Option<Arc<ShapesGraph>>,
     // bounded: as many as the caller names.
     ignored: Vec<IgnoredDatatype>,
     numeric_identity: NumericIdentityPolicy,
     same_as: SameAs,
     include_axioms: bool,
     emit: Emit,
+    /// The graph of the findings, if they are facts too.
+    report: Option<GraphName>,
     memory: Option<u64>,
     workers: Option<NonZeroUsize>,
     scratch: ScratchFiles,
@@ -84,11 +91,13 @@ impl Default for Engine {
         Self {
             sets: vec![RuleSet::Owl2Rl],
             program: None,
+            shapes: None,
             ignored: Vec::new(),
             numeric_identity: NumericIdentityPolicy::XsdValueSpaces,
             same_as: SameAs::Linked,
             include_axioms: false,
             emit: Emit::Inferred,
+            report: None,
             memory: None,
             workers: None,
             scratch: ScratchFiles::System,
@@ -124,6 +133,16 @@ impl Engine {
         self.program = Some(rules);
         self
     }
+    /// Check the data against these SHACL shapes. Shapes among the statements are then only
+    /// data; without this they are what the data is checked against.
+    ///
+    /// Shapes see what is stated, and not what is derived. Nothing is loaded for `owl:imports`:
+    /// add the statements of imported shapes yourself. A blank node is the same here and in the
+    /// data if it has the same scope and label.
+    pub fn shapes(mut self, shapes: ShapesGraph) -> Self {
+        self.shapes = Some(Arc::new(shapes));
+        self
+    }
     /// Do not interpret the literals of these datatypes.
     pub fn ignore_datatypes(
         mut self,
@@ -148,9 +167,20 @@ impl Engine {
         self.include_axioms = true;
         self
     }
-    /// Deliver no facts. This takes less time.
+    /// Deliver no facts. This takes less time. Shapes among the statements that cannot be used
+    /// are then an error.
     pub const fn findings_only(mut self) -> Self {
         self.emit = Emit::Nothing;
+        self
+    }
+    /// Give the findings to [`ResultSink::facts`] as well, as a SHACL validation report in this
+    /// graph. It is the report that the command writes, and it is also there if nothing was
+    /// found.
+    ///
+    /// The rules and shapes of this run do not see the report. A second run with the results
+    /// of this one does. The report of a run that ends at a limit has no `sh:conforms`.
+    pub fn report_in(mut self, graph: GraphName) -> Self {
+        self.report = Some(graph);
         self
     }
     /// The scope of the blank nodes that the engine makes, or that rules state.
@@ -219,7 +249,8 @@ impl Engine {
     ///
     /// The sink gets nothing before the source is read to its end. Then each graph gives its
     /// facts and its problems, the default graph first; the problems of a graph come in the
-    /// order of their kinds. Statements without effect come after all graphs. The same
+    /// order of their kinds. After all graphs come the results of shapes, and then statements
+    /// without effect. A run that ends at a limit has none of these. The same
     /// statements in the same order have the same findings, whatever the limits are, if none
     /// is reached.
     ///
@@ -237,39 +268,30 @@ impl Engine {
     ) -> Result<RunEnd, EngineError<S::Error, K::Error>> {
         let job = self.job().map_err(|error| match error {
             NoJob::Rule(rule) => EngineError::Rule(rule),
+            NoJob::Shapes(refusal) => EngineError::Shapes(refusal),
+            NoJob::Statement(refused) => EngineError::Statement(refused),
             NoJob::Constant(error) => EngineError::Evaluation(error.into()),
         })?;
         let drive = Drive::start(job).map_err(EngineError::Storage)?;
-        drive.run(source, sink).await
+        let report = self.report.clone();
+        let report = report.map(|graph| Report::new(graph, self.own_scope.clone()));
+        drive.run(source, sink, report).await
     }
     fn selection(&self) -> profile::Rules {
         let meaning = LiteralMeaning::new(self.numeric_identity, &self.ignored);
         profile::Rules::new(&self.sets, meaning)
     }
-    /// The datatypes whose literals have a value. Only the rules of OWL 2 RL know
-    /// `rdf:PlainLiteral`.
-    fn datatypes(&self, rules: &profile::Rules) -> RdfMappedDatatypeSet {
-        let plain = IgnoredDatatype::One(RdfSelectedDatatype::PlainLiteral);
-        let is_known = rules.selection().contains(RuleBlock::OwlRelational);
-        let ignored = self.ignored.iter().copied();
-        // bounded: as many as the caller names, and one.
-        let ignored: Vec<_> = ignored.chain((!is_known).then_some(plain)).collect();
-        IgnoredDatatype::recognized(&ignored)
-    }
     fn terms(&self) -> TermLimits {
-        const MOST_INTERPRETED: NonZeroUsize =
-            NonZeroUsize::new(XSD_NUMERIC_INTERPRETATION_MAX_BYTES).unwrap();
-        TermLimits {
-            text: self.limits.term_bytes.get(),
-            value: self.limits.term_bytes.min(MOST_INTERPRETED),
-        }
+        TermLimits::new(self.limits.term_bytes)
     }
     fn job(&self) -> Result<Job, NoJob> {
         let rules = self.selection();
-        let datatypes = self.datatypes(&rules);
+        let datatypes = rules.datatypes(&self.ignored);
         let hides_axioms = rules.closure() && !self.include_axioms;
         let program = self.program(&rules, datatypes)?;
         let holds_back = program.as_ref().is_some_and(|p| p.rules.has_negation());
+        let nodes = Arc::new(Nodes::new(self.own_scope.clone()));
+        let shapes = self.known_shapes(&nodes)?;
         Ok(Job {
             settings: Settings {
                 memory: self.memory,
@@ -298,8 +320,31 @@ impl Engine {
             },
             labels: self.program.clone(),
             holds_back,
-            nodes: Arc::new(Nodes::new(self.own_scope.clone())),
+            nodes,
+            shapes,
+            needs_shapes: self.emit == Emit::Nothing,
+            with_imports: !rules.checks(),
         })
+    }
+    /// The shapes of the caller, with the blank nodes as the dictionary has them.
+    fn known_shapes(&self, nodes: &Nodes) -> Result<Option<Arc<Shapes>>, NoJob> {
+        let Some(graph) = &self.shapes else {
+            return Ok(None);
+        };
+        let refused = |error| NoJob::Shapes(ShapesRefusal::Shape(error));
+        // An error has the names of the caller.
+        Shapes::read(graph).map_err(refused)?;
+        let encoder = Encoder {
+            nodes,
+            limits: self.terms(),
+            depth: self.limits.depth,
+        };
+        let graph = graph.renamed(|term| encoder.named(term));
+        let graph = graph.map_err(|error| match error.downcast::<RefusedStatement>() {
+            Ok(refused) => NoJob::Statement(*refused),
+            Err(error) => NoJob::Constant(io::Error::other(error)),
+        })?;
+        Ok(Some(Arc::new(Shapes::read(&graph).map_err(refused)?)))
     }
     /// The rules of the caller. One that states a literal without a value is refused if the
     /// run checks literals, as it would make a problem of its own in each graph.
@@ -331,6 +376,8 @@ impl Engine {
 /// Why the rules cannot run.
 enum NoJob {
     Rule(Box<RefusedRule>),
+    Shapes(ShapesRefusal),
+    Statement(RefusedStatement),
     Constant(io::Error),
 }
 impl From<io::Error> for NoJob {

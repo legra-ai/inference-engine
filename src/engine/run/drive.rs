@@ -3,6 +3,7 @@ use super::{
     error::{EngineError, RunCounts, RunEnd},
     finding::Severity,
     job::{Channels, Ended, Failure, Job, Output},
+    report::Report,
     traits::{ResultSink, StatementSource},
 };
 use rdf_structural_model::{Quad, Subject, Term};
@@ -42,6 +43,7 @@ impl Drive {
         self,
         source: S,
         sink: &mut K,
+        report: Option<Report>,
     ) -> Result<RunEnd, EngineError<S::Error, K::Error>> {
         let Self {
             statements,
@@ -49,7 +51,7 @@ impl Drive {
             alive,
         } = self;
         let result = match Self::feed(source, statements).await {
-            Ok(()) => Self::deliver(&mut outputs, sink).await,
+            Ok(()) => Self::deliver(&mut outputs, sink, report).await,
             Err(error) => Err(EngineError::Source(error)),
         };
         // The thread is done, or has to stop. It has the other end until everything that it
@@ -93,6 +95,7 @@ impl Drive {
     async fn deliver<E, K: ResultSink>(
         outputs: &mut mpsc::Receiver<Output>,
         sink: &mut K,
+        mut report: Option<Report>,
     ) -> Result<RunEnd, EngineError<E, K::Error>> {
         let mut counts = RunCounts::default();
         while let Some(output) = outputs.recv().await {
@@ -104,6 +107,10 @@ impl Drive {
                 }
                 Output::Finding(finding) => {
                     let severity = finding.kind.severity();
+                    if let Some(report) = &mut report {
+                        let result = report.result(&finding).map_err(EngineError::Storage)?;
+                        sink.facts(result).await.map_err(EngineError::Sink)?;
+                    }
                     sink.finding(*finding).await.map_err(EngineError::Sink)?;
                     *match severity {
                         Severity::Violation => &mut counts.violations,
@@ -113,10 +120,17 @@ impl Drive {
                 }
                 Output::End(Ended { statements, result }) => {
                     counts.statements = statements;
+                    let is_complete = result.is_ok();
+                    let has_end = is_complete || matches!(result, Err(Failure::Limit(_)));
+                    if let Some(report) = report.filter(|_| has_end) {
+                        let end = report.end(is_complete).map_err(EngineError::Storage)?;
+                        sink.facts(end).await.map_err(EngineError::Sink)?;
+                    }
                     return match result {
                         Ok(()) => Ok(RunEnd::Complete(counts)),
                         Err(Failure::Limit(limit)) => Ok(RunEnd::Limit(limit, counts)),
                         Err(Failure::Statement(error)) => Err(EngineError::Statement(error)),
+                        Err(Failure::Shapes(error)) => Err(EngineError::Shapes(error)),
                         Err(Failure::Overturned(error)) => Err(EngineError::Overturned(error)),
                         Err(Failure::Storage(error)) => Err(EngineError::Storage(error)),
                         Err(Failure::Evaluation(error)) => Err(EngineError::Evaluation(error)),

@@ -24,6 +24,10 @@ impl Decoder {
     pub fn term(&self, text: &str) -> io::Result<Term> {
         self.nodes.outgoing(self.syntax.owned(text)?)
     }
+    /// A term that has the labels of the dictionary.
+    pub fn named(&self, term: Term) -> io::Result<Term> {
+        self.nodes.outgoing(term)
+    }
     pub fn subject(&self, text: &str) -> io::Result<Subject> {
         self.term(text)?.try_into().map_err(io::Error::other)
     }

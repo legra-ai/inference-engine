@@ -10,14 +10,17 @@ use crate::shacl::{GraphTooLarge, ShapeError, Shapes};
 use std::{error::Error, fmt, io, sync::Arc};
 
 /// Why shapes are not used. None of them is, as a report of the others could be taken for all.
-#[derive(Clone, Debug)]
-pub(crate) enum ShapesRefusal {
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum ShapesRefusal {
+    /// A shape cannot be used.
     Shape(ShapeError),
+    /// Too many statements are about shapes.
     TooLarge(GraphTooLarge),
 }
 impl ShapesRefusal {
     /// The shape and the property that it is about, in N-Triples syntax.
-    pub fn place(&self) -> io::Result<Option<[String; 2]>> {
+    pub(crate) fn place(&self) -> io::Result<Option<[String; 2]>> {
         match self {
             Self::Shape(error) => {
                 let shape = EncodedTerm::text_of(error.shape().id())?;
@@ -32,6 +35,14 @@ impl fmt::Display for ShapesRefusal {
         match self {
             Self::Shape(error) => error.fmt(f),
             Self::TooLarge(error) => error.fmt(f),
+        }
+    }
+}
+impl Error for ShapesRefusal {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Shape(error) => Some(error),
+            Self::TooLarge(error) => Some(error),
         }
     }
 }

@@ -21,7 +21,9 @@ pub trait ResultSink: Send {
     /// Why the sink takes nothing more.
     type Error: Error + Send + Sync + 'static;
     /// Facts that follow from the statements and are not among them. Each comes once, in any
-    /// order. A run for findings alone has none.
+    /// order. A run for findings alone has none. With
+    /// [`Engine::report_in`](super::Engine::report_in) the statements about findings come here
+    /// too.
     fn facts(&mut self, facts: Vec<Quad>) -> impl Future<Output = Result<(), Self::Error>> + Send;
     /// One finding. See [`Engine::run`](super::Engine::run) for their order.
     fn finding(&mut self, finding: Finding)

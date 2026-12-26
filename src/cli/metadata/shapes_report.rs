@@ -29,7 +29,7 @@ impl Report<'_> {
         }
         let severity = NamedNode::trusted(found.shape().severity().as_iri().to_owned());
         out.state(&result, sh::RESULT_SEVERITY, severity)?;
-        let component = NamedNode::trusted(found.component());
+        let component = NamedNode::known(found.component());
         out.state(&result, sh::SOURCE_CONSTRAINT_COMPONENT, component)?;
         out.state_text(&result, sh::SOURCE_SHAPE, &found.source()?)?;
         for message in found.messages() {
