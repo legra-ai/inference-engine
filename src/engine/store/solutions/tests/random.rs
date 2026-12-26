@@ -43,6 +43,13 @@ async fn compare(seeds: std::ops::Range<u64>, has_values: bool, has_paths: bool)
         };
         let loaded = Data::load(settings, &triples(&turtle)).await;
         let reference = Reference::new(&format!("{PREFIXES}{turtle}"));
+        let is_node = |term: &&str| {
+            let mut lines = turtle.lines();
+            lines.any(|line| {
+                line.starts_with(&format!("{term} ")) || line.ends_with(&format!(" {term} ."))
+            })
+        };
+        let nodes: Vec<_> = TERMS.into_iter().filter(is_node).collect();
         for _ in 0..8 {
             let count = if has_values { 1 + random.below(2) } else { 0 };
             let names = &["?this", "?that"][..count];
@@ -60,6 +67,7 @@ async fn compare(seeds: std::ops::Range<u64>, has_values: bool, has_paths: bool)
                 bound: 0,
                 has_values,
                 has_paths,
+                nodes: &nodes,
             };
             let pattern = generator.group(2);
             let head = "SELECT ?a ?b ?c ?this ?that ?n0 ?n1";

@@ -119,6 +119,8 @@ pub(super) struct Generator<'r> {
     /// Whether values come from outside. `MINUS` is not allowed then.
     pub has_values: bool,
     pub has_paths: bool,
+    /// Which of the terms the graph has as a subject or an object.
+    pub nodes: &'r [&'static str],
 }
 impl Generator<'_> {
     fn variable(&mut self) -> String {
@@ -140,6 +142,12 @@ impl Generator<'_> {
             _ => self.variable(),
         }
     }
+    /// The end of a path. "ALP(x:term, ppe)" of SPARQL 1.2, 18.5, always has `x`, and the other
+    /// engine leaves it out where the graph does not have it. So such a term is not written.
+    fn end(&mut self, term: String) -> String {
+        let is_missing = TERMS.contains(&&*term) && !self.nodes.contains(&&*term);
+        if is_missing { self.variable() } else { term }
+    }
     fn triples(&mut self) -> Element {
         let mut text = String::new();
         let mut alternatives = vec![String::new()];
@@ -152,7 +160,11 @@ impl Generator<'_> {
                 }
                 _ => (self.random.one(&PROPERTIES).to_owned(), None),
             };
-            let (subject, object) = (self.node(), self.object());
+            let (mut subject, mut object) = (self.node(), self.object());
+            if paths.is_some() {
+                subject = self.end(subject);
+                object = self.end(object);
+            }
             let paths = paths.unwrap_or_else(|| vec![predicate.clone()]);
             write!(text, "{subject} {predicate} {object} . ").unwrap();
             let longer = alternatives.iter().flat_map(|before| {
