@@ -188,6 +188,8 @@ An input is also data. `--shapes FILE` reads shapes that are not, and can be rep
 shapes in these files count. Use it to keep the shapes out of the output, or if the data comes from
 somebody who could switch your shapes off.
 
+[Shapes to copy](guides/shape-examples.md) has complete examples.
+
 | Part of SHACL | What is supported |
 | --- | --- |
 | Targets | `sh:targetNode`, `sh:targetClass`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`, shapes that are classes, `sh:shape` in the data |

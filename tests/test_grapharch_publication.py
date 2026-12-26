@@ -23,6 +23,8 @@ GUIDES = {
     "guides/choose-rules/": "choose-rules",
     "guides/files/": "files",
     "guides/check-data/": "check-data",
+    "guides/rule-examples/": "guide-rule-examples",
+    "guides/shape-examples/": "guide-shape-examples",
     "guides/python-and-node/": "python-and-node",
     "guides/small-machines/": "small-machines",
     "guides/share-output/": "share-output",

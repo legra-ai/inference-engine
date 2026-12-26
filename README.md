@@ -17,6 +17,7 @@ It is one command, for files and pipes, on macOS, Linux and Windows. It is also 
 
 - **[Get started](docs/home/get-started.md)** in five minutes.
 - **[Guides](docs/guides/index.md)** explain inference and the common tasks.
+- **[Rules](docs/guides/rule-examples.md)** and **[shapes](docs/guides/shape-examples.md)** to copy, each with its data and result.
 - **[Install](docs/install.md)** with uv, pip, npm, Homebrew, Cargo or a plain download.
 
 ## Current status

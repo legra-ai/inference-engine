@@ -15,6 +15,8 @@ Rules can match triples, ask for their absence with `NOT`, test values with `FIL
 with `SET`, count and add up with `GROUP`, make new nodes, and look at your input alone with
 `GROUND`. `IMPORTS` and [a few functions](#version-of-the-language) are missing.
 
+[Rules to copy](guides/rule-examples.md) has complete examples for common questions.
+
 **This is experimental.** The language is a working draft, so it can still change.
 
 ## Run a rule file
