@@ -161,9 +161,16 @@ impl RuleProgram {
             }
         }
         for rules in defining.into_iter().chain([concluding]) {
-            let (over, on): (Vec<_>, Vec<_>) = rules
+            let (mut over, mut on): (Vec<_>, Vec<_>) = rules
                 .into_iter()
                 .partition(|rule| step.is_about_groups(rule));
+            // The rules of paths read what others of the same stratum find.
+            let is_path = |rule: &Rule<usize>| matches!(rule.head.relation, Relation::Path(_));
+            if over.iter().any(is_path) {
+                let (paths, others) = on.into_iter().partition(is_path);
+                over = [paths, over].concat();
+                on = others;
+            }
             let parts = [on, over].into_iter().filter(|rules| !rules.is_empty());
             step.strata.extend(parts);
         }

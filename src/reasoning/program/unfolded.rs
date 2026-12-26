@@ -1,6 +1,6 @@
 //! Puts the rule of a relation in the place where other rules read the relation, and gives
 //! each `GROUP` a relation.
-use super::{Grouping, OwnRelations, RuleReference};
+use super::{Grouping, OwnRelations, RuleReference, own::PATHS};
 use datalog_structural_model::{
     AggregateBody, Atom, Literal, PredicateSymbol, Program, Rule, RuleHead, RuleIndex, Term,
     VariableSymbol,
@@ -80,7 +80,7 @@ impl<'a> Unfolded<'a> {
         unfolded
     }
     /// The body of a rule at some place without relations of the program, but for those of
-    /// groups. `None` if it has none.
+    /// groups and paths. `None` if it has none.
     fn unfold(&self, body: &[Literal], place: usize, read: &mut Vec<Atom>) -> Option<Vec<Literal>> {
         let mut unfolded = Vec::new();
         let mut is_changed = false;
@@ -99,10 +99,12 @@ impl<'a> Unfolded<'a> {
         }
         is_changed.then_some(unfolded)
     }
-    /// Whether the atom is about a relation of the program that is no group. An equal pattern
-    /// for facts can be the head of a rule too, but others can also conclude such facts.
+    /// Whether the atom is about a relation of the program that is no group and no path, whose
+    /// rules are recursive. An equal pattern for facts can be the head of a rule too, but others can
+    /// also conclude such facts.
     fn is_inlined(&self, atom: &Atom) -> bool {
         atom.predicate.as_str() != TRIPLE_RELATION
+            && !atom.predicate.as_str().starts_with(PATHS)
             && !self.groups.iter().any(|group| group.atom == *atom)
     }
     /// Give each `GROUP` a relation, and a rule for it before the first one that has it. A

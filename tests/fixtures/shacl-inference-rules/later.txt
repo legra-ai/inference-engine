@@ -1,3 +1,3 @@
-run-once-blank-node-feed 5 a property path with *
-run-once-example 5 a property path with *
-temp-triples-example 5 a property path with *
+run-once-blank-node-feed 5 a BIND without a value beside other triples of the template
+run-once-example 5 a BIND without a value beside other triples of the template
+temp-triples-example 5 ORDER BY with LIMIT, and a BIND without a value

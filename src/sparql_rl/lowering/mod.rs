@@ -13,11 +13,14 @@ mod expressions;
 mod functions;
 mod lowered;
 mod negation;
+mod paths;
 mod plain;
 mod rule;
 mod rule_set;
 mod sequence;
+mod starts;
 mod symbols;
+mod walk;
 
 pub use error::{LoweringError, LoweringErrorReason};
 pub use lowered::{LoweredLayer, LoweredRuleSet, LoweredRules};

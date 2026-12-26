@@ -135,7 +135,7 @@ impl<'a> Compiler<'a> {
                 Literal::Positive(atom) => {
                     let name = atom.predicate.as_str();
                     let relation = match self.relations.named(name) {
-                        Some(group @ Relation::Group(_)) => group,
+                        Some(known @ (Relation::Group(_) | Relation::Path(_))) => known,
                         _ => self.checked(self.signature.premise(name), atom)?,
                     };
                     self.pattern(relation, None, atom, &mut premises)?;

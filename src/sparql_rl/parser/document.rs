@@ -11,6 +11,9 @@ pub(in crate::sparql_rl) struct RuleParser<'a> {
     pub(super) limits: RuleLimits,
     /// Elements so far in the body of the current rule.
     pub(super) elements: usize,
+    /// Variables so far that stand for the predicate of a step in a path.
+    #[cfg(feature = "engine")]
+    pub(super) predicates: usize,
 }
 impl<'a> RuleParser<'a> {
     pub fn new(
@@ -22,6 +25,8 @@ impl<'a> RuleParser<'a> {
             syntax: Parser::new(text, options)?,
             limits: *limits,
             elements: 0,
+            #[cfg(feature = "engine")]
+            predicates: 0,
         })
     }
     /// Reads a SPARQL query, which can use these prefixes.
@@ -111,9 +116,7 @@ impl<'a> RuleParser<'a> {
         for statement in statements {
             match statement.item {
                 TriplesItem::Triple(triple) => triples.push(triple),
-                TriplesItem::Path(path) => {
-                    triples.extend(path.expand(&mut || self.syntax.fresh_blank_node()));
-                }
+                TriplesItem::Path(_) => unreachable!("only patterns have paths"),
             }
         }
         Ok(triples)

@@ -102,6 +102,12 @@ impl Column {
             .map(|(place, value)| row(Some(place), *value))
             .collect())
     }
+    /// The row of a path from one node to another. It needs no name, since there are two values
+    /// only.
+    pub fn path(relation: usize, [from, to]: [Id; 2]) -> Key {
+        let place = None;
+        Key::new(Order::Pos, [from, Self { relation, place }.id(), to])
+    }
     /// All rows of a relation.
     pub fn all(relation: usize) -> KeyRange {
         let id = |place| Self { relation, place }.id().number();
@@ -130,7 +136,7 @@ impl Column {
 impl Rule<Id> {
     /// The same rule over rows of three fields: a premise about a triple term becomes four,
     /// for the rows that [`Graph::open_triple_terms`] makes, and one about a group becomes one
-    /// for each [`Column`].
+    /// for each [`Column`]. The two ends of a path are in one row.
     pub(super) fn over_rows(&self) -> Cow<'_, Self> {
         if !self.reads_triple_terms() && !self.reads_groups() {
             return Cow::Borrowed(self);
@@ -143,6 +149,15 @@ impl Rule<Id> {
                 let group = Slot::Variable(variables);
                 variables += 1;
                 premises.extend(Column::premises(relation, group, &premise.slots));
+                continue;
+            }
+            if let program::Relation::Path(relation) = premise.relation {
+                let [from, to] = *premise.fields::<2>();
+                let place = None;
+                premises.push(Atom {
+                    relation: program::Relation::TripleTerm,
+                    slots: vec![from, Slot::Constant(Column { relation, place }.id()), to],
+                });
                 continue;
             }
             if premise.relation != program::Relation::TripleTerm {

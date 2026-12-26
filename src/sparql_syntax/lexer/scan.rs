@@ -1,4 +1,5 @@
 use super::cursor::Cursor;
+use crate::sparql_syntax::characters::NameCharacter;
 use crate::sparql_syntax::token::{NumberForm, Punctuation, Sign, Token};
 use crate::sparql_syntax::{Position, SyntaxError, SyntaxErrorReason};
 
@@ -6,11 +7,14 @@ use crate::sparql_syntax::{Position, SyntaxError, SyntaxErrorReason};
 #[derive(Debug)]
 pub(in crate::sparql_syntax) struct Lexer<'a> {
     pub(super) cursor: Cursor<'a>,
+    /// Whether `?` and `|` alone are tokens. Only the paths of queries have them.
+    pub(in crate::sparql_syntax) reads_queries: bool,
 }
 impl<'a> Lexer<'a> {
     pub const fn new(text: &'a str) -> Self {
         Self {
             cursor: Cursor::new(text),
+            reads_queries: false,
         }
     }
     /// The next token and where it starts. At the end of the text this stays
@@ -30,6 +34,9 @@ impl<'a> Lexer<'a> {
             },
             '"' | '\'' => self.string(first)?,
             '@' => self.language()?,
+            '?' if self.reads_queries && !second.is_some_and(char::starts_variable) => {
+                self.punctuation(first)?
+            }
             '?' | '$' => self.variable(first)?,
             '_' if second == Some(':') => self.blank_node_label()?,
             ':' if second == Some('=') => self.punctuation(first)?,
@@ -57,7 +64,10 @@ impl<'a> Lexer<'a> {
     fn punctuation(&mut self, first: char) -> Result<Token, SyntaxError> {
         let mut all = Punctuation::ALL.iter();
         let found = all.find(|token| self.cursor.starts_with(token.as_str()));
-        let Some(&found) = found else {
+        let is_known = |found: &&Punctuation| {
+            self.reads_queries || !matches!(found, Punctuation::Bar | Punctuation::Question)
+        };
+        let Some(&found) = found.filter(is_known) else {
             let reason = SyntaxErrorReason::UnexpectedCharacter(first);
             return Err(self.cursor.error(reason));
         };

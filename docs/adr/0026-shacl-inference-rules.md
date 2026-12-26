@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0026: SHACL Inference Rules
 
-Status: Accepted. [Slices 1 to 4](#slices) are implemented.
+Status: Accepted. [Slices 1 to 4](#slices) and the paths of slice 5 are implemented.
 
 ## Context
 
@@ -108,11 +108,49 @@ with the same checks and errors.
   decides whether that happens. So such an expression brings a check with it: a rule that concludes
   something only if the expression fails for a focus node. The run then ends with an error that names the
   function and the node. In a layer that runs in steps, the check is made with the step of its rule.
+- **Paths with `*`, `+` and `?`** become [relations with recursive rules](#repeated-paths).
 - **Rule templates** are filled in before anything else and are then SPARQL rules.
 - **`GRAPH <urn:graph:base>`** is `GROUND` of SPARQL RL. The targets are still those of the whole
   graph.
 - **Temporary triples and expected derived triples** take part in the run, and are left out of what
   it writes. [The next section](#facts-that-are-no-result) says how.
+
+### Repeated paths
+
+A path with `*`, `+` or `?` becomes a relation with pairs of nodes: where it starts, and where it leads. Recursive rules
+fill it in the same fixpoint as all others, so they read only what is new, and named rules such as `rdfs` feed them. The
+relation is a set, so a cycle ends, and each pair counts once, as SPARQL says. Its rows are beside the facts, in the
+same sorted storage, and nothing else reads them.
+
+- **The start.** A path starts at the end that has a value: a constant, then a variable that the patterns beside it give a
+  value. These patterns are the first premises of the rules, so a path from one node does not cause the closure of the graph.
+  A `NOT EXISTS` and a `SELECT` take the values from outside. If neither end has a value, the path starts at every node.
+- **No steps.** `*` and `?` lead from a value to itself. SPARQL makes a difference here: a term, `$this`, and a variable that
+  `NOT EXISTS` gets from outside lead to themselves even if no statement has them, and any other variable only stands for the
+  subjects and objects of the graph. A node expression has the values themselves as its start.
+- **Inside a repeated path** the number of ways does not matter. So `|` becomes one rule for each side, and `!` a filter.
+  A path that stands for more than 1,000 sequences of properties is refused.
+- **Outside of one**, each way counts. A choice of different properties in one direction, and a negated set in one
+  direction, are one pattern with a filter for the predicate, which finds each solution as often as SPARQL does. All
+  others need a union, and are refused.
+- **`NOT EXISTS`.** If a path in it starts at a value from outside, the layer runs in steps.
+
+The relation grows one step of the path per round. Doubling the length in each round would need fewer rounds, but it
+joins pairs of nodes with each other, and would find the pairs between all nodes on the way and not only those from the start.
+
+A release build of the command, reading the file and writing the facts, with `--rules none`:
+
+| Data | Query | Facts | Processor time |
+| --- | --- | ---: | ---: |
+| A tree of 1 million nodes, 10 children each | `:root :p+ ?y` | 999,999 | 1.3 s |
+| The same tree | `?y :p* :leaf` | 7 | 1.0 s, most of it to read the file |
+| The same tree | `?x :p+ ?y` | 5,876,544 | 3.0 s; 3.0 s with `--max-memory 64`, which used 108 MiB |
+| A chain of 10,000 nodes | `:first :p+ ?y` | 10,000 | 2.6 s |
+| A chain of 4,000 nodes | `?x :p+ ?y` | 8,002,000 | 100 s; 149 s with `--max-memory 32`, which used 24 MiB |
+| A chain of 100,000 nodes | `:first :p+ ?y` | 100,000 | 98 s |
+
+Two rules that say the same with a property of their own need 2.7 s, 2.0 s, 54 s and 69 s for the last four. So a tree costs little, and
+a long chain costs its many rounds, in either way.
 
 ### Facts that are no result
 
@@ -169,7 +207,7 @@ This is what ADR 0025 has for shapes.
 
 ### Slices
 
-The W3C has 49 tests for this. With slices 1 to 4, and slice 2 of [ADR 0025](0025-shacl-validation.md), 46 of them pass.
+The W3C has 49 tests for this. With slices 1 to 4, the paths, and slice 2 of [ADR 0025](0025-shacl-validation.md), 46 of them pass.
 The file `later.txt` beside those tests has the slice and the missing part for each of the others.
 
 | Slice | What it adds |
@@ -178,7 +216,7 @@ The file `later.txt` beside those tests has the slice and the missing part for e
 | 2 | The second way to run a layer: `sh:order`, `sh:runOnce`, `NOT`, aggregates and new terms |
 | 3 | Triple rules, and `sh:condition` with the constraints that the validation has |
 | 4 | Expected derived triples and temporary triples |
-| 5 | The other node expressions, and the rest of SPARQL, such as `OPTIONAL`, `UNION`, `*` in paths and `ORDER BY`, with the evaluator of ADR 0025, slice 4 |
+| 5 | The other node expressions, and the rest of SPARQL, such as `OPTIONAL`, `UNION` and `ORDER BY`, with the evaluator of ADR 0025, slice 4. Paths with `*`, `+` and `?` are done. |
 
 After slices 1 and 2 most published rules run. The documentation does not claim conformance before
 slice 5 is done, and says which parts are missing until then.

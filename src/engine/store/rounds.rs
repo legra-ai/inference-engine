@@ -37,9 +37,14 @@ impl Graph {
             earlier,
             known: runs(draft.and_then(Draft::known).unwrap_or(&self.relation)),
             own: runs(&self.own),
+            beside: self.structures.as_ref().map_or_else(Vec::new, runs),
             calculating,
         };
         Derivation::start(self.env(), reading, reservations).await
+    }
+    /// Whether rounds since the last call found new pairs of nodes that a path connects.
+    pub const fn found_paths(&mut self) -> bool {
+        std::mem::replace(&mut self.has_new_paths, false)
     }
     /// The next tuple to review, or the number of new rows and of examined ones.
     pub async fn advance(
@@ -55,6 +60,11 @@ impl Graph {
                     grouped = Some(aside.grouped);
                     self.own.push(&env, aside.own).await?;
                     self.used.push(&env, aside.used).await?;
+                    if let Some(paths) = aside.paths.filter(|paths| !paths.is_empty()) {
+                        let structures = self.structures.get_or_insert_default();
+                        structures.push(&env, paths).await?;
+                        self.has_new_paths = true;
+                    }
                 }
                 let groupings = std::mem::take(&mut derivation.groupings);
                 if !groupings.is_empty() {

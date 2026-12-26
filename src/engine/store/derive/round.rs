@@ -60,6 +60,9 @@ pub(in crate::engine::store) struct Reading<'a> {
     /// The rows of the relations of the program.
     // bounded: as `known`.
     pub own: Vec<Keys>,
+    /// The rows beside the facts, of which some say where paths lead.
+    // bounded: as `known`.
+    pub beside: Vec<Keys>,
     /// For rules that calculate something.
     pub calculating: Option<Calculating>,
 }
@@ -73,6 +76,7 @@ impl<'a> Reading<'a> {
             earlier,
             known: runs.iter().map(|run| run.keys.clone()).collect(),
             own: Vec::new(),
+            beside: Vec::new(),
             calculating: None,
         }
     }

@@ -49,6 +49,8 @@ pub(crate) struct Graph {
     pub(super) input: Option<Relation>,
     /// How many rows the relations of groups have.
     pub(super) groups: u64,
+    /// Whether the relations of paths have rows that nobody has asked for.
+    pub(super) has_new_paths: bool,
     /// What its relations of classes with their subclasses have.
     pub(super) subclasses: Subclasses,
     /// The rows of the relations that only the program knows.
@@ -100,6 +102,7 @@ impl Handle {
             structures: None,
             input: None,
             groups: 0,
+            has_new_paths: false,
             subclasses: Subclasses::default(),
             own: Relation::default(),
             used: Tiers::default(),

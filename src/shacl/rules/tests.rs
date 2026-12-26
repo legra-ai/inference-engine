@@ -318,6 +318,11 @@ fn a_triple_rule_becomes_one_for_each_way_to_a_triple() {
             2,
         ),
         ("[ shnex:pathValues [ sh:zeroOrOnePath :p ] ]", 2),
+        ("[ shnex:pathValues ( :p [ sh:zeroOrMorePath :p ] ) ]", 1),
+        (
+            "[ shnex:pathValues [ sh:oneOrMorePath [ sh:alternativePath ( :p :r ) ] ] ]",
+            1,
+        ),
         // A literal has no properties, and can be the value of one.
         ("[ shnex:pathValues :p ; shnex:focusNode 1 ]", 0),
         (
@@ -374,8 +379,8 @@ fn expressions_that_cannot_be_used_are_refused() {
             Unsupported,
         ),
         (
-            "[ shnex:pathValues [ sh:zeroOrMorePath :p ] ]",
-            "zeroOrMorePath",
+            "[ shnex:pathValues [ sh:zeroOrMorePath :p ] ; shnex:focusNode <<( :a :p :b )>> ]",
+            "pathValues",
             Unsupported,
         ),
         (

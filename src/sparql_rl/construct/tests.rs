@@ -13,11 +13,11 @@ fn query(text: &str) -> Result<ConstructQuery, ConstructError> {
     let namespace = iri("http://example.org/");
     ConstructQuery::parse(text, [("", &namespace)], &RuleLimits::standard())
 }
-fn translated(text: &str) -> Result<Rule, ConstructError> {
+pub(super) fn translated(text: &str) -> Result<Rule, ConstructError> {
     query(text)?.into_rule(None, None)
 }
 /// What a rule says, without the places in its text.
-fn shown(rule: &Rule) -> String {
+pub(super) fn shown(rule: &Rule) -> String {
     let text = format!("{:?}{:?}{:?}", rule.head, rule.graph, rule.body);
     let mut parts = text.split("Position {");
     let mut shown = parts.next().unwrap().to_owned();
@@ -26,7 +26,7 @@ fn shown(rule: &Rule) -> String {
     }
     shown
 }
-fn written(rule: &str) -> String {
+pub(super) fn written(rule: &str) -> String {
     let text = format!("PREFIX : <http://example.org/> {rule}");
     let limits = RuleLimits::standard();
     let set = RuleSet::parse(&text, &ParseOptions::default(), &limits).unwrap();
@@ -34,7 +34,7 @@ fn written(rule: &str) -> String {
     shown(&set.rules()[0])
 }
 #[track_caller]
-fn same(construct: &str, rule: &str) {
+pub(super) fn same(construct: &str, rule: &str) {
     let translated = translated(construct).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(shown(&translated), written(rule));
 }
@@ -198,12 +198,12 @@ fn other_parts_of_sparql_are_refused_by_name() {
             "?x :p ?y FILTER NOT EXISTS { ?x :q ?z BIND (1 AS ?a) }",
             Part::ExistsPart,
         ),
-        ("?x :p+ ?y", Part::Path),
-        ("?x :p* ?y", Part::Path),
-        ("?x :p? ?y", Part::Path),
-        ("?x :p|:q ?y", Part::Path),
-        ("?x !:p ?y", Part::Path),
-        ("?x (:p/:q)* ?y", Part::Path),
+        ("?x :p|^:q ?y", Part::Path),
+        ("?x :p|:q|:p ?y", Part::Path),
+        ("?x (:p/:q)|:r ?y", Part::Path),
+        ("?x :p?|:q ?y", Part::Path),
+        ("?x !(:p|^:q) ?y", Part::Path),
+        ("?x :p* <<( ?y :p 1 )>>", Part::PathTerm),
         ("{ SELECT ?x ?y WHERE { ?x :p ?y } }", Part::Select),
         ("{ SELECT * WHERE { ?x :p ?y } }", Part::Select),
         (

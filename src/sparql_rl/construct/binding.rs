@@ -71,6 +71,14 @@ impl Binding<'_> {
                     part.kind = PartKind::Filter(Expression::truth(false));
                 }
             }
+            // A path without steps can also start at a literal.
+            PartKind::Path(path) => {
+                for end in [&mut path.subject, &mut path.object] {
+                    if *end == TermPattern::Variable(self.variable.clone()) {
+                        *end = self.value.term();
+                    }
+                }
+            }
             PartKind::Filter(condition) => self.replace_in(condition),
             PartKind::Absent(inner) | PartKind::Base(inner) | PartKind::Nested(inner) => {
                 self.pattern(inner)?;

@@ -345,7 +345,8 @@ impl Reasoner {
                     .await?;
             }
             Self::check_cancelled(store)?;
-            let is_closed = staging.inferred() == report.inferred;
+            let has_paths = program.found_paths(store);
+            let is_closed = staging.inferred() == report.inferred && !has_paths;
             if is_closed && !program.find_subclasses(store).await? {
                 return Ok(view);
             }

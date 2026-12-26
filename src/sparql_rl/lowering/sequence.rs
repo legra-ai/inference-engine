@@ -19,6 +19,9 @@ impl RuleLowering {
         graph: MatchedGraph,
         body: &mut Conjunction,
     ) -> Step<()> {
+        if Conjunction::has_path(elements) {
+            return self.sequence_with_paths(elements, graph, body);
+        }
         for part in elements {
             let here = |reason| (part.position, reason);
             match &part.element {
@@ -26,6 +29,7 @@ impl RuleLowering {
                     let atom = Atoms::pattern(graph).atom(pattern).map_err(here)?;
                     body.matches(atom, || self.fresh());
                 }
+                Element::Path(_) => unreachable!("the other sequence takes the paths out"),
                 Element::Filter(condition) => self.filter(condition, body).map_err(here)?,
                 Element::Set(set) => {
                     let expr = set.expression.value().map_err(here)?;

@@ -16,7 +16,7 @@ pub(crate) struct Parser<'a> {
     levels: usize,
     most_levels: usize,
     anonymous: usize,
-    /// Whether the text is a SPARQL query, which has some more functions than rules.
+    /// Whether the text is a SPARQL query, which has some more functions and paths than rules.
     pub(super) reads_queries: bool,
 }
 impl<'a> Parser<'a> {
@@ -48,7 +48,9 @@ impl<'a> Parser<'a> {
         mut self,
         prefixes: impl IntoIterator<Item = (&'p str, &'p Iri<String>)>,
     ) -> Self {
+        // The first token of a query is a word, and is the same one either way.
         self.reads_queries = true;
+        self.lexer.reads_queries = true;
         for (prefix, namespace) in prefixes {
             self.prologue.declare(prefix.to_owned(), namespace.clone());
         }

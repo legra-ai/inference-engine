@@ -1,7 +1,8 @@
 //! The syntax that SPARQL 1.2 and languages built on it have in common.
 //!
-//! Tokens, RDF terms and triple terms, triple patterns, the paths `/` and `^`,
-//! prefixes, expressions and aggregate calls, with the parser that reads them.
+//! Tokens, RDF terms and triple terms, triple patterns, property paths, prefixes,
+//! expressions and aggregate calls, with the parser that reads them. In the texts of
+//! rules, a path only has `/` and `^`.
 //! Nothing here depends on a language that uses it, so this module can become a
 //! crate. Only what [`crate::sparql_rl`] exports of it is public.
 //!
@@ -30,7 +31,7 @@ pub use builtin::BuiltInFunction;
 pub use error::SyntaxError;
 pub use expression::{BinaryOperator, BuiltInCall, Expression, UnaryOperator};
 pub use limits::SyntaxLimits;
-pub use path::{Path, PathPattern};
+pub use path::{NegatedSet, Path, PathPattern, Repetition};
 pub use position::Position;
 pub use prologue::ParseOptions;
 pub use reason::SyntaxErrorReason;

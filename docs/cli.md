@@ -296,7 +296,7 @@ against the statements of the input and what these rules infer.
 | Rules | `sh:SPARQLRule` and [`sh:TripleRule`](#triple-rules), alone or with `sh:rule`; rule templates; `sh:RuleSet`; `sh:deactivated` |
 | Targets | The same as for shapes. A node that a rule makes an instance of the class is a target too. |
 | Order | `sh:layer`: a layer starts when the ones before it have nothing new. In a layer, `sh:order` and `sh:runOnce`, see [below](#the-order-of-rules-in-shacl). |
-| Queries | Patterns, paths with `/` and `^`, `FILTER`, `BIND`, `FILTER NOT EXISTS`, `SELECT` with `GROUP BY` and `COUNT` and the like, `GRAPH <urn:graph:base>` for the stated facts, new blank nodes |
+| Queries | Patterns, [paths](#paths-in-rules), `FILTER`, `BIND`, `FILTER NOT EXISTS`, `SELECT` with `GROUP BY` and `COUNT` and the like, `GRAPH <urn:graph:base>` for the stated facts, new blank nodes |
 | Names | `sh:prefixes` and `sh:declare`, also from other shapes graphs of the run |
 | Facts for the run only | [Values that shapes calculate, and temporary facts](#facts-that-are-not-in-the-result) |
 
@@ -322,7 +322,7 @@ fact for each combination. What RDF does not allow, such as a literal as subject
 | --- | --- |
 | An IRI, a literal, or a list such as `( :a :b )` | These nodes |
 | `[ shnex:var "focusNode" ]`, or `sh:this` as in SHACL 1.0 | The target node |
-| `[ shnex:pathValues :child ]` | The values of a property of the target node, or of another node with `shnex:focusNode`. Paths can have sequences, `sh:inversePath`, `sh:alternativePath` and `sh:zeroOrOnePath`. |
+| `[ shnex:pathValues :child ]` | The values of a property of the target node, or of another node with `shnex:focusNode`. All [paths](#paths-in-rules) of SHACL are possible. |
 | `[ shnex:instancesOf :Person ]` | The instances of a class and its subclasses |
 | `[ shnex:count … ]` | How many nodes a path or a class gives, or `0` |
 | `[ shnex:exists … ]` | `true` or `false` |
@@ -340,6 +340,37 @@ of the output [can be there](#direct-or-buffered-output).
 
 Other expressions are [refused](#what-is-refused), such as `shnex:sum` and `shnex:filterShape`.
 So is one that the standard says must always fail, such as a path that starts from two nodes.
+
+#### Paths in rules
+
+A path in a query can repeat a property. This rule gives each person all descendants:
+
+```turtle
+:PersonShape sh:targetClass :Person ;
+    sh:rule [
+        a sh:SPARQLRule ;
+        sh:construct "CONSTRUCT { $this :descendant ?d } WHERE { $this :child+ ?d }" ;
+    ] .
+```
+
+| Path | Where it leads |
+| --- | --- |
+| `:child*`, `:child+`, `:child?` | Any number of steps, at least one, or at most one. Each node comes once, also if several ways lead there. A cycle in the data is no problem. |
+| `:child/:name`, `^:child` | One step after the other, and a step backwards |
+| `:son\|:daughter`, `!:child` | A step with one of several properties, or with any other property |
+
+`*` and `?` also lead from a node to itself, even if no statement has that node. This holds for `$this`, for a term in the
+query, and for the variables that a `NOT EXISTS` takes from outside. Any other variable stands for a subject or
+object of the graph.
+
+Inside `*`, `+` and `?` everything can be combined, as in `(:son|^:father)+`. Outside of them, `|` and `!` need
+different properties in one direction, so `:child|^:parent` is refused. In a triple rule, `sh:zeroOrMorePath`
+and `sh:oneOrMorePath` work the same way.
+
+**A path starts at an end that has a value.** So `$this :child+ ?d` for one target node reads only the descendants
+of that node. If neither end has a value, as in `?a :child+ ?b`, the run finds all pairs of the whole graph, and on a long
+chain these are many. Each round leads one step further, so a chain of 10,000 nodes needs 10,000 rounds, and
+`--max-rounds` counts them. A tree needs only as many as it is deep.
 
 #### Rules for valid nodes only
 

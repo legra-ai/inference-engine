@@ -20,7 +20,7 @@ pub(super) struct RuleLowering {
     /// The relation of what it concludes.
     concludes: PredicateSymbol,
     /// Rules for the relations that only this rule uses.
-    // bounded: at most three per element of the body.
+    // bounded: at most three per element of the body, and some for each step of a path.
     pub rules: Vec<DatalogRule>,
 }
 impl RuleLowering {

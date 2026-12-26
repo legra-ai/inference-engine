@@ -37,6 +37,9 @@ impl RuleLowering {
             let solutions = self.solutions(body);
             inner.matches(solutions, || self.fresh());
         }
+        if Conjunction::has_path(elements) {
+            inner.starts_in(body, None);
+        }
         self.sequence(elements, graph, &mut inner)?;
         let found = self.own_atom("not", &shared);
         self.rules.push(Rule::new(found.clone(), inner.literals));
@@ -62,6 +65,12 @@ impl ElementVariables {
                 Element::Triple(pattern) => {
                     pattern.visit_variables(&mut |name| found.add_matched(name.into()));
                     pattern.visit_blank_nodes(&mut |node| found.add_matched(node.into()));
+                }
+                Element::Path(path) => {
+                    path.pattern
+                        .visit_variables(&mut |name| found.add_matched(name.into()));
+                    path.pattern
+                        .visit_blank_nodes(&mut |node| found.add_matched(node.into()));
                 }
                 Element::Filter(condition) => found.add_read(condition),
                 Element::Set(set) => {

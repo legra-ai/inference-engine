@@ -5,6 +5,7 @@ use super::{
         Env,
         key::{Key, Order},
         run::{KeySession, Keys},
+        structures::Column,
         tuples::{KeptRow, TupleNames},
     },
     groups::{GroupedRow, GroupedRows, GroupingRule},
@@ -33,6 +34,10 @@ impl Atom<Id> {
         let values: Vec<_> = self.slots.iter().map(|slot| slot.value(bindings)).collect();
         match self.relation {
             Relation::Own(relation) => names.row(relation, &values),
+            Relation::Path(relation) => {
+                let ends = values.try_into().expect("a path has two ends");
+                Column::path(relation, ends)
+            }
             _ => {
                 let triple = values.try_into().expect("a triple has three terms");
                 Key::new(Order::Pos, triple)
@@ -80,6 +85,11 @@ impl Gathered {
             || self.is_grouping()
             || self.absences.iter().any(|a| a.watched.is_some())
     }
+    /// Whether the rule finds where a path leads.
+    pub fn is_path(&self) -> bool {
+        let defines = self.defines.as_ref();
+        defines.is_some_and(|head| matches!(head.relation, Relation::Path(_)))
+    }
     pub const fn is_grouping(&self) -> bool {
         self.grouping.is_some()
     }
@@ -99,7 +109,8 @@ impl Gathered {
         });
         Some(Self {
             absences: absences.collect(),
-            defines: matches!(rule.head.relation, Relation::Own(_)).then(|| rule.head.clone()),
+            defines: matches!(rule.head.relation, Relation::Own(_) | Relation::Path(_))
+                .then(|| rule.head.clone()),
             grouping: GroupingRule::of(rule),
         })
     }
@@ -109,23 +120,30 @@ impl Gathered {
 pub(in crate::engine::store) struct Aside {
     /// New rows of the relations of the program.
     pub own: Keys,
+    /// New rows of those that say where paths lead, if a rule finds some.
+    pub paths: Option<Keys>,
     pub used: Used,
     pub grouped: GroupedRows,
 }
 /// The same while it is sorted.
 pub(super) struct Sorting {
     own: KeySession,
+    paths: Option<KeySession>,
     used: UsedSession,
     grouped: ColumnSession<GroupedRow, 7, Env>,
 }
 impl Sorting {
-    /// `known` are the rows that the relations of the program have. Few rules put their
-    /// matches in groups, but those that do can have many.
-    pub fn new(env: &Arc<Env>, known: &[Keys], has_groups: bool) -> Self {
-        let mut own = ColumnSession::with_storage(env.budget.plan(), env.clone()).distinct();
-        for keys in known {
-            own = own.without(keys.clone());
-        }
+    /// `known` are the rows that the relations of the program have, and `beside` those among
+    /// which the rows of paths are, if a rule finds some. Few rules put their matches in groups,
+    /// but those that do can have many.
+    pub fn new(env: &Arc<Env>, known: &[Keys], beside: Option<&[Keys]>, has_groups: bool) -> Self {
+        let others = |known: &[Keys]| {
+            let new = ColumnSession::with_storage(env.budget.plan(), env.clone()).distinct();
+            known
+                .iter()
+                .fold(new, |new: KeySession, keys| new.without(keys.clone()))
+        };
+        let own = others(known);
         // The facts of the round take the room of a large sort.
         let used = ColumnSession::with_storage(env.budget.small_plan(), env.clone());
         let plan = match has_groups {
@@ -134,6 +152,7 @@ impl Sorting {
         };
         Self {
             own,
+            paths: beside.map(others),
             used: used.distinct(),
             grouped: ColumnSession::with_storage(plan, env.clone()).distinct(),
         }
@@ -141,6 +160,7 @@ impl Sorting {
     pub fn fork(&self) -> Self {
         Self {
             own: self.own.fork(),
+            paths: self.paths.as_ref().map(ColumnSession::fork),
             used: self.used.fork(),
             grouped: self.grouped.fork(),
         }
@@ -148,18 +168,26 @@ impl Sorting {
     pub fn with_workers(self, workers: usize) -> Self {
         Self {
             own: self.own.with_workers(workers),
+            paths: self.paths.map(|paths| paths.with_workers(workers)),
             used: self.used.with_workers(workers),
             grouped: self.grouped.with_workers(workers),
         }
     }
     pub async fn join(&mut self, other: Self) -> io::Result<()> {
         self.own.join(other.own).await?;
+        if let (Some(paths), Some(other)) = (&mut self.paths, other.paths) {
+            paths.join(other).await?;
+        }
         self.used.join(other.used).await?;
         Ok(self.grouped.join(other.grouped).await?)
     }
     pub async fn finish(self) -> io::Result<Aside> {
         Ok(Aside {
             own: self.own.finish().await?,
+            paths: match self.paths {
+                Some(paths) => Some(paths.finish().await?),
+                None => None,
+            },
             used: self.used.finish().await?,
             grouped: self.grouped.finish().await?,
         })
@@ -199,7 +227,12 @@ impl Writing {
                 self.own.push(row);
             }
         }
-        self.sorting.own.extend(&self.own).await?;
+        let sorted = match head.relation {
+            Relation::Path(_) => self.sorting.paths.as_mut(),
+            _ => Some(&mut self.sorting.own),
+        };
+        let sorted = sorted.ok_or_else(|| io::Error::other("the round has no rule for a path"))?;
+        sorted.extend(&self.own).await?;
         self.own.clear();
         Ok(())
     }
@@ -234,6 +267,9 @@ impl Writing {
     pub async fn flush(mut self) -> io::Result<Sorting> {
         self.sorting.grouped.flush().await?;
         self.sorting.own.flush().await?;
+        if let Some(paths) = &mut self.sorting.paths {
+            paths.flush().await?;
+        }
         self.sorting.used.flush().await?;
         Ok(self.sorting)
     }
