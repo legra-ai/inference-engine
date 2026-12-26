@@ -205,7 +205,8 @@ somebody who could switch your shapes off.
 This is all of SHACL Core 1.0, and SHACL Core 1.2 as in the
 [draft of 17 December 2026](https://www.w3.org/TR/2026/WD-shacl12-core-20261217/), apart from node expressions:
 `sh:values`, `sh:defaultValue`, and an expression in place of a target or of `true`. SHACL 1.2 is not final, so what
-it adds can still change. SPARQL in shapes is not there yet.
+it adds can still change. SPARQL in shapes is not there yet. [Rules](#facts-that-are-not-in-the-result) can use
+`sh:values` and `sh:defaultValue`.
 
 If a shape has something else, is not well-formed or refers to itself, no shape is used, as a report
 from some of them could be taken for all. `check` then ends with status 2, and so does every run with
