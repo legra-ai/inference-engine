@@ -46,7 +46,8 @@ impl Pass {
             lexicon.resolve_iri(SUBCLASS).await?,
         ])
     }
-    /// Find all results. Returns the focus nodes of the first layer.
+    /// Find all results. Returns the focus nodes of the first layer if only some targets count, as
+    /// for the conditions of rules.
     pub async fn run(
         self: &Arc<Self>,
         hierarchy: &Hierarchy,
@@ -60,8 +61,9 @@ impl Pass {
         for layer in 0..self.plan.layers.len() {
             let nodes = Output::take(&self.output.focus[layer]).await?;
             self.check(layer, &nodes).await?;
-            // Only the conditions of rules need them, and these are few.
-            first.get_or_insert(nodes);
+            if self.only.is_some() {
+                first.get_or_insert(nodes);
+            }
         }
         self.test_classes(&instances).await?;
         self.test_values(texts).await?;
@@ -86,6 +88,10 @@ impl Pass {
     where
         [u64; N]: ColumnRow<N>,
     {
+        // A task for nothing would still open its readers, which take memory.
+        if rows.is_empty() {
+            return Vec::new();
+        }
         let parts = rows.split(.., Self::PART).into_iter();
         let before = |bound: Bound<[u64; N]>| {
             bound.map(|mut row| {
