@@ -285,3 +285,22 @@ fn a_file_with_the_name_of_the_command_needs_its_folder() {
         assert!(text(&output).contains("<urn:a> <urn:p> <urn:b>"));
     }
 }
+
+#[test]
+fn a_small_default_stack_is_enough() {
+    let directory = tempfile::tempdir().unwrap();
+    let data = [&contradictions(0).text(), VALUES, &lists()].concat();
+    std::fs::write(directory.path().join("d.nq"), data).unwrap();
+    for command in [&["check"][..], &[]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
+            .current_dir(directory.path())
+            // The stack of a thread that does not ask for a size.
+            .env("RUST_MIN_STACK", (1024 * 1024).to_string())
+            .args(command)
+            .args(["--workers", "1", "d.nq"])
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(matches!(output.status.code(), Some(0 | 1)), "{output:?}");
+    }
+}
