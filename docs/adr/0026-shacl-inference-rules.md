@@ -152,11 +152,11 @@ A release build of the command, reading the file and writing the facts, with `--
 | A tree of 1 million nodes, 10 children each | `:root :p+ ?y` | 999,999 | 1.3 s |
 | The same tree | `?y :p* :leaf` | 7 | 1.0 s, most of it to read the file |
 | The same tree | `?x :p+ ?y` | 5,876,544 | 3.0 s; 3.0 s with `--max-memory 64`, which used 108 MiB |
-| A chain of 10,000 nodes | `:first :p+ ?y` | 10,000 | 2.6 s |
-| A chain of 4,000 nodes | `?x :p+ ?y` | 8,002,000 | 100 s; 149 s with `--max-memory 32`, which used 24 MiB |
-| A chain of 100,000 nodes | `:first :p+ ?y` | 100,000 | 98 s |
+| A chain of 10,000 nodes | `:first :p+ ?y` | 10,000 | 2.5 s |
+| A chain of 4,000 nodes | `?x :p+ ?y` | 8,002,000 | 30 s |
+| A chain of 100,000 nodes | `:first :p+ ?y` | 100,000 | 21 s |
 
-Two rules that say the same with a property of their own need 2.7 s, 2.0 s, 54 s and 69 s for the last four. So a tree costs little, and
+Two rules that say the same with a property of their own need 2.7 s, 1.7 s, 17 s and 12 s for the last four. So a tree costs little, and
 a long chain costs its many rounds, in either way.
 
 ### Facts that are no result

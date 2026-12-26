@@ -5,6 +5,7 @@ mod axioms;
 mod batch;
 mod budget;
 mod closed_view;
+mod compaction;
 mod completion;
 mod conditions;
 mod derive;
