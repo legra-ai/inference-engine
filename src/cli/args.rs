@@ -10,17 +10,13 @@ use super::{
     profile::{IgnoredDatatype, LiteralMeaning, RuleSet, Rules},
     rule_files::RuleChoice,
 };
-use crate::{
-    engine::{self, Limits, Program, ScratchFiles, Settings},
-    reasoning::RuleBlock,
-};
+use crate::engine::{self, Limits, Program, ScratchFiles, Settings};
 use clap::Parser;
-use rdf_reasoning::{NumericIdentityPolicy, RdfMappedDatatypeSet, RdfSelectedDatatype};
+use rdf_reasoning::{NumericIdentityPolicy, RdfMappedDatatypeSet};
 use std::{
     num::{NonZeroU32, NonZeroU64, NonZeroUsize},
     path::{Path, PathBuf},
 };
-use xsd_datatypes::XSD_NUMERIC_INTERPRETATION_MAX_BYTES;
 
 #[derive(Clone, Parser, Debug)]
 #[command(
@@ -272,12 +268,7 @@ impl Args {
     }
     /// How large a term may be.
     pub fn term_limits(&self) -> super::store::TermLimits {
-        const MOST_INTERPRETED: NonZeroUsize =
-            NonZeroUsize::new(XSD_NUMERIC_INTERPRETATION_MAX_BYTES).unwrap();
-        super::store::TermLimits {
-            text: self.max_term_bytes.get(),
-            value: self.max_term_bytes.min(MOST_INTERPRETED),
-        }
+        super::store::TermLimits::new(self.max_term_bytes)
     }
     /// How the output has equal terms.
     pub fn same_as(&self) -> SameAs {
@@ -290,16 +281,7 @@ impl Args {
     }
     /// The datatypes whose literals have a value.
     pub fn recognized_datatypes(&self) -> RdfMappedDatatypeSet {
-        IgnoredDatatype::recognized(&self.uninterpreted())
-    }
-    /// The datatypes that the map leaves out: `rdf:PlainLiteral` too, unless there are rules
-    /// of OWL 2 RL that have it.
-    // bounded: one per command-line argument, and one more.
-    fn uninterpreted(&self) -> Vec<IgnoredDatatype> {
-        let plain = IgnoredDatatype::One(RdfSelectedDatatype::PlainLiteral);
-        let is_known = self.rules().selection().contains(RuleBlock::OwlRelational);
-        let ignored = self.ignored_datatypes.iter().copied();
-        ignored.chain((!is_known).then_some(plain)).collect()
+        self.rules().datatypes(&self.ignored_datatypes)
     }
     /// The union of the named rule sets.
     pub fn rules(&self) -> Rules {

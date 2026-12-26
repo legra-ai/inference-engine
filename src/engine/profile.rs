@@ -146,6 +146,16 @@ impl Rules {
     pub const fn selection(&self) -> &RuleSelection {
         &self.selection
     }
+    /// The datatypes whose literals have a value. `rdf:PlainLiteral` is one only with the rules
+    /// of OWL 2 RL that have it.
+    pub fn datatypes(&self, ignored: &[IgnoredDatatype]) -> RdfMappedDatatypeSet {
+        let plain = IgnoredDatatype::One(RdfSelectedDatatype::PlainLiteral);
+        let is_known = self.selection.contains(RuleBlock::OwlRelational);
+        // bounded: as many as the caller names, and one.
+        let mut ignored = ignored.to_vec();
+        ignored.extend((!is_known).then_some(plain));
+        IgnoredDatatype::recognized(&ignored)
+    }
     /// The rule sets as given, without those covered by others: `rdfs`, or
     /// `rdfs,owl-relational`.
     pub fn name(&self) -> String {
@@ -204,7 +214,7 @@ impl IgnoredDatatype {
         }
     }
     /// Every datatype that is recognized.
-    pub fn recognized(ignored: &[Self]) -> RdfMappedDatatypeSet {
+    fn recognized(ignored: &[Self]) -> RdfMappedDatatypeSet {
         let selected = RdfSelectedDatatype::ALL.into_iter();
         RdfMappedDatatypeSet::with_defaults(
             selected.filter(|datatype| !ignored.iter().any(|ignored| ignored.covers(*datatype))),
