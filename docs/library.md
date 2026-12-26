@@ -56,23 +56,23 @@ This interface is experimental and can change in any release. The
 
 Your application supplies a storage adapter. The engine uses it to read the selected graph,
 to look up matching facts and to store temporary results. It does not need the whole graph in
-memory. [Current capabilities](alpha-scope.md#connecting-a-graph-database) says which parts are
+memory. [Current capabilities](alpha-scope.md#using-your-own-database) says which parts are
 ready, and the [API documentation](https://docs.rs/inference-engine) lists every type.
 
 ## Decide whether a graph follows from another
 
-- [Source preparation](rdfs-source.md) adds the standard starting facts and checks literals.
-- [Target context](rdfs-context.md) brings in the vocabulary that a question needs.
-- [Proposition construction](rdfs-targets.md) handles triples used as terms.
-- [Checked entailment decisions](rdfs-ground.md) proves or refutes within a checked fragment.
-- [RDFS decisions with schema](rdfs-schema.md) does so for ordinary schemas.
-- [Inherited semantic test matrix](rdfs-inherited.md) relates the W3C tests to the engine.
+- [Source preparation](rdfs-source.md) adds the facts that the standard always states, and checks literals.
+- [Context for a question](rdfs-context.md) adds the standard vocabulary that a question needs.
+- [Triple terms in a question](rdfs-targets.md) handles triples that are used as terms.
+- [Does one graph follow from another?](rdfs-ground.md) answers with yes or no for simple graphs.
+- [Graphs with a schema](rdfs-schema.md) also handles subclasses, subproperties, domains and ranges.
+- [Results of the older W3C tests](rdfs-inherited.md) lists each RDF 1.1 test.
 
 ## Compare graphs and values
 
-- [Selected datatype value proofs](numeric-datatypes.md) compares numbers, dates and other values.
-- [Graph and dataset isomorphism](isomorphism.md) finds whether two graphs are the same.
-- [Graph-set and dataset-name admission](set-admission.md) indexes declared graphs.
+- [Values of datatypes](numeric-datatypes.md) compares numbers, dates and other values.
+- [Are two graphs the same?](isomorphism.md) compares graphs, whatever their blank nodes are called.
+- [Check graphs before you use them](set-admission.md) finds graphs or names that are there twice.
 
 ## Rules of your own
 
@@ -83,21 +83,20 @@ ready, and the [API documentation](https://docs.rs/inference-engine) lists every
 
 ## Design
 
-[Kernel architecture and graph scope](adr/0001-datalog-kernel-storage-and-graph-scope.md)
-describes the foundation.
+[ADR 0001](adr/0001-datalog-kernel-storage-and-graph-scope.md) explains how the engine is built.
 
-## Snapshot-bound graph inspection
+## Ask simple questions about a graph
 
-`graph_analysis::GraphInspector` queries caller-owned immutable dataset snapshots
-through `DatasetSnapshot`, reusing `TripleSource` views and the bounded recursive
-occurrence cursor. The named catalog retains empty graphs and checked IRI or
-scoped blank names; the default graph is selected separately. Node membership
-uses only asserted subjects/objects. Occurrence and groundness queries traverse
-nested triple terms without asserting their contents.
+`graph_analysis::GraphInspector` answers questions about a dataset in your own storage: whether it
+has a named graph, whether a term is a node of a graph, whether a term occurs anywhere in it, and whether
+the graph has blank nodes.
 
-Boolean results require complete cursor EOF and final cancellation checks, even
-after a matching term or blank is found. Storage/cancellation/work/nesting limits
-are errors. Duplicate physical records do not change logical membership. Adapter
-admission, snapshot stability and catalog correctness are explicit prerequisites;
-these operations do not establish graph/name uniqueness or graph isomorphism.
-See [ADR 0002](adr/0002-rdf-graph-inspection.md) for the contract.
+- Named graphs without any triples count too. You select the default graph separately.
+- A node of a graph is a subject or an object of one of its triples. A term that is only inside a
+  triple term is not a node, but it does occur in the graph.
+- You only get an answer when everything was read. A storage error, a limit or a cancelled call is an
+  error, also when the answer was already found.
+- Your storage must not change the dataset during the call, and must list its graphs correctly. The
+  inspector does not check that.
+
+[ADR 0002](adr/0002-rdf-graph-inspection.md) has the details.

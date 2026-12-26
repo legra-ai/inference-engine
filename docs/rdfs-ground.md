@@ -1,49 +1,97 @@
 ---
-title: Checked entailment decisions
+title: Does one graph follow from another?
 permalink: /rdfs-ground/
 parent: Rust library
 nav_order: 4
 grapharch:
   subject: urn:inference-engine:docs:rdfs-ground
 ---
-# Checked decisions over an explicit RDFS source fragment
+# Does one graph follow from another?
 
-`entailment::Rdfs12FragmentEntailment` returns positive and negative RDFS 1.2
-decisions within a checked source fragment. Both selected graphs must be
-literal-free normative RDF. Asserted source roots may be:
+`entailment::Rdfs12FragmentEntailment` answers this question for simple graphs. Here the *source* is your data, and the
+*target* is the graph you ask about. What makes it special is that it can say **no**, and mean it.
 
-- A triple whose predicate lies outside the RDF/RDFS/XSD namespaces.
-- `p rdf:type rdf:Property`, with an ordinary named IRI `p`.
-- Exactly `rdfs:Resource rdfs:subClassOf rdfs:Class`.
-- Exactly `rdfs:Proposition rdfs:subClassOf rdf:Property`.
+That is harder than it sounds. If you look for a proof and find none, there can still be one that you missed. To say no,
+you have to show a world in which everything in the source is true and the target is not. This page says when the engine
+can do that.
 
-Other asserted standard-predicate triples remain unsupported. Standard names
-in subjects/objects and nested triple terms are data components, not asserted
-schema; nested property declarations and subclass statements never activate root
-constraints. Scoped blanks and nested object triple terms are
-supported in both graphs. Full RDFS decision support remains in development.
+If your data has subclasses, subproperties, domains or ranges, use the version for
+[graphs with a schema](rdfs-schema.md).
 
-The complete decision fragment permits only ordinary predicates in target roots.
-For a target with standard predicates, failure of its ordinary-predicate
-projection disproves the whole target. Projection success leaves those standard
-constraints unresolved and returns `Unsupported`, including an exact original
-predicate occurrence. An empty projection cannot prove a nonempty standard tail.
-A completed fixed-name/default-datatype certificate can also refute a standard
-type constraint before matching is invoked, as described below.
-A selective-property completion can also refute a fixed ordinary name's
-property membership after checking every selected source predicate occurrence.
+## The answers
 
-Admission streams the complete original source and then the complete target.
-An excluded occurrence returns `Unsupported` with its term, original root,
-source/target role and recursive path. A storage, metadata, cancellation or budget
-failure returns an error. Neither is `NotEntailed`.
+| Answer | Meaning |
+| --- | --- |
+| `Entailed` | The target follows. |
+| `NotEntailed` | The target does not follow. `refutation` says why, and for most reasons which triple is the cause. |
+| `Unsupported` | The engine cannot answer this question. You get the triple that it cannot handle. |
+| An error | A read failed, a limit was reached or the call was cancelled. |
 
-## The countermodel
+Only the first two tell you something about the graphs.
 
-This construction applies the conditions in
-[RDF 1.2 Semantics §§5, 7, 8 and 9](https://www.w3.org/TR/2026/CRD-rdf12-semantics-20260924/).
-It recognizes exactly the three mandatory default datatypes. It does not depend
-on a finite constructor schedule or an unproved saturation cutoff.
+## Which graphs it can handle
+
+Neither graph can have literals. For those, see [Values of datatypes](numeric-datatypes.md#say-that-a-graph-does-not-follow).
+Blank nodes and triple terms are fine.
+
+A triple in the source can have a property of your own, so one that is not from RDF, RDFS or XSD. Only three other kinds of
+triples are allowed there:
+
+- `p rdf:type rdf:Property`, for a property `p` of your own
+- `rdfs:Resource rdfs:subClassOf rdfs:Class`
+- `rdfs:Proposition rdfs:subClassOf rdf:Property`
+
+Names from RDF and RDFS can be the subject or object of a triple, and can be used inside triple terms. A triple inside a
+triple term is not stated as a fact, so it does not count as a schema.
+
+The target can have any property. If all its properties are your own, you always get yes or no. If it also has triples such as
+`x rdf:type C`, the engine can only say no, or `Unsupported`. It says no in these cases:
+
+| Reason (`refutation`) | When |
+| --- | --- |
+| `OrdinaryProjection` | The triples with your own properties do not match the source. |
+| `DefaultDatatypeMembership` | The target says that one of your names is an `xsd:string`, `rdf:langString` or `rdf:dirLangString`. |
+| `NamedPropertyMembership` | The target says that one of your names is a property, and the source neither uses it as one nor says that it is one. |
+| `TripleTermPredicate` | A triple term in the target has a middle part that the source neither uses as a property nor calls one. |
+
+Using a name as the middle part of a triple term counts as using it as a property. Using it as a subject or object does not.
+
+## What you implement
+
+`TripleSource`, `EntailmentTerms` and `IriTermAccess`, for both graphs, with the same keys for terms.
+
+- Use your original data, and not a graph with facts that were added by rules. That usually has RDFS triples that are not
+  allowed here.
+- The graphs must not change during the call. The engine never writes to them, and it does not load them into memory.
+- If you cannot read a term, return an error.
+- Keep the answer together with the version of the data that it is about.
+
+`Rdfs12FragmentLimits` limits the depth of triple terms, the number of terms, the work, and the size of an IRI. The checks for
+properties read the source once for each name in question, so they take the most work. Both graphs are always read to the end,
+also when the answer is already known, so that an error is not missed.
+
+## How it is tested
+
+The [24 cases from `rdf-reasoning`](conformance.md#our-own-tests) use this procedure first. There is also a test with a real
+database on disk. It checks that adding a fact changes the answer, that removing it brings the old answer back, that other
+named graphs have no influence, and that nothing is written:
+
+```sh
+cargo test --locked --features oxigraph-disk-tests --test schema_free_ground_disk
+```
+
+It needs a C++ compiler and libclang.
+
+## Why a "no" is correct
+
+This part is the mathematical proof. You do not need it to use the library.
+
+It builds an interpretation, in the sense of
+[RDF 1.2 Semantics, sections 5, 7, 8 and 9](https://www.w3.org/TR/2026/CRD-rdf12-semantics-20260924/), in which the source is
+true and the target is false. *Ordinary* names are those that are not from RDF, RDFS or XSD. The only datatypes are the three
+mandatory ones. The engine never builds this interpretation: it only has to exist.
+
+### The interpretation
 
 Start with their fixed datatype denotations and literal values. Assign fresh,
 distinct atoms to all other IRI names and to every source blank. Keep these atoms
@@ -98,7 +146,7 @@ cannot accidentally equal any target name, including fixed standard names and
 datatype objects. Injective free constructors keep distinct nested source terms
 separate. The symbolic model need not be materialized or enumerated.
 
-## Existential targets and ordinary-predicate projection
+### The triples with your own properties
 
 Let `P` retain exactly the target roots with ordinary fixed predicates, preserving
 all term identities, recursive structure and shared target blank scopes. It is a
@@ -115,17 +163,12 @@ target blanks may choose the same source representative. Distinct fixed names
 cannot replace one another or a fresh source blank atom.
 
 Complete failure of consistent simple matching therefore falsifies `P` in this
-source model, and so falsifies the full target. This is a countermodel proof,
-not failure to find a witness within a bounded construction schedule. Matching
+source model, and so falsifies the full target. Matching
 success proves the full target only when no roots were discarded; ordinary
 simple entailment then supplies the positive proof. Success with a standard
 tail is inconclusive: this controller does not evaluate that tail.
 
-Other source schema, literals and generalized positions remain outside admission. The
-projection theorem gives no complete procedure for arbitrary schema-bearing
-sources or standard-predicate targets. No broader consistency claim follows.
-
-## Fixed names and default datatype classes
+### Names and datatypes
 
 In the same completion, each ordinary named atom is separate from all three
 fixed default datatype value spaces. A ground target conjunct
@@ -140,24 +183,7 @@ receive this certificate: the nonempty value spaces provide existential
 witnesses. Unrecognized datatype classes and memberships appearing only inside
 quoted terms are also outside this certificate.
 
-The controller classifies the root's subject, predicate and object using IRI
-metadata already read during admission. It reuses `Rdf12Datatype::recognize_iri`
-from the shared semantic crate; it does not maintain another datatype spelling
-table or inspect a literal payload. Only root positions are observed. The current
-root subject and first certificate are bounded records; no target graph is
-collected. Full source and target admission, including final EOF, cancellation
-and work limits, must succeed before returning the negative result. A later
-excluded literal or read failure prevents promotion of an earlier candidate.
-
-`NotEntailed { report, refutation }` distinguishes an `OrdinaryProjection`
-refutation from `DefaultDatatypeMembership { datatype, occurrence }`. The latter
-retains the exact original target subject, root, parent and path. Reports are
-observations tied to caller-retained graph/snapshot identities, not independently
-trusted proof objects. Matching counters are zero when the completed datatype
-certificate makes matching unnecessary; no exhausted matching search is turned
-into a negative verdict.
-
-## Fixed property names and a selective-property completion
+### Names that are not properties
 
 For the same admitted source, let `B` contain all required standard property
 denotations, including every canonical `rdf:_n`, plus all named predicates
@@ -193,55 +219,7 @@ does not invalidate this certificate, while using it as a predicate inside an
 unasserted quoted triple does. This does not assert the quoted contents.
 Existential target subjects and claims appearing only inside quotes do not qualify.
 
-The controller streams every eligible target candidate. For each it streams
-original source occurrences through EOF, including recursive predicate positions
-and asserted root property declarations.
-It retains one current candidate/cursor and the first certificate, without a
-predicate set or target list. Required early candidates cannot hide a later
-unforced name. After a certificate, the remaining target rows are still read
-through EOF, with charged skips and no more source probes. Errors or cancellation
-discard pending evidence. A required name leaves this standard constraint
-inconclusive; it is never treated as a failed membership claim.
-
-Work is `O(C × S)` for `C` eligible candidates and `S` source occurrences.
-Every graph scan, target read and candidate IRI read is charged. Before each
-source occurrence read, two steps cover at most one root read and one authoritative
-structural lookup; traversal also enforces its depth/occurrence/work caps. The
-same cumulative search budget spans all candidates and the existing matcher.
-Exhaustion is an error, never a negative answer. Backend indexing can optimize
-these probes later; it is not needed for this bounded correctness contract.
-
-`NamedPropertyMembership { occurrence }` retains the exact original target
-subject/root/path. It describes this selective-property model, separately from
-the full-property completion used for the other refutation conditions.
-
-## Storage and resource contract
-
-Implement `TripleSource`, `EntailmentTerms` and `IriTermAccess` over immutable
-selected graphs and a shared exact identity domain. IRI access may borrow or share
-metadata; cap owned bytes before allocation. Unknown keys and unsupported term
-extensions fail, and metadata must already describe syntax-validated RDF terms.
-Source and target identities preserve scoped blanks and canonical recursive term
-equality. The operation performs no writes, dictionary growth or closure build.
-
-A source handle represents the explicitly selected logical graph. Preserve its
-snapshot and graph provenance with the result; an unrelated named graph is not
-an implicit assumption. Keep the graph/dictionary immutable across admission and
-matching scans. Use the original selected snapshot: an augmented RDFS scratch
-graph normally contains standard vocabulary outside this fragment.
-
-`Rdfs12FragmentLimits` supplies admission depth/occurrence/work caps, matching
-caps and a per-IRI byte cap. Admission reuses the traversal's triple-term
-classification. Admission performs at most one IRI read and blank check per
-relevant appearance. Matching additionally charges every raw target row and
-predicate metadata read, including rows discarded by projection. Only kept
-patterns consume retained target slots. The shared matcher retains its explicitly
-capped patterns, bindings and term worklist; arbitrary target spilling is not
-provided. No source graph or dictionary is collected. Late failures, contradictory
-post-admission metadata and exhausted limits remain errors. Unfiltered simple
-matching keeps its existing work-budget behavior.
-
-## Triple-term denotation certificates
+### Triple terms without a meaning
 
 A true target triple must have resource-valued endpoints. Recursively evaluating
 `<<(s q o)>>` requires a tuple in the graph of `IT`, whose domain is
@@ -253,95 +231,5 @@ semantics: failure at that predicate prevents a value for every enclosing triple
 term and therefore prevents truth of the root. No out-of-domain constructor value
 is invented. Total IRI interpretation alone does not make every name a property.
 
-`TripleTermPredicate { occurrence }` records the exact nested predicate, parent,
-root and path. Every eligible target predicate is considered; a required earlier
-candidate cannot hide a later refutable one. Source root/nested predicate uses
-and asserted declarations disable a candidate. Quoted declarations do not.
-Proposition-to-Property only adds constructor outputs to `IP`, leaving unforced
-named atoms outside it. Resource-to-Class holds because `IC = IR`.
-
-This scan uses the same cumulative budget as property probes and matching.
-It retains one candidate and the first certificate, then traverses the remaining
-target through EOF without more probes. Any late cursor/metadata/cancellation or
-limit failure discards pending evidence. The symbolic countermodel is never built
-as a graph, and no finite-pass absence is converted to a negative verdict.
-
-## API migration
-
-`SchemaFree*` becomes `Rdfs12Fragment*`, including `Rdfs12FragmentEntailment`,
-because the admitted source now includes three explicit schema forms. There are
-no compatibility aliases or second evaluator. `UnsupportedSourceSchema` replaces
-`ReservedSourceVocabulary`: standard names in data components are now admitted,
-while unsupported asserted schema is still rejected. `TripleTermPredicate` is a
-new observational refutation variant. Retain graph/snapshot identities with every
-result. The cumulative `search`/`search_steps` budget includes property probes,
-triple-term predicate probes and consistent matching.
-
-## Measured authored evidence
-
-The revision-4 harness invokes this fragment uniformly on original source
-snapshots. Unsupported scope continues through the
-[ordinary-schema controller](rdfs-schema.md) and the existing positive-proof
-phases; actual errors abort a case. Expected verdicts only grade observed results.
-All 24 authored cases have decisions: 16 positive proofs and 8 negative
-countermodel decisions, with zero unsupported cases, failures or execution
-errors. The original twenty case objects are unchanged. These authored cases
-remain separate from official W3C conformance and do not establish full RDFS
-compliance.
-
-## Disk-backed acceptance
-
-Run the native storage test with:
-
-```sh
-cargo test --locked --features oxigraph-disk-tests --test schema_free_ground_disk
-```
-
-It uses Oxigraph's RocksDB store and requires a C++ toolchain and libclang.
-Linux CI installs those prerequisites and runs this test before the aggregate
-publication gate. The storage feature is opt-in for tests; language binding
-artifacts keep their normal feature set.
-
-The fixture persists data, closes the writer and reopens read-only for each
-check. An unselected named graph contains both the queried assertion and an RDFS
-domain statement. Neither changes the selected source's decision. Adding the
-assertion to the selected source changes the result to entailed; deleting it and
-reopening restores the negative decision. The asserted quote remains entailed.
-The database's quad count also proves the checker added no facts.
-
-A second persisted fixture couples one blank across two quote assertions and a
-standard type constraint. Conflicting source quotes disprove both full and
-ordinary-only targets. Aligning the quotes makes the ordinary-only target
-entailed, while the full target stays unsupported. Restoring the conflict after
-another native write/reopen restores both negative results. An unselected graph
-contains an aligned assertion and schema; neither affects the selected source.
-All three checks retain exactly nine quads, proving the controller wrote no facts.
-
-A third persisted fixture checks all three mandatory default classes. A matching
-membership in an unselected graph does not affect the negative certificates.
-Adding that membership to the selected source breaks this controller's source
-admission and returns `Unsupported`; deleting it and reopening restores the
-negative certificates. Quad counts stay 5 → 6 → 5. Existing projection and ground
-acceptance tests continue to run alongside it.
-
-A fourth persisted fixture checks two property candidates. An unselected graph
-uses the otherwise unforced name as a predicate and does not affect the result.
-Adding a selected triple term with that nested predicate invalidates the negative
-certificate and returns an inconclusive result; deleting it and reopening restores
-the certificate. Quad counts stay 4 → 5 → 4. Thus selected root and nested
-predicate occurrences, rather than a global dictionary or foreign graph, control
-the property set.
-
-All native open/write/flush/close operations, snapshot construction and one-quad
-reads use explicit blocking-task boundaries. The selected input remains immutable
-through admission and matching. The fixture adapter has exactly eighteen declared
-terms and at most nine quads; production Oxigraph adapter qualification remains a
-separate task. It neither hydrates an arbitrary graph/dictionary nor substitutes
-an in-memory store when a disk operation fails.
-
-A fifth persisted fixture isolates target triple-term denotation. A property
-declaration in the unselected graph cannot establish the target predicate.
-Inserting that declaration in the selected source disables the negative
-certificate; deleting it and reopening restores it. Quad counts stay 3 → 4 → 3,
-with no controller writes. This tests authoritative declaration scope as well as
-the constructor predicate certificate against actual persisted storage.
+Proposition-to-Property only adds constructor outputs to `IP`, leaving names that nothing forces into it
+outside. Resource-to-Class holds because `IC = IR`.

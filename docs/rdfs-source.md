@@ -8,128 +8,71 @@ grapharch:
 ---
 # Source preparation
 
-`reasoning::Rdfs12Source` composes the available default-map source phases in one
-bounded operation. It prepares a fresh selected asserted snapshot before any
-source-to-target entailment context is introduced. Python and Node remain
-profile-inspection APIs; this operation is Rust-only.
+This is the first step if you want to know whether a graph follows from your data under RDFS.
+`reasoning::Rdfs12Source` makes your data ready: it checks the literals and adds the facts that you need
+before you can look at a question. The next step is the [context for a question](rdfs-context.md).
 
-The operation first streams every literal appearing directly or recursively in
-its original selected source. Recognized ill-typed literals are retained as
-semantic diagnostics after their complete payload passes UTF-8 and transport
-inspection through EOF. If any are found, the operation returns `Conflicting`
-before axiom seeding or inference. A later cursor, read, metadata, cancellation or
-budget failure aborts the attempt even if a lexical witness was already staged.
+Do you want all facts that follow, without a question? Use [`Rdfs12Closure`](rdfs-subclass.md#the-complete-closure)
+instead. This is only for Rust.
 
-For a source without these lexical conflicts, the operation seeds shared RDF/RDFS/default-datatype axioms, scoped nonempty-class
-witnesses and `rdf:_1`. Each source round discovers canonical container vocabulary
-through direct and nested appearances, inspects literal metadata and streamed
-payloads, types appearing terms/predicates, types existing triple terms through
-exact shared constructor premises, and closes the fourteen core clauses. Rounds
-repeat until no phase adds facts. Supported datatype-conflict diagnostics run only
-after this source preparation and remain separate from RDF output.
+## What it does
 
-`Rdfs12SourceOutcome::Prepared` means these selected phases finished without
-those supported conflicts. It is not an entailment verdict or a certificate of
-full RDFS consistency. `Conflicting` retains supported source diagnostics and
-forbids promotion. Every error invalidates partial scratch output. Complete
-requested semantics, input currentness and atomic publication remain caller-owned.
-The [context controller](rdfs-context.md) now composes this operation with
-original-target augmentation. Adequately substituted proposition candidates,
-bounded goal scheduling and complete negative decisions remain outstanding.
-[`Rdfs12Closure`](adr/0009-rdfs-closure.md) materializes a closure for use without
-a target; it does not store the proposition typings that this operation adds.
+1. **It checks every literal**, also inside triple terms. If one is wrong for its datatype, the result is
+   `Conflicting`, and it stops here.
+2. **It adds the facts that RDF and RDFS always state**, and blank nodes for classes that must have a member.
+3. **It runs the rules in rounds** until a round adds nothing. A round also adds the types of literals and
+   triple terms, and the facts about `rdf:_1`, `rdf:_2` and so on for those in your data.
+4. **It looks for terms in two datatypes that share no values**, such as a text that is also a language
+   string. If there is one, the result is `Conflicting`.
 
-## Adapter contract
-
-Implement the existing asynchronous `ReasoningStore`, `Rdf12WitnessStore`,
-`Rdf12TripleTermStore` and `LiteralTermAccess` capabilities, plus
-`Rdf12ContainerAccess`. The latter returns a checked shared
-`Rdf12ContainerProperty` descriptor for an actual appearing IRI, or `None` for a
-supported noncontainer term. Its associated metadata lifetime permits borrowed
-strings or shared handles; a full string clone is not required. Cap owned
-container metadata before allocation. Cache misses reload authoritative data or
-fail; they never mean an absent/noncontainer term.
-
-Freeze the selected asserted facts for the entire attempt. Each round snapshot
-freezes the current asserted-plus-staged fact relation. Store and accessor must
-share one exact, stable term-identity domain and the same attempt cancellation
-scope. Dictionary entries may append as axioms, blank witnesses and consequences
-are staged; the accessor must see newly resolved keys without changing existing
-identities. Never hydrate the whole dictionary or disguise an unread key as a
-supported atomic term.
-
-Container descriptors must resolve to the selected IRI key. Existing triple-term
-decomposition must resolve back to the same canonical key. Identity mismatches
-fail explicitly. Preserve generalized scratch tuples, including literal subjects
-and predicates. No quoted contents are asserted, no arbitrary resource/property
-product is generated, and no unrestricted constructor feedback occurs.
-
-Implement `Rdf12SourceDiagnosticSink` for both source and context controllers.
-Its `record` method accepts `Rdf12SourceDiagnostic::IllTypedLiteral` or
-`Rdf12SourceDiagnostic::DatatypeConflict`. The first retains the exact literal
-key, original root, recursive path, source role, complete byte count and first
-shared lexical violation; the second retains both type premises. The standalone
-pair checker continues to use its narrower `DatatypeConflictSink` capability.
-
-The asynchronous diagnostic sink streams/spills records with source snapshot,
-scope, catalogue and implementation provenance. A sink failure is a failed
-attempt, not a zero-conflict result. Retain failures/diagnostics separately from
-unpublished inference output.
-
-## Lexical semantics and failure handling
-
-The default map recognizes `xsd:string`, `rdf:langString` and
-`rdf:dirLangString`. Shared `rdf-reasoning` definitions own their lexical spaces.
-An `xsd:string` containing a scalar outside XML 1.1 `Char` has no denotation.
-Syntactically legal language and directional strings have no ill-typed lexical
-forms; unknown encountered datatypes remain opaque. Neither is diagnosed using
-`xsd:string` lexical restrictions. These distinctions follow
-[RDF 1.2 Semantics §7.1](https://www.w3.org/TR/2026/CRD-rdf12-semantics-20260924/#D_interpretations).
-
-| Result | Controller behavior |
+| Result | What it means |
 | --- | --- |
-| Completed source lexical violation | Stage semantic evidence; finish preflight; return `Conflicting` |
-| Completed source datatype-class clash | Stage both premises; return `Conflicting` |
-| Invalid target literal | Target-context error; never source conflict |
-| Read, UTF-8, metadata, cancellation, sink or resource failure | Error; invalidate partial scratch and diagnostic results |
-| No supported conflict found | Continue selected phases; no full consistency certificate |
+| `Prepared` | All steps are done, and no problem of these kinds was found. There can still be other contradictions. |
+| `Conflicting` | A literal is wrong, or a term is in two datatypes that share no values. You get the details. Do not use the facts. |
+| An error | A read failed, a limit was reached or the call was cancelled. Throw away everything, also the problems found so far. |
 
-No arbitrary conclusions are materialized from an inconsistent source. Callers
-must forbid promotion on `Conflicting`, and must not use partial diagnostics from
-a failed operation as a completed source-check result.
+Only `xsd:string`, `rdf:langString` and `rdf:dirLangString` are checked. An `xsd:string` is wrong if it has a
+character that XML 1.1 does not allow. Text with a language or direction is never wrong. Literals of other
+datatypes are not looked at. See
+[RDF 1.2 Semantics, section 7.1](https://www.w3.org/TR/2026/CRD-rdf12-semantics-20260924/#D_interpretations).
 
-## Explicit bounds
+## What you implement
 
-`Rdfs12SourceConfig` is a typed serialized configuration with no implicit defaults:
+- **`ReasoningStore`**, `Rdf12WitnessStore` and `Rdf12TripleTermStore`, for the facts, the new blank nodes and
+  triple terms. [Rule sets](rdfs-subclass.md#database-adapter) explains the first one.
+- **`LiteralTermAccess`** reads literals.
+- **`Rdf12ContainerAccess`** says whether an IRI is one of `rdf:_1`, `rdf:_2` and so on. You can lend it your
+  text, so there is no need to copy it.
+- **`Rdf12SourceDiagnosticSink`** receives the problems. `IllTypedLiteral` has the literal, where it is, its
+  size and what is wrong. `DatatypeConflict` has the two facts that do not go together. If the sink fails, the
+  whole call fails.
 
-- `axioms` caps cumulative novel seeding across all rounds.
-- `rounds` includes the final round proving no additions remain.
-- `structural` caps each core fixpoint and the occurrence phase's novel output.
-- `traversal` caps depth, appearances and read work for each immutable traversal.
-- `inspection: SourceLiteralLimits` caps original source literal occurrences,
-  semantic diagnostic records and total lexical bytes for the single preflight.
-  Every occurrence counts, including repeated keys at distinct paths. Zero bytes
-  permits only empty payloads, verified through an EOF probe.
-- `literals` caps occurrences, novel output and lexical bytes per source round.
-- `propositions` caps each existing-term candidate check; candidate count is
-  separately bounded by traversal and round caps.
-- `conflicts` caps the completed source-only diagnostic phase.
-- `iri_bytes` caps one returned container descriptor's metadata.
+Some rules for your storage:
 
-Report literal and byte counters include preflight plus repeated round
-inspections. A lexical-conflict report has zero rounds, seeds and inferred facts.
-The round cap bounds total repeated phase work. Backends additionally enforce
-attempt-wide scratch/dictionary/I/O budgets. Counters use checked arithmetic.
-Writable stores need only be `Send`; the operation's future remains `Send`.
-There is no graph-sized collection or filesystem work in this controller.
+- Your own facts must not change during the call. Each round sees the facts as they were at its start.
+- A term keeps the same key all the time. You can add new terms.
+- If you cannot read a term, return an error. Never say that it is not there or that it is not a literal.
+- Keep facts that are not valid RDF, such as one with a literal as its subject. Later rules need them.
+- A triple inside a triple term is not a fact. Do not add it.
 
-[The source integration fixtures](../tests/rdfs_source.rs) include an explicit
-configuration and capped test adapter. They prove inherited membership, nested
-literal/predicate/proposition processing, source-only container discovery,
-nonempty-class conflicts, failure/non-promotion boundaries, canonical identity,
-asserted precedence and JSON/Postcard round trips. This measured source coverage
-does not replace the remaining complete RDF/RDFS entailment conformance work.
+## Limits
 
-[Source literal consistency regressions](../tests/source_literal_consistency.rs)
-also check nested evidence and JSON/Postcard round trips, late cursor failures,
-preflight budgets, sink errors and datatype-specific lexical behavior.
+`Rdfs12SourceConfig` has no default values, so you have to choose each of them:
+
+| Setting | Limits |
+| --- | --- |
+| `axioms` | Facts added from the standard, in all rounds together. |
+| `rounds` | Rounds, with the last one, which adds nothing. |
+| `structural` | The rules in each round. |
+| `traversal` | How deep and how far it looks into triple terms. |
+| `inspection` | Literals, problems and bytes in step 1. The same literal in two places counts twice. |
+| `literals` | Literals, new facts and bytes in each round. |
+| `propositions` | The check of one triple term. |
+| `conflicts` | Step 4. |
+| `iri_bytes` | The text of one name such as `rdf:_1`. |
+
+The numbers in the report include step 1 and every round. Your storage also needs its own limits for the
+whole call.
+
+[The tests](../tests/rdfs_source.rs) have a complete example, with a small storage in memory.
+[More tests](../tests/source_literal_consistency.rs) are about wrong literals.

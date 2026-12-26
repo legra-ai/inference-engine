@@ -13,10 +13,10 @@ Install the Rust version pinned in `rust-toolchain.toml`. Formatting uses the
 separate nightly pin in `rustfmt-toolchain`. The Python and Node.js bindings are
 workspace members and use the same native Rust implementation.
 
-Write a failing regression before fixing a problem. Keep semantic definitions in
-the shared structural-model and `rdf-reasoning` crates, and preserve explicit
-errors for unsupported profiles, failed native bindings and exhausted budgets.
-Graph-sized inputs must stream through asynchronous storage adapters.
+Before you fix a problem, write a test that fails because of it. Rules and terms of the standards belong
+in `rdf-reasoning` and the `*-structural-model` crates, not here. If something is not supported, does
+not load or reaches a limit, return an error that says so. Read graphs as a stream: they may not fit
+in memory.
 
 Run the relevant checks before opening a pull request:
 
@@ -28,11 +28,10 @@ python3 scripts/test-release.py
 python3 scripts/test-workflow.py
 ```
 
-Changes to the disk-backed adapter also require
+If you change how the engine reads from disk, also run
 `cargo test --locked --features oxigraph-disk-tests --test schema_free_ground_disk`.
-Commit hooks enforce formatting and Clippy for Rust changes. Use signed commits
-with a scoped conventional message, such as `docs(site): describe an adapter`.
-Submit changes through a pull request; do not push directly to `main`.
+A commit hook checks the formatting and runs Clippy. Sign your commits, and write messages such as
+`docs(site): describe an adapter`. Open a pull request, and do not push to `main`.
 
 ## Documentation website
 
@@ -43,55 +42,35 @@ Submit changes through a pull request; do not push directly to `main`.
 - `docs/*.md` is the reference. Pages for the Rust library have `parent: Rust library`.
 - `README.md` is the start of the documentation, and the page on GitHub and the registries.
 
-Public pages declare their title, route, navigation order and stable document identity in
-Markdown front matter. Internal agent instructions and test fixtures are not selected as pages.
+The top of each page has its title, address and place in the menu. Test data and instructions for agents
+are not pages.
 
 `tests/guide_examples.rs` runs the commands in the guides and compares the results with the
 page. Its first lines say how to mark up an example. Add a test there for a new guide.
 
-With the latest GraphArch installed, build and verify the actual publication:
+Install the latest GraphArch, then build and check the site:
 
 ```sh
 grapharch build --offline --strict . --output output/grapharch
 python3 -m unittest discover -s tests -p test_grapharch_publication.py
 ```
 
-Generated output stays under `output/grapharch/` and is not committed. The
-documentation workflow builds and checks pull requests. Only verified pushes to
-`main` upload `output/grapharch/site/` and deploy it to GitHub Pages. The retained
-graph and publication artifacts remain available on the workflow run for review.
-The package publication pipeline remains separate.
+The site is built in `output/grapharch/`, which is not committed. GitHub builds and checks it for each pull
+request, and publishes it after a merge to `main`. You can download the built site from the workflow run.
+Packages are published by another workflow.
 
-## Scope and releases
+## What to say in the documentation
 
-Document measured capabilities and exclusions. Full RDFS 1.2 entailment is in
-development; finite authored fixtures do not establish complete conformance.
-[OWL 2 RL](docs/owl2-rl.md) says exactly what is claimed for its rules. General Datalog and
-SHACL 1.2 reasoning follow.
+Say what works, what does not, and what is tested. Passing a set of tests does not prove that all of a
+standard works, so do not say that it does. Write in plain words: say what happens and what the reader
+can do.
 
-Cargo controls the version shared by Rust, Python and npm. All three
-registries publish from the tested revision through the existing main workflow.
-See [Publication](docs/publication.md) for artifact retention and recovery.
+## Releases
 
-## Shared foundation migration
+Rust, Python and npm always have the same version, which comes from `Cargo.toml`. A merge to `main`
+makes a release. See [Publication](docs/publication.md).
 
-The engine consumes shared numeric clause definitions from `rdf-reasoning` and
-strict lexical/value operations directly from `xsd-datatypes`.
-OWL real/rational membership remains policy in that crate. Updating the library
-does not enable additional datatype maps or rules in the engine.
+## Shared crates
 
-`CompiledProfile::program` now uses the Datalog IR with explicit aggregate
-bindings, computation, mode and grouping. Consumers constructing aggregate
-programs must migrate the former `result_var`, `aggregator`, `input_var` and
-`group_by` fields; see `tests/datalog_contracts.rs` for a checked transport example.
-Termination evidence uses law 6 and must be recomputed from the program rather
-than reusing evidence from an older law. This representation support does not
-enable arbitrary Datalog execution.
-
-`Rdfs12SchemaEntailment::check_consistency` requires `LiteralTermAccess` alongside
-IRI/structural access and takes an aggregate lexical-byte budget as its third
-argument. Callers handle the `Inconsistent` outcome and the report's
-`literal_occurrences` and `lexical_bytes` fields. Source/dictionary/payload views
-must stay immutable throughout the attempt. See
-[default-map source consistency](docs/adr/0005-default-map-source-consistency.md)
-for the model and failure contract.
+The rules for datatypes come from `rdf-reasoning`, and the code that reads and compares values from
+`xsd-datatypes`. A new version of these does not turn on new datatypes or rules by itself.
