@@ -22,5 +22,6 @@ mod symbols;
 pub use error::{LoweringError, LoweringErrorReason};
 pub use lowered::{LoweredLayer, LoweredRuleSet, LoweredRules};
 pub(super) use rule_set::Lowering;
+#[cfg(feature = "engine")]
 pub(super) use symbols::Atoms;
 pub use symbols::BASE_TRIPLE_RELATION;

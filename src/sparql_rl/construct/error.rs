@@ -41,6 +41,7 @@ pub enum ConstructError {
     Execution(ExecutionError),
 }
 impl ConstructError {
+    #[cfg(feature = "engine")]
     pub(in crate::sparql_rl) const fn unsupported(
         position: Position,
         part: UnsupportedSparql,

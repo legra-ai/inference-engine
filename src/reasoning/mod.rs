@@ -89,9 +89,9 @@ pub use occurrence::{
 pub use occurrence_typing::{OccurrenceTypingError, OccurrenceTypingReport, Rdf12OccurrenceTyper};
 pub use profile::{ExecutionProfile, ProfileError};
 pub use program::{BASE_TRIPLE_RELATION, ProgramError, RuleConstant, RuleProgram, RuleReference};
-pub(crate) use program::{
-    CONCLUDED_TRIPLE_RELATION, CONFORMING, Focus, Layer, LayeredProgram, SUBCLASSES,
-};
+#[cfg(feature = "engine")]
+pub(crate) use program::{CONCLUDED_TRIPLE_RELATION, Focus, Layer};
+pub(crate) use program::{CONFORMING, LayeredProgram, SUBCLASSES};
 pub use proposition::{PropositionLimits, PropositionReport, Rdf12PropositionConstructor};
 pub use scan::{TripleCursor, TripleSource};
 pub use seeding::Rdf12AxiomSeeder;

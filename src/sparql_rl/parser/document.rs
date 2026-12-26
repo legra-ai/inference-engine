@@ -2,6 +2,7 @@ use crate::sparql_rl::{DataBlock, Import, MatchedGraph, ParseError, Rule, RuleLi
 use crate::sparql_syntax::{
     ParseOptions, Parser, Punctuation, TriplePattern, TriplesForm, TriplesItem,
 };
+#[cfg(feature = "engine")]
 use iri_rfc3987::Iri;
 
 /// Reads a rule set.
@@ -24,6 +25,7 @@ impl<'a> RuleParser<'a> {
         })
     }
     /// Reads a SPARQL query, which can use these prefixes.
+    #[cfg(feature = "engine")]
     pub fn for_queries<'p>(
         mut self,
         prefixes: impl IntoIterator<Item = (&'p str, &'p Iri<String>)>,

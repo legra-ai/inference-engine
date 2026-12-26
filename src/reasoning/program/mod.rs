@@ -31,6 +31,8 @@ mod constant;
 mod error;
 mod focus;
 mod grouping;
+// Only the engine makes programs of several steps.
+#[cfg_attr(not(feature = "engine"), allow(dead_code))]
 mod layered;
 mod own;
 mod relation;
@@ -39,6 +41,7 @@ mod rule;
 mod signature;
 mod stages;
 mod unfolded;
+#[cfg_attr(not(feature = "engine"), allow(dead_code))]
 mod union;
 
 pub(crate) use atom::{Atom, Bindings, Slot};
@@ -52,7 +55,9 @@ pub(crate) use layered::{Layer, LayeredProgram};
 pub(super) use own::OwnRelations;
 pub(crate) use own::{CONFORMING, SUBCLASSES};
 pub use relation::BASE_TRIPLE_RELATION;
-pub(crate) use relation::{CONCLUDED_TRIPLE_RELATION, Relation};
+#[cfg(feature = "engine")]
+pub(crate) use relation::CONCLUDED_TRIPLE_RELATION;
+pub(crate) use relation::Relation;
 pub(crate) use resolved::ResolvedProgram;
 pub use rule::RuleReference;
 pub(crate) use rule::{Creation, Negation, Rule};

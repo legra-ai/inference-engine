@@ -43,6 +43,7 @@ pub struct DataBlock {
 
 impl RuleSet {
     /// Rules that come from queries.
+    #[cfg(feature = "engine")]
     pub(crate) fn of(rules: Vec<Rule>) -> Self {
         Self {
             rules,
