@@ -47,6 +47,7 @@ for snapshot identity, on-demand reads and bounded working state.
 | Pinned W3C SPARQL 1.2 RL cases, reading (`tests/sparql12_rl_w3c.rs`) | 319 of 319 pass: 212 syntax, 86 well-formedness and 21 stratification | [Rules](sparql-rl.md) of the pinned working draft are read and checked as expected. |
 | Pinned W3C SPARQL 1.2 RL cases, evaluation (`tests/sparql12_rl_evaluation.rs`) | 75 of 75 pass | The command infers the expected graph in each case. The test has each case by name. |
 | Random rules (`tests/sparql_rl_random.rs`, `tests/sparql_rl_not_library.rs`) | All agree | On 40 generated positive rule sets and 40 in layers with `NOT` the command gives the facts of an evaluation that tries every match, also with 1 MiB of memory, with the input shuffled, and with equal names. The library does so for 60 sets with `NOT`. Together with a named rule, each run either has a result that follows from itself, or ends with the error for a `NOT` that became wrong. |
+| W3C suites for SHACL Core 1.0 and 1.2 (`src/engine/store/validation/tests/w3c.rs`) | 118 of 260 pass | [Checking shapes](cli.md#check-data-against-shapes) gives the expected results in these cases. The others need a part of SHACL that is not there yet; `tests/fixtures/shacl-core/later.txt` names each with that part. |
 | Persisted Oxigraph/RocksDB fixtures | 29 pass | Selected-graph isolation, durable reopen, and changes after inserting or deleting relevant source facts in the test adapter, including numeric, float/double and int/XMLLiteral consistency, RDF-regime decisions, boolean value exhaustion, fixed-datatype declarations, RDFS value cases, reification checks over frozen sources and a closure read back after reopening. |
 
 The W3C harness dispatches by each manifest entry's regime and datatype-map
@@ -144,8 +145,9 @@ unqualified JSON names such as `Count` are rejected. Termination certificates
 and violations must identify law version 6 and the producing equality mode.
 Old unlabelled evidence must be recomputed, not relabelled as current evidence.
 The engine executes stratified Datalog over the triples of a graph through
-`reasoning::RuleProgram`; programs with aggregation, other relations or
-created terms are refused by name. See [ADR 0016](adr/0016-one-rule-program-form.md).
+`reasoning::RuleProgram`. A program with a feature that it does not have is refused by
+name. Over a store of the caller, programs with calculated values, groups or created terms
+are refused when they run; the complete engine runs them. See [ADR 0016](adr/0016-one-rule-program-form.md).
 
 The shared dependency also provides JSON and XML helpers and a model for ordered
 `Coalesce` expressions. These additions do not enable their execution in the

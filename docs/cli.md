@@ -8,7 +8,7 @@ grapharch:
 # Infer facts from RDF files
 
 The `inference-engine` command reads one or more RDF files, infers what follows
-under RDFS and writes the asserted and inferred facts together. It uses the same
+under RDFS and OWL 2 RL and writes the asserted and inferred facts together. It uses the same
 Rust executor as the library, including when installed through Python or npm.
 
 ```sh
@@ -65,7 +65,7 @@ RDFS datatype rules. The run metadata names every selected block.
 A rule file combines in the same way: `--rules owl2-rl,my-rules.srl` runs OWL 2 RL and your own
 rules until neither finds anything new, and `--rules my-rules.srl` only your own. [Run a rule
 file](sparql-rl.md#run-a-rule-file) says what it can have. The whole file is read before the run
-starts, and a rule that cannot run yet ends the command. `--max-document-bytes`, `--base` and
+starts, and anything in it that cannot run, such as `IMPORTS`, ends the command. `--max-document-bytes`, `--base` and
 `--record-paths` apply to rule files as they do to inputs. A path with a comma in it cannot be
 given, because a comma separates values.
 
@@ -85,8 +85,8 @@ One line on stderr says what a run with an `owl-` block is: `all rules of OWL 2 
 selected ones. A run with all rules is still not OWL 2 RL if `--numeric-identity` or
 `--ignore-datatype` change what its values mean. The line says so, and the metadata then has
 the names of the five blocks and not `owl2-rl`. The name `owl-horst` is refused.
-SHACL execution is not available through this command yet. See [Current capabilities](alpha-scope.md) and
-[Rule sets](rdfs-subclass.md).
+Rules in SHACL do not run yet, but the command [checks data against shapes](#check-data-against-shapes).
+See [Current capabilities](alpha-scope.md) and [Rule sets](rdfs-subclass.md).
 
 ## Facts that contradict each other
 
