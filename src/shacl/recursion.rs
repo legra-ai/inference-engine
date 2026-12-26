@@ -10,15 +10,20 @@ enum State {
 }
 
 /// Finds a shape that leads back to itself.
-pub(super) struct Recursion<'s> {
-    shapes: &'s [Shape],
+pub(super) struct Recursion {
+    /// The places that each shape refers to.
+    // bounded: by the statements of the shapes graph.
+    references: Vec<Vec<ShapeIndex>>,
     // bounded: one per shape, as is the way.
     states: Vec<State>,
 }
-impl<'s> Recursion<'s> {
-    pub fn find(shapes: &'s [Shape]) -> Option<ShapeIndex> {
+impl Recursion {
+    pub fn find(shapes: &[Shape]) -> Option<ShapeIndex> {
         let mut search = Self {
-            shapes,
+            references: shapes
+                .iter()
+                .map(|shape| shape.references().collect())
+                .collect(),
             states: vec![State::New; shapes.len()],
         };
         (0..shapes.len()).find_map(|start| search.from(start))
@@ -31,14 +36,14 @@ impl<'s> Recursion<'s> {
         self.states[start] = State::Open;
         let mut way = vec![(start, 0)];
         while let Some((shape, next)) = way.last_mut() {
-            let Some(target) = self.shapes[*shape].properties.get(*next) else {
+            let Some(target) = self.references[*shape].get(*next).copied() else {
                 self.states[*shape] = State::Done;
                 way.pop();
                 continue;
             };
             *next += 1;
             match self.states[target.0] {
-                State::Open => return Some(*target),
+                State::Open => return Some(target),
                 State::Done => {}
                 State::New => {
                     self.states[target.0] = State::Open;

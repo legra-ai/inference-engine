@@ -1,6 +1,6 @@
 use super::{
-    Borrowed as _, Count, IllFormed, Shape, ShapeError, ShapeProblem, ShapeTarget, Shapes,
-    ShapesGraph, ValueTest,
+    Borrowed as _, Count, Entailment, IllFormed, Shape, ShapeError, ShapeProblem, ShapeTarget,
+    Shapes, ShapesGraph, ValueTest,
 };
 use oxttl::TurtleParser;
 use rdf_structural_model::{BlankNodeId, LanguageTag, Literal, Term, Triple};
@@ -167,15 +167,14 @@ fn deactivated_shapes_are_left_out() {
 #[test]
 fn what_is_not_supported_is_refused() {
     for shape in [
-        ":S sh:not :T .",
-        ":S sh:targetNode :a ; sh:closed true .",
-        ":S sh:targetNode :a ; sh:property [ sh:path ( :p :q ) ] .",
+        ":S sh:targetNode :a ; sh:closed sh:ByTypes .",
+        ":S sh:targetNode :a ; sh:minListLength 1 .",
         ":S sh:targetNode :a ; sh:property [ sh:path :p ; sh:sparql [] ] .",
         ":S sh:targetNode [ sh:nodes :a ] .",
         ":S sh:targetNode :a ; sh:deactivated :expression .",
         ":C a sh:ConstraintComponent . :S sh:targetNode :a .",
         ":S sh:targetNode :a ; sh:parameter [ sh:path :p ] .",
-        ":G sh:entailment <http://www.w3.org/ns/entailment/RDFS> .",
+        ":G sh:entailment <http://www.w3.org/ns/entailment/OWL-Direct> .",
         ":S sh:targetNode :a . [] rdf:reifies :t ; sh:severity sh:Info .",
     ] {
         assert_eq!(
@@ -211,6 +210,18 @@ fn what_is_not_well_formed_is_refused() {
             IllFormed::NoList,
         ),
         (":S sh:nodeKind :IRI .", IllFormed::NoNodeKind),
+        (":S sh:uniqueLang true .", IllFormed::OnlyForProperties),
+        (":S sh:lessThan :p .", IllFormed::OnlyForProperties),
+        (
+            ":S sh:qualifiedValueShape [] ; sh:qualifiedMinCount 1 .",
+            IllFormed::OnlyForProperties,
+        ),
+        (":S sh:or :T .", IllFormed::NoList),
+        (":S sh:closed 1 .", IllFormed::NotA("xsd:boolean")),
+        (
+            ":S sh:languageIn ( \"no tag\" ) .",
+            IllFormed::NotA("language tag"),
+        ),
         (
             ":S sh:nodeKind ( sh:IRIOrLiteral ) .",
             IllFormed::NoNodeKind,
@@ -269,8 +280,8 @@ fn a_shape_that_leads_to_itself_is_refused() {
 fn messages_name_the_shape_and_the_property() {
     let shown = |turtle: &str| error(turtle).to_string();
     assert_eq!(
-        shown(":S sh:not :T ."),
-        "shape <http://example.org/S>: sh:not is not supported yet"
+        shown(":S sh:rootClass :T ."),
+        "shape <http://example.org/S>: sh:rootClass is not supported yet"
     );
     assert_eq!(
         shown(":S sh:property [ sh:path :p ; sh:pattern \"(a\" ] ."),
@@ -280,6 +291,55 @@ fn messages_name_the_shape_and_the_property() {
         shown(":S sh:minCout 1 ; sh:minLength 1 ."),
         "shape <http://example.org/S>: sh:minCout is no term of SHACL"
     );
+}
+
+#[test]
+fn shapes_can_be_in_shapes() {
+    // Each refers to :T, which is one shape.
+    for shape in [
+        ":S sh:node :T .",
+        ":S sh:not :T .",
+        ":S sh:and ( :T ) .",
+        ":S sh:or ( :T [ sh:nodeKind sh:IRI ] ) .",
+        ":S sh:xone ( :T ) .",
+        ":S sh:property [ sh:path :p ; sh:qualifiedValueShape :T ; sh:qualifiedMaxCount 1 ] .",
+    ] {
+        let shapes = read(&format!("{shape} :T sh:nodeKind sh:IRI ."));
+        let named = shapes
+            .iter()
+            .filter(|shape| shape.id() == &iri("http://example.org/T"));
+        assert_eq!(named.count(), 1, "{shape}");
+    }
+    // One that is switched off is there no more, and what refers to it holds.
+    let shapes = read(":S sh:node :T . :T sh:deactivated true ; sh:nodeKind sh:IRI .");
+    assert!(
+        shapes
+            .iter()
+            .all(|shape| shape.id() != &iri("http://example.org/T"))
+    );
+}
+
+#[test]
+fn a_shape_can_refer_to_itself_in_no_way() {
+    for shape in [
+        ":S sh:node :S .",
+        ":S sh:not [ sh:or ( [ sh:nodeKind sh:IRI ] :S ) ] .",
+        ":S sh:property [ sh:path :p ; sh:qualifiedValueShape :S ; sh:qualifiedMinCount 1 ] .",
+    ] {
+        let found = error(shape).to_string();
+        assert!(found.contains("leads back to the shape itself"), "{found}");
+    }
+}
+
+#[test]
+fn a_shapes_graph_says_what_has_to_be_inferred() {
+    let shapes = read(
+        ":G sh:entailment <http://www.w3.org/ns/owl-profile/RL> ,
+            <http://www.w3.org/ns/entailment/RDFS> .
+         :H sh:entailment <http://www.w3.org/ns/entailment/RDFS> , sh:RulesEntailment .",
+    );
+    let expected = [Entailment::Rdfs, Entailment::Owl2Rl, Entailment::Rules];
+    assert_eq!(shapes.entailments(), expected);
 }
 
 #[test]

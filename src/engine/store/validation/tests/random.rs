@@ -15,7 +15,10 @@ impl Random {
         all[self.below(all.len() as u64) as usize]
     }
 }
-const VALUES: [&str; 14] = [
+const VALUES: [&str; 17] = [
+    "\"b\"@en",
+    "\"c\"@EN-GB",
+    "\"c\"@de",
     "1",
     "2",
     "01",
@@ -53,6 +56,61 @@ const CONSTRAINTS: [&str; 20] = [
     "sh:maxLength 1",
     "sh:pattern \"1\"",
 ];
+/// The last ones lead from any node to most others in a large random graph.
+const PATHS: [&str; 12] = [
+    "[ sh:inversePath :p0 ]",
+    "( :p0 :p1 )",
+    "( [ sh:inversePath :p1 ] :p2 )",
+    "[ sh:alternativePath ( :p0 :p2 ) ]",
+    "[ sh:zeroOrOnePath :p1 ]",
+    "( rdf:type [ sh:zeroOrMorePath rdfs:subClassOf ] )",
+    "( [ sh:zeroOrOnePath :p2 ] [ sh:inversePath :p0 ] )",
+    "( :p0 :absent )",
+    "[ sh:alternativePath ( :absent :p1 ) ]",
+    "[ sh:zeroOrMorePath :p0 ]",
+    "[ sh:oneOrMorePath [ sh:alternativePath ( :p1 [ sh:inversePath :p2 ] ) ] ]",
+    "[ sh:inversePath ( :p0 [ sh:zeroOrMorePath :p1 ] ) ]",
+];
+/// Constraints about other shapes and other paths. The last six are for property shapes only.
+const OTHERS: [&str; 26] = [
+    "sh:node :T0",
+    "sh:node :T1, :T2",
+    "sh:not :T2",
+    "sh:not :T3",
+    "sh:and ( :T0 :T4 )",
+    "sh:or ( :T0 :T2 )",
+    "sh:or ( :T5 :T3 :T1 )",
+    "sh:xone ( :T0 :T1 )",
+    "sh:xone ( :T3 :T3 )",
+    "sh:xone ( :T3 )",
+    "sh:or ( :T1 :Off )",
+    "sh:not :Off",
+    "sh:closed true",
+    "sh:closed true ; sh:ignoredProperties ( :p1 rdf:type )",
+    "sh:equals :p1",
+    "sh:equals ( :p1 :p0 )",
+    "sh:disjoint :p1",
+    "sh:disjoint [ sh:inversePath :p0 ]",
+    "sh:languageIn ( \"en\" \"DE\" )",
+    "sh:node :T6",
+    "sh:lessThan :p1",
+    "sh:lessThanOrEquals :p2",
+    "sh:uniqueLang true",
+    "sh:qualifiedValueShape :T0 ; sh:qualifiedMinCount 1 ; sh:qualifiedMaxCount 1",
+    "sh:qualifiedValueShape :T3 ; sh:qualifiedMinCount 2 ; sh:qualifiedValueShapesDisjoint true",
+    "sh:qualifiedValueShape :T4 ; sh:qualifiedMaxCount 0 ; sh:qualifiedValueShapesDisjoint true",
+];
+/// The shapes that these name. They lead to each other, and never back.
+const NESTED: &str = ":T0 sh:nodeKind sh:IRI .
+    :T1 sh:property [ sh:path :p0 ; sh:minCount 1 ; sh:node :T0 ] .
+    :T2 sh:class :C0 ; sh:not [ sh:property [ sh:path :p1 ; sh:maxCount 1 ] ] .
+    :T3 sh:or ( :T2 [ sh:path ( :p0 :p1 ) ; sh:minCount 1 ] ) .
+    :T4 sh:property [ sh:path :p2 ; sh:qualifiedValueShape :T0 ; sh:qualifiedMinCount 1 ] ;
+        sh:xone ( :T0 :T5 ) .
+    :T5 sh:closed true ; sh:ignoredProperties ( :p0 :p2 rdf:type rdfs:subClassOf ) .
+    :T6 sh:property [ sh:path :p1 ; sh:minCount 1 ; sh:severity sh:Info ] ; sh:minLength 1 .
+    :Off sh:nodeKind sh:Literal ; sh:deactivated true .
+";
 fn data(random: &mut Random, nodes: u64, count: u64) -> Vec<Triple> {
     let mut turtle = String::new();
     for _ in 0..count {
@@ -80,7 +138,7 @@ fn data(random: &mut Random, nodes: u64, count: u64) -> Vec<Triple> {
     triples.retain(|triple| seen.insert(triple.clone()));
     triples
 }
-fn some_shapes(random: &mut Random) -> Shapes {
+fn some_shapes(random: &mut Random, paths: &[&str]) -> Shapes {
     let mut turtle = String::new();
     for shape in 0..6 {
         write!(turtle, ":S{shape} a sh:NodeShape ").unwrap();
@@ -96,6 +154,9 @@ fn some_shapes(random: &mut Random) -> Shapes {
         // Constraints of the node itself; it has no counts.
         let constraint = CONSTRAINTS[4 + random.below(16) as usize];
         write!(turtle, "; {constraint} ").unwrap();
+        if random.below(2) == 0 {
+            write!(turtle, "; {} ", random.one(&OTHERS[..20])).unwrap();
+        }
         for property in 0..random.below(3) {
             let shape = 10 * shape + property;
             write!(turtle, "; sh:property :P{shape} ").unwrap();
@@ -103,11 +164,17 @@ fn some_shapes(random: &mut Random) -> Shapes {
         writeln!(turtle, ".").unwrap();
         for property in 0..3 {
             let shape = 10 * shape + property;
-            let path = random.below(4);
-            write!(turtle, ":P{shape} sh:path :p{path} ").unwrap();
+            match random.below(2) {
+                0 => write!(turtle, ":P{shape} sh:path :p{} ", random.below(4)),
+                _ => write!(turtle, ":P{shape} sh:path {} ", random.one(paths)),
+            }
+            .unwrap();
             let first = random.below(20) as usize;
             for constraint in [first, (first + 7) % 20] {
                 write!(turtle, "; {} ", CONSTRAINTS[constraint]).unwrap();
+            }
+            if random.below(3) > 0 {
+                write!(turtle, "; {} ", random.one(&OTHERS)).unwrap();
             }
             // Later shapes only, so that none refers to itself.
             if random.below(2) == 0 {
@@ -129,10 +196,7 @@ fn some_shapes(random: &mut Random) -> Shapes {
     let mut kept = String::new();
     for line in turtle.lines() {
         let mut kinds = std::collections::HashSet::new();
-        let parts = line
-            .trim_end_matches('.')
-            .split(" ; ")
-            .flat_map(|part| part.split("; "));
+        let parts = line.trim_end_matches('.').split("; ").map(str::trim);
         let parts: Vec<_> = parts
             .filter(|part| {
                 let kind = part.split(' ').next().unwrap();
@@ -142,6 +206,7 @@ fn some_shapes(random: &mut Random) -> Shapes {
             .collect();
         writeln!(kept, "{} .", parts.join("; ")).unwrap();
     }
+    kept.push_str(NESTED);
     shapes(&triples(&kept))
 }
 
@@ -152,7 +217,7 @@ async fn random_graphs_have_the_results_of_the_plain_evaluation() {
     for round in 0..150 {
         let count = 10 + random.below(80);
         let data = data(&mut random, 12, count);
-        let shapes = some_shapes(&mut random);
+        let shapes = some_shapes(&mut random, &PATHS);
         let expected = Plain {
             data: &data,
             shapes: &shapes,
@@ -171,7 +236,7 @@ async fn random_graphs_have_the_results_of_the_plain_evaluation() {
         };
         let (extra, missing) = (differing(&found, &expected), differing(&expected, &found));
         assert_eq!(
-            [extra, missing],
+            [missing, extra],
             [const { Vec::<String>::new() }; 2],
             "round {round}"
         );
@@ -185,7 +250,7 @@ async fn random_graphs_have_the_results_of_the_plain_evaluation() {
 async fn memory_and_workers_change_nothing() {
     let mut random = Random(0x1234_5678_9abc_def1);
     let data = data(&mut random, 8_000, 40_000);
-    let shapes = some_shapes(&mut random);
+    let shapes = some_shapes(&mut random, &PATHS[..9]);
     let mut before = None;
     for (memory, workers) in [(None, 1), (None, 8), (Some(1 << 20), 1), (Some(1 << 20), 4)] {
         let settings = Settings {

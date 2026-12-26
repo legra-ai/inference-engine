@@ -1,10 +1,10 @@
 use super::{
-    IllFormed, Shape, ShapeError, ShapeIndex, ShapeProblem, Shapes, ShapesGraph, discovery::Kinds,
-    error::Role, recursion::Recursion, values::Values, vocabulary as v,
+    Entailment, IllFormed, Shape, ShapeError, ShapeIndex, ShapeProblem, Shapes, ShapesGraph,
+    discovery::Kinds, error::Role, recursion::Recursion, values::Values, vocabulary as v,
 };
 use rdf_structural_model::{Literal, Term};
 use shacl_structural_model::{Severity, ShaclPath};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Reads the shapes of one graph.
 pub(super) struct Reader<'g> {
@@ -14,6 +14,9 @@ pub(super) struct Reader<'g> {
     // bounded: by the statements of the shapes graph, as is the map.
     active: Vec<&'g Term>,
     places: HashMap<&'g Term, ShapeIndex>,
+    entailments: Vec<Entailment>,
+    /// The shapes that have each property shape.
+    parents: HashMap<&'g Term, Vec<&'g Term>>,
 }
 impl<'g> Reader<'g> {
     /// For all shapes of the graph.
@@ -32,7 +35,7 @@ impl<'g> Reader<'g> {
         let mut place = 0;
         while let Some(shape) = found.get(place).copied() {
             place += 1;
-            let nested = graph.objects(shape, v::PROPERTY);
+            let nested = graph.referred_by(shape).into_iter();
             found.extend(nested.filter(|shape| seen.insert(*shape)));
         }
         Self::of(graph, |_| found)
@@ -46,8 +49,15 @@ impl<'g> Reader<'g> {
             kinds: Kinds::new(graph),
             active: Vec::new(),
             places: HashMap::new(),
+            entailments: Vec::new(),
+            parents: HashMap::new(),
         };
-        reader.refuse_statements_about_the_graph()?;
+        reader.read_statements_about_the_graph()?;
+        for parent in graph.subjects() {
+            for property in graph.objects(parent, v::PROPERTY) {
+                reader.parents.entry(property).or_default().push(parent);
+            }
+        }
         for id in shapes(&reader.kinds) {
             let values = reader.values(id);
             if !matches!(id, Term::Iri(_) | Term::BlankNode(_)) {
@@ -69,19 +79,14 @@ impl<'g> Reader<'g> {
         }
     }
     /// What changes the meaning of shapes from outside of them.
-    fn refuse_statements_about_the_graph(&self) -> Result<(), ShapeError> {
+    fn read_statements_about_the_graph(&mut self) -> Result<(), ShapeError> {
+        let mut entailments = BTreeSet::new();
         for id in self.graph.subjects() {
             let values = self.values(id);
             if self.kinds.components.has(id) {
                 return Err(values.error(v::COMPONENT, ShapeProblem::Unsupported));
             }
-            // The rules that it asks for are read apart from the shapes.
-            let mut entailments = values.all(v::ENTAILMENT);
-            let is_known =
-                |value: &Term| v::is(value, v::RULES_ENTAILMENT) || self.kinds.rule_sets.has(value);
-            if entailments.any(|value| !is_known(value)) {
-                return Err(values.error(v::ENTAILMENT, ShapeProblem::Unsupported));
-            }
+            entailments.extend(values.entailments(&self.kinds)?);
             // A severity, a message or a deactivation of one constraint.
             if values.all(v::REIFIES).next().is_some() {
                 for property in [v::SEVERITY, v::MESSAGE, v::DEACTIVATED] {
@@ -91,7 +96,15 @@ impl<'g> Reader<'g> {
                 }
             }
         }
+        self.entailments = entailments.into_iter().collect();
         Ok(())
+    }
+    pub const fn graph(&self) -> &'g ShapesGraph {
+        self.graph
+    }
+    /// The shapes that have a property shape.
+    pub fn parents(&self, property_shape: &Term) -> &[&'g Term] {
+        self.parents.get(property_shape).map_or(&[], Vec::as_slice)
     }
     /// The place of a shape. `None` if it is deactivated.
     pub fn place(&self, id: &Term) -> Option<ShapeIndex> {
@@ -107,16 +120,23 @@ impl<'g> Reader<'g> {
         Ok(Shapes {
             shapes,
             hierarchy: self.graph.hierarchy(),
+            entailments: self.entailments.clone(),
         })
     }
     fn shape(&self, id: &'g Term) -> Result<Shape, ShapeError> {
         let values = self.values(id);
         Self::refuse_other_terms(values)?;
+        let mut constraints = values.constraints()?;
+        constraints.extend(values.relations()?);
+        constraints.extend(values.shape_constraints()?);
+        let nested = constraints.iter();
+        let nested = nested.map(|constraint| self.nested(values, constraint));
         Ok(Shape {
+            nested: nested.collect(),
             id: id.clone(),
             path: self.path(values)?,
             targets: self.kinds.targets(values)?,
-            constraints: values.constraints()?,
+            constraints,
             properties: self.properties(values)?,
             severity: Self::severity(values)?,
             messages: Self::messages(values)?,
@@ -146,11 +166,7 @@ impl<'g> Reader<'g> {
         if self.kinds.node_shapes.has(values.id) {
             return Err(values.ill_formed(v::PATH, IllFormed::PathOfNodeShape));
         }
-        match path {
-            Term::Iri(iri) => Ok(Some(ShaclPath::Predicate(iri.clone()))),
-            Term::BlankNode(_) => Err(values.error(v::PATH, ShapeProblem::Unsupported)),
-            _ => Err(values.ill_formed(v::PATH, IllFormed::NoNode)),
-        }
+        values.property_path(v::PATH, path).map(Some)
     }
     fn properties(&self, values: Values<'_>) -> Result<Vec<ShapeIndex>, ShapeError> {
         // bounded: by the statements of the shape.

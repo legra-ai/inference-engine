@@ -17,6 +17,7 @@ use crate::cli::{
     output::Output,
     profile::Rules,
 };
+use crate::engine::Seen;
 use rdf_reasoning::NumericIdentityPolicy;
 use std::{collections::HashSet, io};
 
@@ -53,6 +54,8 @@ pub(in crate::cli) struct Metadata {
     same_as: Option<SameAs>,
     /// When two numbers are the same, if the run reasoned over equality.
     numeric_identity: Option<NumericIdentityPolicy>,
+    /// What the shapes saw, if there were some.
+    shapes_on: Option<Seen>,
     /// Whether the run wrote facts, a dataset of its own.
     facts: bool,
     // bounded: one record for each of at most 1024 inputs.
@@ -86,12 +89,17 @@ impl Metadata {
             rules: args.rules(),
             same_as: (facts && args.rules().equality()).then(|| args.same_as()),
             numeric_identity: args.rules().equality().then(|| args.numeric_identity()),
+            shapes_on: None,
             facts,
             inputs,
             plans,
             earlier,
             personal: (!marking.marked).then(PersonalData::of_this_host),
         }
+    }
+    /// State what the shapes saw, if there were some.
+    pub fn with_shapes_on(self, shapes_on: Option<Seen>) -> Self {
+        Self { shapes_on, ..self }
     }
     /// Statements about the run itself, watched for personal data.
     pub fn statements<'o>(&self, output: &'o mut Output) -> Statements<'o, '_> {
@@ -150,9 +158,12 @@ impl Metadata {
         let identity = self
             .numeric_identity
             .map(|policy| format!("numeric-identity:{policy}"));
+        let shapes_on = self
+            .shapes_on
+            .map(|seen| format!("shapes-on:{}", seen.name()));
         // bounded: one per rule set, option and file.
         let mut plans = Vec::new();
-        for name in rules.chain(same_as).chain(identity) {
+        for name in rules.chain(same_as).chain(identity).chain(shapes_on) {
             let plan = format!("urn:inference-engine:{name}");
             plans.push(NamedNode::new(plan)?);
         }
@@ -263,6 +274,15 @@ impl Statements<'_, '_> {
     pub fn state_text(
         &mut self,
         subject: &NamedNode,
+        predicate: NamedNode,
+        object: &str,
+    ) -> io::Result<()> {
+        self.state_about(&subject.to_string(), predicate, object)
+    }
+    /// The same for a subject that is in this syntax, too.
+    pub fn state_about(
+        &mut self,
+        subject: &str,
         predicate: NamedNode,
         object: &str,
     ) -> io::Result<()> {

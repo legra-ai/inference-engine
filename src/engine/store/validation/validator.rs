@@ -2,7 +2,7 @@ use super::{Basis, Hierarchy, Output, Plan, ShapeResults, output::ResultSession,
 use crate::{
     engine::{
         id::{GraphId, Id},
-        store::{Handle, View},
+        store::{Graph, Handle, Stated, View},
     },
     shacl::Shapes,
 };
@@ -41,17 +41,47 @@ impl Validator {
     }
     /// Check the statements of one graph.
     pub async fn validate(&self, graph: GraphId, statements: &View) -> io::Result<()> {
+        self.check(graph, statements, self.plan.clone(), self.names)
+            .await
+    }
+    /// Check a graph with all that was derived from it. Of equal terms it has only the
+    /// representative.
+    pub async fn validate_closed(&self, graph: &mut Graph, stated: &Stated) -> io::Result<()> {
+        let statements = graph.view_of_data(stated).await?;
+        let classes = graph
+            .classes()
+            .filter(|classes| classes.renames().is_some());
+        let Some(classes) = classes else {
+            return self.validate(graph.name, &statements).await;
+        };
+        let mut names = self.names;
+        for name in &mut names {
+            *name = classes.representative(*name).await?;
+        }
+        let lexicon = &self.storage.0.lexicon;
+        let plan = Plan::represented(lexicon, &self.shapes, classes).await?;
+        self.check(graph.name, &statements, Arc::new(plan), names)
+            .await
+    }
+    async fn check(
+        &self,
+        graph: GraphId,
+        statements: &View,
+        plan: Arc<Plan>,
+        names: [Id; 2],
+    ) -> io::Result<()> {
         let env = &self.storage.0.env;
         let pass = Arc::new(Pass {
             env: env.clone(),
-            plan: self.plan.clone(),
+            output: Output::new(env, &plan, &self.results),
+            plan,
             graph: graph.name().map_or(0, Id::number),
             runs: statements.runs(),
             only: None,
-            output: Output::new(env, &self.plan, &self.results),
         });
         let texts = self.storage.0.lexicon.texts();
-        pass.run(&self.hierarchy, self.names, texts).await
+        pass.run(&self.hierarchy, names, texts).await?;
+        Ok(())
     }
     /// What was found in all graphs.
     pub async fn finish(self) -> io::Result<ShapeResults> {

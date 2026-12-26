@@ -1,5 +1,6 @@
 //! Applies the rules of a run to each graph in turn.
 use super::{
+    Seen,
     closure::{ClosureNotes, Closures},
     contradictions::{Announce, Contradictions},
     datatypes::Mentions,
@@ -136,7 +137,7 @@ impl Evaluation {
             let mentions = evaluation.storage.mentions().await;
             let empty = mentions.with(mentioned.unwrap_or_default());
             let store = evaluation.store(evaluation.storage.axioms(empty));
-            evaluation.run(store, true).await?;
+            evaluation.run(store, true, None).await?;
         }
         Ok(evaluation)
     }
@@ -155,22 +156,26 @@ impl Evaluation {
     ///
     /// If a later fact makes a conclusion of the program wrong, the graph gets what follows
     /// without the program, and the result says which rule it was. A strict run fails.
+    ///
+    /// A validation gets what the graph has in the end, if it wants everything that the run infers.
     pub async fn close(
         &mut self,
         store: Store,
+        validation: Option<&mut Validation>,
     ) -> Result<Option<OverturnedNegation<Id>>, EvaluationError> {
+        let mut validation = validation.filter(|one| one.seen() == Seen::Everything);
         self.graphs += 1;
         if !self.is_revocable || self.strict.is_some() {
-            Box::pin(self.run(store, true)).await?;
+            Box::pin(self.run(store, true, validation)).await?;
             return Ok(None);
         }
         let again = Box::new(self.store(store.graph.again().await?));
         self.storage.start_attempt().await;
-        let result = Box::pin(self.run(store, true)).await;
+        let result = Box::pin(self.run(store, true, validation.as_deref_mut())).await;
         let overturned = self.storage.take_overturned();
         self.storage.end_attempt(overturned.is_none()).await?;
         if overturned.is_some() {
-            Box::pin(self.run(*again, false)).await?;
+            Box::pin(self.run(*again, false, validation)).await?;
         } else {
             result?;
         }
@@ -189,6 +194,10 @@ impl Evaluation {
         validation: &mut Validation,
         store: &mut Store,
     ) -> Result<(), EvaluationError> {
+        if validation.seen() == Seen::Everything {
+            validation.look(&mut store.graph).await?;
+            return Ok(());
+        }
         let Some(reasoner) = &self.validated else {
             validation.check(&mut store.graph).await?;
             return Ok(());
@@ -208,7 +217,9 @@ impl Evaluation {
         validation: &mut Validation,
     ) -> Result<(), EvaluationError> {
         match self.implied_graph() {
-            Some(mut store) if self.validated.is_some() => {
+            Some(mut store)
+                if self.validated.is_some() && validation.seen() != Seen::Everything =>
+            {
                 self.validate(validation, &mut store).await
             }
             _ => Ok(()),
@@ -223,7 +234,12 @@ impl Evaluation {
     }
     /// One graph. The future of a whole run is large, and without a box each caller has
     /// room for it on its stack.
-    async fn run(&mut self, mut store: Store, with_program: bool) -> Result<(), EvaluationError> {
+    async fn run(
+        &mut self,
+        mut store: Store,
+        with_program: bool,
+        validation: Option<&mut Validation>,
+    ) -> Result<(), EvaluationError> {
         if store.graph.is_output() {
             store.graph.open_triple_terms().await?;
         }
@@ -231,15 +247,18 @@ impl Evaluation {
             Plan::Rules(reasoner) => {
                 let without = self.without.as_ref().filter(|_| !with_program);
                 let reasoner = without.unwrap_or(reasoner);
-                Box::pin(Self::apply(reasoner, self.strict, store)).await
+                Box::pin(Self::apply(reasoner, self.strict, store, validation)).await
             }
-            Plan::Closure(closures) => Box::pin(closures.run(store, with_program)).await,
+            Plan::Closure(closures) => {
+                Box::pin(closures.run(store, with_program, validation)).await
+            }
         }
     }
     async fn apply(
         reasoner: &LayeredReasoner,
         strict: Option<&'static dyn Announce>,
         mut store: Store,
+        validation: Option<&mut Validation>,
     ) -> Result<(), EvaluationError> {
         let (storage, graph) = (store.storage.clone(), store.graph.name);
         if let Some(announce) = strict {
@@ -254,6 +273,9 @@ impl Evaluation {
         } else {
             let mut conflicts = Findings { storage, graph };
             Self::apply_all(reasoner, &mut store, &mut conflicts).await?;
+        }
+        if let Some(validation) = validation {
+            validation.check_closed(&mut store.graph).await?;
         }
         store.graph.complete().await?;
         Ok(())

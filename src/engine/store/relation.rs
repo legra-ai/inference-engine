@@ -61,6 +61,18 @@ impl View {
     pub(super) fn runs(&self) -> Vec<Arc<Run>> {
         self.levels.iter().map(|level| level.run.clone()).collect()
     }
+    /// The same with other runs, each instead of the one at its place.
+    pub(super) fn with_runs(self, runs: Vec<Arc<Run>>) -> Self {
+        let levels = self.levels.iter().zip(runs);
+        let levels = levels.map(|(level, run)| Level {
+            run,
+            ..level.clone()
+        });
+        Self {
+            levels: levels.collect(),
+            ..self
+        }
+    }
     /// The rows that this view still has of an earlier one.
     pub(super) fn before(&self, earlier: &Self) -> Vec<Arc<Run>> {
         let before = self.levels.iter().filter(|l| l.first < earlier.end);

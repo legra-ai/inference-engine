@@ -3,6 +3,7 @@
 use inference_engine::engine::{Finding, FindingDetails, ProblemKind, Severity, StatementSource};
 use rdf_line_codec::{LineSyntax, RdfVersion};
 use rdf_structural_model::{GraphName, Quad, Subject, Term};
+use shacl_structural_model::ShaclPath;
 use std::{
     convert::Infallible,
     path::Path,
@@ -174,7 +175,10 @@ impl From<&Finding> for Reported {
             .to_owned(),
             message,
             focus: Some(finding.focus.clone()),
-            path: finding.path.clone().map(Term::Iri),
+            path: finding.path.clone().map(|path| match path {
+                ShaclPath::Predicate(property) => Term::Iri(property),
+                path => panic!("no test here has the path {path}"),
+            }),
             value: finding.value.clone(),
             contradicts: finding.contradicts.clone(),
             shape: match &finding.details {

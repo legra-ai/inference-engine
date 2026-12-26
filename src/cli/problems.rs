@@ -1,6 +1,6 @@
 //! Says on stderr what is wrong with the data.
 use super::{args::Args, check::Purpose, summary::Summary};
-use crate::engine::{RulesOutcome, ShaclOutcome, ShapesOutcome, store::Statistics};
+use crate::engine::{RulesOutcome, Seen, ShaclOutcome, ShapesOutcome, store::Statistics};
 use std::io;
 
 /// Everything that a run found.
@@ -83,9 +83,13 @@ impl Problems<'_> {
             }
             _ if args.quiet => {}
             ShapesOutcome::Checked(validated) => {
+                let seen = match validated.seen {
+                    Seen::Stated => "stated facts",
+                    Seen::Program | Seen::Everything => "stated and inferred facts",
+                };
                 match validated.shapes {
-                    1 => eprintln!("1 shape checked against the stated facts"),
-                    many => eprintln!("{many} shapes checked against the stated facts"),
+                    1 => eprintln!("1 shape checked against the {seen}"),
+                    many => eprintln!("{many} shapes checked against the {seen}"),
                 }
                 for links in &validated.unfollowed {
                     eprintln!("<{}>: {}", links.property, links.message());

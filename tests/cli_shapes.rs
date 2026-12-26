@@ -184,8 +184,8 @@ fn only_a_violation_fails_a_check() {
 fn shapes_that_cannot_be_used_end_a_check_and_not_a_normal_run() {
     let refused = [
         (
-            ":S sh:targetNode :a ; sh:node :T .",
-            "sh:node is not supported yet",
+            ":S sh:targetNode :a ; sh:rootClass :T .",
+            "sh:rootClass is not supported yet",
         ),
         (":S sh:targetNode :a ; sh:nodeKind 1 .", "sh:nodeKind"),
         (

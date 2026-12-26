@@ -135,8 +135,8 @@ impl<'g> Kinds<'g> {
         }
         parts
     }
-    /// Every shape, without duplicates and in the order of the graph. Values of
-    /// `sh:property` come after the subjects.
+    /// Every shape, without duplicates and in the order of the graph. Those that others only
+    /// refer to come after the subjects.
     pub fn shapes(&self, graph: &'g ShapesGraph) -> Vec<&'g Term> {
         // bounded: by the statements of the shapes graph.
         let mut found = Vec::new();
@@ -161,7 +161,8 @@ impl<'g> Kinds<'g> {
         }
         for value in graph
             .subjects()
-            .flat_map(|node| graph.objects(node, v::PROPERTY))
+            .filter(|node| !others.contains(node))
+            .flat_map(|node| graph.referred_by(node))
         {
             if seen.insert(value) {
                 found.push(value);

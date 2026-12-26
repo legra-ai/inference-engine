@@ -12,6 +12,7 @@ use crate::{
     reasoning::OverturnedNegation,
 };
 use rdf_structural_model::Term;
+use shacl_structural_model::ShaclPath;
 use std::io;
 
 impl Task {
@@ -46,7 +47,9 @@ impl Task {
             None => None,
         };
         let (focus, path, value) = match rule.facts.first().cloned() {
-            Some([subject, Term::Iri(property), object]) => (subject, Some(property), Some(object)),
+            Some([subject, Term::Iri(property), object]) => {
+                (subject, Some(ShaclPath::Predicate(property)), Some(object))
+            }
             Some([subject, ..]) => (subject, None, None),
             None => (self.decoder.term(&format!("<{}>", Self::RULE))?, None, None),
         };

@@ -10,7 +10,9 @@ use super::{
     profile::{IgnoredDatatype, LiteralMeaning, RuleSet, Rules},
     rule_files::RuleChoice,
 };
-use crate::engine::{self, Limits, Program, ScratchFiles, Settings, unvalued::Unvalued};
+use crate::engine::{
+    self, Limits, Program, ScratchFiles, Settings, ShapesOn, ShapesView, unvalued::Unvalued,
+};
 use crate::shacl;
 use clap::Parser;
 use rdf_reasoning::{NumericIdentityPolicy, RdfMappedDatatypeSet};
@@ -72,6 +74,12 @@ pub(super) struct Args {
     /// then only data; without this option they are used.
     #[arg(long, value_name = "FILE")]
     pub shapes: Vec<PathBuf>,
+    /// What the shapes are checked against: "stated", the statements of the input, or
+    /// "inferred", also all that the rules of the run infer from them. The default is
+    /// "stated", as inference can hide the mistake that a shape looks for, or what
+    /// sh:entailment in the shapes graph asks for.
+    #[arg(long, value_enum, value_name = "FACTS", hide_possible_values = true)]
+    pub shapes_on: Option<ShapesOn>,
     /// Do not interpret a datatype, such as xsd:date, rdf:JSON or a full IRI, or all
     /// of them with "all". Repeat for more. Literals of the datatype stay as they
     /// are. xsd:string, rdf:langString and rdf:dirLangString cannot be ignored.
@@ -280,6 +288,14 @@ impl Args {
             unvalued: closure.then(|| Unvalued::new(self.recognized_datatypes(), limits)),
             has_others: self.rule_files().next().is_some(),
         }
+    }
+    /// What decides which facts the shapes see.
+    pub fn shapes_view(&self) -> ShapesView {
+        ShapesView::new(
+            self.shapes_on,
+            &self.rules(),
+            self.purpose == Purpose::Check,
+        )
     }
     /// How large a term may be.
     pub fn term_limits(&self) -> super::store::TermLimits {

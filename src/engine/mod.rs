@@ -30,6 +30,7 @@ pub(crate) mod rdf;
 mod run;
 mod settings;
 mod shacl_rules;
+mod shapes_on;
 mod short;
 pub(crate) mod source;
 pub(crate) mod spelled;
@@ -57,6 +58,8 @@ pub use run::{
 pub use settings::ScratchFiles;
 pub(crate) use settings::Settings;
 pub(crate) use shacl_rules::{RulesOutcome, RulesWanted, ShaclRules};
+pub use shapes_on::ShapesOn;
+pub(crate) use shapes_on::{Seen, View as ShapesView};
 pub(crate) use short::Short;
 pub(crate) use store::validation::{ShapeResult, Unfollowed};
 pub use unused::UnusedReason;

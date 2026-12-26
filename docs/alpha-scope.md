@@ -102,12 +102,11 @@ needs the glibc of Ubuntu 24.04. There are no packages for Macs with Intel or fo
 ## Checking data against shapes
 
 The command [checks data against SHACL shapes](cli.md#check-data-against-shapes), with `check` and in a
-normal run, and so does the [library](library.md). They have the most common parts of SHACL Core: targets, one property as path, classes,
-datatypes, counts, ranges, lengths, patterns and lists of allowed values. If a shape needs another
-part, the run says which one, and uses none of the shapes.
+normal run, and so does the [library](library.md). They have all of SHACL Core 1.0, and a part of what SHACL 1.2 adds. If a shape needs another
+part, such as SPARQL, the run says which one, and uses none of the shapes.
 
 [Rules in SHACL](cli.md#rules-in-shacl) run too, as SPARQL queries and as [triple rules](cli.md#triple-rules), in the order that SHACL gives
-them. This is experimental, and 42 of the 49 W3C tests pass. The library also has a separate
+them. This is experimental, and 43 of the 49 W3C tests pass. The library also has a separate
 [controller for SHACL rules](shacl12.md), for developers who run them on their own database.
 
 ## Rules of your own
@@ -121,7 +120,7 @@ triple terms. `IMPORTS` and [a few functions](sparql-rl.md#version-of-the-langua
 
 The rules of RDFS and OWL 2 RL and those of your own run. The next steps are **the rest of the
 [rules in SHACL 1.2](adr/0026-shacl-inference-rules.md#slices)** and of
-[SHACL Core](adr/0025-shacl-validation.md#slices), then SPARQL in shapes. For the Rust
+[SHACL Core 1.2](adr/0025-shacl-validation.md#slices), then SPARQL in shapes. For the Rust
 library, the next step is to answer more questions about RDFS graphs.
 
 [Conformance and testing](conformance.md) has the test results, and says what they do not prove.

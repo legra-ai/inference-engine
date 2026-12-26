@@ -42,7 +42,8 @@ if !end.is_clean() {
   in parts. The engine waits for both, so neither side has to keep everything in memory.
 - **Findings alone.** `Engine::findings_only` does what `inference-engine check` does.
 - **Shapes.** The engine checks your data against the [SHACL shapes](cli.md#check-data-against-shapes)
-  it finds in the data, or against others that you give with `Engine::shapes`.
+  it finds in the data, or against others that you give with `Engine::shapes`. With
+  `Engine::shapes_on` they see inferred facts too.
 - **Your own rules.** `Engine::rules` adds rules written in [SPARQL 1.2 RL](sparql-rl.md).
   [Rules in SHACL](cli.md#rules-in-shacl) run from where the shapes are, as with the command. If later
   facts make a `NOT` wrong, the finding `FindingKind::OverturnedRule` says so, and the graph has the

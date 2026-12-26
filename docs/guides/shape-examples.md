@@ -20,6 +20,10 @@ and the report.
 | Allow only some values | [A status from a list](#a-status-from-a-list) |
 | Limit numbers, and check how a text is written | [A price above zero and a valid code](#a-price-above-zero-and-a-valid-code) |
 | Check what a link leads to | [A customer who is a customer](#a-customer-who-is-a-customer) |
+| Allow one thing or another | [A person or a company](#a-person-or-a-company) |
+| Compare two properties | [An end after the start](#an-end-after-the-start) |
+| Follow several links | [A manager in the same company](#a-manager-in-the-same-company) |
+| Find misspelled properties | [Only known properties](#only-known-properties) |
 | Advise, without failing | [A warning for a missing description](#a-warning-for-a-missing-description) |
 | Check results and not only data | [Check what rules found](#check-what-rules-found) |
 
@@ -168,6 +172,139 @@ A pump is no customer, and a text is neither an IRI nor a customer:
 
 Ann is fine: a private customer is a customer, by `rdfs:subClassOf`.
 
+## A person or a company
+
+Save this as `contracts.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+ex:contract1 ex:party ex:Ann, ex:Acme .
+ex:contract2 ex:party ex:pump .
+ex:Ann a ex:Person .
+ex:Acme a ex:Company .
+ex:pump a ex:Product .
+```
+
+`sh:or` has a list of shapes, and a value has to conform to at least one. Save this as `party-shapes.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+ex:ContractShape sh:targetSubjectsOf ex:party ; sh:property ex:PartyShape .
+ex:PartyShape sh:path ex:party ; sh:or ([ sh:class ex:Person ] [ sh:class ex:Company ]) ;
+  sh:message "A party is a person or a company." .
+```
+
+```sh
+inference-engine check contracts.ttl party-shapes.ttl -o report.nq
+```
+
+```text
+- Violation of a shape: <https://example.org/contract2> <https://example.org/party> <https://example.org/pump>: A party is a person or a company.
+```
+
+`sh:and` needs all shapes of a list, `sh:xone` exactly one, and `sh:not` has a shape that a value must not
+conform to. `sh:node` names one shape, so that several others can share it.
+
+## An end after the start
+
+Save this as `projects.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+ex:bridge ex:start "2026-03-01"^^xsd:date ; ex:end "2026-09-30"^^xsd:date .
+ex:tunnel ex:start "2026-05-01"^^xsd:date ; ex:end "2025-12-31"^^xsd:date .
+```
+
+`sh:lessThan` compares the values of two properties. Save this as `date-shapes.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+ex:ProjectShape sh:targetSubjectsOf ex:start ; sh:property ex:StartShape .
+ex:StartShape sh:path ex:start ; sh:lessThan ex:end ;
+  sh:message "A project starts before it ends." .
+```
+
+```sh
+inference-engine check projects.ttl date-shapes.ttl -o report.nq
+```
+
+```text
+- Violation of a shape: <https://example.org/tunnel> <https://example.org/start> "2026-05-01"^^<http://www.w3.org/2001/XMLSchema#date>: A project starts before it ends.
+```
+
+There is also `sh:lessThanOrEquals`. `sh:equals` requires that two properties have the same values, and
+`sh:disjoint` that they have none in common.
+
+## A manager in the same company
+
+Save this as `staff.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+ex:Ann ex:manager ex:Bob ; ex:worksFor ex:Acme .
+ex:Eve ex:manager ex:Bob ; ex:worksFor ex:Globex .
+ex:Bob ex:worksFor ex:Acme .
+```
+
+A path can have several steps. `( ex:manager ex:worksFor )` goes to the manager, and from there to the company.
+Save this as `staff-shapes.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+ex:StaffShape sh:targetSubjectsOf ex:manager ; sh:property ex:CompanyShape .
+ex:CompanyShape sh:path ( ex:manager ex:worksFor ) ; sh:equals ex:worksFor ;
+  sh:message "A manager works for the same company." .
+```
+
+```sh
+inference-engine check staff.ttl staff-shapes.ttl -o report.nq
+```
+
+```text
+- Violation of a shape: <https://example.org/Eve> <https://example.org/manager>/<https://example.org/worksFor> <https://example.org/Acme>: A manager works for the same company.
+- Violation of a shape: <https://example.org/Eve> <https://example.org/manager>/<https://example.org/worksFor> <https://example.org/Globex>: A manager works for the same company.
+```
+
+A path can also go backwards with `[ sh:inversePath ex:manager ]`, and over any number of steps with
+`[ sh:zeroOrMorePath ex:partOf ]`.
+
+## Only known properties
+
+A misspelled property is easy to miss. Save this as `cards.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+ex:card1 a ex:Card ; ex:name "Ann" ; ex:phone "+31 20 555 0101" .
+ex:card2 a ex:Card ; ex:name "Bob" ; ex:phnoe "+31 20 555 0102" .
+```
+
+A closed shape allows only the properties that it has a shape for, and those of `sh:ignoredProperties`. Save this as
+`card-shapes.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+ex:CardShape sh:targetClass ex:Card ; sh:closed true ; sh:ignoredProperties ( rdf:type ) ;
+  sh:property [ sh:path ex:name ], [ sh:path ex:phone ] .
+```
+
+```sh
+inference-engine check cards.ttl card-shapes.ttl -o report.nq
+```
+
+```text
+- Violation of a shape: <https://example.org/card2> <https://example.org/phnoe> "+31 20 555 0102": The shape is closed and does not allow this property.
+```
+
 ## A warning for a missing description
 
 Save this as `datasets.ttl`:
@@ -201,8 +338,8 @@ report, but the status stays 0, so a CI job goes on.
 
 ## Check what rules found
 
-Shapes look at the statements of the input, and not at what rules add in the same run. To check results, run
-the rules first, write the result to a file, and check that file.
+Shapes look at the statements of the input, and not at what rules add. To check that too, use
+`--shapes-on inferred`.
 
 Save this as `order.ttl`:
 
@@ -235,8 +372,7 @@ ex:TotalShape sh:path ex:total ; sh:maxInclusive 1000 ;
 ```
 
 ```sh
-inference-engine --rules total.srl --no-metadata order.ttl -o with-total.ttl
-inference-engine check with-total.ttl limit-shapes.ttl -o report.nq
+inference-engine check order.ttl limit-shapes.ttl --rules total.srl --shapes-on inferred -o report.nq
 ```
 
 ```text
@@ -247,9 +383,9 @@ inference-engine check with-total.ttl limit-shapes.ttl -o report.nq
 
 - **The shapes are part of the output.** A shapes file that you give as an input is data too. Give it with
   `--shapes name-shapes.ttl` instead to keep it out.
-- **`the shapes cannot be used`.** The command knows the
-  [most common parts of SHACL](../cli.md#check-data-against-shapes). If a shape needs another part, such as
-  `sh:or` or a path of several steps, the command names it and checks with none of the shapes.
+- **`the shapes cannot be used`.** The command knows
+  [SHACL Core 1.0](../cli.md#check-data-against-shapes). If a shape needs something else, such as
+  `sh:sparql`, the command names it and checks with none of the shapes.
 - **Nothing is found.** Look for the line with the number of shapes. A shape without a target checks
   nothing, and `sh:targetClass` only finds things that have the class in your data.
 

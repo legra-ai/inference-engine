@@ -1,0 +1,188 @@
+//! One focus node of a shape, while its values are read.
+use super::{
+    Check, Plan,
+    output::{Applied, Asked, Found},
+    plan::{Members, ShapeUse, Verdict},
+};
+use crate::engine::id::Id;
+
+pub(super) struct Node<'p> {
+    plan: &'p Plan,
+    shape: ShapeUse,
+    node: Applied,
+    count: u64,
+    /// Whether the value of each `sh:hasValue` was found, by the place of the constraint.
+    // bounded: the constraints of one shape.
+    has: Vec<bool>,
+}
+impl<'p> Node<'p> {
+    pub fn new(plan: &'p Plan, shape: ShapeUse) -> Self {
+        Self {
+            plan,
+            shape,
+            node: Applied::default(),
+            count: 0,
+            has: vec![false; plan.shape(shape).checks.len()],
+        }
+    }
+    pub fn start(&mut self, node: Applied) {
+        self.node = node;
+        self.count = 0;
+        self.has.fill(false);
+    }
+    const fn asked(&self, place: u64) -> Asked {
+        Asked {
+            shape: self.shape,
+            place,
+            node: self.node,
+        }
+    }
+    pub fn values(&mut self, values: &[u64], found: &mut Found<'_>) {
+        let (plan, number) = (self.plan, self.shape.number());
+        let Applied { focus, times } = self.node;
+        let shape = plan.shape(self.shape);
+        self.count += values.len() as u64;
+        for (index, check) in shape.checks.iter().enumerate() {
+            let place = index as u64;
+            let asked = self.asked(place);
+            let values = values.iter().copied();
+            match check {
+                Check::MinCount(_) | Check::MaxCount(_) => {}
+                Check::HasValue(wanted) => {
+                    let wanted = wanted.map(Id::number);
+                    self.has[index] |= values.into_iter().any(|value| Some(value) == wanted);
+                }
+                Check::In(members) => {
+                    let others = values.filter(|value| !members.contains(&Id::from_number(*value)));
+                    others.for_each(|value| found.violated(asked, value));
+                }
+                Check::Class(set) => {
+                    for value in values {
+                        if Id::from_number(value).class().is_literal() {
+                            found.violated(asked, value);
+                        } else {
+                            let row = [u64::from(*set), value, number, place, focus, times];
+                            found.classes.push(row);
+                        }
+                    }
+                }
+                Check::Value(test) => {
+                    for value in values {
+                        match test.quickly(Id::from_number(value)) {
+                            Some(true) => {}
+                            Some(false) => found.violated(asked, value),
+                            None => found.tests.push([value, number, place, focus, times]),
+                        }
+                    }
+                }
+                Check::UniqueLang => {
+                    let literals =
+                        values.filter(|value| Id::from_number(*value).class().is_literal());
+                    let rows = literals.map(|value| [value, number, place, focus, times]);
+                    found.tests.extend(rows);
+                }
+                Check::Closed(_) => {
+                    let rows = values.map(|value| [value, number, place, focus, times]);
+                    found.closed.extend(rows);
+                }
+                Check::Equals | Check::Disjoint => {
+                    let rows = values.map(|value| [number, place, focus, value, 0, times]);
+                    found.pairs.extend(rows);
+                }
+                Check::Less { .. } => {
+                    let rows = values.map(|value| [number, place, focus, 0, value, times]);
+                    found.ordered.extend(rows);
+                }
+                Check::Members(members) => {
+                    values.for_each(|value| self.ask(asked, members, value, found));
+                }
+            }
+        }
+        for property in &shape.properties {
+            let property = self.shape.beside(*property);
+            let reports = self.shape.reports();
+            // Whoever only decides does not count.
+            let times = if reports { times } else { 0 };
+            let layer = plan.layer(property);
+            let number = property.number();
+            let rows = values.iter();
+            found
+                .focus
+                .extend(rows.map(|value| (layer, [number, *value, times])));
+            if !reports {
+                let asked = self.asked(Asked::PROPERTY);
+                for value in values {
+                    Self::nest(plan, property, asked, 0, *value, found);
+                }
+            }
+        }
+    }
+    /// Have all members of a constraint decide about a value.
+    fn ask(&self, asked: Asked, members: &Members, value: u64, found: &mut Found<'_>) {
+        if members.shapes.is_empty() && matches!(members.verdict, Verdict::Any | Verdict::One) {
+            found.violated(asked, value);
+        }
+        for (member, shape) in members.shapes.iter().enumerate() {
+            let member = member as u64;
+            match shape {
+                // Every node conforms to a deactivated shape.
+                None => found.decided(asked, member, value, true),
+                Some(shape) => {
+                    let row = [shape.number(), value, 0];
+                    found.focus.push((self.plan.layer(*shape), row));
+                    Self::nest(self.plan, *shape, asked, member, value, found);
+                }
+            }
+        }
+    }
+    fn nest(
+        plan: &Plan,
+        shape: ShapeUse,
+        asked: Asked,
+        member: u64,
+        value: u64,
+        found: &mut Found<'_>,
+    ) {
+        let Applied { focus, times } = asked.node;
+        let by = asked.shape.number();
+        let row = [shape.number(), value, by, asked.place, member, focus, times];
+        found.nested.push((plan.layer(shape), row));
+    }
+    /// Values of the other path of a constraint.
+    pub fn others(&self, place: u64, values: &[u64], found: &mut Found<'_>) {
+        let number = self.shape.number();
+        let Applied { focus, times } = self.node;
+        let values = values.iter();
+        if let Check::Less { .. } = self.plan.shape(self.shape).checks[place as usize] {
+            let rows = values.map(|value| [number, place, focus, 1, *value, times]);
+            found.ordered.extend(rows);
+        } else {
+            let rows = values.map(|value| [number, place, focus, *value, 1, times]);
+            found.pairs.extend(rows);
+        }
+    }
+    /// What only all values together tell.
+    pub fn end(&self, found: &mut Found<'_>) {
+        let checks = self.plan.shape(self.shape).checks.iter();
+        for (index, check) in checks.enumerate() {
+            let asked = self.asked(index as u64);
+            let holds = match check {
+                Check::MinCount(least) => least.is_reached_by(self.count),
+                Check::MaxCount(most) => !most.is_exceeded_by(self.count),
+                Check::HasValue(_) => self.has[index],
+                Check::Members(Members {
+                    verdict: Verdict::AtLeast(least),
+                    ..
+                }) if !least.is_reached_by(0) => {
+                    // So that a node counts of which no value conforms.
+                    found.outcome(asked, 0, 0, false);
+                    true
+                }
+                _ => true,
+            };
+            if !holds {
+                found.violated(asked, 0);
+            }
+        }
+    }
+}

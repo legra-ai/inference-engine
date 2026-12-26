@@ -1,5 +1,6 @@
 //! Findings as statements: a SHACL validation report.
 use super::finding::{Finding, FindingDetails, Severity};
+use crate::shacl::{PathNode, PathStatements};
 use iri_rfc3987::Iri;
 use rdf_structural_model::{BlankNodeId, GraphName, Literal, Quad, Subject, Term, Triple};
 use std::io;
@@ -45,6 +46,9 @@ impl Report {
     fn node(&self, label: &str) -> io::Result<BlankNodeId> {
         BlankNodeId::try_new(self.scope.clone(), label.to_owned()).map_err(io::Error::other)
     }
+    fn path_node(&self, result: u64, place: usize) -> io::Result<BlankNodeId> {
+        self.node(&format!("report_result{result}_path{place}"))
+    }
     fn iri(iri: &str) -> io::Result<Iri<String>> {
         Ok(Iri::parse(iri).map_err(io::Error::other)?.into())
     }
@@ -70,7 +74,19 @@ impl Report {
             (sh!("focusNode"), finding.focus.clone()),
             (sh!("sourceConstraintComponent"), iri(finding.kind.iri())?),
         ];
-        let path = finding.path.clone().map(Term::Iri);
+        let path = finding.path.as_ref().map(PathStatements::of);
+        let number = self.results - 1;
+        let term = |node: &PathNode| match node {
+            PathNode::Iri(iri) => Ok(Term::Iri(iri.clone())),
+            PathNode::Known(known) => iri(known),
+            PathNode::Blank(place) => Ok(Term::BlankNode(self.path_node(number, *place)?)),
+        };
+        let mut statements = Vec::new();
+        for (node, property, value) in path.iter().flat_map(|path| &path.statements) {
+            let about = vec![(*property, term(value)?)];
+            statements.extend(self.about(&self.path_node(number, *node)?, about)?);
+        }
+        let path = path.map(|path| term(&path.path)).transpose()?;
         let graph = match finding.graph.clone() {
             GraphName::Default => None,
             GraphName::Iri(iri) => Some(Term::Iri(iri)),
@@ -95,7 +111,7 @@ impl Report {
             about.push((sh!("resultSeverity"), iri(severity.iri())?));
             about.push(message(Literal::string(finding.message.clone())));
         }
-        let mut statements = self.about(&result, about)?;
+        statements.extend(self.about(&result, about)?);
         let link = vec![(sh!("result"), Term::BlankNode(result))];
         statements.extend(self.about(&self.node("report")?, link)?);
         Ok(statements)

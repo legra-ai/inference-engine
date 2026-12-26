@@ -2,8 +2,8 @@ use super::{Constraint, Count, ordered_value::OrderedValue, pattern::TextPattern
 use crate::entailment::LiteralDatatypes;
 use iri_rfc3987::Iri;
 use rdf_reasoning::{Rdf12Datatype, RdfMappedDatatype, RdfSelectedDatatype};
-use rdf_structural_model::{Literal, Term};
-use shacl_structural_model::{Component, NamedOrList, NodeKind, NodeKindParameter};
+use rdf_structural_model::{Literal, LiteralFacets, Term};
+use shacl_structural_model::{Component, LanguageTag, NamedOrList, NodeKind, NodeKindParameter};
 use std::cmp::Ordering;
 
 /// A constraint that depends on nothing but one value: neither on other values nor on
@@ -22,6 +22,8 @@ enum Test {
     MinLength(Count),
     MaxLength(Count),
     Pattern(TextPattern),
+    // bounded: by the statements of the shapes graph.
+    LanguageIn(Vec<LanguageTag>),
 }
 impl ValueTest {
     /// `None` for a constraint that depends on more than the value, and for `sh:in` and
@@ -41,6 +43,7 @@ impl ValueTest {
             Component::MinLength(count) => Test::MinLength(*count),
             Component::MaxLength(count) => Test::MaxLength(*count),
             Component::Pattern { pattern, .. } => Test::Pattern(pattern.clone()),
+            Component::LanguageIn(ranges) => Test::LanguageIn(ranges.clone()),
             _ => return None,
         }))
     }
@@ -78,6 +81,8 @@ impl Test {
                 Self::length(value).is_some_and(|length| !count.is_exceeded_by(length))
             }
             Self::Pattern(pattern) => Self::text(value).is_some_and(|text| pattern.matches(text)),
+            Self::LanguageIn(ranges) => Self::language(value)
+                .is_some_and(|tag| ranges.iter().any(|range| Self::is_in(tag, range.as_str()))),
         }
     }
     fn is_valid(literal: &Literal<&str>, datatypes: &NamedOrList<Iri<String>>) -> bool {
@@ -112,6 +117,25 @@ impl Test {
             Term::Literal(literal) => Some(literal.lexical()),
             _ => None,
         }
+    }
+    fn language<'a>(value: &'a Term<&str>) -> Option<&'a str> {
+        let Term::Literal(literal) = value else {
+            return None;
+        };
+        match literal.metadata().facets() {
+            LiteralFacets::None => None,
+            LiteralFacets::Language(language) | LiteralFacets::Directional { language, .. } => {
+                Some(language.as_str())
+            }
+        }
+    }
+    /// What `langMatches` of SPARQL says about a language and a basic range.
+    fn is_in(language: &str, range: &str) -> bool {
+        let (language, range) = (language.as_bytes(), range.as_bytes());
+        range == b"*"
+            || language.len() >= range.len()
+                && language[..range.len()].eq_ignore_ascii_case(range)
+                && language.get(range.len()).is_none_or(|next| *next == b'-')
     }
     fn length(value: &Term<&str>) -> Option<u64> {
         Self::text(value).map(|text| text.chars().count() as u64)

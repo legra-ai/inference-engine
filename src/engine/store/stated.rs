@@ -8,7 +8,7 @@ use crate::engine::id::Id;
 use std::{io, sync::Arc};
 
 /// The statements of one graph of the input, from before anything was derived.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(crate) struct Stated {
     // bounded: some for each power of four of the rows.
     pub(super) runs: Arc<[Keys]>,

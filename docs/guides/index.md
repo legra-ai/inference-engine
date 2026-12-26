@@ -25,7 +25,7 @@ New here? [Get started](../home/get-started.md) takes five minutes.
 - [SPARQL 1.2 RL rules](../sparql-rl.md) — write rules of your own, and run them alone or with the others.
 - [Rules to copy](rule-examples.md) — eight complete examples: totals, chains, overdue dates, defaults and more.
 - [Check your data](check-data.md) — find values that are wrong or missing, by hand or in CI.
-- [Shapes to copy](shape-examples.md) — six complete examples of SHACL shapes, with the problems they find.
+- [Shapes to copy](shape-examples.md) — ten complete examples of SHACL shapes, with the problems they find.
 - [Use it from Python or Node.js](python-and-node.md) — call it and load the result.
 - [Run it with little memory](small-machines.md) — containers, shared machines, large files.
 - [Share the output safely](share-output.md) — what the output says about you and your files.

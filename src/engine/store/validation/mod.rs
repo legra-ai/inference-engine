@@ -2,17 +2,24 @@
 //!
 //! The work goes shape by shape and not node by node. Focus nodes, values and results are
 //! sorted rows, so no set of them is held in memory as a whole.
+mod closed;
+mod compare;
 mod conforming;
 mod focus;
 mod inputs;
 mod instances;
 mod joined;
+mod languages;
+mod members;
 mod message;
+mod node;
 mod output;
 mod pass;
+mod paths;
 mod plan;
 mod results;
 mod term_test;
+mod terms;
 #[cfg(test)]
 mod tests;
 mod unfollowed;
@@ -23,7 +30,7 @@ pub(crate) use inputs::{Hierarchy, InputShapes, InputShapesError};
 pub(super) use instances::Sets;
 use output::Output;
 pub(crate) use plan::Basis;
-use plan::{Check, Path, Plan, Target};
+use plan::{Check, Plan, Target};
 pub(crate) use results::{SeverityCounts, ShapeResult, ShapeResults};
 use term_test::TermTest;
 pub(crate) use unfollowed::{Links, Unfollowed};

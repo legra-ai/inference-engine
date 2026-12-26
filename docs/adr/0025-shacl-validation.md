@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0025: SHACL validation
 
-Status: Accepted. Slice 1 is implemented.
+Status: Accepted. Slices 1 and 2 are implemented.
 
 ## Context
 
@@ -69,7 +69,9 @@ nothing. With `stated` it does. Equal terms are similar: `owl:sameAs` can turn t
 one, and `sh:maxCount 1` then holds.
 
 The other way round, `inferred` is right for shapes that are written for complete data, such as
-one that requires a grandparent which only a rule derives.
+one that requires a grandparent which only a rule derives. Equal terms are then one node, their
+representative. The axioms that hold in every graph are left out, unless the output has them: a
+shape for all properties is not about `rdf:type`.
 
 `stated` is also what SHACL says: it uses no inference, except that an instance of a subclass
 is an instance of the class. That applies with both values.
@@ -160,8 +162,7 @@ not change: it ends on none of these results.
 | 5 | Node expressions. [ADR 0026](0026-shacl-inference-rules.md) has SHACL Inference Rules and their own slices |
 | 6 | pyshacl-turbo uses the engine |
 
-Each slice is released when it is ready. Until slice 2 is done, the documentation does not call this
-a SHACL validator.
+Each slice is released when it is ready.
 
 ### pyshacl-turbo
 

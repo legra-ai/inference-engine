@@ -125,7 +125,7 @@ This is what ADR 0025 has for shapes.
 
 ### Slices
 
-The W3C has 49 tests for this. With slices 1 to 3, 42 of them pass.
+The W3C has 49 tests for this. With slices 1 to 3, and slice 2 of [ADR 0025](0025-shacl-validation.md), 43 of them pass.
 The file `later.txt` beside those tests has the slice and the missing part for each of the others.
 
 | Slice | What it adds |

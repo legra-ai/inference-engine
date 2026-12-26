@@ -1,0 +1,200 @@
+//! The identifiers of the terms that shapes name.
+use super::{
+    Basis, Check, TermTest,
+    paths::{Path, Route},
+    plan::{ClassSets, Members, Planned, ShapeUse, Target, Verdict},
+};
+use crate::{
+    engine::{
+        id::Id,
+        rdf::BlankLabels,
+        store::{Batch, EncodedTerm, lexicon::Lexicon},
+    },
+    shacl::{Borrowed as _, Constraint, Nested, Shape, ShapeTarget, Shapes, ValueTest},
+};
+use iri_rfc3987::Iri;
+use rdf_structural_model::Term;
+use shacl_structural_model::{Component, Severity, ShaclPath};
+use std::{
+    collections::{HashMap, HashSet},
+    io, iter,
+};
+
+/// The property by which a node of the data names a shape for itself.
+pub(super) fn link() -> Term<&'static str> {
+    let iri = Iri::parse("http://www.w3.org/ns/shacl#shape");
+    Term::Iri(iri.expect("the vocabulary has valid names"))
+}
+
+/// The term that an IRI is.
+fn named(iri: &Iri<String>) -> Term<&str> {
+    Term::Iri(iri.borrow())
+}
+
+/// The identifiers of the terms that shapes name.
+pub(super) struct Terms<'s> {
+    // bounded: by the statements of the shapes graph.
+    pub known: HashMap<Term<&'s str>, Id>,
+}
+impl<'s> Terms<'s> {
+    pub async fn look_up(lexicon: &Lexicon, shapes: &'s Shapes, basis: Basis) -> io::Result<Self> {
+        // bounded: by the statements of the shapes graph, as are the others.
+        let mut wanted = HashSet::new();
+        // A focus node needs an identifier even if the data does not mention it. So does a
+        // class between two others.
+        let mut needed = HashSet::new();
+        needed.extend(shapes.hierarchy().iter().flatten().map(named));
+        wanted.insert(link());
+        for shape in shapes.iter() {
+            wanted.extend(matches!(shape.id(), Term::Iri(_)).then(|| shape.id().borrowed()));
+            for path in shape.path().into_iter().chain(shape.other_paths()) {
+                Self::of_path(path, &mut wanted);
+            }
+            for target in shape.targets() {
+                match target {
+                    ShapeTarget::Node(node) => needed.insert(node.borrowed()),
+                    ShapeTarget::Class(iri)
+                    | ShapeTarget::SubjectsOf(iri)
+                    | ShapeTarget::ObjectsOf(iri) => wanted.insert(named(iri)),
+                };
+            }
+            for constraint in shape.constraints() {
+                match constraint {
+                    Component::Class(names) => wanted.extend(names.iter().map(named)),
+                    Component::HasValue(value) => _ = wanted.insert(value.borrowed()),
+                    Component::In(members) => wanted.extend(members.iter().map(Term::borrowed)),
+                    Component::Closed {
+                        ignored_properties, ..
+                    } => wanted.extend(ignored_properties.iter().map(named)),
+                    _ => {}
+                }
+            }
+        }
+        if basis == Basis::Inferred {
+            needed.extend(wanted.drain());
+        }
+        let mut known = HashMap::new();
+        let (batch, terms) = Self::batch(lexicon, wanted)?;
+        let ids = lexicon.known(batch).await?;
+        known.extend(terms.filter_map(|(term, place)| Some((term, ids[place as usize]?))));
+        let (batch, terms) = Self::batch(lexicon, needed)?;
+        let ids = lexicon.resolve(&[batch.seal()]).await?.swap_remove(0);
+        known.extend(terms.map(|(term, place)| (term, ids[place as usize])));
+        Ok(Self { known })
+    }
+    /// The terms and their places in a batch.
+    fn batch(
+        lexicon: &Lexicon,
+        terms: HashSet<Term<&'s str>>,
+    ) -> io::Result<(Batch, impl Iterator<Item = (Term<&'s str>, u32)>)> {
+        let mut batch = lexicon.batch();
+        let mut places = Vec::with_capacity(terms.len());
+        for term in terms {
+            let encoded = EncodedTerm::new(&term, BlankLabels::Kept, lexicon.limits())?;
+            places.push((term, batch.encoded(&encoded)?));
+        }
+        Ok((batch, places.into_iter()))
+    }
+    pub fn iri(&self, iri: &Iri<String>) -> Option<Id> {
+        self.known.get(&named(iri)).copied()
+    }
+    pub fn term(&self, term: &Term) -> Option<Id> {
+        self.known.get(&term.borrowed()).copied()
+    }
+    /// The properties of a path, which is not nested deep.
+    fn of_path(path: &'s ShaclPath, wanted: &mut HashSet<Term<&'s str>>) {
+        match path {
+            ShaclPath::Predicate(iri) => _ = wanted.insert(named(iri)),
+            ShaclPath::Sequence(paths) | ShaclPath::Alternative(paths) => {
+                paths.iter().for_each(|path| Self::of_path(path, wanted));
+            }
+            ShaclPath::Inverse(path)
+            | ShaclPath::ZeroOrMore(path)
+            | ShaclPath::OneOrMore(path)
+            | ShaclPath::ZeroOrOne(path) => Self::of_path(path, wanted),
+        }
+    }
+    fn path(&self, path: &ShaclPath) -> Path {
+        Path::from(Route::new(path, false, &|iri| self.iri(iri)))
+    }
+    pub fn planned(&self, shape: &Shape, classes: &mut ClassSets) -> Planned {
+        let mut set = |names: &mut dyn Iterator<Item = &Iri<String>>| {
+            classes.number(names.filter_map(|name| self.iri(name)).collect())
+        };
+        let targets = shape.targets().iter().filter_map(|target| {
+            Some(match target {
+                ShapeTarget::Node(node) => Target::Node(self.term(node)?),
+                ShapeTarget::Class(class) => Target::Class(set(&mut iter::once(class))),
+                ShapeTarget::SubjectsOf(property) => Target::SubjectsOf(self.iri(property)?),
+                ShapeTarget::ObjectsOf(property) => Target::ObjectsOf(self.iri(property)?),
+            })
+        });
+        let targets = targets.collect();
+        let checks = shape.constraints().iter().zip(shape.nested());
+        let checks = checks.map(|(constraint, nested)| match constraint {
+            Component::Class(names) => Check::Class(set(&mut names.iter())),
+            other => self.check(other, nested),
+        });
+        let others = shape.constraints().iter().enumerate();
+        let others =
+            others.filter_map(|(place, other)| Some((place, self.path(Shape::other_path(other)?))));
+        Planned {
+            path: shape.path().map_or(Path::Itself, |path| self.path(path)),
+            checks: checks.collect(),
+            others: others.collect(),
+            matters: matches!(shape.severity(), Severity::Violation | Severity::Warning),
+            targets,
+            properties: shape
+                .properties()
+                .iter()
+                .map(|index| index.place())
+                .collect(),
+        }
+    }
+    fn check(&self, constraint: &Constraint, nested: &Nested) -> Check {
+        let members = |verdict| {
+            let shapes = nested.members().iter().chain(nested.siblings());
+            let shapes = shapes.map(|shape| shape.map(|shape| ShapeUse::deciding(shape.place())));
+            Check::Members(Members {
+                verdict,
+                shapes: shapes.collect(),
+            })
+        };
+        match constraint {
+            Component::MinCount(count) => Check::MinCount(*count),
+            Component::MaxCount(count) => Check::MaxCount(*count),
+            Component::HasValue(value) => Check::HasValue(self.term(value)),
+            Component::In(members) => {
+                Check::In(members.iter().filter_map(|term| self.term(term)).collect())
+            }
+            Component::Equals(_) => Check::Equals,
+            Component::Disjoint(_) => Check::Disjoint,
+            Component::LessThan(_) => Check::Less { or_equal: false },
+            Component::LessThanOrEquals(_) => Check::Less { or_equal: true },
+            Component::UniqueLang(_) => Check::UniqueLang,
+            Component::Closed {
+                ignored_properties, ..
+            } => {
+                let allowed = ignored_properties.iter().filter_map(|iri| self.iri(iri));
+                Check::Closed(allowed.map(Id::number).collect())
+            }
+            Component::Node(_) | Component::And(_) => members(Verdict::All),
+            Component::Not(_) => members(Verdict::None),
+            Component::Or(_) => members(Verdict::Any),
+            Component::Xone(_) => members(Verdict::One),
+            Component::QualifiedValueShape {
+                min_count,
+                max_count,
+                ..
+            } => {
+                let least = min_count.map(Verdict::AtLeast);
+                let most = max_count.map(Verdict::AtMost);
+                members(least.or(most).expect("the reader gives each limit"))
+            }
+            other => {
+                let test = ValueTest::of(other).expect("the reader refuses all other constraints");
+                Check::Value(TermTest::new(other, test))
+            }
+        }
+    }
+}
