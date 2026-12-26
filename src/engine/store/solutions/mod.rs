@@ -21,3 +21,6 @@ mod starts;
 mod tests;
 mod translate;
 mod unsupported;
+
+pub(crate) use query::PreparedQuery;
+pub(super) use query::{SolutionReader, Solutions, Statements};

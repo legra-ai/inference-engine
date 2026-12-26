@@ -12,7 +12,7 @@ use crate::{
         store::{EncodedTerm, ReportedOverturned},
     },
     engine::{FindingKind, ShapeResult, ShapesRefusal, Unfollowed},
-    shacl::{PathNode, PathStatements},
+    shacl::{Ignored, PathNode, PathStatements},
 };
 use rdf_structural_model::Term;
 use std::io;
@@ -107,6 +107,22 @@ impl Report<'_> {
             out.state_text(&result, dcterms::SOURCE, graph)?;
         }
         Ok(())
+    }
+    /// Add a constraint component that has no effect for a shape.
+    pub fn ignored(&mut self, output: &mut Output, ignored: &Ignored) -> io::Result<()> {
+        let out = &mut Statements::new(self.run(), output);
+        let result = self.add(out)?;
+        let shape = EncodedTerm::text_of(&ignored.shape)?;
+        out.state_text(&result, sh::FOCUS_NODE, &shape)?;
+        if let Some(parameter) = ignored.missing() {
+            out.state_text(&result, sh::RESULT_PATH, &format!("<{parameter}>"))?;
+        }
+        out.state_text(&result, sh::VALUE, &format!("<{}>", ignored.component))?;
+        out.state(&result, sh::RESULT_SEVERITY, sh::INFO)?;
+        let kind = issue::STATEMENT_WITHOUT_EFFECT;
+        out.state(&result, sh::SOURCE_CONSTRAINT_COMPONENT, kind)?;
+        let message = Literal::string(ignored.message());
+        out.state(&result, sh::RESULT_MESSAGE, message)
     }
     /// Add links to shapes that were not loaded.
     pub fn unfollowed(&mut self, output: &mut Output, links: &Unfollowed) -> io::Result<()> {

@@ -19,15 +19,25 @@ pub(super) enum Meaning {
     Other,
     /// Its subject is a node expression or a path.
     Expresses,
-    /// A term of RDF or RDFS that shapes are written with.
+    /// A term of RDF, RDFS or OWL that shapes are written with.
     Structure,
     Nothing,
 }
 impl Meaning {
+    const STRUCTURE: [&'static str; 7] = [
+        v::TYPE,
+        v::SUBCLASS,
+        v::FIRST,
+        v::REST,
+        v::REIFIES,
+        v::IMPORTS,
+        v::VERSION,
+    ];
+
     /// Of a term in N-Triples syntax.
     pub(super) fn of(text: &str) -> Self {
         let iri = text.trim_start_matches('<').trim_end_matches('>');
-        if [v::TYPE, v::SUBCLASS, v::FIRST, v::REST, v::REIFIES].contains(&iri) {
+        if Self::STRUCTURE.contains(&iri) {
             return Self::Structure;
         }
         if v::is_of_expression(iri) {
@@ -35,7 +45,12 @@ impl Meaning {
         }
         match v::local(iri) {
             None => Self::Nothing,
-            Some(name) if v::SUPPORTED.contains(&name) || v::UNSUPPORTED.contains(&name) => {
+            // A node with a query is taken as a shape is, with all that it has.
+            Some(name)
+                if v::SUPPORTED.contains(&name)
+                    || v::UNSUPPORTED.contains(&name)
+                    || v::OF_QUERIES.contains(&name) =>
+            {
                 Self::MakesShape
             }
             Some("severity" | "message" | "deactivated") => Self::Describes,
@@ -100,8 +115,8 @@ impl Names {
         v::TEMPLATE,
         v::RULE_SET,
     ];
-    /// What rules need besides, wherever it is stated.
-    pub(super) const FOR_RULES: [&'static str; 6] = [
+    /// What rules and queries need besides, wherever it is stated.
+    pub(super) const DECLARATIONS: [&'static str; 6] = [
         v::ENTAILMENT,
         v::DECLARE,
         v::PREFIX,
@@ -109,8 +124,8 @@ impl Names {
         v::IMPORTS,
         v::VERSION,
     ];
-    pub(super) const ABOUT_RULES: [&'static str; 4] =
-        [v::RULE, v::PARAMETER, v::PATH, v::CONDITION];
+    pub(super) const ABOUT_RULES: [&'static str; 5] =
+        [v::RULE, v::PARAMETER, v::PATH, v::CONDITION, v::SPARQL];
     /// The parts of a triple rule, each an expression.
     const OF_TRIPLES: [&'static str; 3] = [v::SUBJECT, v::PREDICATE, v::OBJECT];
     /// The parameters of shapes that can have a list, apart from those that are not supported.
@@ -142,7 +157,7 @@ impl Names {
             &Self::STRUCTURE[..],
             &Self::KINDS,
             &Self::LISTS,
-            &Self::FOR_RULES,
+            &Self::DECLARATIONS,
             &Self::ABOUT_RULES,
             &Self::OF_TRIPLES,
             &Self::PATHS,

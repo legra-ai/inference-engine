@@ -20,8 +20,8 @@ mod shape_files;
 mod summary;
 mod writer;
 use crate::engine::{
-    Evaluation, ShapesOutcome, Validation, choice, datatypes, finding, id, profile, source,
-    spelled, store, thread, work,
+    Evaluation, ShapesFailure, ShapesOutcome, Validation, choice, datatypes, finding, id, profile,
+    source, spelled, store, thread, work,
 };
 use args::{Args, Emit};
 use check::{Outcome, Purpose};
@@ -190,7 +190,11 @@ async fn execute(
         without_rules += close(&mut evaluation, store, validation.as_mut(), &origin).await?;
     }
     if let Some(validation) = validation {
-        outcome.shapes = ShapesOutcome::Checked(Box::new(validation.finish().await?));
+        let can_go_on = args.purpose == Purpose::Infer && !validation.is_apart();
+        outcome.shapes = match validation.finish().await {
+            Err(ShapesFailure::Refused(refusal)) if can_go_on => ShapesOutcome::Refused(refusal),
+            validated => ShapesOutcome::Checked(Box::new(validated?)),
+        };
     }
     let summary = files.as_ref().map(RuleFiles::summary);
     let has_shapes = outcome.is_reported() || without_rules > 0;

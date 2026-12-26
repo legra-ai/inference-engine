@@ -1,22 +1,17 @@
 use super::{Ignored, IgnoredReason, QueryConstraint, QueryKind};
 use crate::{
     shacl::{
-        IllFormed, ShapeError, ShapeProblem, Shapes, ShapesGraph,
+        IllFormed, ShapeError, ShapeProblem, Shapes,
         reader::Reader,
-        tests::{blank, graph, iri, term},
+        tests::{graph, iri},
     },
     sparql_syntax::{
         Variable,
         query::{PathVariable, QueryError},
     },
 };
-use oxttl::TurtleParser;
 use rdf_structural_model::{Literal, Term};
 use shacl_structural_model::Severity;
-use std::{
-    collections::BTreeSet,
-    path::{Path, PathBuf},
-};
 
 fn read(turtle: &str) -> Shapes {
     Reader::new(&graph(turtle))
@@ -223,85 +218,4 @@ fn a_query_that_cannot_be_used_is_refused() {
     assert!(matches!(minus, QueryError::Minus { .. }), "{minus:?}");
     let bound = problem("SELECT (1 AS $this) WHERE { }");
     assert!(matches!(bound, QueryError::Prebound { .. }), "{bound:?}");
-}
-
-const BASE: &str = "http://w3c.test/";
-const SHT: &str = "http://www.w3.org/ns/shacl-test#";
-
-fn turtle_files(folder: &Path, into: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(folder).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            turtle_files(&path, into);
-        } else if path.extension().is_some_and(|extension| extension == "ttl") {
-            into.push(path);
-        }
-    }
-}
-/// The statements of a file of the W3C suites.
-fn statements(root: &Path, name: &str) -> Vec<[Term; 3]> {
-    let text = std::fs::read(root.join(name)).unwrap();
-    let parser = TurtleParser::new().lenient();
-    let parser = parser.with_base_iri(format!("{BASE}{name}")).unwrap();
-    let triples = parser.for_slice(&text).map(|triple| {
-        let triple = triple.unwrap();
-        let subject = match triple.subject {
-            oxrdf::NamedOrBlankNode::NamedNode(node) => iri(node.as_str()),
-            oxrdf::NamedOrBlankNode::BlankNode(node) => blank(&node),
-        };
-        [subject, iri(triple.predicate.as_str()), term(triple.object)]
-    });
-    triples.collect()
-}
-/// The shapes of each W3C case are read, or refused if the case wants a failure.
-#[test]
-fn the_shapes_of_the_w3c_cases_are_read() {
-    /// The query of these is fine, and a solution of it says that there is a failure.
-    const BY_SOLUTIONS: [&str; 2] = [
-        "1.2/node/sparql-failure-001",
-        "1.2/scope-interactions/solution-declared-failure/manifest",
-    ];
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shacl-sparql");
-    let listed = |file: &str| std::fs::read_to_string(root.join(file)).unwrap();
-    let (later, changed) = (listed("later.txt"), listed("changed.txt"));
-    let first_words = |text: &str| -> BTreeSet<String> {
-        let words = text.lines().filter_map(|line| line.split(' ').next());
-        words.map(str::to_owned).collect()
-    };
-    let mut expected = first_words(&later);
-    expected.extend(first_words(&changed));
-    expected.extend(BY_SOLUTIONS.map(str::to_owned));
-
-    let mut files = Vec::new();
-    turtle_files(&root, &mut files);
-    let [shapes_graph, failure] =
-        ["shapesGraph", "Failure"].map(|name| iri(&format!("{SHT}{name}")));
-    let (mut others, mut cases) = (BTreeSet::new(), 0);
-    for path in &files {
-        let name = path.strip_prefix(&root).unwrap().to_str().unwrap();
-        let name = name.replace('\\', "/");
-        let file = statements(&root, &name);
-        let shapes = file
-            .iter()
-            .find(|[_, property, _]| *property == shapes_graph);
-        let Some([_, _, Term::Iri(shapes)]) = shapes else {
-            continue;
-        };
-        cases += 1;
-        let mut graph = ShapesGraph::default();
-        for [s, p, o] in statements(&root, shapes.as_str().strip_prefix(BASE).unwrap()) {
-            let Term::Iri(p) = p else { unreachable!() };
-            graph.insert(s, p, o).unwrap();
-        }
-        let wants_failure = file.iter().any(|[.., object]| *object == failure);
-        if Reader::new(&graph)
-            .and_then(|reader| reader.read())
-            .is_err()
-            != wants_failure
-        {
-            others.insert(name.trim_end_matches(".ttl").to_owned());
-        }
-    }
-    assert_eq!(others, expected);
-    assert!(cases > 100, "{cases}");
 }

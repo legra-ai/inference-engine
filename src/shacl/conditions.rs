@@ -52,7 +52,7 @@ impl<'g> ConditionsReader<'g> {
         }
         let reader = Reader::from(graph, wanted)?;
         let shapes = reader.read()?;
-        shapes.refuse_queries(graph)?;
+        shapes.check_queries()?;
         Ok(Self {
             kinds,
             reader,

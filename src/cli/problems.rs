@@ -94,6 +94,13 @@ impl Problems<'_> {
                 for links in &validated.unfollowed {
                     eprintln!("<{}>: {}", links.property, links.message());
                 }
+                if let Some(first) = validated.ignored.first() {
+                    let others = match validated.ignored.len() {
+                        1 => String::new(),
+                        count => format!(" There are {count} such cases."),
+                    };
+                    eprintln!("{}{others}", first.message());
+                }
             }
             ShapesOutcome::None
                 if !args.shapes.is_empty()

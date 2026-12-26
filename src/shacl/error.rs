@@ -215,6 +215,12 @@ pub enum ShapeProblem {
     /// The query of a constraint cannot be used.
     #[cfg(feature = "engine")]
     Constraint(Box<QueryError>),
+    /// A part of the query of a constraint is not supported yet. This says which.
+    #[cfg(feature = "engine")]
+    UnsupportedQuery(String),
+    /// A solution of the query says that the constraint fails for this node.
+    #[cfg(feature = "engine")]
+    FailsFor(String),
     /// No type of the rule is one that this version runs.
     RuleType,
     /// This version does not know the processor.
@@ -301,6 +307,12 @@ impl fmt::Display for ShapeError {
             ShapeProblem::Query(error) => write!(f, ": {error}"),
             #[cfg(feature = "engine")]
             ShapeProblem::Constraint(error) => write!(f, ": {error}"),
+            #[cfg(feature = "engine")]
+            ShapeProblem::UnsupportedQuery(reason) => write!(f, ": {reason}"),
+            #[cfg(feature = "engine")]
+            ShapeProblem::FailsFor(node) => {
+                write!(f, " says with ?failure that it fails for {node}")
+            }
             ShapeProblem::RuleType => f.write_str(
                 " has none of the types that can run, which are sh:SPARQLRule, sh:TripleRule and \
                  the instances of sh:SPARQLRuleTemplate",

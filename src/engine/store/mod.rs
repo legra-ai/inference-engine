@@ -71,6 +71,7 @@ pub(crate) use pattern::PatternCursor;
 pub(crate) use relation::View;
 pub(crate) use results::{ReportedFinding, ReportedUse, Results, Statistics};
 pub(crate) use service::Handle;
+pub(crate) use solutions::PreparedQuery;
 pub(crate) use stated::Stated;
 use storage::Env;
 pub(crate) use subclasses::KnownSubclasses;

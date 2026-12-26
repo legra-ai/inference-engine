@@ -1,6 +1,7 @@
 //! What a caller gets to know about a problem.
 use super::error::OverturnedRule;
 use crate::engine::{ShapesRefusal, finding::FindingKind as ProblemKind, unused::UnusedReason};
+use iri_rfc3987::Iri;
 use rdf_reasoning::RdfMappedDatatypeSet;
 use rdf_structural_model::{GraphName, Literal, Term, Triple};
 use shacl_structural_model::{self as shacl, ShaclPath};
@@ -150,6 +151,12 @@ pub enum FindingDetails {
     NotLoaded {
         /// How many there are with this property.
         statements: u64,
+    },
+    /// A constraint component that has no effect for a shape, as the shape has no value for a
+    /// parameter, or the component has no query for such shapes.
+    IgnoredComponent {
+        /// The component.
+        component: Iri<String>,
     },
     /// Statements that the selected rules do not use.
     WithoutEffect {

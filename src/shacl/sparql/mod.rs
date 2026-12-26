@@ -7,5 +7,5 @@ mod reader;
 mod tests;
 
 pub(crate) use constraint::{Ignored, IgnoredReason, QueryConstraint, QueryKind};
-pub(crate) use message::{MessagePart, MessageTemplate};
+pub(crate) use message::MessageTemplate;
 pub(super) use reader::QueryReader;

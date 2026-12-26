@@ -1,7 +1,7 @@
-//! The W3C test suites for SHACL Core, unmodified.
+//! The W3C test suites for SHACL Core and SHACL SPARQL, unmodified.
 //!
 //! `later.txt` names each case that needs a construct of a later slice (ADR 0025).
-use super::{Hierarchy, ShapeResults, Triple, load, validate_all};
+use super::{Hierarchy, ShapeResults, Triple, load, try_validate_all};
 use crate::{
     engine::{Settings, store::validation::InputShapes},
     shacl::{
@@ -23,16 +23,17 @@ const SHT: &str = "http://www.w3.org/ns/shacl-test#";
 const MF: &str = "http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#";
 const TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shacl-core")
+fn root(suite: &str) -> PathBuf {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    fixtures.join(suite)
 }
 /// A file, with the names that its blank nodes have in all uses.
 struct File {
     triples: Vec<Triple>,
 }
 impl File {
-    fn read(name: &str) -> Self {
-        let text = std::fs::read(root().join(name)).unwrap();
+    fn read(root: &Path, name: &str) -> Self {
+        let text = std::fs::read(root.join(name)).unwrap();
         let parser = TurtleParser::new().lenient();
         let parser = parser.with_base_iri(format!("{BASE}{name}")).unwrap();
         let triples = parser.for_slice(&text).map(|triple| {
@@ -65,8 +66,8 @@ fn name(term: Option<&Term>) -> String {
         Some(term) => super::text(term),
     }
 }
-/// The focus node, path, value, component, severity and shape of a result.
-type Row = [String; 6];
+/// The focus node, path, value, component, severity, shape and constraint of a result.
+type Row = [String; 7];
 
 /// The rows that a case expects. `None` if the shapes graph is to be refused.
 fn expected(file: &File, report: &Term) -> Option<Vec<Row>> {
@@ -84,6 +85,7 @@ fn expected(file: &File, report: &Term) -> Option<Vec<Row>> {
                 "sourceConstraintComponent",
                 "resultSeverity",
                 "sourceShape",
+                "sourceConstraint",
             ]
             .map(|part| name(file.one(result, &format!("{SH}{part}"))))
         })
@@ -91,21 +93,30 @@ fn expected(file: &File, report: &Term) -> Option<Vec<Row>> {
     rows.sort_unstable();
     Some(rows)
 }
-async fn found(data: &File, shapes: &Shapes) -> Vec<Row> {
+/// The messages that a case expects. Most cases have none.
+fn expected_messages(file: &File, report: &Term) -> BTreeSet<String> {
+    let results = file.all(report, &format!("{SH}result")).into_iter();
+    let messages = results.flat_map(|result| file.all(result, &format!("{SH}resultMessage")));
+    messages.map(super::text).collect()
+}
+/// `None` if a query says that there is no result.
+async fn found(data: &File, shapes: &Shapes) -> Option<(Vec<Row>, BTreeSet<String>)> {
     let storage = load(Settings::default(), &[(None, &data.triples)]).await;
-    rows(validate_all(&storage, shapes, Hierarchy::default()).await).await
+    let results = try_validate_all(&storage, shapes, Hierarchy::default()).await;
+    Some(rows(results.ok()?).await)
 }
 /// The same for a graph that has its own shapes. `None` if they are refused.
-async fn found_with_own_shapes(data: &File) -> Option<Vec<Row>> {
+async fn found_with_own_shapes(data: &File) -> Option<(Vec<Row>, BTreeSet<String>)> {
     let storage = load(Settings::default(), &[(None, &data.triples)]).await;
     let InputShapes { graph, hierarchy } = storage.input_shapes().await.unwrap();
     let shapes = Shapes::read(&graph)
         .inspect_err(|error| eprintln!("{error}"))
         .ok()?;
-    Some(rows(validate_all(&storage, &shapes, hierarchy).await).await)
+    let results = try_validate_all(&storage, &shapes, hierarchy).await;
+    Some(rows(results.ok()?).await)
 }
-async fn rows(results: ShapeResults) -> Vec<Row> {
-    let mut rows = Vec::new();
+async fn rows(results: ShapeResults) -> (Vec<Row>, BTreeSet<String>) {
+    let (mut rows, mut messages) = (Vec::new(), BTreeSet::new());
     let mut reader = results.read();
     while let Some(result) = reader.next().await.unwrap() {
         let shape = result.shape();
@@ -126,28 +137,42 @@ async fn rows(results: ShapeResults) -> Vec<Row> {
             format!("<{}>", result.component()),
             format!("<{}>", result.severity().as_iri()),
             name(Some(shape.id())),
+            node(result.source_constraint().unwrap().as_ref()),
         ];
+        let said = result.messages().into_iter().map(Term::literal);
+        messages.extend(said.map(|message| super::text(&message)));
         // The suites have a result as often as SHACL finds it.
         rows.extend((0..result.times()).map(|_| row.clone()));
     }
     rows.sort_unstable();
-    rows
+    (rows, messages)
 }
-fn turtle_files(folder: &Path, into: &mut BTreeSet<String>) {
+fn turtle_files(root: &Path, folder: &Path, into: &mut BTreeSet<String>) {
     for entry in std::fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {
-            turtle_files(&path, into);
+            turtle_files(root, &path, into);
         } else if path.extension().is_some_and(|extension| extension == "ttl") {
-            let name = path.strip_prefix(root()).unwrap().to_str().unwrap();
+            let name = path.strip_prefix(root).unwrap().to_str().unwrap();
             into.insert(name.replace('\\', "/"));
         }
     }
 }
 
 #[tokio::test]
-async fn the_w3c_cases_have_the_expected_results() {
-    let later = std::fs::read_to_string(root().join("later.txt")).unwrap();
+async fn the_w3c_cases_for_core_have_the_expected_results() {
+    check_suite("shacl-core").await;
+}
+#[tokio::test]
+async fn the_w3c_cases_for_sparql_have_the_expected_results() {
+    check_suite("shacl-sparql").await;
+}
+async fn check_suite(suite: &str) {
+    let root = &root(suite);
+    // Cases for SHACL 1.0 that SHACL 1.2 decides in another way.
+    let changed = std::fs::read_to_string(root.join("changed.txt")).unwrap_or_default();
+    let changed: BTreeSet<_> = changed.lines().collect();
+    let later = std::fs::read_to_string(root.join("later.txt")).unwrap();
     // The case, and the slice and the construct that it waits for.
     let later: BTreeMap<_, _> = later
         .lines()
@@ -155,11 +180,11 @@ async fn the_w3c_cases_have_the_expected_results() {
         .collect();
     let mut names = BTreeSet::new();
     for version in ["1.0", "1.2"] {
-        turtle_files(&root().join(version), &mut names);
+        turtle_files(root, &root.join(version), &mut names);
     }
     let files: HashMap<_, _> = names
         .iter()
-        .map(|name| (name.as_str(), File::read(name)))
+        .map(|name| (name.as_str(), File::read(root, name)))
         .collect();
     let (mut passed, mut unexpected, mut waiting) = (0, Vec::new(), BTreeSet::new());
     for name in &names {
@@ -180,25 +205,46 @@ async fn the_w3c_cases_have_the_expected_results() {
                 let Term::Iri(p) = p else { unreachable!() };
                 statements.insert(s.clone(), p.clone(), o.clone()).unwrap();
             }
-            let expected = expected(file, file.one(case, &format!("{MF}result")).unwrap());
+            let report = file.one(case, &format!("{MF}result")).unwrap();
+            let expected = expected(file, report);
+            let expected_messages = expected_messages(file, report);
             let read = Shapes::read(&statements);
             if std::ptr::eq(data, shapes) {
                 let separate = match &read {
-                    Ok(shapes) => Some(found(data, shapes).await),
-                    Err(_) => None,
+                    Ok(shapes) => found(data, shapes).await,
+                    Err(error) => {
+                        eprintln!("{label}: {error}");
+                        None
+                    }
                 };
-                assert_eq!(found_with_own_shapes(data).await, separate, "{label}");
+                let own = found_with_own_shapes(data).await;
+                if own != separate {
+                    unexpected.push(format!("{label}: own shapes {own:#?}, not {separate:#?}"));
+                }
             }
             let outcome = match read {
-                Ok(shapes) => {
-                    let found = found(data, &shapes).await;
-                    if Some(&found) == expected.as_ref() {
-                        Ok(())
-                    } else {
+                Ok(shapes) => match found(data, &shapes).await {
+                    None if expected.is_none() => Ok(()),
+                    None => Err(format!("{label}: a query says that it fails")),
+                    Some((found, _)) if Some(&found) != expected.as_ref() => {
                         Err(format!("{label}: found {found:#?}, not {expected:#?}"))
                     }
+                    Some((_, messages)) if !messages.is_superset(&expected_messages) => Err(
+                        format!("{label}: found {messages:#?}, not {expected_messages:#?}"),
+                    ),
+                    Some(_) => Ok(()),
+                },
+                // A construct of a later slice is no failure in the sense of a case.
+                Err(error) if expected.is_none() && !later.contains_key(label) => {
+                    println!("{label}: {error}");
+                    Ok(())
                 }
                 Err(error) => Err(format!("{label}: {error}")),
+            };
+            let outcome = match (changed.contains(label), outcome) {
+                (true, Ok(())) => Err(format!("{label} is in changed.txt and passes")),
+                (true, Err(_)) => Ok(()),
+                (false, outcome) => outcome,
             };
             match outcome {
                 Ok(()) if later.contains_key(label) => {

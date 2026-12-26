@@ -63,11 +63,6 @@ mod rules;
 mod shape;
 mod shapes;
 #[cfg(feature = "engine")]
-#[allow(
-    dead_code,
-    unused_imports,
-    reason = "the checks will use the rest of it"
-)]
 mod sparql;
 mod target;
 #[cfg(test)]
@@ -98,7 +93,7 @@ pub(crate) use rules::{InferenceRules, KnownCheck, Purpose};
 pub use shape::{Constraint, Nested, Shape, ShapeIndex, ShapeTarget};
 pub use shapes::Shapes;
 #[cfg(feature = "engine")]
-pub(crate) use sparql::{QueryConstraint, QueryKind};
+pub(crate) use sparql::{Ignored, QueryConstraint, QueryKind};
 pub use value_test::ValueTest;
 #[cfg(feature = "engine")]
 pub(crate) use written_path::{PathNode, PathStatements, ReadablePath};

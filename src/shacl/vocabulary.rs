@@ -231,7 +231,7 @@ pub(crate) const UNSUPPORTED: [&str; 11] = [
     "construct",
 ];
 /// What a SPARQL constraint has. A shape can be its own constraint.
-pub(super) const OF_QUERIES: [&str; 3] = ["select", "ask", "prefixes"];
+pub(crate) const OF_QUERIES: [&str; 3] = ["select", "ask", "prefixes"];
 /// Those that say what a shape is for and what it calculates, and declare no constraint.
 pub(super) const NO_CONSTRAINTS: [&str; 8] = [
     "targetWhere",

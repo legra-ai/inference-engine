@@ -79,8 +79,11 @@ impl Search<'_> {
         {
             self.statements(entailment, None, |_, _| true).await?;
         }
-        if self.has_rules().await? {
-            self.rules().await?;
+        let has_rules = self.has_rules().await?;
+        if has_rules || self.has_queries().await? {
+            self.declarations().await?;
+        }
+        if has_rules {
             for predicate in &predicates.expressing {
                 self.statements(*predicate, None, |_, _| true).await?;
             }
@@ -124,10 +127,18 @@ impl Search<'_> {
         let mut found = self.found.iter();
         Ok(found.any(|[_, p, class]| *p == rdf_type && kinds.contains(class)))
     }
-    /// Take what rules need and what is not about them: prefixes, the rule sets that somebody
-    /// asks for, and the values of parameters.
-    async fn rules(&mut self) -> Result<(), InputShapesError> {
-        for name in Names::FOR_RULES {
+    /// Whether shapes have constraints that are queries, or somebody declares such ones.
+    async fn has_queries(&mut self) -> Result<bool, InputShapesError> {
+        let [query, rdf_type] = [v::SPARQL, v::TYPE].map(|name| self.names.get(name));
+        let components = self.classes(&[v::COMPONENT]).await?;
+        let mut found = self.found.iter();
+        Ok(found
+            .any(|[_, p, o]| Some(*p) == query || Some(*p) == rdf_type && components.contains(o)))
+    }
+    /// Take what rules and queries need and what is not about them: prefixes, the rule sets that
+    /// somebody asks for, and the values of parameters.
+    async fn declarations(&mut self) -> Result<(), InputShapesError> {
+        for name in Names::DECLARATIONS {
             if let Some(predicate) = self.names.get(name) {
                 self.statements(predicate, None, |_, _| true).await?;
             }

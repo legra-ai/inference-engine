@@ -16,7 +16,7 @@ use crate::{
         store::{EncodedTerm, Handle},
     },
     shacl::{
-        Borrowed as _, ReadablePath, Shapes, ShapesGraph,
+        Borrowed as _, ReadablePath, ShapeError, Shapes, ShapesGraph,
         tests::{PREFIXES, blank, iri, term},
     },
 };
@@ -88,7 +88,11 @@ pub(in crate::engine::store) async fn load(
     loading.await.unwrap().unwrap();
     storage
 }
-async fn validate_all(storage: &Handle, shapes: &Shapes, hierarchy: Hierarchy) -> ShapeResults {
+async fn try_validate_all(
+    storage: &Handle,
+    shapes: &Shapes,
+    hierarchy: Hierarchy,
+) -> Result<ShapeResults, ShapeError> {
     let shapes = Arc::new(shapes.clone());
     let validator = Validator::new(storage.clone(), shapes, hierarchy, Basis::Stated)
         .await
@@ -96,10 +100,13 @@ async fn validate_all(storage: &Handle, shapes: &Shapes, hierarchy: Hierarchy) -
     let mut last: Option<GraphId> = None;
     while let Some(mut graph) = storage.next_graph(last).await.unwrap() {
         let (view, _) = graph.view().await.unwrap();
-        validator.validate(graph.name, &view).await.unwrap();
+        validator.validate(&mut graph, &view).await.unwrap();
         last = Some(graph.name);
     }
     validator.finish().await.unwrap()
+}
+async fn validate_all(storage: &Handle, shapes: &Shapes, hierarchy: Hierarchy) -> ShapeResults {
+    try_validate_all(storage, shapes, hierarchy).await.unwrap()
 }
 async fn validate(
     settings: Settings,

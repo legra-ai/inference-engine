@@ -1,4 +1,7 @@
 use super::MessageTemplate;
+use crate::shacl::{
+    Shape, ShapeError, ShapeName, ShapeProblem, Shapes, error::Role, vocabulary as v,
+};
 use crate::sparql_syntax::query::{Prebound, Query};
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
@@ -29,6 +32,37 @@ pub(crate) struct QueryConstraint {
     // bounded: by the statements of the shapes graph.
     pub messages: Vec<MessageTemplate>,
 }
+impl QueryConstraint {
+    /// A problem with the query for a shape.
+    pub fn error(&self, shape: &Shape, problem: ShapeProblem) -> ShapeError {
+        let (name, property) = match &self.source {
+            Some(source) => {
+                let name = ShapeName::new(Role::Constraint, source.clone(), None);
+                (name, v::SELECT)
+            }
+            None => {
+                let component = Term::Iri(self.component.clone());
+                let validator = match (self.kind, shape.path()) {
+                    (QueryKind::Values, _) => v::VALIDATOR,
+                    (QueryKind::Solutions, Some(_)) => v::PROPERTY_VALIDATOR,
+                    (QueryKind::Solutions, None) => v::NODE_VALIDATOR,
+                };
+                (ShapeName::new(Role::Component, component, None), validator)
+            }
+        };
+        let property = Iri::parse_owned(property.to_owned());
+        let property = property.expect("the vocabulary has only IRIs");
+        ShapeError::new(name, property, problem)
+    }
+}
+impl ShapeError {
+    /// A query says that a constraint of a shape has no result for a node.
+    pub(crate) fn of_query(shapes: &Shapes, shape: usize, place: usize, node: String) -> Self {
+        let shape = &shapes.shapes[shape];
+        let query = shape.query_at(place).expect("only a query fails");
+        query.error(shape, ShapeProblem::FailsFor(node))
+    }
+}
 /// Why a use of a constraint component has no effect.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum IgnoredReason {
@@ -44,4 +78,28 @@ pub(crate) struct Ignored {
     pub shape: Term,
     pub component: Iri<String>,
     pub reason: IgnoredReason,
+}
+impl Ignored {
+    /// What it means for the shape.
+    pub fn message(&self) -> String {
+        let component = &self.component;
+        let why = match &self.reason {
+            IgnoredReason::Incomplete(parameter) => {
+                format!("there is no value for its parameter <{parameter}>")
+            }
+            IgnoredReason::NoValidator => "it has no validator for this kind of shape".to_owned(),
+        };
+        let shape = match &self.shape {
+            Term::Iri(iri) => format!("shape <{iri}>"),
+            _ => "a shape without a name".to_owned(),
+        };
+        format!("The constraint component <{component}> has no effect for {shape}, as {why}.")
+    }
+    /// The parameter that has no value.
+    pub const fn missing(&self) -> Option<&Iri<String>> {
+        match &self.reason {
+            IgnoredReason::Incomplete(parameter) => Some(parameter),
+            IgnoredReason::NoValidator => None,
+        }
+    }
 }

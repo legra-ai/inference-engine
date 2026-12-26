@@ -4,6 +4,7 @@ use super::{
     by_types::TypeProperties,
     lists::ListTerms,
     paths::Path,
+    queries::PlannedQuery,
     terms::{Terms, link, reifies},
 };
 use crate::{
@@ -199,6 +200,8 @@ pub(super) struct Plan {
     /// The places of the constraints that compare the target nodes of a shape with each other, and
     /// of the shapes.
     pub unique: Vec<(usize, usize)>,
+    /// The constraints that are queries.
+    pub queries: Vec<PlannedQuery>,
     /// `rdf:reifies`, if the data has it.
     pub reifies: Option<Id>,
     /// `sh:shape`, if the data has it.
@@ -219,7 +222,7 @@ pub(crate) enum Basis {
 impl Plan {
     pub async fn new(lexicon: &Lexicon, shapes: &Shapes, basis: Basis) -> io::Result<Self> {
         let terms = Terms::look_up(lexicon, shapes, basis).await?;
-        Ok(Self::with(&terms, shapes))
+        Self::with(&terms, shapes)
     }
     /// The same with the terms that a graph has for those of the shapes: representatives, and
     /// other spellings of a value. `None` if it can have no others.
@@ -239,9 +242,9 @@ impl Plan {
         for (term, name) in terms.ids().zip(names) {
             *term = name;
         }
-        Ok(Some(Self::with(&terms, shapes)))
+        Self::with(&terms, shapes).map(Some)
     }
-    fn with(terms: &Terms<'_>, shapes: &Shapes) -> Self {
+    fn with(terms: &Terms<'_>, shapes: &Shapes) -> io::Result<Self> {
         let mut classes = ClassSets::default();
         let planned = shapes.iter();
         let mut planned: Vec<_> = planned
@@ -288,7 +291,10 @@ impl Plan {
             hierarchy.map(|[below, above]| Some([terms.iri(below)?, terms.iri(above)?]));
         let mut hierarchy: Vec<_> = hierarchy.flatten().collect();
         hierarchy.sort_unstable_by_key(|[below, above]| [*above, *below]);
-        Self {
+        let queries = shapes.iter().enumerate();
+        let queries = queries.flat_map(|(place, shape)| PlannedQuery::of(shape, place));
+        Ok(Self {
+            queries: queries.collect::<io::Result<_>>()?,
             shapes: planned,
             layer_of,
             layers: by_layer,
@@ -301,7 +307,7 @@ impl Plan {
             link: terms.known.get(&link()).copied(),
             names,
             hierarchy,
-        }
+        })
     }
     pub fn shape(&self, shape: ShapeUse) -> &Planned {
         &self.shapes[shape.place()]

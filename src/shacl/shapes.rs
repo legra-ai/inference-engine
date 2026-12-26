@@ -2,7 +2,9 @@ use super::{
     Entailment, Shape, ShapeError, ShapeIndex, ShapesGraph, by_types::ByTypes, reader::Reader,
 };
 #[cfg(feature = "engine")]
-use super::{ShapeProblem, error::Role, sparql::Ignored, values::Values, vocabulary::SPARQL};
+use super::{ShapeProblem, sparql::Ignored};
+#[cfg(feature = "engine")]
+use crate::engine::PreparedQuery;
 use iri_rfc3987::Iri;
 
 /// All shapes of a shapes graph that are not deactivated.
@@ -29,21 +31,21 @@ impl Shapes {
     pub fn read(graph: &ShapesGraph) -> Result<Self, ShapeError> {
         let shapes = Reader::new(graph)?.read()?;
         #[cfg(feature = "engine")]
-        shapes.refuse_queries(graph)?;
+        shapes.check_queries()?;
         Ok(shapes)
     }
-    /// Nothing checks data with queries yet, and to leave them out would hide that.
+    /// Whether all queries of the shapes can run.
     #[cfg(feature = "engine")]
-    pub(super) fn refuse_queries(&self, graph: &ShapesGraph) -> Result<(), ShapeError> {
-        let used = self.shapes.iter().find(|shape| !shape.queries().is_empty());
-        used.map_or(Ok(()), |shape| {
-            let shape = Values {
-                graph,
-                id: shape.id(),
-                role: Role::Shape,
-            };
-            Err(shape.error(SPARQL, ShapeProblem::Unsupported))
-        })
+    pub(super) fn check_queries(&self) -> Result<(), ShapeError> {
+        for shape in &self.shapes {
+            for query in shape.queries() {
+                if let Err(refused) = PreparedQuery::new(&query.query, &query.prebound) {
+                    let problem = ShapeProblem::UnsupportedQuery(refused.to_string());
+                    return Err(query.error(shape, problem));
+                }
+            }
+        }
+        Ok(())
     }
     /// What the shapes graph wants to be inferred before its shapes are used.
     #[must_use]
@@ -72,7 +74,6 @@ impl Shapes {
     }
     /// Constraint components that some shapes seem to use, without an effect.
     #[cfg(feature = "engine")]
-    #[cfg_attr(not(test), allow(dead_code, reason = "the checks will say it"))]
     pub(crate) fn ignored(&self) -> &[Ignored] {
         &self.ignored
     }

@@ -7,7 +7,7 @@ use crate::engine::{
     Program, ShapeResult, ShapesApart, ShapesFailure, ShapesOfInput, ShapesRefusal, Unfollowed,
     Validation,
 };
-use crate::shacl::Purpose;
+use crate::shacl::{Ignored, Purpose};
 use iri_rfc3987::Iri;
 use rdf_structural_model::{GraphName, Term};
 use shacl_structural_model::{self as shacl, ShaclPath};
@@ -84,14 +84,28 @@ impl Task {
         }
     }
     /// Deliver what the shapes found.
-    pub(super) async fn shape_results(&self, validation: Validation) -> io::Result<()> {
-        let validated = validation.finish().await?;
+    pub(super) async fn shape_results(&self, validation: Validation) -> Result<(), Failure> {
+        let is_apart = validation.is_apart();
+        let validated = match validation.finish().await {
+            Ok(validated) => validated,
+            Err(ShapesFailure::Storage(error)) => return Err(error.into()),
+            Err(ShapesFailure::Refused(refusal)) => {
+                let refusal = self.without(refusal)?;
+                if is_apart {
+                    return Err(Failure::Shapes(refusal));
+                }
+                return Ok(self.send(self.unused(Unused::Shapes(refusal))?).await?);
+            }
+        };
         let mut results = validated.results.read();
         while let Some(result) = results.next().await? {
             self.send(self.shape_result(&result)?).await?;
         }
         for links in &validated.unfollowed {
             self.send(self.not_loaded(links)?).await?;
+        }
+        for ignored in &validated.ignored {
+            self.send(self.ignored(ignored)?).await?;
         }
         Ok(())
     }
@@ -153,6 +167,22 @@ impl Task {
             focus,
             path,
             value: None,
+            contradicts: None,
+            statement: None,
+            graph: GraphName::Default,
+        })
+    }
+    fn ignored(&self, ignored: &Ignored) -> io::Result<Finding> {
+        let path = ignored.missing().cloned().map(ShaclPath::Predicate);
+        Ok(Finding {
+            kind: FindingKind::WithoutEffect,
+            message: ignored.message(),
+            details: FindingDetails::IgnoredComponent {
+                component: ignored.component.clone(),
+            },
+            focus: self.decoder.named(ignored.shape.clone())?,
+            path,
+            value: Some(Term::Iri(ignored.component.clone())),
             contradicts: None,
             statement: None,
             graph: GraphName::Default,
