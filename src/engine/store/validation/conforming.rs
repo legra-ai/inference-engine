@@ -68,7 +68,7 @@ impl KnownConditions {
             classes,
             results,
         };
-        let pass = Pass::open(opening).await?;
+        let pass = Box::pin(Pass::open(opening)).await?;
         let roots = roots.map(|(shape, _)| shape.place());
         let decided = pass.decide_targets(roots).await?;
         self.others(env, decided).await

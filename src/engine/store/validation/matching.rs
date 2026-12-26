@@ -10,7 +10,7 @@ use super::{
     paths::Path,
     plan::{Planned, ShapeUse},
 };
-use crate::engine::store::{Env, tasks::Running};
+use crate::engine::store::Env;
 use sort_governor::{ColumnCursor, ColumnSession};
 use std::{collections::BTreeSet, io, pin::Pin, sync::Arc};
 use tokio::sync::Mutex;
@@ -68,9 +68,7 @@ impl Pass {
             }
             found.finish(&pass.output).await?;
             drop(found);
-            // As a task of its own it starts with an empty stack, however deep it is nested.
-            let running = tokio::spawn(async move { pass.decided().await });
-            Running(running).end().await
+            pass.decided().await
         })
     }
     /// The focus nodes in a layer that do not meet the conditions of their shapes. `None` if there

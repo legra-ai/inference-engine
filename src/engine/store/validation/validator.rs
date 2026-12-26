@@ -75,7 +75,7 @@ impl Validator {
             classes,
             results: self.results.clone(),
         };
-        Pass::open(opening).await?.report().await
+        Box::pin(Pass::open(opening)).await?.report().await
     }
     /// What was found in all graphs.
     pub async fn finish(self) -> io::Result<ShapeResults> {

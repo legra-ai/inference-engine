@@ -1,9 +1,9 @@
 //! SHACL shapes: reading them from a graph and checking them.
 //!
 //! [`ShapesGraph`] holds the statements that describe shapes, and [`Shapes::read`] turns
-//! them into [`Shape`]s, or says which shape is wrong and why. Validation is not part of
-//! it yet. Experimental: SHACL 1.2 is a working draft, and every type here can change in
-//! any release.
+//! them into [`Shape`]s, or says which shape is wrong and why. The complete engine, behind
+//! the feature `engine`, checks data against them. Experimental: SHACL 1.2 is a working
+//! draft, and every type here can change in any release.
 //!
 //! The shapes are read as a whole. A construct that is not supported yet is an error, as
 //! a validation without it could be taken for a complete one. Deactivated shapes are

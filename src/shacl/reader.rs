@@ -14,7 +14,7 @@ pub(super) struct Reader<'g> {
     /// The shapes that are not deactivated, and their places.
     // bounded: by the statements of the shapes graph, as is the map.
     active: Vec<&'g Term>,
-    places: HashMap<&'g Term, ShapeIndex>,
+    places: HashMap<&'g Term, Option<ShapeIndex>>,
     entailments: Vec<Entailment>,
     annotations: Annotations<'g>,
     /// The shapes that have each property shape.
@@ -25,16 +25,18 @@ impl<'g> Reader<'g> {
     pub fn new(graph: &'g ShapesGraph) -> Result<Self, ShapeError> {
         Self::of(graph, |kinds| kinds.shapes(graph))
     }
-    /// For these shapes, and those that they refer to.
+    /// For the shapes that these conditions stand for, and those that they refer to.
     pub fn from(
         graph: &'g ShapesGraph,
-        shapes: impl IntoIterator<Item = &'g Term>,
+        conditions: impl IntoIterator<Item = &'g Term>,
     ) -> Result<Self, ShapeError> {
         Self::of(graph, |kinds| {
             // bounded: by the statements of the shapes graph.
             let mut found = Vec::new();
             let mut seen = HashSet::new();
-            found.extend(shapes.into_iter().filter(|shape| seen.insert(*shape)));
+            let shapes = conditions.into_iter();
+            let shapes = shapes.flat_map(|shape| kinds.of_condition(graph, shape));
+            found.extend(shapes.filter(|shape| seen.insert(*shape)));
             let mut place = 0;
             while let Some(shape) = found.get(place).copied() {
                 place += 1;
@@ -70,11 +72,11 @@ impl<'g> Reader<'g> {
             if !matches!(id, Term::Iri(_) | Term::BlankNode(_)) {
                 return Err(values.ill_formed(v::PROPERTY, IllFormed::NoShape));
             }
-            if !values.deactivated()? {
-                let place = ShapeIndex(reader.active.len());
-                reader.places.insert(id, place);
+            let place = (!values.deactivated()?).then(|| {
                 reader.active.push(id);
-            }
+                ShapeIndex(reader.active.len() - 1)
+            });
+            reader.places.insert(id, place);
         }
         Ok(reader)
     }
@@ -110,7 +112,9 @@ impl<'g> Reader<'g> {
     }
     /// The place of a shape. `None` if it is deactivated.
     pub fn place(&self, id: &Term) -> Option<ShapeIndex> {
-        self.places.get(id).copied()
+        let place = self.places.get(id);
+        debug_assert!(place.is_some(), "{id:?} was not found as a shape");
+        place.copied().flatten()
     }
     /// The places of the shapes that some conditions stand for, without the deactivated ones.
     pub fn conditions(&self, shapes: impl Iterator<Item = &'g Term>) -> Vec<ShapeIndex> {
@@ -212,7 +216,7 @@ impl<'g> Reader<'g> {
             }
             // A shape without a place is deactivated.
             if !self.annotations.is_off(values, v::PROPERTY, value)? {
-                properties.extend(self.places.get(value));
+                properties.extend(self.place(value));
             }
         }
         Ok(properties)

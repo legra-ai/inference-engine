@@ -13,7 +13,11 @@ use crate::{
     engine::{
         id::{GraphId, Id},
         store::{
-            Env, Handle, View, equality::Classes, lexicon::Lexicon, run::Run, tasks::Tasks,
+            Env, Handle, View,
+            equality::Classes,
+            lexicon::Lexicon,
+            run::Run,
+            tasks::{Running, Tasks},
             texts::Texts,
         },
     },
@@ -115,8 +119,7 @@ impl Pass {
             aims.add(place, Aim::Check(ShapeUse::reporting(place)));
         }
         self.aim(&aims).await?;
-        self.check_all(false).await?;
-        self.decide(false).await?;
+        self.look(false).await?;
         Ok(())
     }
     /// Decide about the target nodes of some shapes.
@@ -133,15 +136,24 @@ impl Pass {
     }
     /// Decide about all focus nodes that were handed over.
     pub async fn decided(self: &Arc<Self>) -> io::Result<Decided> {
-        let first = self.check_all(true).await?;
+        let (first, failing) = self.look(true).await?;
         let first = match first {
             Some(nodes) => nodes,
             None => self.env.sort_all().finish().await?,
         };
-        Ok(Decided {
-            first,
-            failing: self.decide(true).await?,
-        })
+        Ok(Decided { first, failing })
+    }
+    /// Check all focus nodes, and then decide which of them conform. If it `keeps` them, it
+    /// returns those of the first layer, and those that do not conform by layer.
+    async fn look(self: &Arc<Self>, keeps: bool) -> io::Result<(Option<Rows<3>>, Vec<Rows<2>>)> {
+        let pass = self.clone();
+        // As a task of its own it starts with an empty stack. Passes can be nested deeply, and
+        // threads of a program that uses the library can have a small one.
+        let looking = tokio::spawn(async move {
+            let first = pass.check_all(keeps).await?;
+            Ok((first, pass.decide(keeps).await?))
+        });
+        Running(looking).end().await
     }
     /// Look at all focus nodes and their values. Returns the focus nodes of the first layer, if
     /// they are to be kept.
