@@ -70,6 +70,7 @@ impl RuleProgram {
         Self::compile(program, name, &Signature::TRANSLATION)
     }
     /// The same for the translation of one rule, `owner`, that runs for a node.
+    #[cfg(feature = "engine")]
     pub(crate) fn for_focus(
         program: &Program,
         owner: RuleIndex,
@@ -129,6 +130,7 @@ impl RuleProgram {
     }
     /// How many of them conclude facts, and not rows that only other rules read.
     #[cfg(test)]
+    #[cfg(feature = "engine")]
     pub(crate) fn concluding(&self) -> usize {
         let rules = self.strata.iter().flatten();
         self.facts.len() + rules.filter(|rule| rule.defines().is_none()).count()

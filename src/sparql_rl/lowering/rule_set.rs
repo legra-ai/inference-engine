@@ -1,6 +1,7 @@
 use super::rule::RuleLowering;
 use super::symbols::Atoms;
 use super::{LoweredLayer, LoweredRuleSet, LoweredRules, LoweringError, LoweringErrorReason};
+#[cfg(feature = "engine")]
 use crate::reasoning::CONCLUDED_TRIPLE_RELATION;
 use crate::sparql_rl::{CheckedRuleSet, MatchedGraph, Rule, RuleLimits};
 use datalog_structural_model::{
@@ -57,6 +58,7 @@ impl<'a> Lowering<'a> {
     }
     /// Translate one rule, which has this number among others. What it concludes has a relation
     /// of its own, so its order does not depend on whether it also reads that.
+    #[cfg(feature = "engine")]
     pub fn alone(
         index: usize,
         rule: &'a Rule,

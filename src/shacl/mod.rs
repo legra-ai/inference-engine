@@ -27,18 +27,26 @@
 
 #[cfg(any(test, feature = "engine"))]
 mod borrowed;
+#[cfg(feature = "engine")]
 mod conditions;
 mod count;
+// The rest of these modules is for rules, which only the engine runs.
+#[cfg_attr(not(feature = "engine"), allow(dead_code))]
 mod discovery;
+#[cfg_attr(not(feature = "engine"), allow(dead_code))]
 mod error;
+#[cfg(feature = "engine")]
 mod expression;
 mod graph;
 mod ordered_value;
 mod parameter;
+#[cfg_attr(not(feature = "engine"), allow(dead_code))]
 mod path;
 pub mod pattern;
+#[cfg_attr(not(feature = "engine"), allow(dead_code))]
 mod reader;
 mod recursion;
+#[cfg(feature = "engine")]
 mod rules;
 mod shape;
 mod shapes;
@@ -46,16 +54,20 @@ mod target;
 #[cfg(test)]
 pub(crate) mod tests;
 mod value_test;
+#[cfg_attr(not(feature = "engine"), allow(dead_code))]
 mod values;
+#[cfg_attr(not(feature = "engine"), allow(dead_code))]
 pub(crate) mod vocabulary;
 
 #[cfg(any(test, feature = "engine"))]
 pub(crate) use borrowed::Borrowed;
+#[cfg(feature = "engine")]
 pub(crate) use conditions::Conditions;
 pub use count::Count;
 pub use error::{EvaluationFailure, IllFormed, ShapeError, ShapeName, ShapeProblem};
 pub use graph::{GraphTooLarge, ShapesGraph};
 pub(crate) use ordered_value::OrderedValue;
+#[cfg(feature = "engine")]
 pub(crate) use rules::{InferenceRules, Purpose};
 pub use shape::{Constraint, Shape, ShapeIndex, ShapeTarget};
 pub use shapes::Shapes;
