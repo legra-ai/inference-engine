@@ -26,6 +26,7 @@ fn rule(variables: usize, premises: &[[Slot<u64>; 3]]) -> Rule<u64> {
         premises: premises.iter().map(atom).collect(),
         calculations: Vec::new(),
         grouping: None,
+        only_rdf: false,
         negations: Vec::new(),
         creations: Vec::new(),
         variables,

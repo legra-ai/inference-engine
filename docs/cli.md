@@ -587,7 +587,8 @@ This needs the separate graph, so use N-Quads or TriG between runs.
 
 Some rules can derive tuples outside standard RDF syntax. For example,
 `rdfs-core` and `rdfs` can give a literal a type, producing a tuple with a literal subject.
-Such tuples are retained during inference because later rules may need them.
+Such tuples are retained during inference because later rules may need them. Your own rules, in
+SPARQL 1.2 RL or in SHACL, neither see nor make them: they work on RDF graphs.
 
 The output has no such tuples, since it is RDF, and stderr says how many conclusions were
 left out, unless `--quiet` is given. This affects serialization only; it does not

@@ -336,6 +336,9 @@ impl Worker {
             return Derived::Waiting;
         }
         let triple = join.conclude(row, earlier);
+        if !join.allows(&triple) {
+            return Derived::Done;
+        }
         if round.needs_review(&triple) {
             return Derived::Waiting;
         }
@@ -362,7 +365,7 @@ impl Worker {
             self.concludes(round, join, row, earlier);
             return Ok(());
         }
-        if join.restates(&triple, row, earlier) {
+        if !join.allows(&triple) || join.restates(&triple, row, earlier) {
             return Ok(());
         }
         let evidence = Evidence::Rule {

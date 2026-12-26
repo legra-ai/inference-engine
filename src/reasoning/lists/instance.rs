@@ -98,6 +98,7 @@ impl<T: Clone + Eq> Rule<T> {
             premises: premises.map(filled).collect(),
             calculations: Vec::new(),
             grouping: None,
+            only_rdf: self.only_rdf,
             negations: Vec::new(),
             creations: Vec::new(),
             variables: self.variables - listed - 1,

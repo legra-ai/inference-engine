@@ -138,6 +138,11 @@ impl Join {
         let conclusion = conclusion.expect("other rules conclude no fact");
         conclusion.row(row, earlier)
     }
+    /// Whether the rule can conclude this.
+    #[inline]
+    pub fn allows(&self, triple: &[Id; 3]) -> bool {
+        !self.rule.only_rdf || Id::are_rdf(triple)
+    }
     /// Reflexive schema facts make many rules restate one of their premises.
     pub fn restates(&self, triple: &[Id; 3], row: &[Id; 3], earlier: &[Id]) -> bool {
         let mut premises = self.restated.iter();

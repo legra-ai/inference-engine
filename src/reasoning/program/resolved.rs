@@ -96,6 +96,7 @@ impl Rule<usize> {
                 })
                 .collect(),
             grouping: self.grouping.clone(),
+            only_rdf: self.only_rdf,
             variables: self.variables,
         }
     }

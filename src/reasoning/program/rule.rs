@@ -67,6 +67,9 @@ pub(crate) struct Rule<T> {
     pub creations: Vec<Creation<T>>,
     /// Whether matches are put in groups, of which each concludes one row.
     pub grouping: Option<Grouping>,
+    /// Whether it only knows facts that RDF allows, as a rule of SPARQL does. A literal can be
+    /// the subject of a fact that another rule needs, and such a fact is none for this one.
+    pub only_rdf: bool,
     /// How many variables there are.
     pub variables: usize,
 }

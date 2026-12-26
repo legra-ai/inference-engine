@@ -127,3 +127,35 @@ fn data_and_conclusions_of_a_file_are_read_by_all_named_rules() {
     let message = String::from_utf8(strict.stderr).unwrap();
     assert!(message.contains("a disjoint class"), "{message}");
 }
+
+/// A literal has a type for the named rules, and no fact of RDF says so.
+#[test]
+fn rules_work_on_rdf() {
+    let scene = Scene::new(&[
+        (
+            "d.ttl",
+            ":a :p 5 ; :q :b . :p rdfs:range :C . :q rdfs:range :C .",
+        ),
+        (
+            "r.srl",
+            "RULE { :c :is ?x } WHERE { ?x a :C }
+            RULE { ?x :untyped ?y } WHERE { ?x ?p ?y . :p :of ?p NOT { ?y a :C } }
+            RULE { ?y :turned ?x } WHERE { ?x ?p ?y . :p :of ?p }
+            RULE { ?x :back :b } WHERE { ?y :turned ?x }
+            RULE { :c :many ?n } WHERE { GROUP { ?x a :C } [ ?n := COUNT(*) ] }
+            DATA { :p :of :p , :q . 5 :turned :wrong }",
+        ),
+    ]);
+    for rules in ["rdfs-core,r.srl", "rdfs,r.srl", "owl2-rl,r.srl"] {
+        let found = scene.facts(&["--rules", rules, "d.ttl"]);
+        for (property, expected) in [
+            (":is", ":c :is :b"),
+            (":untyped", ":a :untyped \"5\""),
+            (":turned", ":b :turned :a"),
+            (":back", ":a :back :b"),
+            (":many", ":c :many \"1\""),
+        ] {
+            assert_eq!(about(&found, property), set([expected]), "{rules}");
+        }
+    }
+}

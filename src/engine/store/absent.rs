@@ -210,7 +210,10 @@ impl Graph {
                 })
                 .collect();
             if atom.relation.has_facts() {
-                sought.retain(|(key, _)| !check.hidden.contains(&key.triple(Order::Pos)));
+                sought.retain(|(key, _)| {
+                    let fact = key.triple(Order::Pos);
+                    !check.hidden.contains(&fact) && (!watched.rule.only_rdf || Id::are_rdf(&fact))
+                });
             }
             sought.sort_unstable();
             for keys in &runs {

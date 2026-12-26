@@ -12,6 +12,9 @@ pub struct ExecutableRuleSet {
 }
 impl ExecutableRuleSet {
     /// The program for an executor. The triples of the `DATA` blocks are facts of it.
+    ///
+    /// The engine leaves out what RDF does not allow, such as a conclusion with a literal as
+    /// subject. A store of your own is given such conclusions, and must not keep them.
     #[must_use]
     pub const fn program(&self) -> &Arc<RuleProgram> {
         &self.program

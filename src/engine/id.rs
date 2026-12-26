@@ -115,6 +115,13 @@ impl Id {
     pub fn class(self) -> TermClass {
         TermClass::from_code(self.0 & CLASS_MASK)
     }
+    /// Whether RDF allows a fact with these terms. An object can be any term.
+    pub fn are_rdf([subject, predicate, _]: &[Self; 3]) -> bool {
+        let subject = subject.class();
+        !subject.is_literal()
+            && subject != TermClass::Triple
+            && matches!(predicate.class(), TermClass::Iri | TermClass::ContainerIri)
+    }
     /// Position in the dictionary, from one.
     pub const fn ordinal(self) -> u64 {
         self.0 >> CLASS_BITS
