@@ -1,6 +1,6 @@
 //! Statements for the engine as a library, and what the command says about them.
 #![allow(dead_code, reason = "each test uses some of this")]
-use inference_engine::engine::{Finding, ProblemKind, Severity, StatementSource};
+use inference_engine::engine::{Finding, FindingDetails, ProblemKind, Severity, StatementSource};
 use rdf_line_codec::{LineSyntax, RdfVersion};
 use rdf_structural_model::{GraphName, Quad, Subject, Term};
 use std::{
@@ -96,6 +96,7 @@ pub struct Reported {
     path: Option<Term>,
     value: Option<Term>,
     contradicts: Option<Term>,
+    shape: Option<Term>,
     graph: Option<Term>,
 }
 impl Reported {
@@ -119,6 +120,8 @@ impl Reported {
             match predicate.strip_prefix(SHACL).unwrap_or(predicate) {
                 "sourceConstraintComponent" => result.kind = iri(),
                 "resultSeverity" => result.severity = iri().replace(SHACL, ""),
+                // A shape can have several.
+                "resultMessage" if !result.message.is_empty() => {}
                 "resultMessage" => {
                     let Some(Term::Literal(message)) = term() else {
                         panic!("{object} is no message");
@@ -128,6 +131,7 @@ impl Reported {
                 "focusNode" => result.focus = term(),
                 "resultPath" => result.path = term(),
                 "value" => result.value = term(),
+                "sourceShape" => result.shape = term(),
                 "sourceConstraint" => result.contradicts = term(),
                 "http://purl.org/dc/terms/source" => result.graph = term(),
                 _ => {}
@@ -159,6 +163,10 @@ impl From<&Finding> for Reported {
             path: finding.path.clone().map(Term::Iri),
             value: finding.value.clone(),
             contradicts: finding.contradicts.clone(),
+            shape: match &finding.details {
+                FindingDetails::Shape(details) => Some(details.shape.clone()),
+                _ => None,
+            },
             graph: match finding.graph.clone() {
                 GraphName::Default => None,
                 GraphName::Iri(iri) => Some(Term::Iri(iri)),

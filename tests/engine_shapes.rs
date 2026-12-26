@@ -1,0 +1,235 @@
+//! The engine as a library checks data against shapes as the command does.
+#![cfg(feature = "cli")]
+mod engine_support;
+use engine_support::{Batches, Reader, Reported, command, written};
+use inference_engine::{
+    engine::{
+        Collected, Engine, EngineError, FindingDetails, FindingKind, RuleSet, RunEnd, Severity,
+        ShapesRefusal,
+    },
+    shacl::ShapesGraph,
+};
+use rdf_structural_model::{Quad, Subject, Term};
+use std::{collections::HashSet, convert::Infallible, num::NonZeroUsize};
+
+type Ended = Result<RunEnd, EngineError<Infallible, Infallible>>;
+
+const PREFIXES: [(&str, &str); 5] = [
+    ("rdf:", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"),
+    ("rdfs:", "http://www.w3.org/2000/01/rdf-schema#"),
+    ("sh:", "http://www.w3.org/ns/shacl#"),
+    ("xsd:", "http://www.w3.org/2001/XMLSchema#"),
+    (":", "urn:"),
+];
+const SHAPES: &str = r#":S rdf:type sh:NodeShape
+:S sh:targetClass :Person
+:S sh:property _:name
+_:name sh:path :name
+_:name sh:minCount "1"^^xsd:integer
+_:name sh:message "a name is needed"
+:S sh:property _:age
+_:age sh:path :age
+_:age sh:datatype xsd:integer
+_:age sh:severity sh:Warning
+:S sh:property _:friend
+_:friend sh:path :friend
+_:friend sh:class :Person
+_:friend sh:severity sh:Info
+:S sh:nodeKind sh:IRI
+"#;
+const DATA: &str = r#":Student rdfs:subClassOf :Person
+:a rdf:type :Student
+:a :age "old"
+:b rdf:type :Person
+:b :name "B"
+:b :friend _:c
+_:c rdf:type :Person
+_:c :name "C"
+:b :friend :d
+"#;
+
+/// Statements with short names as N-Quads.
+fn n_quads(text: &str) -> String {
+    let word = |word: &str| {
+        let (start, word) = match word.rsplit_once("^^") {
+            Some((start, datatype)) => (format!("{start}^^"), datatype),
+            None => (String::new(), word),
+        };
+        if word.starts_with(['"', '_']) || !word.contains(':') {
+            return format!("{start}{word}");
+        }
+        let (prefix, iri) = PREFIXES
+            .iter()
+            .find(|(prefix, _)| word.starts_with(prefix))
+            .unwrap();
+        format!("{start}<{iri}{}>", &word[prefix.len()..])
+    };
+    let line = |line: &str| {
+        let words: Vec<_> = line.split(' ').map(word).collect();
+        words.join(" ") + " .\n"
+    };
+    text.lines().map(line).collect()
+}
+fn graph(quads: &[Quad]) -> ShapesGraph {
+    let mut graph = ShapesGraph::default();
+    for quad in quads {
+        let triple = quad.triple();
+        let subject = match triple.subject().clone() {
+            Subject::Iri(iri) => Term::Iri(iri),
+            Subject::BlankNode(node) => Term::BlankNode(node),
+            Subject::Extension(never) => match never {},
+        };
+        graph
+            .insert(subject, triple.predicate().clone(), triple.object().clone())
+            .unwrap();
+    }
+    graph
+}
+fn rdfs() -> Engine {
+    Engine::new().rule_sets(["rdfs".parse::<RuleSet>().unwrap()])
+}
+async fn run(engine: &Engine, quads: &[Quad]) -> (Ended, Collected) {
+    let mut results = Collected::default();
+    let end = engine.run(Batches::new(quads, 3), &mut results).await;
+    (end, results)
+}
+
+#[tokio::test]
+async fn shapes_of_the_input_find_what_the_command_finds() {
+    let directory = tempfile::tempdir().unwrap();
+    let imports = ":S sh:shapesGraph :more\n";
+    // A blank node of the default graph is no person in the named one.
+    let named = ":x rdf:type :Person :g\n:x :age \"1\" :g\n";
+    let reader = Reader::new();
+    let text = n_quads(&format!("{SHAPES}{DATA}{named}{imports}"));
+    std::fs::write(directory.path().join("d.nq"), &text).unwrap();
+    let checked = command(directory.path(), &["check", "--rules", "rdfs", "d.nq"]);
+    assert_eq!(checked.status.code(), Some(1));
+    let expected = Reported::all(&written(&checked), &reader);
+    assert!(expected.len() >= 7, "{expected:#?}");
+    let quads = reader.quads(&text);
+    for engine in [
+        rdfs(),
+        rdfs().findings_only(),
+        rdfs().memory(1).workers(NonZeroUsize::new(3).unwrap()),
+    ] {
+        let (end, results) = run(&engine, &quads).await;
+        let end = end.unwrap();
+        assert!(!end.is_clean());
+        let found: Vec<_> = results.findings.iter().map(Reported::from).collect();
+        assert_eq!(found, expected);
+        let count = |severity| {
+            let findings = results.findings.iter();
+            findings.filter(|f| f.kind.severity() == severity).count() as u64
+        };
+        let counts = end.counts();
+        assert_eq!(counts.violations, count(Severity::Violation));
+        assert_eq!(counts.warnings, count(Severity::Warning));
+        assert_eq!(counts.information, count(Severity::Information));
+        assert!(counts.violations > 0 && counts.warnings > 0 && counts.information > 0);
+    }
+}
+
+#[tokio::test]
+async fn a_finding_has_the_shape_and_what_it_says() {
+    let quads = Reader::new().quads(&n_quads(&format!("{SHAPES}{DATA}")));
+    let (_, results) = run(&rdfs(), &quads).await;
+    let name = results
+        .findings
+        .iter()
+        .find(|finding| finding.message == "a name is needed")
+        .unwrap();
+    let FindingKind::Shape(constraint) = name.kind else {
+        panic!("{name:?}");
+    };
+    let min_count = "http://www.w3.org/ns/shacl#MinCountConstraintComponent";
+    assert_eq!(constraint.component(), min_count);
+    assert_eq!(name.kind.iri(), min_count);
+    assert_eq!(name.focus, Reader::new().term("<urn:a>"));
+    assert_eq!(name.path.as_ref().unwrap().as_str(), "urn:name");
+    let FindingDetails::Shape(details) = &name.details else {
+        panic!("{name:?}");
+    };
+    // The label is that of the caller.
+    assert_eq!(details.shape, Reader::new().term("_:name"));
+    assert_eq!(details.messages.len(), 1);
+    assert_eq!(details.times, 1);
+}
+
+#[tokio::test]
+async fn shapes_apart_replace_those_of_the_input() {
+    let reader = Reader::new();
+    let shapes = graph(&reader.quads(&n_quads(SHAPES)));
+    let data = reader.quads(&n_quads(DATA));
+    let both = reader.quads(&n_quads(&format!("{SHAPES}{DATA}")));
+    let (_, expected) = run(&rdfs(), &both).await;
+    let engine = rdfs().shapes(shapes);
+    let (end, apart) = run(&engine, &data).await;
+    assert!(!end.unwrap().is_clean());
+    assert_eq!(apart.findings, expected.findings);
+    // The shapes are no facts, and what follows does not depend on them.
+    let (_, plain) = run(&rdfs(), &data).await;
+    let facts = |results: &Collected| results.facts.iter().cloned().collect::<HashSet<_>>();
+    assert_eq!(facts(&apart), facts(&plain));
+    assert!(plain.findings.is_empty());
+
+    // Data cannot switch them off, or add some.
+    let off = DATA.to_owned()
+        + ":S sh:deactivated \"true\"^^xsd:boolean\n:T sh:targetNode :a\n:T sh:nodeKind sh:Literal\n";
+    let (_, results) = run(&engine, &reader.quads(&n_quads(&off))).await;
+    assert_eq!(results.findings, expected.findings);
+    // An engine can run again.
+    let (_, again) = run(&engine, &data).await;
+    assert_eq!(again.findings, expected.findings);
+}
+
+/// A shape can require a node that no statement has.
+#[tokio::test]
+async fn a_target_node_is_checked_without_data() {
+    let reader = Reader::new();
+    let shapes = ":S sh:targetNode :a\n:S sh:property _:p\n_:p sh:path :p\n_:p sh:minCount \"1\"^^xsd:integer\n";
+    let engine = Engine::new().shapes(graph(&reader.quads(&n_quads(shapes))));
+    let (end, results) = run(&engine, &[]).await;
+    assert_eq!(end.unwrap().counts().violations, 1);
+    assert_eq!(results.findings[0].focus, reader.term("<urn:a>"));
+    // The same blank node in the shapes and in the data is one node.
+    let shapes = shapes.replace("sh:minCount \"1\"^^xsd:integer", "sh:hasValue _:v");
+    let engine = Engine::new().shapes(graph(&reader.quads(&n_quads(&shapes))));
+    let data = reader.quads(&n_quads(":a :p _:v\n"));
+    let (end, results) = run(&engine, &data).await;
+    assert!(end.unwrap().is_clean(), "{:?}", results.findings);
+    let data = reader.quads(&n_quads(":a :p _:w\n"));
+    let (end, _) = run(&engine, &data).await;
+    assert_eq!(end.unwrap().counts().violations, 1);
+}
+
+#[tokio::test]
+async fn shapes_that_cannot_be_used() {
+    let reader = Reader::new();
+    let bad = "_:bad sh:targetNode :a\n_:bad sh:minLength \"x\"\n";
+    let quads = reader.quads(&n_quads(bad));
+    // The run infers, and tells it.
+    let (end, results) = run(&rdfs(), &quads).await;
+    let end = end.unwrap();
+    assert!(!end.is_clean() && end.counts().warnings == 1);
+    let [finding] = &results.findings[..] else {
+        panic!("{:?}", results.findings);
+    };
+    assert_eq!(finding.kind, FindingKind::UnusedShapes);
+    assert_eq!(finding.focus, reader.term("_:bad"));
+    let FindingDetails::UnusedShapes(ShapesRefusal::Shape(refused)) = &finding.details else {
+        panic!("{finding:?}");
+    };
+    let refused = refused.clone();
+    // A check, and shapes that the caller gives, need all of them.
+    let (end, _) = run(&rdfs().findings_only(), &quads).await;
+    let Err(EngineError::Shapes(ShapesRefusal::Shape(error))) = end else {
+        panic!("{end:?}");
+    };
+    assert_eq!(error, refused);
+    let (end, _) = run(&rdfs().shapes(graph(&quads)), &[]).await;
+    let Err(EngineError::Shapes(ShapesRefusal::Shape(error))) = end else {
+        panic!("{end:?}");
+    };
+    assert_eq!(error, refused);
+}

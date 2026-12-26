@@ -7,10 +7,14 @@ mod finding;
 mod job;
 mod nodes;
 mod received;
+mod shapes;
 mod traits;
 pub use builder::Engine;
 pub use error::{EngineError, OverturnedRule, RefusedRule, RefusedStatement, RunCounts, RunEnd};
-pub use finding::{Finding, FindingDetails, FindingKind, FoundStatement, Severity};
+pub use finding::{
+    Finding, FindingDetails, FindingKind, FoundStatement, Severity, ShapeDetails,
+    ViolatedConstraint,
+};
 pub use traits::{Collected, ResultSink, StatementSource, Statements};
 
 #[cfg(test)]

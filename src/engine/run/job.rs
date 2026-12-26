@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     engine::{
-        Evaluation, Limit, Rules, Settings,
+        Evaluation, Limit, Rules, Settings, ShapesRefusal,
         delivery::{Delivery, Record},
         failure::EvaluationError,
         finding::FindingPath,
@@ -18,6 +18,7 @@ use crate::{
         work::Work,
     },
     reasoning::ReasoningError,
+    shacl::Shapes,
     sparql_rl::ExecutableRuleSet,
 };
 use rdf_structural_model::{GraphName, Quad, Term, Triple};
@@ -43,6 +44,7 @@ pub(super) struct Ended {
 pub(super) enum Failure {
     Limit(Limit),
     Statement(RefusedStatement),
+    Shapes(ShapesRefusal),
     Overturned(Box<OverturnedRule>),
     Storage(io::Error),
     Evaluation(Box<dyn Error + Send + Sync>),
@@ -100,6 +102,12 @@ pub(super) struct Job {
     /// Whether the results of a graph wait for its last check.
     pub holds_back: bool,
     pub nodes: Arc<Nodes>,
+    /// Shapes that are apart from the data, with the blank nodes of the dictionary.
+    pub shapes: Option<Arc<Shapes>>,
+    /// Whether shapes of the input that cannot be used end the run.
+    pub needs_shapes: bool,
+    /// Whether the shapes tell about imports, as no rules do.
+    pub with_imports: bool,
 }
 impl Job {
     /// Run to the end, on the thread of the run.
@@ -139,6 +147,9 @@ impl Job {
             holds_back: self.holds_back,
             decoder: Decoder::new(self.nodes.clone()),
             nodes: self.nodes,
+            shapes: self.shapes,
+            needs_shapes: self.needs_shapes,
+            with_imports: self.with_imports,
             terms,
             outputs: outputs.clone(),
             work: Arc::new(work),
@@ -169,13 +180,16 @@ impl Job {
 }
 
 /// A run in the runtime of the engine.
-struct Task {
-    storage: Handle,
+pub(super) struct Task {
+    pub(super) storage: Handle,
     rules: Rules,
     labels: Option<ExecutableRuleSet>,
     holds_back: bool,
-    decoder: Decoder,
+    pub(super) decoder: Decoder,
     nodes: Arc<Nodes>,
+    pub(super) shapes: Option<Arc<Shapes>>,
+    pub(super) needs_shapes: bool,
+    pub(super) with_imports: bool,
     terms: TermLimits,
     outputs: mpsc::Sender<Output>,
     work: Arc<Work>,
@@ -190,7 +204,7 @@ impl Task {
         // Without a caller nobody wants to know.
         let _ = self.outputs.send(end).await;
     }
-    async fn send(&self, finding: Finding) -> io::Result<()> {
+    pub(super) async fn send(&self, finding: Finding) -> io::Result<()> {
         let sent = self.outputs.send(Output::Finding(Box::new(finding))).await;
         sent.map_err(|_| io::Error::other("the caller has left"))
     }
@@ -201,11 +215,21 @@ impl Task {
         self.load(statements).await?;
         let (storage, rules) = (self.storage.clone(), self.rules.clone());
         let mut evaluation = Evaluation::new(storage, rules, self.work.clone()).await?;
-        while let Some(store) = evaluation.next_graph().await? {
+        let (mut validation, refusal) = self.validation().await?;
+        while let Some(mut store) = evaluation.next_graph().await? {
+            if let Some(validation) = &mut validation {
+                validation.check(&mut store.graph).await?;
+            }
             self.graph(&mut evaluation, store).await?;
         }
         if let Some(store) = evaluation.implied_graph() {
             self.graph(&mut evaluation, store).await?;
+        }
+        if let Some(refusal) = refusal {
+            self.send(self.unused_shapes(refusal)?).await?;
+        }
+        if let Some(validation) = validation {
+            self.shape_results(validation).await?;
         }
         let results = self.storage.finish().await?;
         let mut unused = results.unused();
@@ -270,7 +294,7 @@ impl Task {
         }
         Ok(())
     }
-    fn graph_name(&self, text: Option<&str>) -> io::Result<GraphName> {
+    pub(super) fn graph_name(&self, text: Option<&str>) -> io::Result<GraphName> {
         text.map_or(Ok(GraphName::Default), |text| self.decoder.graph(text))
     }
     async fn problem(&self, reported: &ReportedFinding, stated: &Stated) -> io::Result<Finding> {
