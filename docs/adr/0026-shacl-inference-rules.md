@@ -106,8 +106,7 @@ This is what ADR 0025 has for shapes.
 ### Slices
 
 The W3C has 49 tests for this. With slice 1, 27 of them pass.
-[The list of the others](https://github.com/legra-ai/inference-engine/blob/main/tests/fixtures/shacl-inference-rules/later.txt)
-has the slice and the missing part for each.
+The file `later.txt` beside those tests has the slice and the missing part for each of the others.
 
 | Slice | What it adds |
 | --- | --- |
