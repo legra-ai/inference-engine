@@ -2,7 +2,7 @@
 use super::{InputShapesError, named_graphs::Predicates, names::Names};
 use crate::{
     engine::{
-        id::Id,
+        id::{Id, TermClass},
         rdf::TermSyntax,
         store::{
             Env, Handle,
@@ -69,8 +69,11 @@ impl Search<'_> {
         }
         if self.has_rules().await? {
             self.rules().await?;
+            for predicate in &predicates.expressing {
+                self.statements(*predicate, None, |_, _| true).await?;
+            }
         }
-        self.lists().await
+        self.lists(predicates).await
     }
     /// Whether anything that was found is about rules.
     async fn has_rules(&mut self) -> Result<bool, InputShapesError> {
@@ -204,15 +207,13 @@ impl Search<'_> {
         }
         Ok(())
     }
-    /// Take the cells of the lists that parameters have.
-    async fn lists(&mut self) -> Result<(), InputShapesError> {
+    /// Take the cells of the lists that parameters and expressions have, and of lists in these.
+    async fn lists(&mut self, predicates: &Predicates) -> Result<(), InputShapesError> {
         let [Some(first), Some(rest)] = [v::FIRST, v::REST].map(|name| self.names.get(name)) else {
             return Ok(());
         };
-        let takes_list: Vec<_> = Names::LISTS
-            .iter()
-            .filter_map(|n| self.names.get(n))
-            .collect();
+        let mut takes_list = predicates.expressing.clone();
+        takes_list.extend(self.names.with_lists());
         let heads = self.found.iter().filter(|[_, p, _]| takes_list.contains(p));
         let heads = heads.map(|[.., object]| *object);
         // bounded: by the statements that are found, as is `seen`.
@@ -235,7 +236,8 @@ impl Search<'_> {
                     while joined.next(&mut values).await? {
                         for value in &values {
                             self.take([*cell, predicate, *value])?;
-                            if predicate == rest {
+                            let is_list = Id::from_number(*value).class() == TermClass::Blank;
+                            if predicate == rest || is_list {
                                 next.insert(*value);
                             }
                         }

@@ -1,15 +1,16 @@
 //! One rule, and the rules of SPARQL RL that it stands for.
-use super::{prefixes::Declarations, template::Arguments};
+use super::{place::Place, prefixes::Declarations, template::Arguments, triple::TripleRule};
 use crate::shacl::{
-    IllFormed, OrderedValue, ShapeError, ShapeProblem, ShapeTarget, ShapesGraph, discovery::Kinds,
-    error::Role, values::Values, vocabulary as v,
+    IllFormed, OrderedValue, ShapeError, ShapeProblem, ShapesGraph, discovery::Kinds, error::Role,
+    expression::ExpressionReader, values::Values, vocabulary as v,
 };
 use crate::sparql_rl::{
-    BoundValue, ConstructError, ConstructQuery, PredicatePattern, Rule, RuleFocus, RuleLimits,
-    Target, TermPattern, TriplePattern, UnsupportedSparql,
+    ConstructError, ConstructQuery, PredicatePattern, Rule, RuleFocus, RuleLimits, Target,
+    TermPattern, TriplePattern, UnsupportedSparql,
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
+use std::collections::HashSet;
 
 /// Reads the rules of one graph.
 pub(super) struct RuleReader<'g> {
@@ -17,17 +18,12 @@ pub(super) struct RuleReader<'g> {
     pub kinds: Kinds<'g>,
     pub prefixes: Declarations<'g>,
     pub limits: &'g RuleLimits,
+    /// Properties that shapes calculate.
+    // bounded: by the statements of the shapes graph.
+    pub derived: HashSet<&'g str>,
 }
 /// Gives a class and all below it.
 type Subclasses<'a> = dyn Fn(&Iri<String>) -> Vec<Iri<String>> + 'a;
-/// The nodes that a rule is for.
-#[derive(Clone, Debug, Eq, PartialEq)]
-enum Place {
-    /// All of the graph at once.
-    Global,
-    Node(BoundValue),
-    Pattern(Box<Target>),
-}
 /// A rule that is not deactivated.
 pub(super) struct ShapeRule<'g> {
     pub values: Values<'g>,
@@ -36,11 +32,30 @@ pub(super) struct ShapeRule<'g> {
     /// The number of its place in the layer, if it has one.
     pub order: Option<OrderedValue>,
     pub runs_once: bool,
-    query: ConstructQuery,
+    body: Body,
     // bounded: by the statements of the shapes graph.
     places: Vec<Place>,
 }
+/// What a rule does.
+enum Body {
+    Query(ConstructQuery),
+    Triple(Box<TripleRule>),
+}
 impl<'g> RuleReader<'g> {
+    /// The properties for which a shape calculates values.
+    pub fn derived(graph: &'g ShapesGraph) -> HashSet<&'g str> {
+        let has_values = |shape: &&Term| {
+            let mut properties = v::DERIVED.into_iter();
+            properties.any(|property| graph.objects(shape, property).next().is_some())
+        };
+        let shapes = graph.subjects().filter(has_values);
+        let paths = shapes.flat_map(|shape| graph.objects(shape, v::PATH));
+        let paths = paths.filter_map(|path| match path {
+            Term::Iri(iri) => Some(iri.as_str()),
+            _ => None,
+        });
+        paths.collect()
+    }
     const fn rule_values(&self, id: &'g Term) -> Values<'g> {
         Values {
             graph: self.graph,
@@ -71,15 +86,30 @@ impl<'g> RuleReader<'g> {
             layer,
             order,
             runs_once: runs_once.transpose()?.unwrap_or(false),
-            query: self.query(values)?,
+            body: self.body(values)?,
             places: self.places(values)?,
         }))
     }
-    /// The query of a rule, with the values of its parameters.
-    fn query(&self, rule: Values<'g>) -> Result<ConstructQuery, ShapeError> {
-        if self.kinds.sparql_rules.has(rule.id) {
-            return self.construct(rule);
+    fn body(&self, rule: Values<'g>) -> Result<Body, ShapeError> {
+        let is_query = self.kinds.sparql_rules.has(rule.id);
+        if self.kinds.triple_rules.has(rule.id) {
+            if is_query {
+                return Err(rule.error(v::CONSTRUCT, ShapeProblem::Unsupported));
+            }
+            let reader = ExpressionReader {
+                owner: rule,
+                derived: &self.derived,
+            };
+            return TripleRule::read(reader).map(|rule| Body::Triple(Box::new(rule)));
         }
+        let query = match is_query {
+            true => self.construct(rule),
+            false => self.template_query(rule),
+        };
+        query.map(Body::Query)
+    }
+    /// The query of a template, with the values of its parameters.
+    fn template_query(&self, rule: Values<'g>) -> Result<ConstructQuery, ShapeError> {
         for class in rule.all(v::TYPE) {
             let Some(template) = self.template(class) else {
                 continue;
@@ -96,11 +126,7 @@ impl<'g> RuleReader<'g> {
             }
             return Ok(query.without_values(&arguments.missing));
         }
-        let is_triple_rule = rule.all(v::TYPE).any(|class| v::is(class, v::TRIPLE_RULE));
-        Err(match is_triple_rule {
-            true => rule.error(v::SUBJECT, ShapeProblem::Unsupported),
-            false => rule.error(v::TYPE, ShapeProblem::RuleType),
-        })
+        Err(rule.error(v::TYPE, ShapeProblem::RuleType))
     }
     /// The template that a class is, or the first one above it.
     fn template(&self, class: &'g Term) -> Option<Values<'g>> {
@@ -166,7 +192,18 @@ impl<'g> RuleReader<'g> {
     }
 }
 impl ShapeRule<'_> {
-    /// How many rules it stands for at most, with this many subclasses of its classes.
+    /// The property for an error about the whole rule.
+    pub const fn main_property(&self) -> &'static str {
+        match self.body {
+            Body::Query(_) => v::CONSTRUCT,
+            Body::Triple(_) => v::OBJECT,
+        }
+    }
+    pub const fn is_query(&self) -> bool {
+        matches!(self.body, Body::Query(_))
+    }
+    /// How many rules it stands for at most, with this many subclasses of its classes. A
+    /// triple rule can stand for more, as it says itself.
     pub fn width(&self, below: impl Fn(&Iri<String>) -> usize) -> usize {
         let widths = self.places.iter().map(|place| match place {
             Place::Pattern(target) => target.class.as_ref().map_or(1, &below),
@@ -178,12 +215,23 @@ impl ShapeRule<'_> {
     pub fn rules(
         &self,
         below: Option<&Subclasses<'_>>,
+        limits: &RuleLimits,
     ) -> Result<Vec<(Rule, RuleFocus)>, ShapeError> {
+        let body = match &self.body {
+            Body::Query(query) => query,
+            Body::Triple(triple) => {
+                let mut rules = Vec::new();
+                for place in &self.places {
+                    rules.extend(triple.rules(self.values, self.name().as_ref(), place, limits)?);
+                }
+                return Ok(rules);
+            }
+        };
         let refused = |error| RuleReader::refused(self.values, error);
         // bounded: the places of the rule, with the subclasses of the shapes graph.
         let mut rules = Vec::new();
         for place in &self.places {
-            let mut query = self.query.clone();
+            let mut query = body.clone();
             let (target, focus) = match place {
                 Place::Global => (None, RuleFocus::Graph),
                 Place::Node(node) => {
@@ -223,56 +271,5 @@ impl ShapeRule<'_> {
             Term::Iri(iri) => Some(iri.clone()),
             _ => None,
         }
-    }
-}
-impl Place {
-    fn other() -> TermPattern {
-        TermPattern::Variable(Target::way())
-    }
-    fn iri(text: &str) -> PredicatePattern {
-        let iri = Iri::parse_owned(text.to_owned());
-        PredicatePattern::Iri(iri.expect("the vocabulary has only IRIs"))
-    }
-    fn instances(object: TermPattern, class: Option<Iri<String>>) -> Target {
-        let pattern = TriplePattern {
-            subject: TermPattern::Variable(Target::node()),
-            predicate: Self::iri(v::TYPE),
-            object,
-        };
-        Target { pattern, class }
-    }
-    fn of(target: ShapeTarget) -> Self {
-        let this = TermPattern::Variable(Target::node());
-        let (subject, property, object) = match target {
-            ShapeTarget::Node(Term::Iri(iri)) => return Self::Node(BoundValue::Iri(iri)),
-            ShapeTarget::Node(Term::Literal(literal)) => {
-                return Self::Node(BoundValue::Literal(literal));
-            }
-            ShapeTarget::Node(_) => unreachable!("the reader of targets refuses other nodes"),
-            ShapeTarget::Class(class) => {
-                return Self::Pattern(Box::new(Self::instances(Self::other(), Some(class))));
-            }
-            ShapeTarget::SubjectsOf(property) => (this, property, Self::other()),
-            ShapeTarget::ObjectsOf(property) => (Self::other(), property, this),
-        };
-        Self::Pattern(Box::new(Target {
-            pattern: TriplePattern {
-                subject,
-                predicate: PredicatePattern::Iri(property),
-                object,
-            },
-            class: None,
-        }))
-    }
-    /// The nodes that name the shape themselves.
-    fn naming(shape: &Iri<String>) -> Self {
-        Self::Pattern(Box::new(Target {
-            pattern: TriplePattern {
-                subject: TermPattern::Variable(Target::node()),
-                predicate: Self::iri(v::SHAPE),
-                object: TermPattern::Iri(shape.clone()),
-            },
-            class: None,
-        }))
     }
 }

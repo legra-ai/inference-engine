@@ -4,7 +4,7 @@
 //! query for every focus node in each iteration, and knows no order in which that is not needed.
 #![cfg(feature = "cli")]
 mod engine_support;
-use engine_support::{Batches, Reader};
+use engine_support::{Batches, Choice, Reader};
 use inference_engine::{
     engine::{Collected, Engine, FindingKind, RuleSet, RunEnd},
     shacl::ShapesGraph,
@@ -23,19 +23,13 @@ const INTEGER: &str = "http://www.w3.org/2001/XMLSchema#integer";
 const SH: &str = "http://www.w3.org/ns/shacl#";
 const BASE: &str = "urn:graph:base";
 
-/// A small generator, so that each case can be run again by its number.
-struct Choice(u64);
-impl Choice {
-    fn below(&mut self, end: usize) -> usize {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut value = self.0;
-        value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        usize::try_from((value ^ (value >> 31)) % end as u64).unwrap()
-    }
-    fn of<'a>(&mut self, choices: &[&'a str]) -> &'a str {
-        choices[self.below(choices.len())]
-    }
+/// What the rules of a case are made of.
+trait Parts {
+    fn property(&mut self) -> &'static str;
+    fn node(&mut self) -> String;
+    fn class(&mut self) -> &'static str;
+}
+impl Parts for Choice {
     fn property(&mut self) -> &'static str {
         self.of(&["<urn:p>", "<urn:q>", "<urn:r>", "<urn:p>", "<urn:q>", "a"])
     }

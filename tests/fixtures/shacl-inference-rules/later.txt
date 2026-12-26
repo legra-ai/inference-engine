@@ -1,9 +1,4 @@
-TripleRule-cross-product 3 sh:TripleRule
-TripleRule-example-childCount 3 sh:TripleRule
-TripleRule-example-squares 3 sh:TripleRule
-TripleRule-failure 3 sh:TripleRule
-TripleRule-global 3 sh:TripleRule
-TripleRule-skips-ill-formed 3 sh:TripleRule
+TripleRule-example-squares 3 sh:condition
 condition-shape-class-superclass 3 sh:condition
 expectedPredicate-also-inferred 4 sh:expectedPredicate
 expectedPredicate-example 4 sh:expectedPredicate

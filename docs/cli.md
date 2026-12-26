@@ -235,8 +235,8 @@ data are not followed. The report has an `sh:Info` that says so.
 
 A shapes graph can also have rules that infer facts:
 [SHACL 1.2 Inference Rules](https://www.w3.org/TR/shacl12-inference-rules/), which is a draft. A rule is a SPARQL
-`CONSTRUCT` query. It belongs to a shape, and then `$this` is each target node of the shape, or it stands
-alone. [Rules to copy](guides/rule-examples.md#write-the-rule-in-shacl) has an example.
+`CONSTRUCT` query, or it says what the subject, predicate and object of new facts are. It belongs to a
+shape, and then `$this` is each target node of the shape, or it stands alone. [Rules to copy](guides/rule-examples.md#write-the-rule-in-shacl) has an example.
 
 A normal run uses the rules among its inputs, together with those of `--rules`:
 
@@ -253,11 +253,43 @@ against the statements of the input and what these rules infer.
 
 | Part of SHACL rules | What is supported |
 | --- | --- |
-| Rules | `sh:SPARQLRule`, alone or with `sh:rule`; rule templates; `sh:RuleSet`; `sh:deactivated` |
+| Rules | `sh:SPARQLRule` and [`sh:TripleRule`](#triple-rules), alone or with `sh:rule`; rule templates; `sh:RuleSet`; `sh:deactivated` |
 | Targets | The same as for shapes. A node that a rule makes an instance of the class is a target too. |
 | Order | `sh:layer`: a layer starts when the ones before it have nothing new. In a layer, `sh:order` and `sh:runOnce`, see [below](#the-order-of-rules-in-shacl). |
 | Queries | Patterns, paths with `/` and `^`, `FILTER`, `BIND`, `FILTER NOT EXISTS`, `SELECT` with `GROUP BY` and `COUNT` and the like, `GRAPH <urn:graph:base>` for the stated facts, new blank nodes |
 | Names | `sh:prefixes` and `sh:declare`, also from other shapes graphs of the run |
+
+#### Triple rules
+
+A `sh:TripleRule` needs no SPARQL. This one writes how many children each person has:
+
+```turtle
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+
+:PersonShape sh:targetClass :Person ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:predicate :childCount ;
+        sh:object [ shnex:count [ shnex:pathValues :child ] ] ;
+    ] .
+```
+
+The subject is left out here, so it is the target node. If an expression gives several nodes, there is a
+fact for each combination. What RDF does not allow, such as a literal as subject, is left out.
+
+| Node expression | What it gives |
+| --- | --- |
+| An IRI, a literal, or a list such as `( :a :b )` | These nodes |
+| `[ shnex:var "focusNode" ]` | The target node |
+| `[ shnex:pathValues :child ]` | The values of a property of the target node, or of another node with `shnex:focusNode`. Paths can have sequences, `sh:inversePath`, `sh:alternativePath` and `sh:zeroOrOnePath`. |
+| `[ shnex:instancesOf :Person ]` | The instances of a class and its subclasses |
+| `[ shnex:count … ]` | How many nodes a path or a class gives, or `0` |
+| `[ shnex:exists … ]` | `true` or `false` |
+| `[ shnex:if … ; shnex:then … ; shnex:else … ]` | One of two expressions. The condition is a `shnex:exists`. |
+| `shnex:concat`, `shnex:distinct` | The nodes of several expressions, and each node once |
+
+Other expressions are [refused](#what-is-refused), such as `shnex:sum`, `shnex:filterShape` and the
+functions of SPARQL. So is one that the standard says must fail, such as a path that starts from two nodes.
 
 #### The order of rules in SHACL
 
@@ -289,8 +321,10 @@ rule runs. The draft makes another one each time, so that such a rule never ends
 A rule that makes new target nodes for itself, or that counts its own results, still never ends;
 `--max-rounds` stops it.
 
-**All rules run or none.** If one of them needs something else, such as `sh:TripleRule`,
-`sh:condition` or `OPTIONAL`, no SHACL rule runs. A run with `--shapes`, or a `check`
+#### What is refused
+
+**All rules run or none.** If one of them needs something else, such as `sh:condition`,
+`shnex:sum` or `OPTIONAL`, no SHACL rule runs. A run with `--shapes`, or a `check`
 that asks for the rules, ends with status 2. A normal run with such rules among its inputs writes its other
 facts, and its report has one warning that names the rule. SHACL rules and an `.srl` file
 do not run together, as nothing says which come first.
