@@ -320,16 +320,18 @@ rules such as `prp-spo1` can. Then every rule about a list reads all facts once 
 cell has none, or several that are not equal, or the list returns to one of its cells, then
 nothing follows from any part of it. This is only known when no rule adds a fact any more,
 so it is reported then, once for each fact that names such a list. The library calls
-`ReasoningStore::malformed_list`. The command goes on, and its last lines on stderr have
-the number and the first three by their text. `--strict` makes it an error. It is a notice
-and no finding, because the facts do not contradict each other.
+`ReasoningStore::malformed_list`. The engine reports a data quality finding of the kind
+`MalformedList`, with the subject, the property and the start of the list. It is a violation, so
+`check` fails: the data breaks the syntax of OWL, and conclusions can be missing. A run that infers
+goes on without the list, and `--strict` makes it an error.
 
 **Limits.** A list for `scm-int`, `scm-uni` or `cls-oo` can have any length, as its cells are
 read one after the other. The other rules need all members, and all lists together can have
 1,048,576 of those in memory: beyond it the run ends with `Limit::ListMembers`. Rules take
 far more memory than lists, so they are made and applied in batches of about 65,536
 premises. A property chain has at most 32 properties, since each can multiply the matches
-and needs buffers of its own; a longer one is reported like a malformed list. A rule with
+and needs buffers of its own; a longer one is not used, and is a finding
+too, but only a warning of the kind `StatementWithoutEffect`, as nothing is wrong with it. A rule with
 more than 16 premises reads all facts in each round. Otherwise a rule is applied once for
 the new facts of each premise, which takes time with the square of their number. This does
 not hold for the intersections that the store evaluates together.
@@ -445,7 +447,7 @@ without a finding. The other pairs follow from these.
 A class that is twice in one list is disjoint with itself, so all its members are
 findings. The same goes for two equal classes. It is what the rule says.
 
-A list that is malformed is not used, and the notice of section 2 tells about it. One without
+A list that is malformed is not used, and is a finding as in section 2. One without
 the type that the rule asks for is nothing.
 
 **Different terms and equality.** With both blocks, the members of one `owl:AllDifferent`

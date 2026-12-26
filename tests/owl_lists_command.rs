@@ -224,7 +224,7 @@ fn long_lists_work() {
     // The last step has two values for each lane.
     assert_eq!(ends.count(), 2 * LANES);
     assert!(text.contains("<urn:n0-7> <urn:chain> <urn:n32-7> ."));
-    assert!(errors(&output).contains("more than 32 properties"));
+    assert!(errors(&output).contains("too long to use"));
     assert!(
         text.lines()
             .any(|l| l.starts_with("<urn:x>") && l.ends_with("<urn:all> ."))
@@ -237,7 +237,7 @@ fn long_lists_work() {
 }
 
 #[test]
-fn a_malformed_list_gives_a_notice_and_a_strict_run_fails() {
+fn a_malformed_list_is_a_violation_and_a_run_goes_on() {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("input.nt");
     let mut graph = Graph::default();
@@ -246,31 +246,87 @@ fn a_malformed_list_gives_a_notice_and_a_strict_run_fails() {
         graph.add(&class, "owl:unionOf", &cell);
         graph.add(&cell, "rdf:first", "urn:a");
     }
+    graph.add("urn:l3", "rdf:rest", "urn:l3");
+    graph.add("urn:l4", "rdf:rest", "rdf:nil");
+    graph.add("urn:l4", "rdf:first", "urn:b");
+    graph.add("urn:x", "rdf:type", "urn:a");
     std::fs::write(&input, graph.n_triples()).unwrap();
+    let kinds = [
+        "3 OWL lists with a missing item or end",
+        "1 OWL list with several values or next items in one place",
+        "1 OWL list without an end",
+    ];
     for rules in ["owl-lists", "rdfs,owl-equality,owl-lists"] {
         for workers in ["1", "16"] {
-            let output = command(&input, &["--rules", rules, "--workers", workers]);
+            let options = ["--rules", rules, "--workers", workers];
+            let output = command(&input, &options);
             assert!(output.status.success(), "{output:?}");
             let errors = errors(&output);
+            assert!(errors.contains("5 data quality findings\n"), "{errors}");
+            for kind in kinds {
+                assert!(errors.contains(kind), "{errors}");
+            }
+            let text = std::str::from_utf8(&output.stdout).unwrap();
             assert!(
-                errors.contains("5 OWL lists are malformed and were not used"),
-                "{errors}"
-            );
-            assert!(
-                errors.contains("urn:c0") && errors.contains("urn:c2"),
-                "{errors}"
-            );
-            assert!(
-                errors.contains("and 2 more") && !errors.contains("urn:c3"),
-                "{errors}"
+                !text.contains("<urn:x> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:c")
             );
         }
     }
-    let quiet = command(&input, &["--rules", "owl-lists", "--quiet"]);
-    assert_eq!(errors(&quiet), "");
     let strict = command(&input, &["--rules", "rdfs,owl-lists", "--strict"]);
     assert!(!strict.status.success());
     assert!(errors(&strict).contains("malformed list"), "{strict:?}");
+}
+/// The data of a check that fails for a list, and of one that does not.
+#[test]
+fn a_check_fails_for_a_malformed_list_but_not_for_a_long_one() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("input.ttl");
+    let check = |list: &str| {
+        let text = format!("@prefix owl: <http://www.w3.org/2002/07/owl#> . {list}");
+        std::fs::write(&input, text).unwrap();
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_inference-engine"))
+            .args(["check", "--output-format", "nt"])
+            .arg(&input)
+            .output()
+            .unwrap();
+        let text = String::from_utf8(output.stdout).unwrap();
+        (output.status.code(), text)
+    };
+    let rest = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+    let (status, report) = check(&format!(
+        "<urn:c> owl:unionOf [ <{rest}first> <urn:a> ] . <urn:d> owl:unionOf ( <urn:a> ) ."
+    ));
+    assert_eq!(status, Some(1), "{report}");
+    for part in [
+        "#focusNode> <urn:c>",
+        "#resultPath> <http://www.w3.org/2002/07/owl#unionOf>",
+        "#resultSeverity> <http://www.w3.org/ns/shacl#Violation>",
+        "An item or the rest of the list is missing",
+    ] {
+        assert!(report.contains(part), "{part}: {report}");
+    }
+    let (status, report) = check(&format!(
+        "<urn:p> owl:propertyChainAxiom ({}) .",
+        " <urn:q>".repeat(33)
+    ));
+    assert_eq!(status, Some(0), "{report}");
+    assert!(report.contains("#resultSeverity> <http://www.w3.org/ns/shacl#Warning>"));
+    assert!(report.contains("more than 32 properties"), "{report}");
+}
+/// Equal terms can make a list of what looked like two.
+#[test]
+fn a_list_that_equal_terms_complete_is_no_finding() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("input.nt");
+    let mut graph = Graph::default();
+    graph.add("urn:c", "owl:unionOf", "urn:l");
+    graph.add("urn:l", "rdf:first", "urn:a");
+    graph.add("urn:l", "rdf:first", "urn:b");
+    graph.add("urn:l", "rdf:rest", "rdf:nil");
+    graph.add("urn:a", "owl:sameAs", "urn:b");
+    std::fs::write(&input, graph.n_triples()).unwrap();
+    let output = command(&input, &["--rules", "owl2-rl"]);
+    assert!(!errors(&output).contains("finding"), "{}", errors(&output));
 }
 
 #[test]

@@ -88,7 +88,7 @@ impl Args {
         }
         if !self.rules().checks() && self.strict {
             anyhow::bail!(
-                "--strict requires --rules rdfs, owl-equality or owl-consistency; \
+                "--strict requires --rules rdfs, owl-equality, owl-consistency or owl-lists; \
                  other rules check nothing"
             );
         }
