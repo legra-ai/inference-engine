@@ -16,7 +16,6 @@ use crate::{
         store::TermLimits,
         unvalued::Unvalued,
     },
-    reasoning::RuleBlock,
     sparql_rl::ExecutableRuleSet,
 };
 use iri_rfc3987::Iri;
@@ -26,7 +25,6 @@ use std::{
     num::{NonZeroU32, NonZeroU64, NonZeroUsize},
     sync::Arc,
 };
-use xsd_datatypes::XSD_NUMERIC_INTERPRETATION_MAX_BYTES;
 
 /// Derives what follows from statements, and finds what is wrong with them.
 ///
@@ -246,27 +244,12 @@ impl Engine {
         let meaning = LiteralMeaning::new(self.numeric_identity, &self.ignored);
         profile::Rules::new(&self.sets, meaning)
     }
-    /// The datatypes whose literals have a value. Only the rules of OWL 2 RL know
-    /// `rdf:PlainLiteral`.
-    fn datatypes(&self, rules: &profile::Rules) -> RdfMappedDatatypeSet {
-        let plain = IgnoredDatatype::One(RdfSelectedDatatype::PlainLiteral);
-        let is_known = rules.selection().contains(RuleBlock::OwlRelational);
-        let ignored = self.ignored.iter().copied();
-        // bounded: as many as the caller names, and one.
-        let ignored: Vec<_> = ignored.chain((!is_known).then_some(plain)).collect();
-        IgnoredDatatype::recognized(&ignored)
-    }
     fn terms(&self) -> TermLimits {
-        const MOST_INTERPRETED: NonZeroUsize =
-            NonZeroUsize::new(XSD_NUMERIC_INTERPRETATION_MAX_BYTES).unwrap();
-        TermLimits {
-            text: self.limits.term_bytes.get(),
-            value: self.limits.term_bytes.min(MOST_INTERPRETED),
-        }
+        TermLimits::new(self.limits.term_bytes)
     }
     fn job(&self) -> Result<Job, NoJob> {
         let rules = self.selection();
-        let datatypes = self.datatypes(&rules);
+        let datatypes = rules.datatypes(&self.ignored);
         let hides_axioms = rules.closure() && !self.include_axioms;
         let program = self.program(&rules, datatypes)?;
         let holds_back = program.as_ref().is_some_and(|p| p.rules.has_negation());

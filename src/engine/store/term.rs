@@ -12,6 +12,7 @@ use iri_rfc3987::Iri;
 use rdf_reasoning::RdfMappedDatatypeSet;
 use rdf_structural_model::{Subject, Term};
 use std::{io, num::NonZeroUsize};
+use xsd_datatypes::XSD_NUMERIC_INTERPRETATION_MAX_BYTES;
 
 const CONTAINER_PREFIX: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#_";
 
@@ -57,6 +58,17 @@ pub(crate) struct TermLimits {
     pub text: usize,
     /// The longest lexical form that is interpreted.
     pub value: NonZeroUsize,
+}
+impl TermLimits {
+    /// Terms of at most this many bytes.
+    pub fn new(bytes: NonZeroUsize) -> Self {
+        const MOST_INTERPRETED: NonZeroUsize =
+            NonZeroUsize::new(XSD_NUMERIC_INTERPRETATION_MAX_BYTES).unwrap();
+        Self {
+            text: bytes.get(),
+            value: bytes.min(MOST_INTERPRETED),
+        }
+    }
 }
 /// The dictionary form of one term: N-Triples syntax and what it is.
 pub(crate) struct EncodedTerm {
