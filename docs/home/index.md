@@ -129,7 +129,7 @@ Two sources call the same person by different names. Bring together what each on
 
 ### Find errors in the data
 
-Get a list of values that cannot be right, such as an age of "seven".
+Get a list of values that cannot be right, or that are missing.
 
 [Check your data](../guides/check-data.md)
 
@@ -141,4 +141,4 @@ Call it from a script and load the result into your own program.
 
 ## What works today
 
-RDFS and [all 78 rules of OWL 2 RL](../owl2-rl.md), with equal names (`owl:sameAs`) and checks for contradictions. [Your own rules](../sparql-rl.md) run in part. SHACL is being built. [See what is ready and what is not](../alpha-scope.md).
+RDFS and [all 78 rules of OWL 2 RL](../owl2-rl.md), with equal names (`owl:sameAs`) and checks for contradictions. [Your own rules](../guides/rule-examples.md) in SPARQL 1.2 RL, and [shapes](../guides/shape-examples.md) with common parts of SHACL. [See what is ready and what is not](../alpha-scope.md).

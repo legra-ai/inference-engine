@@ -51,11 +51,12 @@ pub use profile::RuleSet;
 pub use run::{
     Collected, Engine, EngineError, Finding, FindingDetails, FindingKind, FoundStatement,
     OverturnedRule, RefusedRule, RefusedStatement, ResultSink, RunCounts, RunEnd, Severity,
-    StatementSource, Statements,
+    ShapeDetails, StatementSource, Statements, ViolatedConstraint,
 };
 pub use settings::ScratchFiles;
 pub(crate) use settings::Settings;
 pub(crate) use short::Short;
 pub(crate) use store::validation::{ShapeResult, Unfollowed};
 pub use unused::UnusedReason;
-pub(crate) use validation::{ShapesApart, ShapesFailure, ShapesOutcome, ShapesRefusal, Validation};
+pub use validation::ShapesRefusal;
+pub(crate) use validation::{ShapesApart, ShapesFailure, ShapesOutcome, Validation};

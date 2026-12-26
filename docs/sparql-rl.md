@@ -11,9 +11,13 @@ grapharch:
 SPARQL 1.2 RL is the W3C language for rules that derive new triples. You write rules in a
 file, and the command runs them over your data: alone, or together with RDFS and OWL 2 RL.
 
-**This is experimental.** Rules that match triples, ask for their
-absence with `NOT`, test values with `FILTER`, calculate them with `SET`, count and add up with `GROUP`, or
-make new nodes run today, and `GROUND` looks at your input alone. Only `IMPORTS` [cannot run yet](#what-runs). The language is a working draft, so it can still change.
+Rules can match triples, ask for their absence with `NOT`, test values with `FILTER`, calculate them
+with `SET`, count and add up with `GROUP`, make new nodes, and look at your input alone with
+`GROUND`. `IMPORTS` and [a few functions](#version-of-the-language) are missing.
+
+[Rules to copy](guides/rule-examples.md) has complete examples for common questions.
+
+**This is experimental.** The language is a working draft, so it can still change.
 
 ## Run a rule file
 
@@ -334,7 +338,8 @@ SELECT ?x WHERE {
 
 Nothing is left out silently. If a file has something that cannot run, the command stops before it
 writes anything, and says what and where. [ADR 0023](adr/0023-running-sparql-rl-rules.md) explains
-how rules run.
+how rules run. A few functions and combinations are missing as well: see the
+[list](#version-of-the-language).
 
 ## Which file produced a result
 
@@ -367,7 +372,7 @@ names the rule that it is about:
    although one has to wait for another, for example because of a `NOT`. The result
    has the rules in layers, as the specification describes.
 3. `CheckedRuleSet::executable` makes the program for the engine. It reports the first rule that
-   cannot run yet. `CheckedRuleSet::lower` translates the complete language to Datalog programs
+   cannot run. `CheckedRuleSet::lower` translates the complete language to Datalog programs
    and reports what has no translation.
 
 `ParseOptions` has the base for relative IRIs. `RuleSet::union` makes one rule set of several.
@@ -379,10 +384,11 @@ literals, blank nodes and triple terms. For rules that look into triple terms it
 `TripleSource::triple_term`. When a `NOT` ends a run together with named rules, the error is
 `ReasoningError::NegationOverturned`, and `ReasoningStore::overturned` gets the facts.
 
-Only the engine behind the command calculates values. `Reasoner` over a store of your own refuses a program with `FILTER`, `SET`
-or new terms
-with `ReasoningError::UnsupportedCalculation`, since that store does not say what the texts of
-its terms are.
+[The complete engine](library.md#run-the-complete-engine) runs all these programs: give them to
+`Engine::rules`. `Reasoner` over a store of your own runs patterns and `NOT`. It refuses a program with
+`FILTER`, `SET`, `GROUP` or new terms with `ReasoningError::UnsupportedCalculation`, since that store
+does not say what the texts of its terms are. It refuses one with `GROUND` with
+`ReasoningError::UnknownInput`, since the store does not say which facts are from the input.
 
 The Python and Node packages accept rule files as the command does, among the arguments. They have
 no functions of their own for rules.
@@ -431,13 +437,13 @@ patterns states one for each pair of matches. `--max-inferred` and `--max-steps`
 
 - `tests/sparql12_rl_w3c.rs` runs the W3C tests of the same revision for reading rules: all 212
   syntax tests, 86 well-formedness tests and 21 stratification tests give the expected outcome.
-- `tests/sparql12_rl_evaluation.rs` runs the 75 evaluation tests through the command. 33 pass. The
-  rules of the other 42 use a part that cannot run yet, and the test has the reason for each.
+- `tests/sparql12_rl_evaluation.rs` runs the 75 evaluation tests through the command. All pass.
 - `tests/sparql_rl_random.rs` compares generated rules, with and without `NOT`, with an evaluation
   that tries every match. `tests/sparql_rl_not_library.rs` does so for the library.
 - `tests/sparql_rl_calculations.rs` has cases for `FILTER`, `SET` and new terms with equal values, named
   graphs and named rules.
-- `tests/sparql_rl_not.rs` has cases for `NOT` with equal terms, named graphs and named rules.
+- `tests/sparql_rl_not.rs`, `tests/sparql_rl_groups.rs` and `tests/sparql_rl_ground.rs` have cases for
+  `NOT`, `GROUP` and `GROUND`, also with equal terms, named graphs and named rules.
 
 [ADR 0018](adr/0018-sparql-rl-front-end.md) has the design of the reader, and
 [ADR 0023](adr/0023-running-sparql-rl-rules.md) that of the execution.

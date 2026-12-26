@@ -38,7 +38,6 @@ terms! {
     }
     sh "http://www.w3.org/ns/shacl#" {
         CONFORMANCE_DISALLOWS = "conformanceDisallows", CONFORMS = "conforms",
-        DATATYPE_CONSTRAINT_COMPONENT = "DatatypeConstraintComponent",
         FOCUS_NODE = "focusNode", INFO = "Info", RESULT = "result", RESULT_MESSAGE = "resultMessage",
         RESULT_PATH = "resultPath", RESULT_SEVERITY = "resultSeverity",
         SOURCE_CONSTRAINT = "sourceConstraint", SOURCE_SHAPE = "sourceShape",
@@ -47,23 +46,6 @@ terms! {
         VALUE = "value", VIOLATION = "Violation", WARNING = "Warning",
     }
     issue "https://ekgf.org/ontology/data-quality#" {
-        VALUE_OUTSIDE_DATATYPE = "ValueOutsideDatatype",
-        DATATYPE_USED_AS_VALUE = "DatatypeUsedAsValue",
-        FALSE_DATATYPE_INCLUSION = "FalseDatatypeInclusion",
-        NO_COMMON_DATATYPE_VALUE = "NoCommonDatatypeValue",
-        SAME_AND_DIFFERENT = "SameAndDifferent",
-        EQUAL_LITERALS_WITH_DIFFERENT_VALUES = "EqualLiteralsWithDifferentValues",
-        EQUAL_TERMS_WITH_FIXED_MEANINGS = "EqualTermsWithFixedMeanings",
-        UNRESOLVED_CONTRADICTIONS = "UnresolvedContradictions",
-        IRREFLEXIVE_PROPERTY_WITH_SELF = "IrreflexivePropertyWithSelf",
-        ASYMMETRIC_PROPERTY_BOTH_WAYS = "AsymmetricPropertyBothWays",
-        DISJOINT_PROPERTIES_SHARE_PAIR = "DisjointPropertiesSharePair",
-        MEMBER_OF_DISJOINT_CLASSES = "MemberOfDisjointClasses",
-        MEMBER_OF_CLASS_AND_COMPLEMENT = "MemberOfClassAndComplement",
-        MEMBER_OF_NOTHING = "MemberOfNothing",
-        DENIED_STATEMENT_HOLDS = "DeniedStatementHolds",
-        VALUE_WHERE_NONE_ALLOWED = "ValueWhereNoneAllowed",
-        UNCHECKED_LITERAL = "UncheckedLiteral",
         STATEMENT_WITHOUT_EFFECT = "StatementWithoutEffect",
         UNDECLARED_PERSONAL_DATA = "UndeclaredPersonalData",
     }

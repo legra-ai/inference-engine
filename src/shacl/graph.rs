@@ -68,6 +68,19 @@ impl ShapesGraph {
         }
         Ok(())
     }
+    /// The same statements, with other names for their nodes.
+    #[cfg(feature = "engine")]
+    pub(crate) fn renamed<E>(&self, name: impl Fn(&Term) -> Result<Term, E>) -> Result<Self, E> {
+        let mut renamed = Self::default();
+        for (subject, about) in &self.subjects {
+            let subject = name(subject)?;
+            for (predicate, object) in about {
+                let same = renamed.insert(subject.clone(), predicate.clone(), name(object)?);
+                same.unwrap_or_else(|_| unreachable!("there are no more statements than before"));
+            }
+        }
+        Ok(renamed)
+    }
     /// How many different statements there are.
     #[must_use]
     pub fn len(&self) -> usize {

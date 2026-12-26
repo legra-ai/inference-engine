@@ -91,7 +91,7 @@ pub trait ResultSink: Send {
 
 | Part | Contents |
 | --- | --- |
-| kind | A problem of a closed list, or statements without effect, with IRI, title and severity: violation, warning or information. The IRI is one of the [Data Quality Ontology](https://github.com/EKGF/ekg-ontologies/blob/main/docs/data-quality.md), or of SHACL where that has one. |
+| kind | A problem of a closed list, a constraint of a shape, or statements without effect, with IRI, title and severity: violation, warning or information. The IRI is one of the [Data Quality Ontology](https://github.com/EKGF/ekg-ontologies/blob/main/docs/data-quality.md), or of SHACL where that has one. |
 | message | A sentence about this finding. |
 | details | What the message is made of, as values: the datatypes, or for a statement without effect the count and the reason. |
 | focus, path, value | As in the validation report, each if there is one. |
@@ -103,6 +103,19 @@ pub trait ResultSink: Send {
 A triple that the input has can be looked up there. One that was derived, or that has another
 name of an equal term, cannot, and naming a file would then blame it for something it does not say.
 The engine knows the rows of the input, so it answers this when it delivers the finding.
+
+**Shapes** ([ADR 0025](0025-shacl-validation.md)) among the statements are used, as by the command,
+or `Engine::shapes` gives them apart from the data. Their results are findings too. The kind has the
+constraint component and the severity that the shape gives it; the details have the node of the
+shape, all of its messages and how often SHACL counts the result. They come after the findings of
+the rules, as in the report of the command.
+
+**Findings as facts.** The command writes its findings into the output, as a validation report in a
+graph of its own. `Engine::report_in` has the same for the library: the statements of the report go
+to the sink with the facts, in the graph that the caller names, and the sink still gets each
+finding as a value. The rules of the run do not see them. A finding can depend on something being
+absent, and rules that build on findings could then take away what the finding is about. A second
+run over the results sees them.
 
 **Statements without effect** ([ADR 0020](0020-statements-without-effect.md)) are one finding for
 each term, reason and graph, with a count. The focus is the subject of the first such statement and

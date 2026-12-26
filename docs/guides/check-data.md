@@ -151,7 +151,7 @@ Shapes look at what your files say, and not at what the rules add. Otherwise a r
 mistake that a shape looks for.
 
 The command knows the most common parts of SHACL. If your shapes need another part, it says which,
-and checks with none of them. The [reference](../cli.md#check-data-against-shapes) has the list.
+and checks with none of them. The [reference](../cli.md#check-data-against-shapes) has the list, and [Shapes to copy](shape-examples.md) has more examples.
 
 ## What it checks
 

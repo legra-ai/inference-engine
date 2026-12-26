@@ -1,7 +1,8 @@
 //! What a caller gets to know about a problem.
-use crate::engine::{finding::FindingKind as ProblemKind, unused::UnusedReason};
+use crate::engine::{ShapesRefusal, finding::FindingKind as ProblemKind, unused::UnusedReason};
 use rdf_reasoning::RdfMappedDatatypeSet;
-use rdf_structural_model::{GraphName, Term, Triple};
+use rdf_structural_model::{GraphName, Literal, Term, Triple};
+use shacl_structural_model as shacl;
 
 /// Something that a run found, about one place in the data.
 #[derive(Clone, Debug, PartialEq)]
@@ -9,7 +10,7 @@ use rdf_structural_model::{GraphName, Term, Triple};
 pub struct Finding {
     /// What kind of finding this is.
     pub kind: FindingKind,
-    /// One or two sentences about it.
+    /// One or two sentences about it. For a shape with messages of its own it is the first one.
     pub message: String,
     /// What the message is made of, besides the terms.
     pub details: FindingDetails,
@@ -17,7 +18,8 @@ pub struct Finding {
     pub focus: Term,
     /// The property that leads from the focus to the value.
     pub path: Option<iri_rfc3987::Iri<String>>,
-    /// The value with the problem, or the term of OWL that has no effect.
+    /// The value with the problem, the term of OWL that has no effect, or the shapes that were
+    /// not loaded.
     pub value: Option<Term>,
     /// The class, property, restriction or assertion that the statement contradicts.
     pub contradicts: Option<Term>,
@@ -45,8 +47,26 @@ pub struct FoundStatement {
 pub enum FindingKind {
     /// The data is wrong, or something could not be checked.
     Problem(ProblemKind),
-    /// Statements with a term of OWL that the selected rules do not use.
+    /// A shape does not hold for a node.
+    Shape(ViolatedConstraint),
+    /// The input has shapes, and none was used, as one of them cannot be.
+    UnusedShapes,
+    /// Statements that change nothing: with a term of OWL that the selected rules do not use,
+    /// or with a link to shapes that were not loaded.
     WithoutEffect,
+}
+/// Which part of a shape does not hold.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ViolatedConstraint {
+    pub(super) component: &'static str,
+    pub(super) severity: Severity,
+}
+impl ViolatedConstraint {
+    /// The IRI of the constraint component, such as that of `sh:minCount`.
+    #[must_use]
+    pub const fn component(self) -> &'static str {
+        self.component
+    }
 }
 impl FindingKind {
     /// The IRI of the kind, in the EKGF Data Quality Ontology or in SHACL.
@@ -54,7 +74,10 @@ impl FindingKind {
     pub const fn iri(self) -> &'static str {
         match self {
             Self::Problem(kind) => kind.iri(),
-            Self::WithoutEffect => "https://ekgf.org/ontology/data-quality#StatementWithoutEffect",
+            Self::Shape(constraint) => constraint.component,
+            Self::UnusedShapes | Self::WithoutEffect => {
+                "https://ekgf.org/ontology/data-quality#StatementWithoutEffect"
+            }
         }
     }
     /// A short name for people.
@@ -62,6 +85,12 @@ impl FindingKind {
     pub const fn title(self) -> &'static str {
         match self {
             Self::Problem(kind) => kind.title(),
+            Self::Shape(constraint) => match constraint.severity {
+                Severity::Violation => "Violation of a shape",
+                Severity::Warning => "Warning of a shape",
+                Severity::Information => "Note of a shape",
+            },
+            Self::UnusedShapes => "Shapes not used",
             Self::WithoutEffect => "Statement without effect",
         }
     }
@@ -70,7 +99,8 @@ impl FindingKind {
     pub const fn severity(self) -> Severity {
         match self {
             Self::Problem(kind) if kind.is_violation() => Severity::Violation,
-            Self::Problem(_) => Severity::Warning,
+            Self::Shape(constraint) => constraint.severity,
+            Self::Problem(_) | Self::UnusedShapes => Severity::Warning,
             Self::WithoutEffect => Severity::Information,
         }
     }
@@ -79,7 +109,7 @@ impl FindingKind {
 /// How serious a finding is.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum Severity {
-    /// Nothing is wrong.
+    /// Nothing is wrong. Shapes can have severities of their own, which are here too.
     Information,
     /// Something could not be checked.
     Warning,
@@ -95,6 +125,15 @@ pub enum FindingDetails {
     None,
     /// The datatypes that conflict with the value.
     Datatypes(RdfMappedDatatypeSet),
+    /// A shape that does not hold.
+    Shape(Box<ShapeDetails>),
+    /// Why no shape of the input was used.
+    UnusedShapes(ShapesRefusal),
+    /// Links to shapes that were not loaded, of which the finding has the first.
+    NotLoaded {
+        /// How many there are with this property.
+        statements: u64,
+    },
     /// Statements that the selected rules do not use.
     WithoutEffect {
         /// How many there are in the graph, with this term and for this reason.
@@ -102,4 +141,19 @@ pub enum FindingDetails {
         /// Why the rules do not use them.
         reason: UnusedReason,
     },
+}
+/// The shape that a node violates.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ShapeDetails {
+    /// The node of the shape: the IRI or blank node that has the constraint.
+    pub shape: Term,
+    /// The severity that the shape has.
+    pub severity: shacl::Severity,
+    /// All messages of the shape, in every language, or one that the engine made.
+    // bounded: by the shape.
+    pub messages: Vec<Literal>,
+    /// How often SHACL counts this result: more than once if several nodes lead to the
+    /// focus node through nested shapes.
+    pub times: u64,
 }

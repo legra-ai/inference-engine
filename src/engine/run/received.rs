@@ -81,7 +81,7 @@ impl Encoder<'_> {
         Ok(EncodedTerm::new(&term, BlankLabels::Kept, self.limits)?)
     }
     /// The same term, with the labels of the dictionary.
-    fn named(&self, term: &Term) -> Result<Term, BoxedError> {
+    pub fn named(&self, term: &Term) -> Result<Term, BoxedError> {
         Ok(match term {
             Term::BlankNode(node) => Term::BlankNode(self.renamed(node)?),
             Term::Triple(triple) => {

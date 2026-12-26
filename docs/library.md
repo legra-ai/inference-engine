@@ -40,7 +40,9 @@ if !end.is_clean() {
 
 - **Large graphs.** Implement `StatementSource` and `ResultSink` to give statements and take results
   in parts. The engine waits for both, so neither side has to keep everything in memory.
-- **Findings alone.** `Engine::findings_only` does what `inference-engine check` does.
+- **Findings alone.** `Engine::findings_only` does what `inference-engine check` does, but without
+  shapes. The library does not check data against [SHACL shapes](cli.md#check-data-against-shapes) yet.
+- **Your own rules.** `Engine::rules` adds rules written in [SPARQL 1.2 RL](sparql-rl.md).
 - **Limits.** You can limit memory, threads, scratch files, facts and work. A run that reaches a
   limit ends with `RunEnd::Limit`, and what it gave until then is true.
 - **Cancelling.** Drop the future. The engine has threads of its own and never blocks yours.
@@ -70,10 +72,12 @@ ready, and the [API documentation](https://docs.rs/inference-engine) lists every
 - [Graph and dataset isomorphism](isomorphism.md) finds whether two graphs are the same.
 - [Graph-set and dataset-name admission](set-admission.md) indexes declared graphs.
 
-## Rules in development
+## Rules of your own
 
-- [SHACL 1.2 controller](shacl12.md) runs a schedule of rules that you supply.
-- [SPARQL 1.2 RL rules](sparql-rl.md) reads, checks and runs rules of your own, so far without groups. Filters, calculated values and new terms do not run over a store of your own.
+- [SPARQL 1.2 RL rules](sparql-rl.md#use-it-from-rust) reads, checks and runs rules. The complete engine
+  runs all of them. Over a store of your own, rules with patterns and `NOT` run; those with `FILTER`,
+  `SET`, `GROUP`, `GROUND` or new terms are refused.
+- [SHACL 1.2 controller](shacl12.md) runs a schedule of rules that you supply. It is in development.
 
 ## Design
 

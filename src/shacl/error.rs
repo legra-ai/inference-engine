@@ -116,6 +116,12 @@ impl ShapeError {
             problem,
         }))
     }
+    /// The same error, with another name for the node of the shape.
+    #[cfg(feature = "engine")]
+    pub(crate) fn renamed<E>(mut self, name: impl Fn(Term) -> Result<Term, E>) -> Result<Self, E> {
+        self.0.shape.id = name(self.0.shape.id)?;
+        Ok(self)
+    }
     /// Which shape it is.
     #[must_use]
     pub fn shape(&self) -> &ShapeName {
