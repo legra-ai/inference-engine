@@ -1,5 +1,9 @@
 //! How a run ends.
-use crate::{engine::Limit, reasoning::OverturnedPart, sparql_rl::RuleLabel};
+use crate::{
+    engine::{Limit, ShapesRefusal},
+    reasoning::OverturnedPart,
+    sparql_rl::RuleLabel,
+};
 use rdf_structural_model::Term;
 use std::{error::Error, fmt, io};
 
@@ -37,7 +41,7 @@ impl RunEnd {
 pub struct RunCounts {
     /// Distinct statements that were read.
     pub statements: u64,
-    /// Facts that the sink got.
+    /// Inferred facts that the sink got, without the statements of a report.
     pub facts: u64,
     /// Findings that the data is wrong.
     pub violations: u64,
@@ -62,6 +66,11 @@ pub enum EngineError<S, K> {
     Statement(RefusedStatement),
     /// The engine cannot run a rule with this map of datatypes.
     Rule(Box<RefusedRule>),
+    /// The shapes cannot be used. For shapes of the input this is an error only in a run for
+    /// findings alone; others tell it with [`FindingKind::UnusedShapes`].
+    ///
+    /// [`FindingKind::UnusedShapes`]: super::FindingKind::UnusedShapes
+    Shapes(ShapesRefusal),
     /// A rule used that something is absent or a group is complete, and later facts say
     /// something else.
     Overturned(Box<OverturnedRule>),
@@ -78,6 +87,7 @@ impl<S: fmt::Display, K: fmt::Display> fmt::Display for EngineError<S, K> {
             Self::Statement(error) => error.fmt(f),
             Self::Rule(error) => error.fmt(f),
             Self::Overturned(error) => error.fmt(f),
+            Self::Shapes(error) => write!(f, "the shapes cannot be used: {error}"),
             Self::Storage(error) => write!(f, "the storage of the run failed: {error}"),
             Self::Evaluation(error) => error.fmt(f),
         }
@@ -89,6 +99,7 @@ impl<S: Error + 'static, K: Error + 'static> Error for EngineError<S, K> {
             Self::Source(error) => Some(error),
             Self::Sink(error) => Some(error),
             Self::Storage(error) => Some(error),
+            Self::Shapes(error) => Some(error),
             Self::Evaluation(error) => error.source(),
             Self::Statement(_) | Self::Rule(_) | Self::Overturned(_) => None,
         }

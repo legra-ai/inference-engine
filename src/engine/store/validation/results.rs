@@ -151,7 +151,6 @@ impl ShapeResult {
     }
     /// How often the same result is found. It is more than once if a nested shape gets the
     /// node from several nodes above, and SHACL counts each.
-    #[cfg_attr(not(test), expect(dead_code, reason = "a report has each result once"))]
     pub const fn times(&self) -> u64 {
         self.violated.times
     }
@@ -175,25 +174,29 @@ impl ShapeResult {
         }
     }
     /// The IRI of the kind of constraint.
-    pub fn component(&self) -> String {
-        let name = match self.constraint() {
-            Component::Class(_) => "Class",
-            Component::Datatype(_) => "Datatype",
-            Component::NodeKind(_) => "NodeKind",
-            Component::MinCount(_) => "MinCount",
-            Component::MaxCount(_) => "MaxCount",
-            Component::MinExclusive(_) => "MinExclusive",
-            Component::MinInclusive(_) => "MinInclusive",
-            Component::MaxExclusive(_) => "MaxExclusive",
-            Component::MaxInclusive(_) => "MaxInclusive",
-            Component::MinLength(_) => "MinLength",
-            Component::MaxLength(_) => "MaxLength",
-            Component::Pattern { .. } => "Pattern",
-            Component::HasValue(_) => "HasValue",
-            Component::In(_) => "In",
+    pub fn component(&self) -> &'static str {
+        macro_rules! component {
+            ($name:literal) => {
+                concat!("http://www.w3.org/ns/shacl#", $name, "ConstraintComponent")
+            };
+        }
+        match self.constraint() {
+            Component::Class(_) => component!("Class"),
+            Component::Datatype(_) => component!("Datatype"),
+            Component::NodeKind(_) => component!("NodeKind"),
+            Component::MinCount(_) => component!("MinCount"),
+            Component::MaxCount(_) => component!("MaxCount"),
+            Component::MinExclusive(_) => component!("MinExclusive"),
+            Component::MinInclusive(_) => component!("MinInclusive"),
+            Component::MaxExclusive(_) => component!("MaxExclusive"),
+            Component::MaxInclusive(_) => component!("MaxInclusive"),
+            Component::MinLength(_) => component!("MinLength"),
+            Component::MaxLength(_) => component!("MaxLength"),
+            Component::Pattern { .. } => component!("Pattern"),
+            Component::HasValue(_) => component!("HasValue"),
+            Component::In(_) => component!("In"),
             other => unreachable!("the reader refuses {other:?}"),
-        };
-        format!("http://www.w3.org/ns/shacl#{name}ConstraintComponent")
+        }
     }
 }
 /// Reads results one by one. The texts of those that follow are fetched together.
