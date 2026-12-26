@@ -36,8 +36,10 @@ mod parameter;
 pub mod pattern;
 mod reader;
 mod recursion;
+mod rules;
 mod shape;
 mod shapes;
+mod target;
 #[cfg(test)]
 pub(crate) mod tests;
 mod value_test;
@@ -50,6 +52,7 @@ pub use count::Count;
 pub use error::{IllFormed, ShapeError, ShapeName, ShapeProblem};
 pub use graph::{GraphTooLarge, ShapesGraph};
 pub(crate) use ordered_value::OrderedValue;
+pub(crate) use rules::{InferenceRules, Purpose};
 pub use shape::{Constraint, Shape, ShapeIndex, ShapeTarget};
 pub use shapes::Shapes;
 pub use value_test::ValueTest;

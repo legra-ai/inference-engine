@@ -1,5 +1,8 @@
 //! The values of the properties of one shape, with the kinds that SHACL requires.
-use super::{Count, IllFormed, ShapeError, ShapeName, ShapeProblem, ShapesGraph, vocabulary as v};
+use super::{
+    Count, IllFormed, OrderedValue, ShapeError, ShapeName, ShapeProblem, ShapesGraph, error::Role,
+    vocabulary as v,
+};
 use iri_rfc3987::Iri;
 use rdf_structural_model::{Literal, Term};
 use std::collections::HashSet;
@@ -9,14 +12,27 @@ use std::collections::HashSet;
 pub(super) struct Values<'g> {
     pub graph: &'g ShapesGraph,
     pub id: &'g Term,
+    pub role: Role,
 }
 impl<'g> Values<'g> {
     pub fn name(self) -> ShapeName {
-        let path = self.all(v::PATH).find_map(|path| match path {
+        let iri = |term: &Term| match term {
             Term::Iri(iri) => Some(iri.clone()),
             _ => None,
-        });
-        ShapeName::new(self.id.clone(), path)
+        };
+        let hint = match self.role {
+            Role::Shape => self.all(v::PATH).find_map(iri),
+            Role::Rule => {
+                let mut shapes = self.graph.subjects();
+                let has_it = |shape: &&Term| {
+                    let mut rules = self.graph.objects(shape, v::RULE);
+                    rules.any(|rule| rule == self.id)
+                };
+                shapes.find(has_it).and_then(iri)
+            }
+            Role::RuleSet | Role::Template | Role::Prefixes => None,
+        };
+        ShapeName::new(self.role, self.id.clone(), hint)
     }
     pub fn error(self, property: &str, problem: ShapeProblem) -> ShapeError {
         let property = Iri::parse_owned(property.to_owned());
@@ -50,8 +66,39 @@ impl<'g> Values<'g> {
             _ => Err(self.ill_formed(property, IllFormed::NoLiteral)),
         }
     }
+    /// The value of a property that is there exactly once.
+    pub fn required(self, property: &str) -> Result<&'g Term, ShapeError> {
+        let value = self.one(property)?;
+        value.ok_or_else(|| self.ill_formed(property, IllFormed::Missing))
+    }
+    /// Whether the shape, rule or template is out of use.
+    pub fn deactivated(self) -> Result<bool, ShapeError> {
+        match self.one(v::DEACTIVATED)? {
+            None => Ok(false),
+            Some(value @ Term::Literal(_)) => self.boolean(v::DEACTIVATED, value),
+            // A node expression.
+            Some(_) => Err(self.error(v::DEACTIVATED, ShapeProblem::Unsupported)),
+        }
+    }
+    /// The number of a layer, or an order.
+    pub fn number(self, property: &str) -> Result<Option<OrderedValue>, ShapeError> {
+        let Some(value) = self.one(property)? else {
+            return Ok(None);
+        };
+        let error = || self.ill_formed(property, IllFormed::NotA("xsd:integer or xsd:decimal"));
+        let Term::Literal(number) = value else {
+            return Err(error());
+        };
+        let known = [v::XSD_INTEGER, v::XSD_DECIMAL];
+        if !known.contains(&number.metadata().datatype().as_str()) {
+            return Err(error());
+        }
+        OrderedValue::of(&number.as_ref())
+            .map(Some)
+            .ok_or_else(error)
+    }
     /// The text of a literal with exactly this datatype.
-    fn typed(self, value: &'g Term, datatype: &str) -> Option<&'g str> {
+    pub fn typed(self, value: &'g Term, datatype: &str) -> Option<&'g str> {
         match value {
             Term::Literal(literal) if literal.metadata().datatype().as_str() == datatype => {
                 Some(literal.lexical())

@@ -1,0 +1,274 @@
+//! Collects the statements about shapes and rules.
+use super::{InputShapesError, named_graphs::Predicates, names::Names};
+use crate::{
+    engine::{
+        id::Id,
+        rdf::TermSyntax,
+        store::{
+            Env, Handle,
+            emit::QuadRow,
+            key::{KeyRange, Order},
+            run::Run,
+            texts::TextReader,
+            validation::joined::Joined,
+        },
+    },
+    shacl::{GraphTooLarge, ShapesGraph, vocabulary as v},
+};
+use rdf_structural_model::Term;
+use sort_governor::ColumnRun;
+use std::{
+    collections::{BTreeSet, HashMap, HashSet},
+    sync::Arc,
+};
+
+/// Collects the statements about shapes.
+pub(super) struct Search<'a> {
+    pub(super) env: &'a Arc<Env>,
+    pub(super) names: &'a Names,
+    pub(super) runs: Vec<Arc<Run>>,
+    /// The named graphs, of which `runs` has only what means something for all shapes.
+    pub(super) quads: Option<ColumnRun<QuadRow, 4, Env>>,
+    /// Subject, predicate and object.
+    // bounded: `ShapesGraph::MOST`.
+    pub(super) found: BTreeSet<[u64; 3]>,
+    // bounded: by the statements.
+    pub(super) shapes: HashSet<u64>,
+}
+impl Search<'_> {
+    pub(super) async fn collect(
+        &mut self,
+        predicates: &Predicates,
+    ) -> Result<(), InputShapesError> {
+        let kinds = self.classes(&Names::KINDS).await?;
+        self.typed(&kinds, |_, _| true).await?;
+        for predicate in predicates.of(true) {
+            self.statements(predicate, None, |_, _| true).await?;
+        }
+        for [subject, ..] in &self.found {
+            self.shapes.insert(*subject);
+        }
+        // A class that is a shape is for its instances.
+        let classes = self.classes(&[v::CLASS, v::SHAPE_CLASS]).await?;
+        self.typed(&classes, |search, subject| search.shapes.contains(&subject))
+            .await?;
+        for predicate in predicates.of(false) {
+            let is_shape = |search: &Self, subject| search.shapes.contains(&subject);
+            self.statements(predicate, None, is_shape).await?;
+        }
+        let mut described = HashSet::new();
+        for predicate in &predicates.describing {
+            described.extend(self.statements(*predicate, None, |_, _| true).await?);
+        }
+        described.retain(|subject| !self.shapes.contains(subject));
+        if !described.is_empty()
+            && let Some(reifies) = self.names.get(v::REIFIES)
+        {
+            let is_it = |_: &Self, subject| described.contains(&subject);
+            self.statements(reifies, None, is_it).await?;
+        }
+        if self.has_rules().await? {
+            self.rules().await?;
+        }
+        self.lists().await
+    }
+    /// Whether anything that was found is about rules.
+    async fn has_rules(&mut self) -> Result<bool, InputShapesError> {
+        let rule = self.names.get(v::RULE);
+        if rule.is_some_and(|rule| self.found.iter().any(|[_, p, _]| *p == rule)) {
+            return Ok(true);
+        }
+        let Some(rdf_type) = self.names.get(v::TYPE) else {
+            return Ok(false);
+        };
+        let kinds = self.classes(&Names::RULE_KINDS).await?;
+        let mut found = self.found.iter();
+        Ok(found.any(|[_, p, class]| *p == rdf_type && kinds.contains(class)))
+    }
+    /// Take what rules need and what is not about them: prefixes, the rule sets that somebody
+    /// asks for, and the values of parameters.
+    async fn rules(&mut self) -> Result<(), InputShapesError> {
+        for name in Names::FOR_RULES {
+            if let Some(predicate) = self.names.get(name) {
+                self.statements(predicate, None, |_, _| true).await?;
+            }
+        }
+        let declaring = self.classes(&v::DECLARING).await?;
+        self.typed(&declaring, |_, _| true).await?;
+        let [Some(parameter), Some(path)] =
+            [v::PARAMETER, v::PATH].map(|name| self.names.get(name))
+        else {
+            return Ok(());
+        };
+        // bounded: by the statements that are found, as are the other two.
+        let with = |predicate| self.found.iter().filter(move |[_, p, _]| *p == predicate);
+        let parameters: HashSet<_> = with(parameter).map(|[.., object]| *object).collect();
+        let paths = with(path).filter(|[subject, ..]| parameters.contains(subject));
+        let properties: BTreeSet<_> = paths.map(|[.., property]| *property).collect();
+        for property in &properties {
+            let is_known = |search: &Self, subject| search.shapes.contains(&subject);
+            self.statements(*property, None, is_known).await?;
+        }
+        self.arguments_in_named_graphs(&properties).await
+    }
+    /// Take what the named graphs say about shapes and rules with these properties.
+    async fn arguments_in_named_graphs(
+        &mut self,
+        properties: &BTreeSet<u64>,
+    ) -> Result<(), InputShapesError> {
+        let Some(mut rows) = self.quads.as_ref().map(ColumnRun::cursor) else {
+            return Ok(());
+        };
+        let mut next = [0; 4];
+        while let Some(rows) = rows.seek(&next).await? {
+            let [graph, predicate, ..] = rows[0];
+            next = match properties.range(predicate..).next() {
+                None => [graph + 1, 0, 0, 0],
+                Some(property) if *property > predicate => [graph, *property, 0, 0],
+                Some(_) => {
+                    let same = |row: &&QuadRow| row[..2] == [graph, predicate];
+                    for [_, p, o, s] in rows.iter().take_while(same) {
+                        if self.shapes.contains(s) {
+                            self.take([*s, *p, *o])?;
+                        }
+                        next = [graph, *p, *o, *s + 1];
+                    }
+                    next
+                }
+            };
+        }
+        Ok(())
+    }
+    /// These classes and all below them, with the statements that say so.
+    async fn classes(&mut self, first: &[&str]) -> Result<BTreeSet<u64>, InputShapesError> {
+        // bounded: by the statements that are found.
+        let mut all = BTreeSet::new();
+        let mut open: BTreeSet<_> = first
+            .iter()
+            .filter_map(|name| self.names.get(name))
+            .collect();
+        while let Some(class) = open.pop_first() {
+            if !all.insert(class) {
+                continue;
+            }
+            let Some(below) = self.names.get(v::SUBCLASS) else {
+                continue;
+            };
+            open.extend(self.statements(below, Some(class), |_, _| true).await?);
+        }
+        Ok(all)
+    }
+    async fn typed(
+        &mut self,
+        classes: &BTreeSet<u64>,
+        is_wanted: impl Fn(&Self, u64) -> bool,
+    ) -> Result<(), InputShapesError> {
+        if let Some(rdf_type) = self.names.get(v::TYPE) {
+            for class in classes {
+                self.statements(rdf_type, Some(*class), &is_wanted).await?;
+            }
+        }
+        Ok(())
+    }
+    /// Take the statements with a predicate, and with an object if one is given, whose
+    /// subject is wanted. Returns these subjects.
+    pub(super) async fn statements(
+        &mut self,
+        predicate: u64,
+        object: Option<u64>,
+        is_wanted: impl Fn(&Self, u64) -> bool,
+    ) -> Result<Vec<u64>, InputShapesError> {
+        // bounded: by the statements that are found.
+        let mut subjects = Vec::new();
+        let range = match object {
+            Some(object) => KeyRange::prefix(&[predicate, object]),
+            None => KeyRange::prefix(&[predicate]),
+        };
+        for place in 0..self.runs.len() {
+            let mut rows = self.runs[place].keys.range(range);
+            while let Some(rows) = rows.next().await? {
+                for [p, o, s] in rows.iter().map(|key| key.fields()) {
+                    if is_wanted(self, s) {
+                        self.take([s, p, o])?;
+                        subjects.push(s);
+                    }
+                }
+            }
+        }
+        Ok(subjects)
+    }
+    fn take(&mut self, statement: [u64; 3]) -> Result<(), GraphTooLarge> {
+        self.found.insert(statement);
+        if self.found.len() > ShapesGraph::MOST {
+            return Err(GraphTooLarge);
+        }
+        Ok(())
+    }
+    /// Take the cells of the lists that parameters have.
+    async fn lists(&mut self) -> Result<(), InputShapesError> {
+        let [Some(first), Some(rest)] = [v::FIRST, v::REST].map(|name| self.names.get(name)) else {
+            return Ok(());
+        };
+        let takes_list: Vec<_> = Names::LISTS
+            .iter()
+            .filter_map(|n| self.names.get(n))
+            .collect();
+        let heads = self.found.iter().filter(|[_, p, _]| takes_list.contains(p));
+        let heads = heads.map(|[.., object]| *object);
+        // bounded: by the statements that are found, as is `seen`.
+        let mut open: BTreeSet<_> = heads
+            .filter(|head| !Id::from_number(*head).class().is_literal())
+            .collect();
+        let mut seen = HashSet::new();
+        let mut cells = [first, rest].map(|_| None);
+        for (cell, predicate) in cells.iter_mut().zip([first, rest]) {
+            *cell = Some(Joined::open(self.env, &self.runs, Order::Pso, predicate).await?);
+        }
+        let mut values = Vec::new();
+        // Each round goes one cell further in all lists.
+        while !open.is_empty() {
+            let mut next = BTreeSet::new();
+            for (joined, predicate) in cells.iter_mut().flatten().zip([first, rest]) {
+                joined.restart();
+                for cell in &open {
+                    joined.find(*cell);
+                    while joined.next(&mut values).await? {
+                        for value in &values {
+                            self.take([*cell, predicate, *value])?;
+                            if predicate == rest {
+                                next.insert(*value);
+                            }
+                        }
+                    }
+                }
+            }
+            seen.extend(open);
+            next.retain(|cell| !seen.contains(cell));
+            open = next;
+        }
+        Ok(())
+    }
+    /// The statements with their terms.
+    pub(super) async fn graph(&self, handle: &Handle) -> Result<ShapesGraph, InputShapesError> {
+        let ids: BTreeSet<_> = self.found.iter().flatten().copied().collect();
+        // bounded: by the statements.
+        let ids: Vec<_> = ids.into_iter().map(Id::from_number).collect();
+        let mut terms = HashMap::with_capacity(ids.len());
+        let mut reader = TextReader::new(handle.0.lexicon.texts());
+        let syntax = TermSyntax::new();
+        for ids in ids.chunks(self.env.budget.texts()) {
+            reader.fetch(ids.iter().copied()).await?;
+            for id in ids {
+                terms.insert(id.number(), syntax.owned(reader.get(*id).await?)?);
+            }
+        }
+        let mut graph = ShapesGraph::default();
+        for [s, p, o] in &self.found {
+            // Every predicate is an IRI.
+            if let Term::Iri(predicate) = &terms[p] {
+                graph.insert(terms[s].clone(), predicate.clone(), terms[o].clone())?;
+            }
+        }
+        Ok(graph)
+    }
+}

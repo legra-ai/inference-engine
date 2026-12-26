@@ -41,8 +41,13 @@ impl Report<'_> {
         }
         Ok(())
     }
-    /// Warn that the shapes of the input were not used.
-    pub fn refused(&mut self, output: &mut Output, refusal: &ShapesRefusal) -> io::Result<()> {
+    /// Warn that shapes or rules of the input were not used. `what` is one of them.
+    pub fn refused(
+        &mut self,
+        output: &mut Output,
+        what: &str,
+        refusal: &ShapesRefusal,
+    ) -> io::Result<()> {
         let out = &mut Statements::new(self.run(), output);
         let result = self.add(out)?;
         if let Some([shape, property]) = refusal.place()? {
@@ -54,7 +59,7 @@ impl Report<'_> {
         out.state(&result, sh::RESULT_SEVERITY, sh::WARNING)?;
         let kind = issue::STATEMENT_WITHOUT_EFFECT;
         out.state(&result, sh::SOURCE_CONSTRAINT_COMPONENT, kind)?;
-        let message = format!("No shape of the input was used: {refusal}.");
+        let message = format!("No {what} of the input was used: {refusal}.");
         out.state(&result, sh::RESULT_MESSAGE, Literal::string(message))
     }
     /// Add links to shapes that were not loaded.

@@ -1,0 +1,449 @@
+//! Runs with SHACL rules.
+#![cfg(feature = "cli")]
+use std::{
+    collections::BTreeSet,
+    path::Path,
+    process::{Command, Output, Stdio},
+};
+use tempfile::TempDir;
+
+const PREFIXES: &str = "@prefix : <http://e.org/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+";
+const NAMES: &str = ":G a sh:ShapesGraph ; sh:declare [ sh:prefix \"\" ;
+    sh:namespace \"http://e.org/\" ] . ";
+/// A rule by itself.
+fn rule(name: &str, rest: &str, query: &str) -> String {
+    format!(":{name} a sh:SPARQLRule {rest} ; sh:construct \"CONSTRUCT {query}\" . ")
+}
+fn folder(files: &[(&str, &str)]) -> TempDir {
+    let folder = tempfile::tempdir().unwrap();
+    for (name, text) in files {
+        let prefixes = if name.ends_with(".srl") {
+            "PREFIX : <http://e.org/> "
+        } else {
+            PREFIXES
+        };
+        std::fs::write(folder.path().join(name), format!("{prefixes}{text}")).unwrap();
+    }
+    folder
+}
+fn run(folder: &Path, args: &str) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_inference-engine"))
+        .current_dir(folder)
+        .args(args.split_whitespace())
+        .stdin(Stdio::null())
+        .output()
+        .unwrap()
+}
+fn status(output: &Output) -> i32 {
+    output.status.code().unwrap()
+}
+fn errors(output: &Output) -> &str {
+    std::str::from_utf8(&output.stderr).unwrap()
+}
+/// The inferred statements in short, without those about terms of RDF, RDFS, OWL and SHACL.
+fn inferred(folder: &Path, args: &str) -> BTreeSet<String> {
+    let args = format!("{args} --emit inferred --no-metadata");
+    let output = run(folder, &args);
+    assert_eq!(status(&output), 0, "{args}: {}", errors(&output));
+    let text = std::str::from_utf8(&output.stdout).unwrap();
+    let lines = text.lines().filter(|line| !line.contains("//www.w3.org/"));
+    let short = |line: &str| {
+        let line = line.strip_suffix(" .").unwrap();
+        line.replace("<http://e.org/", "").replace('>', "")
+    };
+    lines.map(short).collect()
+}
+fn set(all: &[&str]) -> BTreeSet<String> {
+    all.iter().map(|one| (*one).to_owned()).collect()
+}
+
+#[test]
+fn it_does_not_matter_where_the_rules_are() {
+    let shape = ":S sh:targetClass :C ; sh:rule [ a sh:SPARQLRule ;
+        sh:construct \"CONSTRUCT { $this :q ?y } WHERE { $this :p ?y }\" ] . ";
+    let rules = [NAMES, shape, &rule("R", "", "{ ?a :r ?b } { ?a :q ?b }")].concat();
+    let graph = format!(":rules {{ {rules} }}");
+    let data = ":a a :C ; :p :b . :z :p :b .";
+    let folder = folder(&[
+        ("data.ttl", data),
+        ("rules.ttl", &rules),
+        ("rules.trig", &graph),
+        ("all.ttl", &format!("{data}{rules}")),
+    ]);
+    for files in [
+        "data.ttl rules.ttl",
+        "all.ttl",
+        "data.ttl rules.trig",
+        "data.ttl --shapes rules.ttl",
+        "data.ttl --shapes rules.trig",
+        "data.ttl rules.ttl --shapes rules.ttl",
+    ] {
+        for options in [
+            "--rules none",
+            "--rules none --workers 1 --max-memory 1",
+            "--rules owl-equality",
+            "--rules rdfs",
+            "",
+        ] {
+            let args = format!("{files} {options}");
+            let found = inferred(folder.path(), &args);
+            assert_eq!(found, set(&["a q b", "a r b"]), "{args}");
+        }
+    }
+}
+
+#[test]
+fn a_target_class_has_the_instances_of_its_subclasses() {
+    let rules = [
+        NAMES,
+        ":S sh:targetClass :C ; sh:rule :Mark . ",
+        &rule("Mark", "", "{ $this :marked :yes } { }"),
+        &rule("Below", "", "{ ?a rdfs:subClassOf ?b } { ?a :below ?b }"),
+    ]
+    .concat()
+    .replace(
+        "rdfs:subClassOf",
+        "<http://www.w3.org/2000/01/rdf-schema#subClassOf>",
+    );
+    let data = ":a a :A . :d a :D . :e a :E . :x a :X . :A rdfs:subClassOf :B .
+        :B rdfs:subClassOf :C . :D :below :A .";
+    let folder = folder(&[
+        ("data.ttl", data),
+        ("rules.ttl", &rules),
+        ("more.ttl", &format!("{rules} :E rdfs:subClassOf :C .")),
+    ]);
+    // Stated by the data, by the shapes, and inferred by a rule of the same run.
+    let two = set(&["a marked yes", "d marked yes"]);
+    let three = set(&["a marked yes", "d marked yes", "e marked yes"]);
+    for options in ["--rules none", "--rules rdfs"] {
+        for (files, expected) in [
+            ("data.ttl rules.ttl", &two),
+            ("data.ttl --shapes rules.ttl", &two),
+            ("data.ttl --shapes more.ttl", &three),
+            ("data.ttl more.ttl", &three),
+        ] {
+            let args = format!("{files} {options}");
+            assert_eq!(inferred(folder.path(), &args), *expected, "{args}");
+        }
+    }
+}
+
+#[test]
+fn each_graph_has_its_own_facts() {
+    let base = "{ ?a :stated ?b } { GRAPH <urn:graph:base> { ?a :q ?b } }";
+    let rules = [
+        NAMES,
+        &rule("R", "", "{ ?a :q ?c } { ?a :p ?b . ?b :p ?c }"),
+        &rule("Base", "", base),
+    ]
+    .concat();
+    let data = ":a :p :b . :a :q :z . :g { :b :p :c . :a :p :b } :h { :b :p :d . :b :q :d }";
+    let folder = folder(&[("data.trig", data), ("rules.ttl", &rules)]);
+    let found = inferred(folder.path(), "data.trig --shapes rules.ttl --rules none");
+    let expected = set(&["a stated z", "a q c g", "b stated d h"]);
+    assert_eq!(found, expected, "what is inferred is not in the base graph");
+}
+
+#[test]
+fn a_layer_sees_only_the_layers_before_it() {
+    let rules = [
+        NAMES,
+        &rule("One", "; sh:layer 1", "{ ?x :one true } { ?x :zero true }"),
+        &rule(
+            "Two",
+            "; sh:layer 2.5",
+            "{ ?x :two true ; :zero :late } { ?x :one true }",
+        ),
+        &rule("Zero", "", "{ ?x :zero true } { ?x :p ?y }"),
+        &rule("Not", "", "{ ?x :wrong true } { ?x :two true }"),
+        // The layers before a rule have all that they can have.
+        &rule(
+            "Path",
+            "; sh:layer 1",
+            "{ ?x :path ?z } { ?x :path ?y . ?y :path ?z }",
+        ),
+        &rule("First", "", "{ ?x :path ?y } { ?x :p ?y }"),
+        &rule("End", "; sh:layer 2", "{ ?x :last true } { ?x :path :d }"),
+    ]
+    .concat();
+    let folder = folder(&[
+        ("data.ttl", ":a :p :b . :b :p :c . :c :p :d ."),
+        ("rules.ttl", &rules),
+    ]);
+    let mut expected = BTreeSet::new();
+    for x in ["a", "b", "c"] {
+        for fact in [
+            "zero late",
+            "last true",
+            "zero true",
+            "one true",
+            "two true",
+        ] {
+            expected.insert(format!("{x} {fact}"));
+        }
+    }
+    for (x, all) in [("a", "bcd"), ("b", "cd"), ("c", "d")] {
+        expected.extend(all.chars().map(|y| format!("{x} path {y}")));
+    }
+    for options in [
+        "--rules none",
+        "--rules rdfs",
+        "",
+        "--rules none --max-memory 1",
+    ] {
+        let args = format!("data.ttl --shapes rules.ttl --emit inferred --no-metadata {options}");
+        let output = run(folder.path(), &args);
+        let text = std::str::from_utf8(&output.stdout).unwrap();
+        let text = text
+            .replace("^^<http://www.w3.org/2001/XMLSchema#boolean>", "")
+            .replace("\"true\"", "true")
+            .replace("<http://e.org/", "")
+            .replace("> .", "")
+            .replace(" .\n", "\n")
+            .replace('>', "");
+        let found: BTreeSet<_> = text
+            .lines()
+            .filter(|line| !line.contains("//www.w3.org/"))
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(found, expected, "{options}");
+    }
+}
+
+#[test]
+fn a_later_layer_can_change_the_facts_for_the_other_rule_sets() {
+    // The second layer makes two names equal, and the rule sets go on with that.
+    let equal = "{ ?a <http://www.w3.org/2002/07/owl#sameAs> ?b } { ?a :r ?b }";
+    let rules = [
+        NAMES,
+        &rule("One", "", "{ ?a :r ?b } { ?a :p ?b }"),
+        &rule("Two", "; sh:layer 1", equal),
+        &rule("Three", "; sh:layer 2", "{ ?a :s ?b } { ?a :t ?b }"),
+    ]
+    .concat();
+    let folder = folder(&[
+        ("data.ttl", ":a :p :b . :b :t :c . :c :u :d ."),
+        ("rules.ttl", &rules),
+    ]);
+    for options in ["", "--rules owl-equality", "--rules rdfs,owl-equality"] {
+        let args = format!("data.ttl --shapes rules.ttl --same-as expanded {options}");
+        let found = inferred(folder.path(), &args);
+        for fact in ["a t c", "a s c", "b s c", "b p b", "a r a"] {
+            assert!(found.contains(fact), "{args}: {fact} in {found:?}");
+        }
+    }
+}
+
+#[test]
+fn a_check_applies_the_rules_only_if_it_is_asked_to() {
+    let rules = [
+        NAMES,
+        ":S sh:targetClass :C ; sh:rule :R ; sh:property [ sh:path :q ; sh:minCount 1 ] . ",
+        &rule("R", "", "{ $this :q ?y } { $this :p ?y }"),
+    ]
+    .concat();
+    let entailment = |what: &str| format!("{rules} :G sh:entailment {what} .");
+    let folder = folder(&[
+        ("data.ttl", ":a a :C ; :p :b ."),
+        ("plain.ttl", &rules),
+        ("rules.ttl", &entailment("sh:RulesEntailment")),
+        (
+            "set.ttl",
+            &entailment(":Set . :Set a sh:RuleSet ; sh:hasRule :R"),
+        ),
+        ("other.ttl", &entailment("<urn:other>")),
+    ]);
+    for (shapes, code) in [("plain", 1), ("rules", 0), ("set", 0), ("other", 2)] {
+        for among in ["", "--shapes "] {
+            let args = format!("check data.ttl {among}{shapes}.ttl");
+            let output = run(folder.path(), &args);
+            assert_eq!(status(&output), code, "{args}: {}", errors(&output));
+            let applied = errors(&output).contains("1 SHACL rule applied\n");
+            assert_eq!(applied, code == 0, "{args}: {}", errors(&output));
+        }
+    }
+}
+
+#[test]
+fn a_check_sees_what_rules_calculate() {
+    // The input has none of these terms, or only as a part of the shapes.
+    let shapes = [
+        NAMES,
+        ":G sh:entailment sh:RulesEntailment . :S sh:targetNode :a ;
+           sh:property [ sh:path :name ; sh:hasValue \"A B\" ; sh:in (\"A B\" \"C\") ] ,
+             [ sh:path :kind ; sh:class :New ] . ",
+        &rule(
+            "Name",
+            "",
+            "{ $x :name ?n } { ?x :p ?y BIND(CONCAT(\\\"A \\\", ?y) AS ?n) }",
+        ),
+        &rule("New", "", "{ ?x :kind :k . :k a :New } { ?x :p ?y }"),
+    ]
+    .concat();
+    let folder = folder(&[
+        ("good.ttl", ":a :p \"B\" ."),
+        ("bad.ttl", ":a :p \"D\" ."),
+        ("shapes.ttl", &shapes),
+    ]);
+    for (data, code) in [("good", 0), ("bad", 1)] {
+        for among in ["", "--shapes "] {
+            let args = format!("check {data}.ttl {among}shapes.ttl");
+            let output = run(folder.path(), &args);
+            assert_eq!(status(&output), code, "{args}: {}", errors(&output));
+        }
+    }
+}
+
+#[test]
+fn rules_that_cannot_be_used_end_a_check_and_not_a_normal_run() {
+    let good = [NAMES, &rule("Good", "", "{ ?a :q ?b } { ?a :p ?b }")].concat();
+    for (rest, query, reason) in [
+        (
+            "",
+            "{ ?a :q ?b } { ?a :p ?b OPTIONAL { ?a :r ?c } }",
+            "OPTIONAL",
+        ),
+        ("", "{ ?a :q ?b }", "sh:construct"),
+        (
+            "; sh:runOnce true",
+            "{ ?a :q ?b } { ?a :p ?b }",
+            "sh:runOnce",
+        ),
+        ("; sh:layer \"x\"", "{ ?a :q ?b } { ?a :p ?b }", "sh:layer"),
+    ] {
+        let bad = rule("Bad", rest, query);
+        let folder = folder(&[
+            ("data.ttl", ":a :p :b ."),
+            ("good.ttl", &good),
+            ("bad.ttl", &bad),
+            ("asks.ttl", ":G sh:entailment sh:RulesEntailment ."),
+        ]);
+        std::fs::write(folder.path().join("out.nq"), "kept").unwrap();
+        for args in [
+            "data.ttl --shapes good.ttl --shapes bad.ttl -o out.nq",
+            "check data.ttl good.ttl bad.ttl asks.ttl",
+        ] {
+            let output = run(folder.path(), args);
+            assert_eq!(status(&output), 2, "{args}");
+            assert!(errors(&output).contains(reason), "{}", errors(&output));
+        }
+        let kept = std::fs::read_to_string(folder.path().join("out.nq")).unwrap();
+        assert_eq!(kept, "kept", "no output is opened");
+        // Without the rules, the good one included.
+        let output = run(folder.path(), "data.ttl good.ttl bad.ttl");
+        assert_eq!(status(&output), 0);
+        let said = errors(&output);
+        assert!(
+            said.contains("no SHACL rule of the input was used: "),
+            "{said}"
+        );
+        assert!(said.contains(reason), "{said}");
+        let report = std::str::from_utf8(&output.stdout).unwrap();
+        assert!(report.contains("No SHACL rule of the input was used: "));
+        assert!(report.contains("shacl#conforms> \"false\""));
+        assert!(inferred(folder.path(), "data.ttl good.ttl bad.ttl").is_empty());
+        // A check that does not need the rules does not mind.
+        let output = run(folder.path(), "check data.ttl good.ttl bad.ttl");
+        assert_eq!(status(&output), 0, "{}", errors(&output));
+    }
+}
+
+#[test]
+fn other_rules_and_shacl_rules_are_not_used_together() {
+    let rules = [NAMES, &rule("R", "", "{ ?a :q ?b } { ?a :p ?b }")].concat();
+    let folder = folder(&[
+        ("data.ttl", ":a :p :b ."),
+        ("rules.ttl", &rules),
+        ("other.srl", "RULE { ?a :r ?b } WHERE { ?a :p ?b }"),
+    ]);
+    let output = run(
+        folder.path(),
+        "data.ttl --shapes rules.ttl --rules other.srl",
+    );
+    assert_eq!(status(&output), 2, "{}", errors(&output));
+    let args = "data.ttl rules.ttl --rules other.srl";
+    assert_eq!(inferred(folder.path(), args), set(&["a r b"]));
+    let output = run(folder.path(), args);
+    assert!(errors(&output).contains("no SHACL rule of the input was used: "));
+}
+
+#[test]
+fn a_not_that_is_overturned_is_explained() {
+    let rules = [
+        ":G a sh:ShapesGraph ; sh:declare [ sh:prefix \"\" ; sh:namespace \"http://e.org/\" ] ;
+           sh:entailment :Set . :Set a sh:RuleSet ; sh:ruleProcessor \"SRL\" ;
+           sh:hasRule :Other , :Lonely . ",
+        &rule("Other", "", "{ ?x :r ?y } { ?x :p ?y }"),
+        &rule(
+            "Lonely",
+            "",
+            "{ ?x :lonely true } { ?x :p ?y FILTER NOT EXISTS { ?x a :Known } }",
+        ),
+    ]
+    .concat();
+    let folder = folder(&[
+        ("good.ttl", ":a :p :b . :c :p :d ; a :Known ."),
+        ("bad.ttl", ":a :p :b . :lonely rdfs:domain :Known ."),
+        ("rules.ttl", &rules),
+    ]);
+    let args = "good.ttl --shapes rules.ttl --emit inferred --no-metadata --rules";
+    for sets in ["none", "rdfs"] {
+        let output = run(folder.path(), &format!("{args} {sets}"));
+        let text = std::str::from_utf8(&output.stdout).unwrap();
+        assert!(
+            text.contains("<http://e.org/a> <http://e.org/lonely>"),
+            "{sets}"
+        );
+        assert!(
+            !text.contains("<http://e.org/c> <http://e.org/lonely>"),
+            "{sets}"
+        );
+    }
+    let output = run(folder.path(), "bad.ttl --shapes rules.ttl --rules rdfs");
+    assert_eq!(status(&output), 1);
+    let said = errors(&output);
+    for part in [
+        "rule <http://e.org/Lonely> used a NOT that is no longer true",
+        "\n  <http://e.org/a> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://e.org/Known>",
+        "run the SHACL rules on that file with --rules none",
+    ] {
+        assert!(said.contains(part), "{said}");
+    }
+}
+
+#[test]
+fn no_rules_are_a_choice_of_their_own() {
+    let folder = folder(&[("data.ttl", ":a :p :b . :p rdfs:domain :C .")]);
+    let output = run(
+        folder.path(),
+        "data.ttl --rules none --emit inferred --no-metadata",
+    );
+    assert_eq!((status(&output), output.stdout.len()), (0, 0));
+    let output = run(folder.path(), "data.ttl --rules none,rdfs");
+    assert_eq!(status(&output), 1);
+    assert!(errors(&output).contains("--rules none does not go together"));
+}
+
+#[test]
+fn a_rule_of_the_input_can_look_into_triple_terms() {
+    let query = "{ ?s :said ?by } { ?r <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> \
+                 <<( ?s :p ?o )>> ; :by ?by }";
+    let rules = [NAMES, &rule("R", "", query)].concat();
+    let folder = folder(&[
+        ("data.ttl", "<< :a :p :b >> :by :c ."),
+        ("rules.ttl", &rules),
+    ]);
+    for files in [
+        "data.ttl rules.ttl",
+        "rules.ttl data.ttl",
+        "data.ttl --shapes rules.ttl",
+    ] {
+        let found = inferred(folder.path(), &format!("{files} --rules none"));
+        assert_eq!(found, set(&["a said c"]), "{files}");
+    }
+}

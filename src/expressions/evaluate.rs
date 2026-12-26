@@ -43,6 +43,10 @@ impl Evaluator {
                 };
                 self.value(chosen, operand)
             }
+            Expression::Coalesce(choices) => {
+                let mut choices = choices.iter();
+                choices.find_map(|choice| self.value(choice, operand))
+            }
             Expression::Calculate(operation, pair) => {
                 let left = self.value(&pair[0], operand)?.number()?;
                 let right = self.value(&pair[1], operand)?.number()?;

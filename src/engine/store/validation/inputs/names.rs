@@ -1,0 +1,155 @@
+//! What the terms of the input mean for shapes.
+use crate::{
+    engine::{
+        id::Id,
+        store::{EncodedTerm, Handle, texts::TextReader},
+    },
+    shacl::vocabulary as v,
+};
+use std::{collections::HashMap, io};
+
+/// What a predicate means for shapes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Meaning {
+    /// Its subject is a shape.
+    MakesShape,
+    /// It says something about a shape, or about one constraint.
+    Describes,
+    /// Another term of SHACL.
+    Other,
+    /// A term of RDF or RDFS that shapes are written with.
+    Structure,
+    Nothing,
+}
+impl Meaning {
+    /// Of a term in N-Triples syntax.
+    pub(super) fn of(text: &str) -> Self {
+        let iri = text.trim_start_matches('<').trim_end_matches('>');
+        if [v::TYPE, v::SUBCLASS, v::FIRST, v::REST, v::REIFIES].contains(&iri) {
+            return Self::Structure;
+        }
+        match v::local(iri) {
+            None => Self::Nothing,
+            Some(name) if v::SUPPORTED.contains(&name) || v::UNSUPPORTED.contains(&name) => {
+                Self::MakesShape
+            }
+            Some("severity" | "message" | "deactivated") => Self::Describes,
+            Some(_) => Self::Other,
+        }
+    }
+}
+/// Remembers what the predicates mean.
+pub(super) struct Meanings {
+    // bounded: `Meanings::MOST`.
+    pub(super) known: HashMap<u64, Meaning>,
+    pub(super) texts: TextReader,
+}
+impl Meanings {
+    const MOST: usize = 64 * 1024;
+
+    pub(super) async fn get(&mut self, predicate: u64) -> io::Result<Meaning> {
+        if let Some(meaning) = self.known.get(&predicate) {
+            return Ok(*meaning);
+        }
+        let meaning = Meaning::of(self.texts.get(Id::from_number(predicate)).await?);
+        if self.known.len() < Self::MOST {
+            self.known.insert(predicate, meaning);
+        }
+        Ok(meaning)
+    }
+}
+
+/// The identifiers of the names that a search needs, as far as the input has them.
+pub(super) struct Names {
+    pub(super) known: HashMap<&'static str, u64>,
+}
+impl Names {
+    const STRUCTURE: [&'static str; 6] = [
+        v::TYPE,
+        v::SUBCLASS,
+        v::FIRST,
+        v::REST,
+        v::REIFIES,
+        v::CLASS,
+    ];
+    /// The classes of what a shapes graph has, rules included.
+    pub(super) const KINDS: [&'static str; 9] = [
+        v::NODE_SHAPE,
+        v::PROPERTY_SHAPE,
+        v::SHAPE_CLASS,
+        v::COMPONENT,
+        v::RULE_CLASS,
+        v::SPARQL_RULE,
+        v::TRIPLE_RULE,
+        v::TEMPLATE,
+        v::RULE_SET,
+    ];
+    /// The kinds of them that are about rules.
+    pub(super) const RULE_KINDS: [&'static str; 5] = [
+        v::RULE_CLASS,
+        v::SPARQL_RULE,
+        v::TRIPLE_RULE,
+        v::TEMPLATE,
+        v::RULE_SET,
+    ];
+    /// What rules need besides, wherever it is stated.
+    pub(super) const FOR_RULES: [&'static str; 6] = [
+        v::ENTAILMENT,
+        v::DECLARE,
+        v::PREFIX,
+        v::NAMESPACE,
+        v::IMPORTS,
+        v::VERSION,
+    ];
+    pub(super) const OF_TEMPLATES: [&'static str; 3] = [v::RULE, v::PARAMETER, v::PATH];
+    /// The parameters that can have a list, apart from those that are not supported.
+    pub(super) const LISTS: [&'static str; 4] = [
+        "http://www.w3.org/ns/shacl#in",
+        "http://www.w3.org/ns/shacl#class",
+        "http://www.w3.org/ns/shacl#datatype",
+        "http://www.w3.org/ns/shacl#nodeKind",
+    ];
+
+    pub(super) async fn look_up(handle: &Handle) -> io::Result<Self> {
+        let names = [
+            &Self::STRUCTURE[..],
+            &Self::KINDS,
+            &Self::LISTS,
+            &Self::FOR_RULES,
+            &Self::OF_TEMPLATES,
+            &v::DECLARING,
+        ]
+        .concat();
+        let ids = Self::ids(handle, names.iter().map(|name| (*name).to_owned())).await?;
+        let known = names.into_iter().zip(ids);
+        let known = known.filter_map(|(name, id)| Some((name, id?.number())));
+        Ok(Self {
+            known: known.collect(),
+        })
+    }
+    async fn ids(
+        handle: &Handle,
+        iris: impl Iterator<Item = String>,
+    ) -> io::Result<Vec<Option<Id>>> {
+        let mut batch = handle.batch();
+        for iri in iris {
+            batch.encoded(&EncodedTerm::iri(&iri)?)?;
+        }
+        handle.0.lexicon.known(batch).await
+    }
+    pub(super) fn get(&self, iri: &str) -> Option<u64> {
+        self.known.get(iri).copied()
+    }
+    pub(super) fn is_kind(&self, class: u64) -> bool {
+        Self::KINDS.iter().any(|kind| self.get(kind) == Some(class))
+    }
+    /// Whether the input has a term that only shapes have.
+    pub(super) async fn may_have_shapes(&self, handle: &Handle) -> io::Result<bool> {
+        if Self::KINDS.iter().any(|kind| self.known.contains_key(kind)) {
+            return Ok(true);
+        }
+        let names = v::SUPPORTED.iter().chain(&v::UNSUPPORTED);
+        let ids = Self::ids(handle, names.map(|name| format!("{}{name}", v::SH))).await?;
+        Ok(ids.iter().any(Option::is_some))
+    }
+}

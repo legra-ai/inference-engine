@@ -15,12 +15,13 @@ mod overturned;
 mod problems;
 mod rdf;
 mod rule_files;
+mod shacl;
 mod shape_files;
 mod summary;
 mod writer;
 use crate::engine::{
-    Evaluation, ShapesFailure, ShapesOutcome, Validation, choice, datatypes, finding, id, profile,
-    source, spelled, store, work,
+    Evaluation, ShapesOutcome, choice, datatypes, finding, id, profile, source, spelled, store,
+    work,
 };
 use args::{Args, Emit};
 use check::{Outcome, Purpose};
@@ -29,6 +30,7 @@ use outputs::Outputs;
 use overturned::EndedRun;
 use problems::Problems;
 use rule_files::RuleFiles;
+use shacl::Shacl;
 use shape_files::ShapeFiles;
 use spelled::SpelledValues;
 use std::{ffi::OsString, io, sync::Arc};
@@ -110,8 +112,9 @@ async fn execute(
 ) -> anyhow::Result<Outcome> {
     let run = Run::start();
     let work = Arc::new(Work::new(args.max_steps.get()));
-    if let Some(files) = &files {
-        storage.name_terms(&files.program).await?;
+    match &files {
+        Some(files) => storage.name_terms(&files.program).await?,
+        None => storage.expect_rules().await,
     }
     let loader = input::Loader {
         storage: storage.clone(),
@@ -126,25 +129,25 @@ async fn execute(
         // The output can fail while the parser waits for a pipe.
         error = outputs.stopped() => return Err(error.into()),
     };
-    let rules = args.evaluated(files.as_ref().map(RuleFiles::program));
+    let mut rules = args.evaluated(files.as_ref().map(RuleFiles::program));
+    let mut shacl = Shacl::prepare(&args, &storage, shapes).await?;
+    if let Some(program) = shacl.program.take() {
+        rules.program = Some(program);
+        rules.validates_program = args.purpose == Purpose::Check;
+    }
     let mut evaluation = Evaluation::new(storage.clone(), rules, work).await?;
-    let (shapes, shape_files) = shapes.map(|files| (files.shapes, files.described)).unzip();
-    let mut outcome = ShapesOutcome::None;
-    let mut validation = match shapes {
-        Some(shapes) => Validation::with(storage.clone(), shapes).await?,
-        None => match Validation::of_input(storage.clone(), !args.rules().checks()).await {
-            // A run that is for the facts still has all of them.
-            Err(ShapesFailure::Refused(refusal)) if args.purpose == Purpose::Infer => {
-                outcome = ShapesOutcome::Refused(refusal);
-                None
-            }
-            validation => validation?,
-        },
-    };
+    let Shacl {
+        mut validation,
+        mut outcome,
+        described: shape_files,
+        ..
+    } = shacl;
     if validation.is_none() && args.lacks_checks() {
         anyhow::bail!(Args::NO_CHECKS);
     }
+    let names = evaluation.names.clone();
     let ended = |graph| EndedRun {
+        names: names.clone(),
         storage: &storage,
         files: files.as_ref(),
         graph,
@@ -160,7 +163,7 @@ async fn execute(
             }
         } else {
             if let Some(validation) = &mut validation {
-                validation.check(&mut store.graph).await?;
+                evaluation.validate(validation, &mut store).await?;
             }
             let name = store.graph.name;
             if let Err(error) = evaluation.close(store).await {
@@ -168,8 +171,9 @@ async fn execute(
             }
         }
     }
-    if let Some(validation) = validation {
-        outcome = ShapesOutcome::Checked(Box::new(validation.finish().await?));
+    if let Some(mut validation) = validation {
+        evaluation.validate_implied(&mut validation).await?;
+        outcome.shapes = ShapesOutcome::Checked(Box::new(validation.finish().await?));
     }
     if let Some(store) = evaluation.implied_graph() {
         let name = store.graph.name;
@@ -178,10 +182,10 @@ async fn execute(
         }
     }
     let summary = files.as_ref().map(RuleFiles::summary);
-    let has_shapes = outcome.has_shapes();
+    let has_shapes = outcome.is_reported();
     let metadata = args.metadata(has_shapes).then(|| {
         let mut plans = files.map(|files| files.described).unwrap_or_default();
-        plans.extend(shape_files.unwrap_or_default());
+        plans.extend(shape_files);
         Metadata::new(
             &args,
             run,
@@ -243,7 +247,7 @@ async fn execute(
     let problems = Problems {
         args: &args,
         statistics: &statistics,
-        shapes: &outcome,
+        shacl: &outcome,
     };
     problems.print(storage).await?;
     if !args.quiet {

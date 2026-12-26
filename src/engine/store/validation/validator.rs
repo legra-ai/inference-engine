@@ -1,5 +1,6 @@
 use super::{
-    Hierarchy, Output, Plan, ShapeResults, instances::Instances, output::ResultSession, pass::Pass,
+    Basis, Hierarchy, Output, Plan, ShapeResults, instances::Instances, output::ResultSession,
+    pass::Pass,
 };
 use crate::{
     engine::{
@@ -28,6 +29,7 @@ impl Validator {
         storage: Handle,
         shapes: Arc<Shapes>,
         hierarchy: Hierarchy,
+        basis: Basis,
     ) -> io::Result<Self> {
         const TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
         const SUBCLASS: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
@@ -37,7 +39,7 @@ impl Validator {
             lexicon.resolve_iri(SUBCLASS).await?,
         ];
         Ok(Self {
-            plan: Arc::new(Plan::new(lexicon, &shapes).await?),
+            plan: Arc::new(Plan::new(lexicon, &shapes, basis).await?),
             results: Arc::new(Mutex::new(storage.0.env.sort_few())),
             names,
             hierarchy,

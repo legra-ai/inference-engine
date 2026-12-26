@@ -21,6 +21,34 @@ impl RuleProgram {
         self.constants = constants.into_terms();
         Ok(self)
     }
+    /// The relations with the subclasses of a class, and the class of each.
+    #[cfg(feature = "engine")]
+    pub(crate) fn subclasses(&self) -> impl Iterator<Item = (usize, &str)> {
+        self.relations.subclasses()
+    }
+    /// The same programs with one numbering of constants and relations, and a program with all
+    /// of their constants and relations, and all of their rules one after the other.
+    pub(crate) fn numbered_together(programs: &[Self]) -> (Vec<Self>, Self) {
+        let mut whole = Self::default();
+        let parts: Vec<_> = programs
+            .iter()
+            .map(|program| (whole.take_in(program), program.goes_on))
+            .collect();
+        let programs = parts.into_iter().map(|(parts, goes_on)| {
+            whole.facts.extend(parts.facts.iter().cloned());
+            whole.strata.extend(parts.strata.iter().cloned());
+            Self {
+                constants: whole.constants.clone(),
+                relations: whole.relations.clone(),
+                facts: parts.facts,
+                strata: parts.strata,
+                goes_on,
+            }
+        });
+        // bounded: the layers of one rule set.
+        let programs = programs.collect();
+        (programs, whole)
+    }
     /// This program, and another one that starts when this one is complete.
     pub(crate) fn then(mut self, later: &Self) -> Self {
         let moved = self.take_in(later);
@@ -60,7 +88,7 @@ impl RuleProgram {
     ///
     /// A rule with one of these starts after the others of its stratum. What these conclude is
     /// then no surprise for it.
-    pub(in crate::reasoning) fn extended_by(&self, other: &Self) -> Self {
+    pub(crate) fn extended_by(&self, other: &Self) -> Self {
         let mut program = self.clone();
         let moved = program.take_in(other);
         program.facts.extend(moved.facts);

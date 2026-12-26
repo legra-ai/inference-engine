@@ -34,21 +34,62 @@ pub(crate) const SUBCLASS: &str = rdfs!("subClassOf");
 pub(super) const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 pub(super) const XSD_INTEGER: &str = "http://www.w3.org/2001/XMLSchema#integer";
 pub(super) const XSD_BOOLEAN: &str = "http://www.w3.org/2001/XMLSchema#boolean";
+pub(super) const XSD_DECIMAL: &str = "http://www.w3.org/2001/XMLSchema#decimal";
+pub(super) const XSD_ANY_URI: &str = "http://www.w3.org/2001/XMLSchema#anyURI";
 
 pub(crate) const NODE_SHAPE: &str = sh!("NodeShape");
 pub(crate) const PROPERTY_SHAPE: &str = sh!("PropertyShape");
 pub(crate) const SHAPE_CLASS: &str = sh!("ShapeClass");
 pub(crate) const COMPONENT: &str = sh!("ConstraintComponent");
-pub(super) const PATH: &str = sh!("path");
+pub(crate) const PATH: &str = sh!("path");
 pub(super) const PROPERTY: &str = sh!("property");
 pub(super) const DEACTIVATED: &str = sh!("deactivated");
 pub(super) const SEVERITY: &str = sh!("severity");
 pub(super) const MESSAGE: &str = sh!("message");
 pub(super) const FLAGS: &str = sh!("flags");
-pub(super) const ENTAILMENT: &str = sh!("entailment");
+pub(crate) const ENTAILMENT: &str = sh!("entailment");
+/// The value of `sh:entailment` for all rules of the shapes graph.
+pub(super) const RULES_ENTAILMENT: &str = sh!("RulesEntailment");
+
+pub(crate) const RULE_CLASS: &str = sh!("Rule");
+pub(crate) const SPARQL_RULE: &str = sh!("SPARQLRule");
+pub(crate) const TRIPLE_RULE: &str = sh!("TripleRule");
+pub(crate) const TEMPLATE: &str = sh!("SPARQLRuleTemplate");
+pub(crate) const RULE_SET: &str = sh!("RuleSet");
+/// Prefix declarations of these are for queries that name none.
+pub(crate) const DECLARING: [&str; 4] = [
+    "http://www.w3.org/2002/07/owl#Ontology",
+    sh!("DataGraph"),
+    sh!("ShapesGraph"),
+    sh!("RulesGraph"),
+];
+pub(crate) const RULE: &str = sh!("rule");
+pub(super) const CONSTRUCT: &str = sh!("construct");
+pub(super) const PREFIXES: &str = sh!("prefixes");
+pub(crate) const DECLARE: &str = sh!("declare");
+pub(crate) const PREFIX: &str = sh!("prefix");
+pub(crate) const NAMESPACE: &str = sh!("namespace");
+pub(crate) const IMPORTS: &str = "http://www.w3.org/2002/07/owl#imports";
+pub(crate) const VERSION: &str = "http://www.w3.org/2002/07/owl#versionIRI";
+pub(crate) const PARAMETER: &str = sh!("parameter");
+pub(super) const OPTIONAL: &str = sh!("optional");
+pub(super) const LAYER: &str = sh!("layer");
+pub(super) const ORDER: &str = sh!("order");
+pub(super) const RUN_ONCE: &str = sh!("runOnce");
+pub(super) const CONDITION: &str = sh!("condition");
+pub(super) const EXPECTED: &str = sh!("expectedPredicate");
+pub(super) const TEMPORARY: &str = sh!("tempTriple");
+/// What a triple rule has.
+pub(super) const SUBJECT: &str = sh!("subject");
+pub(super) const HAS_RULE: &str = sh!("hasRule");
+pub(super) const INCLUDES: &str = sh!("includesRuleSet");
+pub(super) const PROCESSOR: &str = sh!("ruleProcessor");
+pub(super) const SHAPE: &str = sh!("shape");
+/// Targets that are not supported yet.
+pub(super) const OTHER_TARGETS: [&str; 2] = [sh!("targetWhere"), sh!("target")];
 
 /// Predicates that make their subject a shape: targets and parameters that are supported.
-pub(crate) const SUPPORTED: [&str; 21] = [
+pub(crate) const SUPPORTED: [&str; 22] = [
     "targetClass",
     "targetNode",
     "targetObjectsOf",
@@ -70,9 +111,10 @@ pub(crate) const SUPPORTED: [&str; 21] = [
     "hasValue",
     "property",
     "path",
+    "rule",
 ];
 /// The same, but not supported yet. A shape that has one is refused.
-pub(crate) const UNSUPPORTED: [&str; 47] = [
+pub(crate) const UNSUPPORTED: [&str; 45] = [
     "targetWhere",
     "target",
     "condition",
@@ -110,7 +152,6 @@ pub(crate) const UNSUPPORTED: [&str; 47] = [
     "sparql",
     "expression",
     "js",
-    "rule",
     "parameter",
     "prefixes",
     "labelTemplate",
@@ -119,10 +160,9 @@ pub(crate) const UNSUPPORTED: [&str; 47] = [
     "select",
     "ask",
     "construct",
-    "entailment",
 ];
 /// What says something about a shape without an effect on the validation.
-pub(super) const DESCRIPTIVE: [&str; 14] = [
+pub(super) const DESCRIPTIVE: [&str; 17] = [
     // A statement of the data, by which a node asks to be checked with a shape.
     "shape",
     "name",
@@ -132,12 +172,15 @@ pub(super) const DESCRIPTIVE: [&str; 14] = [
     "intent",
     "agentInstruction",
     "codeIdentifier",
+    "codeType",
+    "unit",
     "severity",
     "message",
     "deactivated",
     "shapesGraph",
     "suggestedShapesGraph",
     "declare",
+    "entailment",
 ];
 
 /// The name after the namespace of SHACL.

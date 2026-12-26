@@ -74,6 +74,7 @@ impl<'a, C> Representatives<'a, C> {
         let mut read_by_new = Some(closed);
         let mut place = 0;
         let mut lists = self.lists.map(ListRules::start);
+        self.program.find_subclasses(store).await?;
         loop {
             Reasoner::check_cancelled(store)?;
             if report.rounds == self.limits.rounds.get() {
@@ -127,7 +128,7 @@ impl<'a, C> Representatives<'a, C> {
             report.inferred = staging.inferred();
             read_by_new = None;
             previous = Some(view);
-            if !is_closed {
+            if !is_closed || self.program.find_subclasses(store).await? {
                 continue;
             }
             place += 1;

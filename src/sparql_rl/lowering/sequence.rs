@@ -4,9 +4,12 @@ use super::expressions::Lowered;
 use super::plain::Plain;
 use super::rule::{RuleLowering, Step};
 use super::symbols::Atoms;
-use crate::sparql_rl::{Element, MatchedGraph, RuleElement};
+use crate::reasoning::SUBCLASSES;
+use crate::sparql_rl::{Element, MatchedGraph, RuleElement, Target};
 use crate::sparql_syntax::Expression;
-use datalog_structural_model::{BindExpr, BuiltinFilter, Literal, Term, VariableSymbol};
+use datalog_structural_model::{
+    Atom, BindExpr, BuiltinFilter, Literal, PredicateSymbol, Term, VariableSymbol,
+};
 
 impl RuleLowering {
     /// Add the elements of a sequence to a body.
@@ -35,8 +38,23 @@ impl RuleLowering {
                     self.negation(&negation.body, graph, body)?;
                 }
                 Element::Group(group) => self.group(group, graph, body)?,
+                Element::Target(target) => self.target(target, body).map_err(here)?,
             }
         }
+        Ok(())
+    }
+    fn target(&mut self, target: &Target, body: &mut Conjunction) -> Lowered<()> {
+        let atom = Atoms::pattern(MatchedGraph::Everything).atom(&target.pattern)?;
+        if let Some(class) = &target.class {
+            // The executor fills this relation.
+            let below = format!("{SUBCLASSES}{class}");
+            let below = Atom {
+                predicate: PredicateSymbol::new(below),
+                terms: atom.terms[2..].to_vec(),
+            };
+            body.matches(below, || self.fresh());
+        }
+        body.matches(atom, || self.fresh());
         Ok(())
     }
     fn filter(&mut self, condition: &Expression, body: &mut Conjunction) -> Lowered<()> {

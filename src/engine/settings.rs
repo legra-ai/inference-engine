@@ -30,8 +30,6 @@ pub(crate) struct Settings {
     pub max_inferred: u64,
     pub terms: TermLimits,
     pub emit: Emit,
-    /// Whether inferred facts of a graph are written only once it is complete.
-    pub holds_back: bool,
     /// How the output has equal terms. `None` if no rule makes terms equal.
     pub same_as: Option<SameAs>,
     pub numeric_identity: NumericIdentityPolicy,
@@ -61,7 +59,6 @@ impl Default for Settings {
                 value: TERM,
             },
             emit: Emit::All,
-            holds_back: false,
             same_as: Some(SameAs::Linked),
             numeric_identity: NumericIdentityPolicy::XsdValueSpaces,
             datatypes: RdfMappedDatatypeSet::with_defaults(RdfSelectedDatatype::ALL),

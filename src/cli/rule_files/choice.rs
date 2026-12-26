@@ -8,8 +8,11 @@ use std::{fmt, path::PathBuf, str::FromStr};
 pub(in crate::cli) enum RuleChoice {
     Named(RuleSet),
     File(PathBuf),
+    /// No rule set, so that only SHACL rules run.
+    None,
 }
 impl RuleChoice {
+    const NONE: &str = "none";
     /// The extension of a file with SPARQL 1.2 RL rules.
     const EXTENSION: &str = "srl";
 
@@ -26,6 +29,9 @@ impl FromStr for RuleChoice {
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         if Self::is_path(value) {
             return Ok(Self::File(value.into()));
+        }
+        if value == Self::NONE {
+            return Ok(Self::None);
         }
         value.parse().map(Self::Named).map_err(RuleChoiceError)
     }
@@ -60,8 +66,9 @@ mod tests {
             let choice: RuleChoice = path.parse().unwrap();
             assert_eq!(choice, RuleChoice::File(path.into()));
         }
+        assert_eq!("none".parse::<RuleChoice>().unwrap(), RuleChoice::None);
         assert!(matches!("rdfs".parse(), Ok(RuleChoice::Named(_))));
-        for unknown in ["my-rules.dl", "srl", "none", "-"] {
+        for unknown in ["my-rules.dl", "srl", "nothing", "-"] {
             let error = unknown.parse::<RuleChoice>().unwrap_err().to_string();
             assert!(error.contains(unknown) && error.contains(".srl"), "{error}");
         }

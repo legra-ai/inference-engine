@@ -1,6 +1,6 @@
 ---
 title: Rules to copy
-description: Complete examples of rules in SPARQL 1.2 RL, each with its data and result.
+description: Complete examples of rules in SPARQL 1.2 RL and in SHACL, each with its data and result.
 permalink: /guides/rule-examples/
 parent: Guides
 nav_order: 13
@@ -23,6 +23,7 @@ language.
 | Fill in a value that is missing | [Give tasks a default priority](#give-tasks-a-default-priority) |
 | Translate data into other terms | [Use the names of another vocabulary](#use-the-names-of-another-vocabulary) |
 | Turn a link into a thing of its own | [Make a node for each job](#make-a-node-for-each-job) |
+| Keep rules with your shapes | [Write the rule in SHACL](#write-the-rule-in-shacl) |
 
 All commands have `--emit inferred`, to write only the new facts, and `--no-metadata`, to leave out the
 [description of the run](../cli.md#metadata-about-the-run). Without the two you get your data with the
@@ -299,6 +300,52 @@ SELECT ?who ?company WHERE {
 <https://example.org/Ann> <https://example.org/Acme>
 <https://example.org/Bob> <https://example.org/Initech>
 ```
+
+## Write the rule in SHACL
+
+If you already have SHACL shapes, a rule can be part of them, and no other language is needed than
+SPARQL. Save this as `family.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+ex:Ann a ex:Person ; ex:firstName "Ann" ; ex:lastName "Lee" ; ex:parent ex:Carl .
+ex:Carl a ex:Person ; ex:firstName "Carl" ; ex:lastName "Lee" ; ex:parent ex:Dana .
+```
+
+The first rule belongs to a shape, so it runs for each person, who is `$this`. The second stands alone.
+Save them as `family-rules.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+ex:Names a sh:ShapesGraph ;
+  sh:declare [ sh:prefix "ex" ; sh:namespace "https://example.org/" ] .
+
+ex:PersonShape sh:targetClass ex:Person ; sh:rule ex:FullName .
+ex:FullName a sh:SPARQLRule ; sh:construct """
+  CONSTRUCT { $this ex:fullName ?name }
+  WHERE {
+    $this ex:firstName ?first ; ex:lastName ?last .
+    BIND (CONCAT(?first, " ", ?last) AS ?name)
+  }""" .
+ex:Grandparent a sh:SPARQLRule ; sh:construct """
+  CONSTRUCT { ?x ex:grandparent ?z }
+  WHERE { ?x ex:parent ?y . ?y ex:parent ?z }""" .
+```
+
+`--shapes` keeps the rules out of the data, and `--rules none` leaves out RDFS and OWL 2 RL:
+
+```sh
+inference-engine --rules none --shapes family-rules.ttl --emit inferred --no-metadata family.ttl
+```
+
+```turtle
+ex:Ann ex:fullName "Ann Lee" ; ex:grandparent ex:Dana .
+ex:Carl ex:fullName "Carl Lee" .
+```
+
+[Rules in SHACL](../cli.md#rules-in-shacl) says what they can have.
 
 ## Next
 

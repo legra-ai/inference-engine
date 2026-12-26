@@ -31,6 +31,7 @@ mod service;
 mod stated;
 mod storage;
 mod structures;
+mod subclasses;
 mod tasks;
 mod term;
 #[cfg(test)]
@@ -55,4 +56,5 @@ pub(crate) use results::{ReportedFinding, ReportedUse, Results, Statistics};
 pub(crate) use service::Handle;
 pub(crate) use stated::Stated;
 use storage::Env;
+pub(crate) use subclasses::KnownSubclasses;
 pub(crate) use term::{EncodedTerm, LiteralTerm, TermLimits};

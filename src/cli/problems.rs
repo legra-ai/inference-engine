@@ -1,27 +1,27 @@
 //! Says on stderr what is wrong with the data.
 use super::{args::Args, check::Purpose, store::Handle, summary::Summary};
-use crate::engine::{ShapesOutcome, store::Statistics};
+use crate::engine::{RulesOutcome, ShaclOutcome, ShapesOutcome, store::Statistics};
 use std::io;
 
 /// Everything that a run found.
 pub(super) struct Problems<'a> {
     pub args: &'a Args,
     pub statistics: &'a Statistics,
-    pub shapes: &'a ShapesOutcome,
+    pub shacl: &'a ShaclOutcome,
 }
 impl Problems<'_> {
     /// How many there are, by kind, and the first ones.
     pub async fn print(&self, storage: Handle) -> io::Result<()> {
         let findings = &self.statistics.findings;
         let is_check = self.args.purpose == Purpose::Check;
-        let (counts, first) = match self.shapes {
+        let (counts, first) = match &self.shacl.shapes {
             ShapesOutcome::Checked(validated) => (validated.counts, &validated.first[..]),
             _ => Default::default(),
         };
         self.print_use();
         let total = findings.total() + counts.total();
         if total == 0 {
-            if is_check && !self.args.quiet && self.shapes.conforms() {
+            if is_check && !self.args.quiet && self.shacl.conforms() {
                 eprintln!("no data quality findings");
             }
             return Ok(());
@@ -56,10 +56,20 @@ impl Problems<'_> {
         }
         Ok(())
     }
-    /// Which shapes the run used.
+    /// Which rules and shapes the run used.
     fn print_use(&self) {
         let args = self.args;
-        match self.shapes {
+        match &self.shacl.rules {
+            RulesOutcome::Refused(refusal) => {
+                eprintln!("no SHACL rule of the input was used: {refusal}");
+            }
+            RulesOutcome::Applied(count) if !args.quiet => match count {
+                1 => eprintln!("1 SHACL rule applied"),
+                many => eprintln!("{many} SHACL rules applied"),
+            },
+            RulesOutcome::Applied(_) | RulesOutcome::None => {}
+        }
+        match &self.shacl.shapes {
             ShapesOutcome::Refused(refusal) => {
                 eprintln!("no shape of the input was used: {refusal}");
             }
@@ -73,7 +83,10 @@ impl Problems<'_> {
                     eprintln!("<{}>: {}", links.property, links.message());
                 }
             }
-            ShapesOutcome::None if !args.shapes.is_empty() => {
+            ShapesOutcome::None
+                if !args.shapes.is_empty()
+                    && !matches!(self.shacl.rules, RulesOutcome::Applied(_)) =>
+            {
                 eprintln!("the files of --shapes have no shapes");
             }
             ShapesOutcome::None if args.purpose == Purpose::Check => {
@@ -83,6 +96,6 @@ impl Problems<'_> {
         }
     }
     pub fn violations(&self) -> bool {
-        self.statistics.findings.violations() || self.shapes.violations()
+        self.statistics.findings.violations() || self.shacl.violations()
     }
 }

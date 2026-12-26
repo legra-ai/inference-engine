@@ -1,15 +1,10 @@
 use super::{
-    IllFormed, Shape, ShapeError, ShapeIndex, ShapeProblem, ShapeTarget, Shapes, ShapesGraph,
-    discovery::Kinds, recursion::Recursion, values::Values, vocabulary as v,
+    IllFormed, Shape, ShapeError, ShapeIndex, ShapeProblem, Shapes, ShapesGraph, discovery::Kinds,
+    error::Role, recursion::Recursion, values::Values, vocabulary as v,
 };
 use rdf_structural_model::{Literal, Term};
 use shacl_structural_model::{Severity, ShaclPath};
 use std::collections::HashMap;
-
-const TARGET_NODE: &str = "http://www.w3.org/ns/shacl#targetNode";
-const TARGET_CLASS: &str = "http://www.w3.org/ns/shacl#targetClass";
-const TARGET_SUBJECTS: &str = "http://www.w3.org/ns/shacl#targetSubjectsOf";
-const TARGET_OBJECTS: &str = "http://www.w3.org/ns/shacl#targetObjectsOf";
 
 /// Reads the shapes of one graph.
 pub(super) struct Reader<'g> {
@@ -34,7 +29,7 @@ impl<'g> Reader<'g> {
             if !matches!(id, Term::Iri(_) | Term::BlankNode(_)) {
                 return Err(values.ill_formed(v::PROPERTY, IllFormed::NoShape));
             }
-            if !Self::deactivated(values)? {
+            if !values.deactivated()? {
                 let place = ShapeIndex(reader.active.len());
                 reader.places.insert(id, place);
                 reader.active.push(id);
@@ -46,6 +41,7 @@ impl<'g> Reader<'g> {
         Values {
             graph: self.graph,
             id,
+            role: Role::Shape,
         }
     }
     /// What changes the meaning of shapes from outside of them.
@@ -55,7 +51,11 @@ impl<'g> Reader<'g> {
             if self.kinds.components.has(id) {
                 return Err(values.error(v::COMPONENT, ShapeProblem::Unsupported));
             }
-            if values.all(v::ENTAILMENT).next().is_some() {
+            // The rules that it asks for are read apart from the shapes.
+            let mut entailments = values.all(v::ENTAILMENT);
+            let is_known =
+                |value: &Term| v::is(value, v::RULES_ENTAILMENT) || self.kinds.rule_sets.has(value);
+            if entailments.any(|value| !is_known(value)) {
                 return Err(values.error(v::ENTAILMENT, ShapeProblem::Unsupported));
             }
             // A severity, a message or a deactivation of one constraint.
@@ -68,14 +68,6 @@ impl<'g> Reader<'g> {
             }
         }
         Ok(())
-    }
-    fn deactivated(values: Values<'_>) -> Result<bool, ShapeError> {
-        match values.one(v::DEACTIVATED)? {
-            None => Ok(false),
-            Some(value @ Term::Literal(_)) => values.boolean(v::DEACTIVATED, value),
-            // A node expression.
-            Some(_) => Err(values.error(v::DEACTIVATED, ShapeProblem::Unsupported)),
-        }
     }
     pub fn read(self) -> Result<Shapes, ShapeError> {
         let shapes = self.active.iter().map(|id| self.shape(id));
@@ -95,7 +87,7 @@ impl<'g> Reader<'g> {
         Ok(Shape {
             id: id.clone(),
             path: self.path(values)?,
-            targets: self.targets(values)?,
+            targets: self.kinds.targets(values)?,
             constraints: values.constraints()?,
             properties: self.properties(values)?,
             severity: Self::severity(values)?,
@@ -119,7 +111,7 @@ impl<'g> Reader<'g> {
     fn path(&self, values: Values<'_>) -> Result<Option<ShaclPath>, ShapeError> {
         let Some(path) = values.one(v::PATH)? else {
             if self.kinds.property_shapes.has(values.id) {
-                return Err(values.ill_formed(v::PATH, IllFormed::NoPath));
+                return Err(values.ill_formed(v::PATH, IllFormed::Missing));
             }
             return Ok(None);
         };
@@ -131,40 +123,6 @@ impl<'g> Reader<'g> {
             Term::BlankNode(_) => Err(values.error(v::PATH, ShapeProblem::Unsupported)),
             _ => Err(values.ill_formed(v::PATH, IllFormed::NoNode)),
         }
-    }
-    fn targets(&self, values: Values<'_>) -> Result<Vec<ShapeTarget>, ShapeError> {
-        // bounded: by the statements of the shape.
-        let mut targets = Vec::new();
-        for node in values.all(TARGET_NODE) {
-            // Any other node is an expression, which only SHACL 1.2 has.
-            if !matches!(node, Term::Iri(_) | Term::Literal(_)) {
-                return Err(values.error(TARGET_NODE, ShapeProblem::Unsupported));
-            }
-            targets.push(ShapeTarget::Node(node.clone()));
-        }
-        for class in values.all(TARGET_CLASS) {
-            targets.push(ShapeTarget::Class(values.iri(TARGET_CLASS, class)?));
-        }
-        for property in values.all(TARGET_SUBJECTS) {
-            let property = values.iri(TARGET_SUBJECTS, property)?;
-            targets.push(ShapeTarget::SubjectsOf(property));
-        }
-        for property in values.all(TARGET_OBJECTS) {
-            let property = values.iri(TARGET_OBJECTS, property)?;
-            targets.push(ShapeTarget::ObjectsOf(property));
-        }
-        let typed =
-            self.kinds.node_shapes.has(values.id) || self.kinds.property_shapes.has(values.id);
-        if typed && self.kinds.classes.has(values.id) {
-            let Term::Iri(class) = values.id else {
-                return Err(values.ill_formed(v::TYPE, IllFormed::ClassWithoutIri));
-            };
-            let implicit = ShapeTarget::Class(class.clone());
-            if !targets.contains(&implicit) {
-                targets.push(implicit);
-            }
-        }
-        Ok(targets)
     }
     fn properties(&self, values: Values<'_>) -> Result<Vec<ShapeIndex>, ShapeError> {
         // bounded: by the statements of the shape.

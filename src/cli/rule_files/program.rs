@@ -1,7 +1,7 @@
 //! All rule files of a run as one program.
 use super::read::RuleFile;
 use crate::cli::{args::Args, base::InputRoot, datatypes::Mentions, metadata::Input};
-use crate::engine::{Program, unvalued::Unvalued};
+use crate::engine::{Program, RuleNames, unvalued::Unvalued};
 use crate::reasoning::{RuleProgram, RuleReference};
 use crate::sparql_rl::{ExecutableRuleSet, RuleLimits, RuleSet};
 use anyhow::Context;
@@ -90,8 +90,9 @@ impl RuleFiles {
     /// The rules, as the engine takes them.
     pub fn program(&self) -> Program {
         Program {
-            rules: self.program.clone(),
+            rules: self.program.clone().into(),
             mentions: self.mentions,
+            names: RuleNames::default(),
         }
     }
     /// Which rule of the files this is, and where it stands.

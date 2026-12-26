@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     engine::{
-        Evaluation, Limit, Rules, Settings, ShapesRefusal,
+        Evaluation, Limit, Rules, RulesWanted, Settings, ShapesApart, ShapesRefusal,
         delivery::{Delivery, Record},
         failure::EvaluationError,
         finding::FindingPath,
@@ -18,7 +18,6 @@ use crate::{
         work::Work,
     },
     reasoning::ReasoningError,
-    shacl::Shapes,
     sparql_rl::ExecutableRuleSet,
 };
 use rdf_structural_model::{GraphName, Quad, Term, Triple};
@@ -99,13 +98,11 @@ pub(super) struct Job {
     pub rules: Rules,
     /// The rules of the caller, with their names.
     pub labels: Option<ExecutableRuleSet>,
-    /// Whether the results of a graph wait for its last check.
-    pub holds_back: bool,
     pub nodes: Arc<Nodes>,
     /// Shapes that are apart from the data, with the blank nodes of the dictionary.
-    pub shapes: Option<Arc<Shapes>>,
-    /// Whether shapes of the input that cannot be used end the run.
-    pub needs_shapes: bool,
+    pub shapes: Option<ShapesApart>,
+    /// The rules of a shapes graph that this run takes.
+    pub wanted: RulesWanted,
     /// Whether the shapes tell about imports, as no rules do.
     pub with_imports: bool,
 }
@@ -140,15 +137,14 @@ impl Job {
             }
         };
         let work = Work::new(self.rules.limits.steps.get());
+        let shapes = self.shapes;
         let task = Task {
             storage,
             rules: self.rules,
             labels: self.labels,
-            holds_back: self.holds_back,
             decoder: Decoder::new(self.nodes.clone()),
             nodes: self.nodes,
-            shapes: self.shapes,
-            needs_shapes: self.needs_shapes,
+            wanted: self.wanted,
             with_imports: self.with_imports,
             terms,
             outputs: outputs.clone(),
@@ -158,7 +154,7 @@ impl Job {
             tokio::select! {
                 biased;
                 _ = left => {}
-                () = Box::pin(task.run(statements)) => {}
+                () = Box::pin(task.run(shapes, statements)) => {}
             }
         });
         // This waits for the workers, which then have nothing of the run any more.
@@ -184,19 +180,17 @@ pub(super) struct Task {
     pub(super) storage: Handle,
     rules: Rules,
     labels: Option<ExecutableRuleSet>,
-    holds_back: bool,
     pub(super) decoder: Decoder,
     nodes: Arc<Nodes>,
-    pub(super) shapes: Option<Arc<Shapes>>,
-    pub(super) needs_shapes: bool,
+    pub(super) wanted: RulesWanted,
     pub(super) with_imports: bool,
     terms: TermLimits,
     outputs: mpsc::Sender<Output>,
     work: Arc<Work>,
 }
 impl Task {
-    async fn run(self, statements: mpsc::Receiver<Vec<Quad>>) {
-        let result = self.evaluate(statements).await;
+    async fn run(self, shapes: Option<ShapesApart>, statements: mpsc::Receiver<Vec<Quad>>) {
+        let result = self.evaluate(shapes, statements).await;
         let end = Output::End(Ended {
             statements: self.storage.asserted(),
             result,
@@ -208,25 +202,43 @@ impl Task {
         let sent = self.outputs.send(Output::Finding(Box::new(finding))).await;
         sent.map_err(|_| io::Error::other("the caller has left"))
     }
-    async fn evaluate(&self, statements: mpsc::Receiver<Vec<Quad>>) -> Result<(), Failure> {
-        if let Some(program) = &self.rules.program {
-            self.storage.name_terms(&program.rules).await?;
+    async fn evaluate(
+        &self,
+        shapes: Option<ShapesApart>,
+        statements: mpsc::Receiver<Vec<Quad>>,
+    ) -> Result<(), Failure> {
+        match &self.rules.program {
+            Some(program) => self.storage.name_terms(program.rules.whole()).await?,
+            None => self.storage.expect_rules().await,
         }
         self.load(statements).await?;
-        let (storage, rules) = (self.storage.clone(), self.rules.clone());
+        let found = self.shacl(shapes).await?;
+        let mut rules = self.rules.clone();
+        if let Some(program) = found.program {
+            rules.program = Some(program);
+            rules.validates_program = self.is_check();
+        }
+        let mut programs = rules.program.iter();
+        if programs.any(|program| program.rules.whole().has_negation()) {
+            self.storage.hold_back();
+        }
+        let storage = self.storage.clone();
         let mut evaluation = Evaluation::new(storage, rules, self.work.clone()).await?;
-        let (mut validation, refusal) = self.validation().await?;
+        let mut validation = found.validation;
         while let Some(mut store) = evaluation.next_graph().await? {
             if let Some(validation) = &mut validation {
-                validation.check(&mut store.graph).await?;
+                evaluation.validate(validation, &mut store).await?;
             }
             self.graph(&mut evaluation, store).await?;
+        }
+        if let Some(validation) = &mut validation {
+            evaluation.validate_implied(validation).await?;
         }
         if let Some(store) = evaluation.implied_graph() {
             self.graph(&mut evaluation, store).await?;
         }
-        if let Some(refusal) = refusal {
-            self.send(self.unused_shapes(refusal)?).await?;
+        for unused in found.unused {
+            self.send(self.unused(unused)?).await?;
         }
         if let Some(validation) = validation {
             self.shape_results(validation).await?;
@@ -270,7 +282,7 @@ impl Task {
         let closed = evaluation.close(store).await;
         let failure = match closed {
             Ok(()) => None,
-            Err(error) => match self.overturned(graph).await? {
+            Err(error) => match self.overturned(evaluation, graph).await? {
                 Some(overturned) => return Err(Failure::Overturned(Box::new(overturned))),
                 None => Some(Failure::from(error)),
             },
@@ -278,7 +290,7 @@ impl Task {
         let deliver = match &failure {
             None => true,
             // Without NOT, a finding is about facts that hold, however the graph goes on.
-            Some(Failure::Limit(_)) => !self.holds_back,
+            Some(Failure::Limit(_)) => !self.storage.holds_back(),
             Some(_) => false,
         };
         if deliver && let Err(error) = self.findings(&stated).await {
@@ -349,7 +361,11 @@ impl Task {
         })
     }
     /// The rule with a `NOT` that ended the run, if one did.
-    async fn overturned(&self, graph: GraphId) -> io::Result<Option<OverturnedRule>> {
+    async fn overturned(
+        &self,
+        evaluation: &Evaluation,
+        graph: GraphId,
+    ) -> io::Result<Option<OverturnedRule>> {
         let Some(negation) = self.storage.overturned() else {
             return Ok(None);
         };
@@ -363,9 +379,12 @@ impl Task {
                 self.term(o).await?,
             ]);
         }
+        let shape_rule = evaluation.names.get(negation.rule).cloned();
+        let shape_rule = shape_rule.map(|rule| rule.renamed(|id| self.decoder.named(id)));
         let labels = self.labels.as_ref();
         Ok(Some(OverturnedRule {
             rule: labels.and_then(|rules| rules.rule(negation.rule)).cloned(),
+            shape_rule: shape_rule.transpose()?,
             graph: match graph.name() {
                 Some(name) => Some(self.term(name).await?),
                 None => None,

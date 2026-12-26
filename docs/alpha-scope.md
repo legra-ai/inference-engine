@@ -137,7 +137,8 @@ normal run, and so does the [library](library.md). They have the most common par
 datatypes, counts, ranges, lengths, patterns and lists of allowed values. If a shape needs another
 part, the run says which one, and uses none of the shapes.
 
-Rules in SHACL do not run in the command. The library has a separate
+[Rules in SHACL](cli.md#rules-in-shacl) run too, if they are SPARQL rules whose order cannot change the
+result. This is experimental, and 27 of the 49 W3C tests pass. The library also has a separate
 [SHACL 1.2 scheduling controller](shacl12.md), which executes parts of a rule schedule that the caller
 supplies. It keeps rules at the same order separate and repeats layers until they stop adding facts.
 One original W3C same-order SPARQL fixture runs in a test adapter.
@@ -151,9 +152,9 @@ triple terms. `IMPORTS` and [a few functions](sparql-rl.md#version-of-the-langua
 
 ## What comes next
 
-The rules of RDFS and OWL 2 RL and those of your own run. The next steps are **the rest of SHACL Core**,
-then SPARQL in shapes and **rules in SHACL 1.2**. [ADR 0025](adr/0025-shacl-validation.md#slices) has the
-order. Completing RDFS includes broader consistency checking, sufficient
+The rules of RDFS and OWL 2 RL and those of your own run. The next steps are **the rest of the
+[rules in SHACL 1.2](adr/0026-shacl-inference-rules.md#slices)** and of
+[SHACL Core](adr/0025-shacl-validation.md#slices), then SPARQL in shapes. Completing RDFS includes broader consistency checking, sufficient
 construction of terms needed by a query, and an integrated procedure for deciding
 entailment beyond the current source fragment.
 

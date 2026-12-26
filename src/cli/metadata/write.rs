@@ -5,7 +5,7 @@ use crate::cli::{
     store::Results,
     writer::Writer,
 };
-use crate::engine::ShapesOutcome;
+use crate::engine::{RulesOutcome, ShaclOutcome, ShapesOutcome};
 use std::io;
 
 impl Metadata {
@@ -13,7 +13,7 @@ impl Metadata {
     pub async fn write(
         &self,
         results: &Results,
-        shapes: &ShapesOutcome,
+        shacl: &ShaclOutcome,
         style: Style,
         writer: &Writer,
     ) -> io::Result<u64> {
@@ -22,7 +22,7 @@ impl Metadata {
         self.describe(&mut statements)?;
         let sightings = statements.into_sightings();
         if self.has_report() {
-            let conforms = results.has_no_findings() && sightings.is_empty() && shapes.conforms();
+            let conforms = results.has_no_findings() && sightings.is_empty() && shacl.conforms();
             let mut report = Report::start(self, &mut output, conforms)?;
             for sighting in &sightings {
                 report.personal(&mut output, sighting)?;
@@ -32,9 +32,12 @@ impl Metadata {
                 report.result(&mut output, &finding)?;
                 Self::pass_on(&mut output, writer).await?;
             }
-            match shapes {
+            if let RulesOutcome::Refused(refusal) = &shacl.rules {
+                report.refused(&mut output, "SHACL rule", refusal)?;
+            }
+            match &shacl.shapes {
                 ShapesOutcome::None => {}
-                ShapesOutcome::Refused(refusal) => report.refused(&mut output, refusal)?,
+                ShapesOutcome::Refused(refusal) => report.refused(&mut output, "shape", refusal)?,
                 ShapesOutcome::Checked(validated) => {
                     let mut found = validated.results.read();
                     while let Some(result) = found.next().await? {

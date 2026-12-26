@@ -8,9 +8,14 @@ use super::{
     id::GraphId,
     source::Store,
     store::{Graph, Handle},
+    validation::Validation,
     work::Work,
 };
-use crate::reasoning::{Reasoner, RuleProgram, RuleSelection, RunLimits};
+use crate::reasoning::{
+    EqualityConflicts, LayeredProgram, OwlViolations, Reasoner, RuleReference, RuleSelection,
+    RunLimits,
+};
+use crate::shacl::ShapeName;
 use rdf_reasoning::RdfMappedDatatypeSet;
 use std::{
     io,
@@ -24,8 +29,10 @@ pub(crate) struct Rules {
     pub selection: RuleSelection,
     /// Whether to compute the RDFS closure.
     pub closure: bool,
-    /// The rules of the rule files.
+    /// The rules of the rule files, or of a shapes graph.
     pub program: Option<Program>,
+    /// Whether a validation sees what the program infers, without the other rules.
+    pub validates_program: bool,
     /// The datatypes whose literals have a value.
     pub datatypes: RdfMappedDatatypeSet,
     /// Whether the output has what holds in every graph.
@@ -37,9 +44,24 @@ pub(crate) struct Rules {
 /// The rules of the rule files together.
 #[derive(Clone)]
 pub(crate) struct Program {
-    pub rules: Arc<RuleProgram>,
+    pub rules: LayeredProgram,
     /// The datatypes that they mention.
     pub mentions: Mentions,
+    pub names: RuleNames,
+}
+/// The rules of a shapes graph that the rules of a program are, if one of these has a `NOT`.
+#[derive(Clone, Default)]
+pub(crate) struct RuleNames(Arc<[ShapeName]>);
+impl RuleNames {
+    pub fn new(names: Vec<ShapeName>) -> Self {
+        Self(names.into())
+    }
+    pub fn get(&self, rule: RuleReference) -> Option<&ShapeName> {
+        match rule {
+            RuleReference::Program(index) => self.0.get(index.get()),
+            _ => None,
+        }
+    }
 }
 /// How much a run may do.
 #[derive(Clone, Copy, Debug)]
@@ -53,8 +75,15 @@ pub(crate) struct Limits {
     pub depth: NonZeroU32,
 }
 
+impl Limits {
+    const fn of_rules(&self) -> RunLimits {
+        RunLimits::new(self.rounds, self.inferred, self.steps)
+    }
+}
+
 enum Plan {
-    Rules(Reasoner),
+    /// One for each layer of the program.
+    Rules(Vec<Reasoner>),
     Closure(Box<Closures>),
 }
 /// Reasons over the graphs of a loaded store, one by one.
@@ -62,6 +91,10 @@ pub(crate) struct Evaluation {
     storage: Handle,
     work: Arc<Work>,
     plan: Plan,
+    /// The program alone, if a validation sees what it infers.
+    // bounded: one for each layer of the program.
+    validated: Vec<Reasoner>,
+    pub names: RuleNames,
     strict: Option<&'static dyn Announce>,
     /// Whether a run without input has facts all the same.
     has_facts_of_its_own: bool,
@@ -76,8 +109,11 @@ impl Evaluation {
         work: Arc<Work>,
     ) -> Result<Self, EvaluationError> {
         storage.settle_equality(&rules.selection).await?;
+        let names = rules.program.as_ref().map(|program| program.names.clone());
         let mut evaluation = Self {
             plan: Plan::new(&rules, &storage),
+            validated: Plan::validated(&rules),
+            names: names.unwrap_or_default(),
             strict: rules.strict,
             has_facts_of_its_own: rules.include_axioms || rules.program.is_some(),
             graphs: 0,
@@ -120,6 +156,38 @@ impl Evaluation {
         let is_implied = self.graphs == 0 && self.has_facts_of_its_own;
         is_implied.then(|| self.store(self.storage.empty_graph()))
     }
+    /// Check the statements of a graph that nothing is derived from yet, or what the program
+    /// makes of them, if that is what a validation sees.
+    pub async fn validate(
+        &self,
+        validation: &mut Validation,
+        store: &mut Store,
+    ) -> Result<(), EvaluationError> {
+        if self.validated.is_empty() {
+            validation.check(&mut store.graph).await?;
+            return Ok(());
+        }
+        let mut copy = self.store(store.graph.copy().await?);
+        copy.graph.open_triple_terms().await?;
+        let (storage, graph) = (store.storage.clone(), store.graph.name);
+        let mut conflicts = Findings { storage, graph };
+        Box::pin(Self::apply_all(&self.validated, &mut copy, &mut conflicts)).await?;
+        copy.graph.settle().await?;
+        validation.check(&mut copy.graph).await?;
+        Ok(())
+    }
+    /// The same for an input without graphs, if the program infers something from nothing.
+    pub async fn validate_implied(
+        &self,
+        validation: &mut Validation,
+    ) -> Result<(), EvaluationError> {
+        match self.implied_graph() {
+            Some(mut store) if !self.validated.is_empty() => {
+                self.validate(validation, &mut store).await
+            }
+            _ => Ok(()),
+        }
+    }
     /// What the closure left out, if there was one.
     pub const fn closure_notes(&self) -> Option<ClosureNotes> {
         match &self.plan {
@@ -134,22 +202,19 @@ impl Evaluation {
             store.graph.open_triple_terms().await?;
         }
         match &mut self.plan {
-            Plan::Rules(reasoner) => Box::pin(Self::apply(reasoner, self.strict, store)).await,
+            Plan::Rules(reasoners) => Box::pin(Self::apply(reasoners, self.strict, store)).await,
             Plan::Closure(closures) => Box::pin(closures.run(store)).await,
         }
     }
     async fn apply(
-        reasoner: &Reasoner,
+        reasoners: &[Reasoner],
         strict: Option<&'static dyn Announce>,
         mut store: Store,
     ) -> Result<(), EvaluationError> {
         let (storage, graph) = (store.storage.clone(), store.graph.name);
         if let Some(announce) = strict {
             let mut conflicts = Contradictions::new(storage, graph, announce);
-            let mut closed = reasoner.extend(&mut store, None, &mut conflicts).await?;
-            reasoner
-                .check(&mut store, &mut closed, &mut conflicts)
-                .await?;
+            Self::apply_all(reasoners, &mut store, &mut conflicts).await?;
             if conflicts.finish().await? {
                 return Err(EvaluationError::Inconsistent {
                     graph: conflicts.words().graph(graph).await?,
@@ -158,16 +223,37 @@ impl Evaluation {
             }
         } else {
             let mut conflicts = Findings { storage, graph };
-            let mut closed = reasoner.extend(&mut store, None, &mut conflicts).await?;
-            reasoner
-                .check(&mut store, &mut closed, &mut conflicts)
-                .await?;
+            Self::apply_all(reasoners, &mut store, &mut conflicts).await?;
         }
         store.graph.complete().await?;
         Ok(())
     }
+    /// Each layer reads what the ones before it concluded. The checks are about the result.
+    async fn apply_all<C>(
+        reasoners: &[Reasoner],
+        store: &mut Store,
+        conflicts: &mut C,
+    ) -> Result<(), EvaluationError>
+    where
+        C: EqualityConflicts<Store> + OwlViolations<Store>,
+    {
+        let mut closed = None;
+        for reasoner in reasoners {
+            let run = Box::pin(reasoner.extend(store, None, conflicts));
+            closed = Some((reasoner, run.await?));
+        }
+        if let Some((last, mut closed)) = closed {
+            Box::pin(last.check(store, &mut closed, conflicts)).await?;
+        }
+        Ok(())
+    }
 }
 impl Plan {
+    fn validated(rules: &Rules) -> Vec<Reasoner> {
+        let program = rules.program.as_ref().filter(|_| rules.validates_program);
+        let none = Reasoner::for_rules(&RuleSelection::default(), rules.limits.of_rules());
+        program.map_or_else(Vec::new, |program| none.with_layers(&program.rules))
+    }
     fn new(rules: &Rules, storage: &Handle) -> Self {
         let selection = &rules.selection;
         let without = (!storage.has_equality()).then(|| selection.without_equality());
@@ -175,12 +261,10 @@ impl Plan {
         if rules.closure {
             return Self::Closure(Box::new(Closures::new(rules, &selection)));
         }
-        let limits = rules.limits;
-        let limits = RunLimits::new(limits.rounds, limits.inferred, limits.steps);
-        let reasoner = Reasoner::for_rules(&selection, limits);
+        let reasoner = Reasoner::for_rules(&selection, rules.limits.of_rules());
         Self::Rules(match &rules.program {
-            Some(program) => reasoner.with_program(&program.rules),
-            None => reasoner,
+            Some(program) => reasoner.with_layers(&program.rules),
+            None => vec![reasoner],
         })
     }
 }

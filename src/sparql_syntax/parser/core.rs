@@ -2,6 +2,7 @@ use crate::sparql_syntax::lexer::Lexer;
 use crate::sparql_syntax::prologue::Prologue;
 use crate::sparql_syntax::token::{Punctuation, Token};
 use crate::sparql_syntax::{BlankNode, ParseOptions, Position, SyntaxError, SyntaxErrorReason};
+use iri_rfc3987::Iri;
 use std::mem;
 
 /// Reads the parts of a text one after the other.
@@ -14,6 +15,8 @@ pub(crate) struct Parser<'a> {
     levels: usize,
     most_levels: usize,
     anonymous: usize,
+    /// Whether the text is a SPARQL query, which has some more functions than rules.
+    pub(super) reads_queries: bool,
 }
 impl<'a> Parser<'a> {
     pub fn new(text: &'a str, options: &ParseOptions) -> Result<Self, SyntaxError> {
@@ -35,7 +38,19 @@ impl<'a> Parser<'a> {
             levels: 0,
             most_levels: limits.nesting(),
             anonymous: 0,
+            reads_queries: false,
         })
+    }
+    /// Read a SPARQL query with these prefixes, which its text can replace.
+    pub fn for_queries<'p>(
+        mut self,
+        prefixes: impl IntoIterator<Item = (&'p str, &'p Iri<String>)>,
+    ) -> Self {
+        self.reads_queries = true;
+        for (prefix, namespace) in prefixes {
+            self.prologue.declare(prefix.to_owned(), namespace.clone());
+        }
+        self
     }
     /// Where the next token starts.
     pub const fn position(&self) -> Position {

@@ -1,6 +1,6 @@
 //! Which arguments do not go together.
 use super::Args;
-use crate::cli::format::Format;
+use crate::cli::{format::Format, rule_files::RuleChoice};
 use std::path::{Path, PathBuf};
 
 impl Args {
@@ -75,6 +75,9 @@ impl Args {
             && let Some(p) = destination
         {
             Format::from_path(p)?;
+        }
+        if self.rule_sets.contains(&RuleChoice::None) && self.rule_sets.len() > 1 {
+            anyhow::bail!("--rules none does not go together with other rules");
         }
         if !self.rules().closure() {
             for (used, name) in [

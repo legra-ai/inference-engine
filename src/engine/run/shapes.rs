@@ -4,42 +4,82 @@ use super::{
     job::{Failure, Task},
 };
 use crate::engine::{
-    ShapeResult, ShapesApart, ShapesFailure, ShapesRefusal, Unfollowed, Validation,
+    Program, ShapeResult, ShapesApart, ShapesFailure, ShapesOfInput, ShapesRefusal, Unfollowed,
+    Validation, store::validation::Basis,
 };
+use crate::shacl::Purpose;
 use iri_rfc3987::Iri;
 use rdf_structural_model::{GraphName, Term};
 use shacl_structural_model as shacl;
 use std::io;
 
+/// What a run takes from a shapes graph.
+#[derive(Default)]
+pub(super) struct FoundShapes {
+    pub validation: Option<Validation>,
+    /// The rules, ready to run.
+    pub program: Option<Program>,
+    /// What the input has and the run goes on without.
+    // bounded: at most the shapes and the rules.
+    pub unused: Vec<Unused>,
+}
+/// Something of a shapes graph that cannot be used.
+pub(super) enum Unused {
+    Shapes(ShapesRefusal),
+    Rules(ShapesRefusal),
+}
 impl Task {
-    /// The validation with the shapes of the caller, or else with those of the input. Or why
-    /// the latter cannot be used, if the run goes on without them.
-    pub(super) async fn validation(
-        &self,
-    ) -> Result<(Option<Validation>, Option<ShapesRefusal>), Failure> {
-        let storage = self.storage.clone();
-        if let Some(shapes) = &self.shapes {
-            let apart = ShapesApart {
-                shapes: shapes.clone(),
-                unfollowed: Vec::new(),
-            };
-            return Ok((Validation::with(storage, apart).await?, None));
-        }
-        match Validation::of_input(storage, self.with_imports).await {
-            Ok(validation) => Ok((validation, None)),
-            Err(ShapesFailure::Storage(error)) => Err(error.into()),
-            Err(ShapesFailure::Refused(refusal)) => {
-                let refusal = match refusal {
-                    ShapesRefusal::Shape(error) => {
-                        ShapesRefusal::Shape(error.renamed(|id| self.decoder.named(id))?)
-                    }
-                    refusal => refusal,
-                };
-                if self.needs_shapes {
-                    return Err(Failure::Shapes(refusal));
-                }
-                Ok((None, Some(refusal)))
+    /// Whether the run is only for findings.
+    pub(super) fn is_check(&self) -> bool {
+        self.wanted.purpose == Purpose::Validation
+    }
+    /// The shapes and rules of the caller, or else those of the input. A run for findings does
+    /// not go on without some of them.
+    pub(super) async fn shacl(&self, apart: Option<ShapesApart>) -> Result<FoundShapes, Failure> {
+        let storage = &self.storage;
+        let mut found = FoundShapes::default();
+        if let Some(mut apart) = apart {
+            if let Some(rules) = apart.rules.take() {
+                found.program = Some(rules.start(storage).await?);
             }
+            let basis = self.basis(&found);
+            found.validation = Validation::with(storage.clone(), apart, basis).await?;
+            return Ok(found);
+        }
+        let (rules, shapes) = ShapesOfInput::read(storage, &self.wanted).await?.apart();
+        match rules {
+            Ok(Some(rules)) => found.program = Some(rules.start(storage).await?),
+            Ok(None) => {}
+            Err(refusal) => found.unused.push(Unused::Rules(self.without(refusal)?)),
+        }
+        let (basis, with_imports) = (self.basis(&found), self.with_imports);
+        match Validation::of_input(storage.clone(), shapes, with_imports, basis).await {
+            Ok(validation) => found.validation = validation,
+            Err(ShapesFailure::Storage(error)) => return Err(error.into()),
+            Err(ShapesFailure::Refused(refusal)) => {
+                found.unused.push(Unused::Shapes(self.without(refusal)?));
+            }
+        }
+        Ok(found)
+    }
+    /// What the shapes are checked against, once it is clear which rules run.
+    fn basis(&self, found: &FoundShapes) -> Basis {
+        match self.is_check() && found.program.is_some() {
+            true => Basis::Inferred,
+            false => Basis::Stated,
+        }
+    }
+    /// The same refusal with the names of the caller, if the run can go on.
+    fn without(&self, refusal: ShapesRefusal) -> Result<ShapesRefusal, Failure> {
+        let refusal = match refusal {
+            ShapesRefusal::Shape(error) => {
+                ShapesRefusal::Shape(error.renamed(|id| self.decoder.named(id))?)
+            }
+            refusal => refusal,
+        };
+        match self.is_check() {
+            true => Err(Failure::Shapes(refusal)),
+            false => Ok(refusal),
         }
     }
     /// Deliver what the shapes found.
@@ -87,22 +127,27 @@ impl Task {
             graph: self.graph_name(found.graph.as_deref())?,
         })
     }
-    /// That the input has shapes which nothing was checked against.
-    pub(super) fn unused_shapes(&self, refusal: ShapesRefusal) -> io::Result<Finding> {
+    /// That the input has shapes which nothing was checked against, or rules that did not run.
+    pub(super) fn unused(&self, unused: Unused) -> io::Result<Finding> {
         const SHAPE: &str = "http://www.w3.org/ns/shacl#Shape";
+        const RULE: &str = "http://www.w3.org/ns/shacl#Rule";
+        let (kind, all, what, refusal) = match unused {
+            Unused::Shapes(refusal) => (FindingKind::UnusedShapes, SHAPE, "shape", refusal),
+            Unused::Rules(refusal) => (FindingKind::UnusedRules, RULE, "SHACL rule", refusal),
+        };
         let (focus, path) = match &refusal {
             ShapesRefusal::Shape(error) => {
                 (error.shape().id().clone(), Some(error.property().clone()))
             }
             // It is about all of them.
-            ShapesRefusal::TooLarge(_) => {
-                let shape: Iri<String> = Iri::parse(SHAPE).map_err(io::Error::other)?.into();
-                (Term::Iri(shape), None)
+            _ => {
+                let all: Iri<String> = Iri::parse(all).map_err(io::Error::other)?.into();
+                (Term::Iri(all), None)
             }
         };
         Ok(Finding {
-            kind: FindingKind::UnusedShapes,
-            message: format!("No shape of the input was used: {refusal}."),
+            kind,
+            message: format!("No {what} of the input was used: {refusal}."),
             details: FindingDetails::UnusedShapes(refusal),
             focus,
             path,

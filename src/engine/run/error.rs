@@ -2,6 +2,7 @@
 use crate::{
     engine::{Limit, ShapesRefusal},
     reasoning::OverturnedPart,
+    shacl::ShapeName,
     sparql_rl::RuleLabel,
 };
 use rdf_structural_model::Term;
@@ -163,6 +164,8 @@ impl Error for RefusedRule {}
 pub struct OverturnedRule {
     /// The rule, with its place in the text.
     pub rule: Option<RuleLabel>,
+    /// The rule, if it is one of a shapes graph.
+    pub shape_rule: Option<ShapeName>,
     /// The graph, if it has a name.
     pub graph: Option<Term>,
     /// Which part of the rule it is.
@@ -174,9 +177,10 @@ pub struct OverturnedRule {
 }
 impl fmt::Display for OverturnedRule {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.rule {
-            Some(rule) => rule.fmt(f)?,
-            None => f.write_str("a rule")?,
+        match (&self.rule, &self.shape_rule) {
+            (Some(rule), _) => rule.fmt(f)?,
+            (None, Some(rule)) => rule.fmt(f)?,
+            (None, None) => f.write_str("a rule")?,
         }
         f.write_str(match self.part {
             OverturnedPart::Not => " used a NOT that is no longer true, because of later facts",

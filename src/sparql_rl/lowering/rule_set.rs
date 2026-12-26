@@ -7,6 +7,8 @@ use datalog_structural_model::{Literal, Program, ProgramValidationError, RuleInd
 /// Translates a rule set.
 pub(in crate::sparql_rl) struct Lowering<'a> {
     rules: &'a [Rule],
+    /// The number of the first of them.
+    first: usize,
     limits: &'a RuleLimits,
     // bounded: rules of one rule set.
     without_conclusion: Vec<RuleIndex>,
@@ -30,6 +32,7 @@ impl<'a> Lowering<'a> {
         }
         let mut lowering = Self {
             rules: checked.rule_set().rules(),
+            first: 0,
             limits,
             without_conclusion: Vec::new(),
         };
@@ -47,12 +50,29 @@ impl<'a> Lowering<'a> {
             without_conclusion: lowering.without_conclusion,
         })
     }
+    /// Translate one rule, which has this number among others.
+    pub fn alone(
+        index: usize,
+        rule: &'a Rule,
+        limits: &'a RuleLimits,
+    ) -> Result<LoweredRules, LoweringError> {
+        let mut lowering = Self {
+            rules: std::slice::from_ref(rule),
+            first: index,
+            limits,
+            without_conclusion: Vec::new(),
+        };
+        lowering.program(&[RuleIndex::new(index)])
+    }
+    fn rule(&self, index: RuleIndex) -> &'a Rule {
+        &self.rules[index.get() - self.first]
+    }
     fn program(&mut self, members: &[RuleIndex]) -> Result<LoweredRules, LoweringError> {
         // bounded: some per element of the rules of one rule set.
         let mut rules = Vec::new();
         let mut origins = Vec::new();
         for &member in members {
-            let lowered = RuleLowering::lower(member.get(), &self.rules[member.get()])?;
+            let lowered = RuleLowering::lower(member.get(), self.rule(member))?;
             if lowered.is_empty() {
                 self.without_conclusion.push(member);
             }
@@ -91,7 +111,7 @@ impl<'a> Lowering<'a> {
         body.iter().map(count).sum()
     }
     fn error(&self, rule: RuleIndex, reason: LoweringErrorReason) -> LoweringError {
-        let label = self.rules[rule.get()].label(rule.get());
+        let label = self.rule(rule).label(rule.get());
         LoweringError {
             position: label.position,
             rule: Some(Box::new(label)),

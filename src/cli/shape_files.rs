@@ -38,7 +38,7 @@ impl ShapeFiles {
         };
         let described = loader.load().await?;
         Ok(Self {
-            shapes: ShapesApart::read(&storage).await?,
+            shapes: ShapesApart::read(&storage, &args.wanted_rules()).await?,
             described,
         })
     }

@@ -8,7 +8,8 @@ use crate::{
         Cardinality, EqualityConflict, EqualityConflicts, EqualityRound, Evidence, Inference,
         ListRound, LiteralError, LiteralRuleSelection, LiteralTermAccess, MalformedList,
         NegationCheck, OverturnedNegation, OwlViolation, OwlViolations, PairRound,
-        Rdf12LiteralValidator, ReasoningError, ReasoningStore, RoundStep, RuleConstant, RuleRound,
+        Rdf12LiteralValidator, ReasoningError, ReasoningStore, RoundStep, RuleConstant,
+        RuleProgram, RuleRound,
     },
 };
 use std::{num::NonZeroU64, sync::Arc};
@@ -246,6 +247,9 @@ where
     }
     async fn next_equal_values(&mut self) -> Result<Option<[S::Term; 2]>, S::Error> {
         self.store.next_equal_values().await
+    }
+    async fn find_subclasses(&mut self, program: &RuleProgram) -> Result<bool, S::Error> {
+        self.store.find_subclasses(program).await
     }
     async fn begin_lists(
         &mut self,

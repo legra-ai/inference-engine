@@ -2,6 +2,7 @@ use crate::sparql_rl::{DataBlock, Import, MatchedGraph, ParseError, Rule, RuleLi
 use crate::sparql_syntax::{
     ParseOptions, Parser, Punctuation, TriplePattern, TriplesForm, TriplesItem,
 };
+use iri_rfc3987::Iri;
 
 /// Reads a rule set.
 pub(in crate::sparql_rl) struct RuleParser<'a> {
@@ -21,6 +22,14 @@ impl<'a> RuleParser<'a> {
             limits: *limits,
             elements: 0,
         })
+    }
+    /// Reads a SPARQL query, which can use these prefixes.
+    pub fn for_queries<'p>(
+        mut self,
+        prefixes: impl IntoIterator<Item = (&'p str, &'p Iri<String>)>,
+    ) -> Self {
+        self.syntax = self.syntax.for_queries(prefixes);
+        self
     }
     pub fn rule_set(mut self) -> Result<RuleSet, ParseError> {
         let mut rules = RuleSet::default();
@@ -82,7 +91,10 @@ impl<'a> RuleParser<'a> {
         })
     }
     /// The triples of a head or data block.
-    fn triples_in_braces(&mut self, form: TriplesForm) -> Result<Vec<TriplePattern>, ParseError> {
+    pub(super) fn triples_in_braces(
+        &mut self,
+        form: TriplesForm,
+    ) -> Result<Vec<TriplePattern>, ParseError> {
         self.syntax.expect(Punctuation::OpenBrace)?;
         // bounded: the triples of one block in a text of limited length.
         let mut statements = Vec::new();

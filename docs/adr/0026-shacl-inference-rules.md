@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0026: SHACL Inference Rules
 
-Status: Proposed. Nothing of it is implemented.
+Status: Accepted. [Slice 1](#slices) is implemented.
 
 ## Context
 
@@ -61,8 +61,10 @@ The draft says that all rules of a layer run again until nothing is new, group b
 `sh:order`. Doing that literally reads every fact in every round.
 
 1. **If the order cannot matter, the engine takes its fast path.** That holds for a layer whose
-   rules have no `NOT`, no aggregate, no condition and make no new terms. Any order then has the same
-   result, so the layer is one fixpoint that reads only what is new in each round.
+   rules have no aggregate and no condition, make no new blank nodes, and have a `NOT` only about the
+   stated facts. A term that a rule calculates, as with `BIND`, is always the same one, so that
+   is fine. Any order then has the same result, and the layer is one fixpoint that reads only what is
+   new in each round.
 2. **Otherwise it does what the draft says**, step by step: the rules that run once, then groups by
    `sh:order`. All rules of a group read the same facts, and what they infer is there for the next
    group. Rules without the parts above still read only what is new.
@@ -83,7 +85,8 @@ with the same checks and errors.
 - **Triple rules** become patterns and calculations if their expressions allow it, such as constants,
   paths, `shnex:count` and arithmetic.
 - **Rule templates** are filled in before anything else and are then SPARQL rules.
-- **`GRAPH <urn:graph:base>`** is `GROUND` of SPARQL RL.
+- **`GRAPH <urn:graph:base>`** is `GROUND` of SPARQL RL. The targets are still those of the whole
+  graph.
 - **Temporary triples and expected derived triples** take part in the run, and are left out of what
   it writes.
 
@@ -102,8 +105,9 @@ This is what ADR 0025 has for shapes.
 
 ### Slices
 
-The W3C has 49 tests for this. Each slice says how many pass, and a test that does not is listed with
-its reason.
+The W3C has 49 tests for this. With slice 1, 27 of them pass.
+[The list of the others](https://github.com/legra-ai/inference-engine/blob/main/tests/fixtures/shacl-inference-rules/later.txt)
+has the slice and the missing part for each.
 
 | Slice | What it adds |
 | --- | --- |

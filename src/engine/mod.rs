@@ -29,6 +29,7 @@ pub(crate) mod profile;
 pub(crate) mod rdf;
 mod run;
 mod settings;
+mod shacl_rules;
 mod short;
 pub(crate) mod source;
 pub(crate) mod spelled;
@@ -44,7 +45,7 @@ pub use choice::SameAs;
 pub(crate) use closure::ClosureNotes;
 pub(crate) use contradictions::{Announce, Words};
 pub(crate) use delivery::Delivery;
-pub(crate) use evaluation::{Evaluation, Limits, Program, Rules};
+pub(crate) use evaluation::{Evaluation, Limits, Program, RuleNames, Rules};
 pub use finding::FindingKind as ProblemKind;
 pub use limit::Limit;
 pub use profile::RuleSet;
@@ -55,8 +56,11 @@ pub use run::{
 };
 pub use settings::ScratchFiles;
 pub(crate) use settings::Settings;
+pub(crate) use shacl_rules::{RulesOutcome, RulesWanted, ShaclRules};
 pub(crate) use short::Short;
 pub(crate) use store::validation::{ShapeResult, Unfollowed};
 pub use unused::UnusedReason;
 pub use validation::ShapesRefusal;
-pub(crate) use validation::{ShapesApart, ShapesFailure, ShapesOutcome, Validation};
+pub(crate) use validation::{
+    ShaclOutcome, ShapesApart, ShapesFailure, ShapesOfInput, ShapesOutcome, Validation,
+};

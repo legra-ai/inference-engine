@@ -51,6 +51,8 @@ pub enum FindingKind {
     Shape(ViolatedConstraint),
     /// The input has shapes, and none was used, as one of them cannot be.
     UnusedShapes,
+    /// The input has SHACL rules, and none was applied, as one of them cannot be.
+    UnusedRules,
     /// Statements that change nothing: with a term of OWL that the selected rules do not use,
     /// or with a link to shapes that were not loaded.
     WithoutEffect,
@@ -75,7 +77,7 @@ impl FindingKind {
         match self {
             Self::Problem(kind) => kind.iri(),
             Self::Shape(constraint) => constraint.component,
-            Self::UnusedShapes | Self::WithoutEffect => {
+            Self::UnusedShapes | Self::UnusedRules | Self::WithoutEffect => {
                 "https://ekgf.org/ontology/data-quality#StatementWithoutEffect"
             }
         }
@@ -91,6 +93,7 @@ impl FindingKind {
                 Severity::Information => "Note of a shape",
             },
             Self::UnusedShapes => "Shapes not used",
+            Self::UnusedRules => "Rules not used",
             Self::WithoutEffect => "Statement without effect",
         }
     }
@@ -100,7 +103,7 @@ impl FindingKind {
         match self {
             Self::Problem(kind) if kind.is_violation() => Severity::Violation,
             Self::Shape(constraint) => constraint.severity,
-            Self::Problem(_) | Self::UnusedShapes => Severity::Warning,
+            Self::Problem(_) | Self::UnusedShapes | Self::UnusedRules => Severity::Warning,
             Self::WithoutEffect => Severity::Information,
         }
     }
@@ -127,7 +130,7 @@ pub enum FindingDetails {
     Datatypes(RdfMappedDatatypeSet),
     /// A shape that does not hold.
     Shape(Box<ShapeDetails>),
-    /// Why no shape of the input was used.
+    /// Why no shape, or no SHACL rule, of the input was used.
     UnusedShapes(ShapesRefusal),
     /// Links to shapes that were not loaded, of which the finding has the first.
     NotLoaded {

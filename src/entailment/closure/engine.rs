@@ -10,10 +10,10 @@ use crate::{
         values::{Isolation, ValueCatalogue, ValueClassifier, ValueResources},
     },
     reasoning::{
-        ExecutionProfile, FirstConflict, LiteralRole, LiteralRuleSelection, LiteralTermAccess,
-        OwlViolation, OwlViolations, Rdf12ContainerAccess, Rdf12LiteralPreflight,
-        Rdf12SourceDiagnostic, Rdf12SourceDiagnosticSink, Rdf12WitnessStore, Reasoner,
-        ReasoningError, ReasoningStore, RuleBlock, RuleProgram, RuleSelection, Staging,
+        ExecutionProfile, FirstConflict, LayeredProgram, LiteralRole, LiteralRuleSelection,
+        LiteralTermAccess, OwlViolation, OwlViolations, Rdf12ContainerAccess,
+        Rdf12LiteralPreflight, Rdf12SourceDiagnostic, Rdf12SourceDiagnosticSink, Rdf12WitnessStore,
+        Reasoner, ReasoningError, ReasoningStore, RuleBlock, RuleProgram, RuleSelection, Staging,
     },
 };
 use rdf_reasoning::Rdf12ExistentialAxiomId;
@@ -50,11 +50,12 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct Rdfs12Closure {
     pub(super) config: Rdfs12ClosureConfig,
-    /// The blocks that `reasoner` applies.
+    /// The blocks that each of the `reasoners` applies.
     pub(super) rules: RuleSelection,
-    pub(super) reasoner: Reasoner,
+    // bounded: one for each layer of the program, and at least one.
+    pub(super) reasoners: Vec<Reasoner>,
     /// Further rules and facts, of the caller.
-    pub(super) program: Option<Arc<RuleProgram>>,
+    pub(super) program: Option<LayeredProgram>,
     pub(super) selected: Option<Rdf12SelectedMap>,
 }
 impl Rdfs12Closure {
@@ -65,7 +66,7 @@ impl Rdfs12Closure {
         Self {
             config,
             rules: ExecutionProfile::RdfsCore.selection(),
-            reasoner: Reasoner::new(ExecutionProfile::RdfsCore, config.structural),
+            reasoners: vec![Reasoner::new(ExecutionProfile::RdfsCore, config.structural)],
             program: None,
             selected: None,
         }
@@ -93,27 +94,41 @@ impl Rdfs12Closure {
     /// makes the graph inconsistent, like one in the graph. Its diagnostic then has a
     /// triple with the literal that is in neither.
     #[must_use]
-    pub fn with_program(mut self, program: Arc<RuleProgram>) -> Self {
+    pub fn with_program(self, program: Arc<RuleProgram>) -> Self {
+        self.with_layers(program.into())
+    }
+    /// The same for a program in layers. The other rules go on in each of them.
+    pub(crate) fn with_layers(mut self, program: LayeredProgram) -> Self {
         self.program = Some(program);
         self.select()
     }
     /// Compile the rules that were chosen.
     fn select(mut self) -> Self {
         let reasoner = Reasoner::for_rules(&self.rules, self.config.structural);
-        self.reasoner = match &self.program {
-            Some(program) => reasoner.with_program(program),
-            None => reasoner,
+        self.reasoners = match &self.program {
+            Some(program) => reasoner.with_layers(program),
+            None => vec![reasoner],
         };
         self
     }
-    /// State the facts of the program. From here on they are facts of the graph.
+    /// Everything that the program mentions.
+    pub(super) fn whole(&self) -> Option<&RuleProgram> {
+        self.program.as_ref().map(|program| &**program.whole())
+    }
+    pub(super) fn last_reasoner(&self) -> &Reasoner {
+        let last = self.reasoners.last();
+        last.expect("there is a reasoner for each layer, or one for no program")
+    }
+    /// State the facts of the program, as far as they are in its first layer. From here on
+    /// they are facts of the graph.
     pub(super) async fn state_facts<S: ReasoningStore>(
         &self,
         store: &mut S,
         report: &mut Rdfs12ClosureReport,
     ) -> Result<(), Rdfs12ClosureError<S::Term, S::Error>> {
         let mut staging = Staging::new(self.config.structural.inferred());
-        self.reasoner.state_facts(store, &mut staging).await?;
+        let first = &self.reasoners[0];
+        first.state_facts(store, &mut staging).await?;
         report.add(|r| &mut r.inferred, staging.inferred())
     }
 
@@ -183,7 +198,7 @@ impl Rdfs12Closure {
         let mut report = Rdfs12ClosureReport::default();
         let mut reads = self.selected.map(SelectedReads::new);
         self.state_facts(store, &mut report).await?;
-        let named = ProgramTerms::of(store, self.program.as_deref()).await?;
+        let named = ProgramTerms::of(store, self.whole()).await?;
         let source = store.snapshot().await.map_err(ReasoningError::Storage)?;
         let preflight =
             Rdf12LiteralPreflight::new(config.traversal, config.inspection, LiteralRole::Source);
@@ -249,9 +264,10 @@ impl Rdfs12Closure {
         let typed = store.snapshot().await.map_err(ReasoningError::Storage)?;
         let terms = MappedLiterals { access, map };
         let mut closed = axioms;
+        let mut place = 0;
         let (closure, mut finished) = loop {
             let mut conflicts = FirstConflict(None);
-            let run = self.reasoner.extend(store, closed.as_ref(), &mut conflicts);
+            let run = self.reasoners[place].extend(store, closed.as_ref(), &mut conflicts);
             let finished = match (run.await, conflicts.0) {
                 (Err(ReasoningError::Inconsistent), Some(conflict)) => {
                     sink.record(Rdf12SourceDiagnostic::EqualityConflict(conflict))
@@ -284,7 +300,13 @@ impl Rdfs12Closure {
                 return Ok(false);
             }
             if resources.inferred == 0 {
-                break (closure, finished);
+                place += 1;
+                if place == self.reasoners.len() {
+                    break (closure, finished);
+                }
+                // The rules of the next layer have read nothing yet.
+                closed = None;
+                continue;
             }
             report.add(|r| &mut r.inferred, resources.inferred)?;
             closed = Some(closure);
@@ -308,7 +330,7 @@ impl Rdfs12Closure {
         }
         let examined = finished.report.matches;
         let mut violations = Violations { sink, found: false };
-        self.reasoner
+        self.last_reasoner()
             .check(store, &mut finished, &mut violations)
             .await?;
         let consistent = !violations.found;

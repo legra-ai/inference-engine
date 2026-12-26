@@ -1,18 +1,49 @@
 use super::pattern::PatternError;
+use crate::sparql_rl::{CheckError, ConstructError};
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
 use std::{error::Error, fmt};
 
-/// How a shape is called in a message.
+/// What a node of the shapes graph is read as.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Role {
+    Shape,
+    Rule,
+    Template,
+    RuleSet,
+    /// Something that declares prefixes.
+    Prefixes,
+}
+impl Role {
+    const fn word(self) -> &'static str {
+        match self {
+            Self::Shape => "shape",
+            Self::Rule => "rule",
+            Self::Template => "rule template",
+            Self::RuleSet => "rule set",
+            Self::Prefixes => "prefixes of",
+        }
+    }
+}
+
+/// How a shape is called in a message. Rules, and what belongs to them, have such names too.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ShapeName {
+    role: Role,
     id: Term,
-    /// The property of a shape without an IRI, which says more than a blank node.
-    path: Option<Iri<String>>,
+    /// The property of a shape without an IRI, or the shape of such a rule. It says more than a
+    /// blank node.
+    hint: Option<Iri<String>>,
 }
 impl ShapeName {
-    pub(super) const fn new(id: Term, path: Option<Iri<String>>) -> Self {
-        Self { id, path }
+    /// The same name with another one for the node.
+    #[cfg(feature = "engine")]
+    pub(crate) fn renamed<E>(mut self, name: impl Fn(Term) -> Result<Term, E>) -> Result<Self, E> {
+        self.id = name(self.id)?;
+        Ok(self)
+    }
+    pub(super) const fn new(role: Role, id: Term, hint: Option<Iri<String>>) -> Self {
+        Self { role, id, hint }
     }
     /// The node of the shapes graph.
     #[must_use]
@@ -22,11 +53,13 @@ impl ShapeName {
 }
 impl fmt::Display for ShapeName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match (&self.id, &self.path) {
-            (Term::Iri(iri), _) => write!(f, "shape <{iri}>"),
+        let word = self.role.word();
+        match (&self.id, &self.hint) {
+            (Term::Iri(iri), _) => write!(f, "{word} <{iri}>"),
+            (_, Some(shape)) if self.role == Role::Rule => write!(f, "a rule of shape <{shape}>"),
             (_, Some(path)) => write!(f, "a shape for the property <{path}>"),
-            (Term::BlankNode(node), None) => write!(f, "shape _:{}", node.label()),
-            _ => f.write_str("a shape"),
+            (Term::BlankNode(node), None) => write!(f, "{word} _:{}", node.label()),
+            _ => write!(f, "a {word}"),
         }
     }
 }
@@ -52,8 +85,8 @@ pub enum IllFormed {
     OnlyForProperties,
     /// The shape is a node shape and has a path.
     PathOfNodeShape,
-    /// The shape has to have a path and has none.
-    NoPath,
+    /// It has to be there.
+    Missing,
     /// The shape is a class as well, and so needs an IRI.
     ClassWithoutIri,
     /// The shape is a literal or a triple term.
@@ -62,6 +95,14 @@ pub enum IllFormed {
     UnknownTerm,
     /// It has no effect without `sh:pattern`.
     FlagsAlone,
+    /// Another declaration has the same name with another meaning.
+    Conflict,
+    /// The last part of its IRI cannot be the name of a variable, or has a meaning of its own.
+    NoParameterName,
+    /// It is a template and no subclass of `sh:Rule`.
+    NoRuleClass,
+    /// The `sh:ruleProcessor` of the rule set decides it.
+    UpToProcessor,
 }
 impl fmt::Display for IllFormed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -75,11 +116,17 @@ impl fmt::Display for IllFormed {
             Self::NoNodeKind => "needs a node kind such as sh:IRI",
             Self::OnlyForProperties => "needs a shape with sh:path",
             Self::PathOfNodeShape => "cannot be used for a sh:NodeShape",
-            Self::NoPath => "is missing",
+            Self::Missing => "is missing",
             Self::ClassWithoutIri => "needs an IRI, as the shape is a class",
             Self::NoNode => "needs an IRI or a blank node",
             Self::UnknownTerm => "is no term of SHACL",
             Self::FlagsAlone => "has no effect without sh:pattern",
+            Self::Conflict => "has the same name as another one, with another meaning",
+            Self::NoParameterName => "cannot be the name of a parameter",
+            Self::NoRuleClass => "has to say that a rule template is a subclass of sh:Rule",
+            Self::UpToProcessor => {
+                "cannot be used here, as the sh:ruleProcessor of the rule set decides it"
+            }
         })
     }
 }
@@ -95,6 +142,18 @@ pub enum ShapeProblem {
     Pattern(PatternError),
     /// The shape refers to itself, directly or through others.
     Recursive,
+    /// The query of a rule cannot be used.
+    Query(Box<ConstructError>),
+    /// No type of the rule is one that this version runs.
+    RuleType,
+    /// This version does not know the processor.
+    Processor,
+    /// Some rules have a processor and others do not, which this version cannot run together.
+    ProcessorOfSome,
+    /// The processor of a rule set refuses its rules.
+    RuleSet(Box<CheckError>),
+    /// There are more rules than this.
+    TooManyRules(usize),
 }
 
 /// A shape that cannot be used, and why.
@@ -119,7 +178,7 @@ impl ShapeError {
     /// The same error, with another name for the node of the shape.
     #[cfg(feature = "engine")]
     pub(crate) fn renamed<E>(mut self, name: impl Fn(Term) -> Result<Term, E>) -> Result<Self, E> {
-        self.0.shape.id = name(self.0.shape.id)?;
+        self.0.shape = self.0.shape.renamed(name)?;
         Ok(self)
     }
     /// Which shape it is.
@@ -149,6 +208,21 @@ impl fmt::Display for ShapeError {
             ShapeProblem::IllFormed(reason) => write!(f, " {reason}"),
             ShapeProblem::Unsupported => f.write_str(" is not supported yet"),
             ShapeProblem::Pattern(error) => write!(f, ": {error}"),
+            ShapeProblem::Query(error) => write!(f, ": {error}"),
+            ShapeProblem::RuleType => f.write_str(
+                " has none of the types that can run, which are sh:SPARQLRule and the instances \
+                 of sh:SPARQLRuleTemplate",
+            ),
+            ShapeProblem::Processor => f.write_str(
+                " is none that this version knows, which are \"SRL\" and \"SRL 1.2\" at a rule set",
+            ),
+            ShapeProblem::ProcessorOfSome => {
+                f.write_str(" is not supported yet together with rules outside of the rule set")
+            }
+            ShapeProblem::RuleSet(error) => write!(f, ": {error}"),
+            ShapeProblem::TooManyRules(limit) => {
+                write!(f, " makes more than {limit} rules together with the others")
+            }
             ShapeProblem::Recursive => {
                 f.write_str(" leads back to the shape itself, for which SHACL defines no result")
             }
@@ -159,6 +233,8 @@ impl Error for ShapeError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match &self.0.problem {
             ShapeProblem::Pattern(error) => Some(error),
+            ShapeProblem::Query(error) => Some(error.as_ref()),
+            ShapeProblem::RuleSet(error) => Some(error.as_ref()),
             _ => None,
         }
     }

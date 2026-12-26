@@ -1,22 +1,30 @@
 //! Checks what is stated in each graph of a run against shapes (ADR 0025).
-use super::store::{
-    EncodedTerm, Graph, Handle,
-    validation::{
-        Hierarchy, InputShapes, InputShapesError, Links, SeverityCounts, ShapeResult, ShapeResults,
-        Unfollowed, Validator,
+use super::{
+    shacl_rules::{RulesOutcome, RulesWanted, ShaclRules},
+    store::{
+        EncodedTerm, Graph, Handle,
+        validation::{
+            Basis, Hierarchy, InputShapes, InputShapesError, Links, SeverityCounts, ShapeResult,
+            ShapeResults, Unfollowed, Validator,
+        },
     },
 };
 use crate::shacl::{GraphTooLarge, ShapeError, Shapes};
 use std::{error::Error, fmt, io, sync::Arc};
 
-/// Why shapes are not used. None of them is, as a report of the others could be taken for all.
+/// Why shapes or their rules are not used. None of them is, as a report of the others could be
+/// taken for all.
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum ShapesRefusal {
-    /// A shape cannot be used.
+    /// A shape or a rule cannot be used.
     Shape(ShapeError),
     /// Too many statements are about shapes.
     TooLarge(GraphTooLarge),
+    /// A rule states this literal, which is not a valid one of its datatype, or too long to tell.
+    Literal(String),
+    /// The run has rules of SPARQL RL too, and nothing says which come first.
+    OtherRules,
 }
 impl ShapesRefusal {
     /// The shape and the property that it is about, in N-Triples syntax.
@@ -26,7 +34,7 @@ impl ShapesRefusal {
                 let shape = EncodedTerm::text_of(error.shape().id())?;
                 Ok(Some([shape, format!("<{}>", error.property())]))
             }
-            Self::TooLarge(_) => Ok(None),
+            Self::TooLarge(_) | Self::Literal(_) | Self::OtherRules => Ok(None),
         }
     }
 }
@@ -35,6 +43,15 @@ impl fmt::Display for ShapesRefusal {
         match self {
             Self::Shape(error) => error.fmt(f),
             Self::TooLarge(error) => error.fmt(f),
+            Self::Literal(literal) => write!(
+                f,
+                "a rule states {literal}, which is not a valid literal of its datatype, or too \
+                 long to tell"
+            ),
+            Self::OtherRules => f.write_str(
+                "a run cannot have SHACL rules and SPARQL RL rules together, as nothing says \
+                 which come first",
+            ),
         }
     }
 }
@@ -43,6 +60,7 @@ impl Error for ShapesRefusal {
         match self {
             Self::Shape(error) => Some(error),
             Self::TooLarge(error) => Some(error),
+            Self::Literal(_) | Self::OtherRules => None,
         }
     }
 }
@@ -83,16 +101,67 @@ impl Error for ShapesFailure {}
 /// Shapes that are apart from the data.
 pub(crate) struct ShapesApart {
     pub shapes: Arc<Shapes>,
+    /// The rules that they have.
+    pub rules: Option<ShaclRules>,
     /// The imports that the files ask for.
     pub unfollowed: Vec<Unfollowed>,
 }
 impl ShapesApart {
     /// Read them from a store that has nothing else.
-    pub async fn read(storage: &Handle) -> Result<Self, ShapesFailure> {
-        let shapes = Arc::new(Shapes::read(&storage.only_shapes().await?)?);
+    pub async fn read(storage: &Handle, wanted: &RulesWanted) -> Result<Self, ShapesFailure> {
+        let graph = storage.only_shapes().await?;
         Ok(Self {
-            shapes,
+            shapes: Arc::new(Shapes::read(&graph)?),
+            rules: ShaclRules::read(&graph, Hierarchy::default(), wanted)?,
             unfollowed: storage.imports().await?,
+        })
+    }
+}
+
+/// What the input has of shapes. Its shapes can be good when its rules are not, and the other
+/// way round.
+pub(crate) struct ShapesOfInput {
+    shapes: ShapesInGraphs,
+    rules: RulesOfInput,
+}
+/// The shapes, and the subclasses that count for them in every graph.
+pub(crate) struct ShapesInGraphs {
+    shapes: Result<Arc<Shapes>, ShapesRefusal>,
+    hierarchy: Hierarchy,
+}
+/// The rules that a run has to apply, or why it cannot.
+type RulesOfInput = Result<Option<ShaclRules>, ShapesRefusal>;
+impl ShapesOfInput {
+    pub fn apart(self) -> (RulesOfInput, ShapesInGraphs) {
+        (self.rules, self.shapes)
+    }
+    /// Everything is loaded, and no graph was handed out yet.
+    pub async fn read(storage: &Handle, wanted: &RulesWanted) -> io::Result<Self> {
+        let InputShapes { graph, hierarchy } = match storage.input_shapes().await {
+            Ok(found) => found,
+            Err(InputShapesError::Storage(error)) => return Err(error),
+            Err(InputShapesError::TooLarge(error)) => {
+                return Ok(Self {
+                    shapes: ShapesInGraphs {
+                        shapes: Err(ShapesRefusal::TooLarge(error)),
+                        hierarchy: Hierarchy::default(),
+                    },
+                    rules: Ok(None),
+                });
+            }
+        };
+        let rules = match ShaclRules::read(&graph, hierarchy.clone(), wanted) {
+            Ok(rules) => Ok(rules),
+            Err(ShapesFailure::Refused(refusal)) => Err(refusal),
+            Err(ShapesFailure::Storage(error)) => return Err(error),
+        };
+        let shapes = Shapes::read(&graph);
+        Ok(Self {
+            shapes: ShapesInGraphs {
+                shapes: shapes.map(Arc::new).map_err(ShapesRefusal::Shape),
+                hierarchy,
+            },
+            rules,
         })
     }
 }
@@ -108,21 +177,36 @@ pub(crate) struct Validation {
 }
 impl Validation {
     /// Check with these shapes. Everything is loaded.
-    pub async fn with(storage: Handle, apart: ShapesApart) -> io::Result<Option<Self>> {
-        let ShapesApart { shapes, unfollowed } = apart;
+    pub async fn with(
+        storage: Handle,
+        apart: ShapesApart,
+        basis: Basis,
+    ) -> io::Result<Option<Self>> {
+        let ShapesApart {
+            shapes, unfollowed, ..
+        } = apart;
         let links = Links::new(&storage, false).await?;
-        Self::new(storage, shapes, Hierarchy::default(), links, unfollowed).await
+        Self::new(
+            storage,
+            shapes,
+            Hierarchy::default(),
+            links,
+            unfollowed,
+            basis,
+        )
+        .await
     }
     /// Check with the shapes that the input has. `None` if it has none. Its imports are for the
     /// report of the shapes, unless the rules report them.
     pub async fn of_input(
         storage: Handle,
+        input: ShapesInGraphs,
         with_imports: bool,
+        basis: Basis,
     ) -> Result<Option<Self>, ShapesFailure> {
-        let InputShapes { graph, hierarchy } = storage.input_shapes().await?;
-        let shapes = Arc::new(Shapes::read(&graph)?);
+        let shapes = input.shapes.map_err(ShapesFailure::Refused)?;
         let links = Links::new(&storage, with_imports).await?;
-        Ok(Self::new(storage, shapes, hierarchy, links, Vec::new()).await?)
+        Ok(Self::new(storage, shapes, input.hierarchy, links, Vec::new(), basis).await?)
     }
     async fn new(
         storage: Handle,
@@ -130,13 +214,14 @@ impl Validation {
         hierarchy: Hierarchy,
         links: Links,
         unfollowed: Vec<Unfollowed>,
+        basis: Basis,
     ) -> io::Result<Option<Self>> {
         if shapes.is_empty() {
             return Ok(None);
         }
         Ok(Some(Self {
             shapes: shapes.len(),
-            validator: Validator::new(storage.clone(), shapes, hierarchy).await?,
+            validator: Validator::new(storage.clone(), shapes, hierarchy, basis).await?,
             storage,
             links,
             unfollowed,
@@ -183,6 +268,11 @@ pub(crate) struct Validated {
     // bounded: one for each property and source.
     pub unfollowed: Vec<Unfollowed>,
 }
+/// What a run has to say about the shapes graph.
+pub(crate) struct ShaclOutcome {
+    pub shapes: ShapesOutcome,
+    pub rules: RulesOutcome,
+}
 /// What a run has to say about shapes.
 pub(crate) enum ShapesOutcome {
     /// There are none.
@@ -191,18 +281,23 @@ pub(crate) enum ShapesOutcome {
     Refused(ShapesRefusal),
     Checked(Box<Validated>),
 }
-impl ShapesOutcome {
-    pub const fn has_shapes(&self) -> bool {
-        !matches!(self, Self::None)
+impl ShaclOutcome {
+    /// Whether the report has something to say.
+    pub const fn is_reported(&self) -> bool {
+        !matches!(self.shapes, ShapesOutcome::None)
+            || matches!(self.rules, RulesOutcome::Refused(_))
     }
     pub const fn conforms(&self) -> bool {
-        match self {
-            Self::None => true,
-            Self::Refused(_) => false,
-            Self::Checked(validated) => validated.counts.conforms(),
+        if matches!(self.rules, RulesOutcome::Refused(_)) {
+            return false;
+        }
+        match &self.shapes {
+            ShapesOutcome::None => true,
+            ShapesOutcome::Refused(_) => false,
+            ShapesOutcome::Checked(validated) => validated.counts.conforms(),
         }
     }
     pub const fn violations(&self) -> bool {
-        matches!(self, Self::Checked(validated) if validated.counts.violations > 0)
+        matches!(&self.shapes, ShapesOutcome::Checked(found) if found.counts.violations > 0)
     }
 }

@@ -1,4 +1,5 @@
 use crate::sparql_syntax::{AggregateCall, Expression, Position, TriplePattern, Variable};
+use iri_rfc3987::Iri;
 
 /// Which triples a pattern matches.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -31,6 +32,17 @@ pub enum Element {
     Set(Assignment),
     /// `GROUP`: aggregates the matches of its own pattern.
     Group(Group),
+    /// The nodes that a rule of a SHACL shape is for. No text has it.
+    Target(Target),
+}
+
+/// A pattern that matches everything, whatever graph the rule reads.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Target {
+    /// It gives `$this` a value.
+    pub pattern: TriplePattern,
+    /// The class that the object of the pattern is, or that is above it.
+    pub class: Option<Iri<String>>,
 }
 
 /// `NOT { ... }`

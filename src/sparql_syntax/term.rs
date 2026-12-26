@@ -8,7 +8,7 @@ use std::fmt;
 #[serde(transparent)]
 pub struct Variable(String);
 impl Variable {
-    pub(super) const fn new(name: String) -> Self {
+    pub(crate) const fn new(name: String) -> Self {
         Self(name)
     }
     /// The name without its mark.

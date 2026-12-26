@@ -71,7 +71,7 @@ impl RuleParser<'_> {
             expression,
         })
     }
-    fn triples(&mut self, elements: &mut Vec<RuleElement>) -> Result<(), ParseError> {
+    pub(super) fn triples(&mut self, elements: &mut Vec<RuleElement>) -> Result<(), ParseError> {
         if !self.syntax.at_triples() {
             return Ok(());
         }
@@ -99,12 +99,17 @@ impl RuleParser<'_> {
         element: Element,
         elements: &mut Vec<RuleElement>,
     ) -> Result<(), ParseError> {
+        self.count(position)?;
+        elements.push(RuleElement { position, element });
+        Ok(())
+    }
+    /// Count an element of the body.
+    pub(super) fn count(&mut self, position: Position) -> Result<(), ParseError> {
         let limit = self.limits.body_elements();
         self.elements += 1;
         if self.elements > limit {
             return Err(ParseError::BodyTooLong { position, limit });
         }
-        elements.push(RuleElement { position, element });
         Ok(())
     }
 }

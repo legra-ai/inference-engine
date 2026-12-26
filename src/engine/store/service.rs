@@ -12,6 +12,7 @@ use super::{
     named::Named,
     owl_uses::OwlUseSession,
     results::{FindingReader, Results},
+    subclasses::KnownSubclasses,
     term::EncodedTerm,
 };
 use crate::engine::{
@@ -47,7 +48,7 @@ pub(super) struct Shared {
     totals: StdMutex<Totals>,
     max_inferred: u64,
     /// Whether inferred facts of a graph are written only once it is complete.
-    pub holds_back: bool,
+    holds_back: AtomicBool,
     /// How the output has equal terms, if equality is reasoned over.
     pub same_as: Option<SameAs>,
     /// Whether equal terms get representatives. Decided before a graph is handed out.
@@ -57,6 +58,8 @@ pub(super) struct Shared {
     spelled: StdMutex<Option<Arc<Spelled>>>,
     /// The terms of the rule files, if there are any.
     pub named: OnceLock<Named>,
+    /// The classes that rules find in every graph.
+    pub subclasses: OnceLock<KnownSubclasses>,
     pub loaded: Mutex<Loaded>,
     findings: Mutex<ColumnSession<FindingRow, { FindingRow::COLUMNS }, Env>>,
     /// How many names were made equal, and why.
@@ -136,6 +139,9 @@ impl Shared {
     /// Whether the output shows the input with one name of each class.
     pub fn compacts(&self) -> bool {
         self.same_as == Some(SameAs::Compact)
+    }
+    pub fn holds_back(&self) -> bool {
+        self.holds_back.load(Ordering::Relaxed)
     }
     fn waits(&self) -> bool {
         self.compacts() && self.emit.accepts(false) && self.emit.accepts(true)
@@ -229,12 +235,13 @@ impl Handle {
             axioms: StdMutex::new(Arc::new(Axioms::new(settings.hides_axioms))),
             totals: StdMutex::default(),
             max_inferred: settings.max_inferred,
-            holds_back: settings.holds_back,
+            holds_back: AtomicBool::new(false),
             same_as: settings.same_as,
             equality: AtomicBool::new(settings.same_as.is_some()),
             ranks: OnceCell::new(),
             spelled: StdMutex::default(),
             named: OnceLock::new(),
+            subclasses: OnceLock::new(),
             loaded: Mutex::default(),
             findings: Mutex::new(env.sort_few()),
             combined: Mutex::new(CombinedCounts::new(&env)),
@@ -286,6 +293,14 @@ impl Handle {
     }
     pub async fn resolve_iri(&self, iri: &str) -> io::Result<Id> {
         self.0.lexicon.resolve_iri(iri).await
+    }
+    /// Whether that is so. See [`Self::hold_back`].
+    pub fn holds_back(&self) -> bool {
+        self.0.holds_back()
+    }
+    /// Write the inferred facts of a graph only once it is complete. No graph was handed out.
+    pub fn hold_back(&self) {
+        self.0.holds_back.store(true, Ordering::Relaxed);
     }
     /// Whether the statements of the input are written after those that follow from them.
     pub fn waits(&self) -> bool {

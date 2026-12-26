@@ -68,8 +68,8 @@ impl ElementVariables {
                     found.add_read(&set.expression);
                     found.all.insert((&set.variable).into());
                 }
-                // The grammar allows none of these inside a NOT or GROUP.
-                Element::Not(_) | Element::Group(_) => {}
+                // None of these can be inside a NOT or GROUP.
+                Element::Not(_) | Element::Group(_) | Element::Target(_) => {}
             }
         }
         found

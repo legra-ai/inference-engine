@@ -37,7 +37,9 @@ pub(crate) enum Expression<T> {
     /// Whether the first value equals one of the others.
     In(Box<Self>, Vec<Self>),
     Calculate(Operation, Box<[Self; 2]>),
-    // bounded: the arguments of one call.
+    /// The first one that has a value.
+    // bounded: the arguments of one call, as below.
+    Coalesce(Vec<Self>),
     Call(Function, Vec<Self>),
 }
 impl<T> Expression<T> {
@@ -57,6 +59,9 @@ impl<T> Expression<T> {
                 Box::new(value.map(operand)),
                 candidates.iter().map(|c| c.map(operand)).collect(),
             ),
+            Self::Coalesce(choices) => {
+                Expression::Coalesce(choices.iter().map(|c| c.map(operand)).collect())
+            }
             Self::Call(function, arguments) => Expression::Call(
                 *function,
                 arguments.iter().map(|a| a.map(operand)).collect(),
@@ -94,7 +99,7 @@ impl<T> Expression<T> {
                 value.own_new_terms(rule, place, solution);
                 candidates
             }
-            Self::Call(_, arguments) => arguments,
+            Self::Call(_, parts) | Self::Coalesce(parts) => parts,
         };
         for part in parts {
             part.own_new_terms(rule, place, solution);
@@ -110,7 +115,7 @@ impl<T> Expression<T> {
             | Self::Compare(..)
             | Self::In(..) => true,
             Self::Call(function, _) => function.is_condition(),
-            Self::Operand(_) | Self::If(_) | Self::Calculate(..) => false,
+            Self::Operand(_) | Self::If(_) | Self::Coalesce(_) | Self::Calculate(..) => false,
         }
     }
     /// Whether the value can be a triple term that nothing else has.
@@ -165,7 +170,7 @@ impl<T> Expression<T> {
                 value.visit_parts(look);
                 candidates
             }
-            Self::Call(_, arguments) => arguments,
+            Self::Call(_, parts) | Self::Coalesce(parts) => parts,
         };
         for part in parts {
             part.visit_parts(look);
