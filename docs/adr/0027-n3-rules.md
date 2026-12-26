@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0027: N3 rules
 
-Status: Proposed. Nothing is implemented.
+Status: Accepted. Nothing is implemented yet.
 
 ## Context
 
@@ -114,7 +114,7 @@ inference-engine family.n3
 | 3 | `log:notIncludes` about the whole document, `log:collectAllIn` with a count or sum, and the finer check for lists |
 | 4 | `{ … } => false` as a violation in the report. `@forAll` and `@forSome` at the top of a document. |
 
-Each slice is useful alone, and the work can stop after any of them.
+Slices 1 and 2 are decided. Whether 3 and 4 follow is decided when people use the first two.
 
 **Not planned:** rules that make or read rules, `log:semantics` and other access to files or the web,
 built-ins that only EYE has, and searches such as puzzles, which need rules that calculate from their own
