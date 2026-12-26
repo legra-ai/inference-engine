@@ -1,5 +1,6 @@
 use crate::sparql_syntax::{
-    AggregateCall, Expression, Position, PredicatePattern, TermPattern, TriplePattern, Variable,
+    AggregateCall, Expression, PathPattern, Position, PredicatePattern, TermPattern, TriplePattern,
+    Variable,
 };
 use iri_rfc3987::Iri;
 
@@ -26,6 +27,8 @@ pub struct RuleElement {
 pub enum Element {
     /// A triple pattern. Its blank nodes behave like variables.
     Triple(TriplePattern),
+    /// A property path with `*`, `+` or `?` around it. Only queries have it.
+    Path(RepeatedPath),
     /// `FILTER`: keeps the solutions for which it is true.
     Filter(Expression),
     /// `NOT`: keeps the solutions for which its body has no match.
@@ -38,6 +41,29 @@ pub enum Element {
     Target(Target),
     /// The node of such a rule conforms to some shapes. No text has it either.
     Conforming(Conforming),
+}
+
+/// A path that is no sequence of triple patterns.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RepeatedPath {
+    /// The path between two terms.
+    pub pattern: PathPattern,
+    /// What counts as its subject.
+    pub start: PathStart,
+}
+impl RepeatedPath {
+    pub(crate) const fn new(pattern: PathPattern, start: PathStart) -> Self {
+        Self { pattern, start }
+    }
+}
+/// What a variable at the start of a path without steps stands for.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PathStart {
+    /// As in SPARQL: only a node of the graph, unless the variable has its value before the
+    /// pattern is matched.
+    Node,
+    /// Whatever value it has, as in the node expressions of SHACL.
+    Value,
 }
 
 /// A pattern that matches everything, whatever graph the rule reads.

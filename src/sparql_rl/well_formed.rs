@@ -136,6 +136,12 @@ impl<'a> WellFormedness<'a> {
             }
         }
     }
+    /// Note where a blank node is, and whether it was in another block.
+    fn blank_node(&mut self, node: &'a BlankNode, problem: &mut Option<WellFormednessProblem>) {
+        if *self.blank_nodes.entry(node).or_insert(self.blocks) != self.blocks {
+            problem.get_or_insert(WellFormednessProblem::SplitBlankNode(node.clone()));
+        }
+    }
     fn sequence(&mut self, elements: &'a [RuleElement], scope: &mut Scope<'a, '_>) -> Outcome {
         self.blocks += 1;
         for part in elements {
@@ -150,12 +156,22 @@ impl<'a> WellFormedness<'a> {
                         }
                         scope.define(variable);
                     });
-                    pattern.visit_blank_nodes(&mut |node| {
-                        if *self.blank_nodes.entry(node).or_insert(self.blocks) != self.blocks {
-                            let split = WellFormednessProblem::SplitBlankNode(node.clone());
-                            problem.get_or_insert(split);
+                    pattern.visit_blank_nodes(&mut |node| self.blank_node(node, &mut problem));
+                    if let Some(problem) = problem {
+                        return fail(problem);
+                    }
+                    continue;
+                }
+                Element::Path(path) => {
+                    let mut problem = None;
+                    path.pattern.visit_variables(&mut |variable| {
+                        if scope.is_elsewhere(variable) {
+                            problem = Some(WellFormednessProblem::OutOfScope(variable.clone()));
                         }
+                        scope.define(variable);
                     });
+                    path.pattern
+                        .visit_blank_nodes(&mut |node| self.blank_node(node, &mut problem));
                     if let Some(problem) = problem {
                         return fail(problem);
                     }

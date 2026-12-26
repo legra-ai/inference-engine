@@ -6,6 +6,8 @@
 #[path = "shacl_rules_reference/condition.rs"]
 mod condition;
 mod engine_support;
+#[path = "shacl_rules_reference/paths.rs"]
+mod paths;
 use condition::Shape;
 use engine_support::{Batches, Choice, Reader};
 use inference_engine::{
@@ -55,6 +57,13 @@ struct Rule {
     /// The shapes that are classes, among those of the case.
     classes: Vec<usize>,
 }
+/// What the rules of a comparison have beside ordinary queries.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Extra {
+    Nothing,
+    Conditions,
+    Paths,
+}
 /// The classes that are shapes, too. The second one is below the first one.
 const CLASSES: [&str; 2] = ["urn:C", "urn:D"];
 #[derive(Debug)]
@@ -65,7 +74,7 @@ enum Target {
     Node(String),
 }
 impl Rule {
-    fn new(choice: &mut Choice, with_conditions: bool) -> Self {
+    fn new(choice: &mut Choice, extra: Extra) -> Self {
         let targets = (choice.below(3) > 0).then(|| {
             let targets = (0..=choice.below(2)).map(|_| match choice.below(4) {
                 0 | 1 => Target::Class(choice.class()),
@@ -116,10 +125,14 @@ impl Rule {
             // A new node for each solution.
             _ => format!("{{ {this} {a} _:new . _:new {c} ?y }} WHERE {{ {this} {b} ?y }}"),
         };
+        let query = match extra == Extra::Paths && choice.below(3) > 0 {
+            true => paths::query(choice, this),
+            false => query,
+        };
         let query = format!("CONSTRUCT {query}");
         let mut conditions = Vec::new();
         let mut classes = Vec::new();
-        if with_conditions && choice.below(4) > 0 {
+        if extra == Extra::Conditions && choice.below(4) > 0 {
             for _ in 0..1 + choice.below(2) {
                 match choice.below(5) {
                     0 => classes.push(choice.below(2)),
@@ -319,7 +332,7 @@ impl Reference {
         };
         let mut found = Vec::new();
         for node in nodes {
-            let query = SparqlEvaluator::new().parse_query(&rule.query);
+            let query = SparqlEvaluator::new().parse_query(&paths::without_either(&rule.query));
             let mut query = query.unwrap_or_else(|error| panic!("{error}: {}", rule.query));
             if let Some(node) = node {
                 query = query.substitute_variable(Variable::new_unchecked("this"), node);
@@ -444,18 +457,21 @@ fn shapes(rules: &[Rule], classes: &[Shape]) -> ShapesGraph {
 fn engine(sets: &[&str]) -> Engine {
     Engine::new().rule_sets(sets.iter().map(|name| name.parse::<RuleSet>().unwrap()))
 }
-async fn compare(sets: &[&str], with_conditions: bool, count: u64) {
+async fn compare(sets: &[&str], extra: Extra, count: u64) {
     let (mut inferred, mut useful, mut endless) = (0, 0, 0);
     for case in 0..count {
         let choice = &mut Choice(case);
-        let data = data(choice);
+        let mut data = data(choice);
+        if extra == Extra::Paths {
+            data += &paths::known();
+        }
         // Each statement once.
         let stated: BTreeSet<_> = data.lines().collect();
         let data: String = stated.iter().map(|line| format!("{line}\n")).collect();
         let rules: Vec<_> = (0..2 + choice.below(4))
-            .map(|_| Rule::new(choice, with_conditions))
+            .map(|_| Rule::new(choice, extra))
             .collect();
-        let classes = 0..if with_conditions { 2 } else { 0 };
+        let classes = 0..if extra == Extra::Conditions { 2 } else { 0 };
         let classes: Vec<_> = classes.map(|_| Shape::new(choice, None, 1)).collect();
         let run = engine(sets).shapes(shapes(&rules, &classes));
         let reference = Reference::new(&data, classes, (!sets.is_empty()).then(|| engine(sets)));
@@ -509,18 +525,26 @@ async fn compare(sets: &[&str], with_conditions: bool, count: u64) {
 
 #[tokio::test]
 async fn rules_alone_infer_what_the_draft_says() {
-    compare(&[], false, 600).await;
+    compare(&[], Extra::Nothing, 600).await;
 }
 #[tokio::test]
 async fn before_each_step_everything_is_entailed() {
     // It has no axioms, which the other side would have to know as well.
-    compare(&["rdfs-core"], false, 300).await;
+    compare(&["rdfs-core"], Extra::Nothing, 300).await;
 }
 #[tokio::test]
 async fn focus_nodes_conform_to_the_conditions() {
-    compare(&[], true, 1000).await;
+    compare(&[], Extra::Conditions, 1000).await;
 }
 #[tokio::test]
 async fn conditions_see_what_is_entailed() {
-    compare(&["rdfs-core"], true, 300).await;
+    compare(&["rdfs-core"], Extra::Conditions, 300).await;
+}
+#[tokio::test]
+async fn paths_lead_where_sparql_says() {
+    compare(&[], Extra::Paths, 400).await;
+}
+#[tokio::test]
+async fn paths_follow_what_is_entailed() {
+    compare(&["rdfs-core"], Extra::Paths, 120).await;
 }

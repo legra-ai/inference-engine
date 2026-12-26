@@ -270,6 +270,13 @@ pub trait ReasoningStore: Send {
         let _ = program;
         async { Ok(false) }
     }
+    /// Whether the rounds since the last call found new pairs of nodes that a property path
+    /// connects. Rules read these in the next round. As with [`Self::find_subclasses`], only this
+    /// crate has programs with paths.
+    #[doc(hidden)]
+    fn found_paths(&mut self) -> bool {
+        false
+    }
     /// Replace the nodes in each relation of `program` for a condition of SHACL rules by those that
     /// conform with the facts of now. As with [`Self::find_subclasses`], only this crate has such
     /// programs.

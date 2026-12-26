@@ -1,14 +1,14 @@
 use super::{
     ConstructError, ConstructQuery, Part, PartKind, Pattern, SubSelect,
-    UnsupportedSparql as Unsupported, unbound::UnboundCheck,
+    UnsupportedSparql as Unsupported, repeated::Shown, unbound::UnboundCheck,
 };
 use crate::sparql_rl::{
-    AggregateAssignment, Assignment, Element, Group, MatchedGraph, Negation, Rule, RuleElement,
-    RuleLimits, Target, parser::RuleParser,
+    AggregateAssignment, Assignment, Element, Group, MatchedGraph, Negation, PathStart,
+    RepeatedPath, Rule, RuleElement, RuleLimits, Target, parser::RuleParser,
 };
 use crate::sparql_syntax::{
-    AggregateArgument, AggregateCall, AggregateFunction, BinaryOperator, BlankNode, Expression,
-    ParseOptions, Position, Variable,
+    AggregateArgument, AggregateCall, AggregateFunction, BinaryOperator, Expression, ParseOptions,
+    Position, Variable,
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::Literal;
@@ -125,6 +125,7 @@ impl Part {
     fn visit_given<'a>(&'a self, visitor: &mut dyn FnMut(&'a Variable)) {
         match &self.kind {
             PartKind::Triple(triple) => triple.visit_variables(&mut |variable| visitor(variable)),
+            PartKind::Path(path) => path.visit_variables(&mut |variable| visitor(variable)),
             PartKind::Bind(bind) => visitor(&bind.variable),
             PartKind::Base(inner) | PartKind::Nested(inner) => inner.visit_given(visitor),
             PartKind::Select(select) => {
@@ -168,7 +169,7 @@ impl Pattern {
                 PartKind::Absent(inner) | PartKind::Base(inner) | PartKind::Nested(inner) => {
                     inner.visit_all(visitor);
                 }
-                PartKind::Triple(_) | PartKind::Select(_) => {}
+                PartKind::Triple(_) | PartKind::Path(_) | PartKind::Select(_) => {}
             }
         }
     }
@@ -239,6 +240,12 @@ impl Translation {
                         self.known.insert(variable.clone());
                     });
                     Element::Triple(triple)
+                }
+                PartKind::Path(path) => {
+                    path.visit_variables(&mut |variable| {
+                        self.known.insert(variable.clone());
+                    });
+                    Element::Path(RepeatedPath::new(path, PathStart::Node))
                 }
                 PartKind::Filter(condition) => {
                     let condition = condition.settled(&|one| self.known.contains(one));
@@ -416,36 +423,5 @@ impl SubSelect {
             && self.keys.is_none()
             && self.projection.aggregates.is_empty()
             && Shown::of(&self.pattern.parts) == Shown::of(before)
-    }
-}
-/// Parts without what differs if a text repeats them: their places, and the names of blank nodes.
-#[derive(PartialEq)]
-struct Shown(Vec<PartKind>);
-impl Shown {
-    fn of(parts: &[Part]) -> Self {
-        let mut shown = Self(Vec::new());
-        let mut nodes = Vec::new();
-        shown.add(parts, &mut nodes);
-        shown
-    }
-    fn add(&mut self, parts: &[Part], nodes: &mut Vec<BlankNode>) {
-        for part in parts {
-            match &part.kind {
-                PartKind::Nested(inner) => self.add(&inner.parts, nodes),
-                PartKind::Triple(triple) => {
-                    let mut triple = triple.clone();
-                    triple.rename_blank_nodes(&mut |node| {
-                        let place = nodes.iter().position(|known| known == node);
-                        let place = place.unwrap_or_else(|| {
-                            nodes.push(node.clone());
-                            nodes.len() - 1
-                        });
-                        *node = BlankNode::Anonymous(place);
-                    });
-                    self.0.push(PartKind::Triple(triple));
-                }
-                other => self.0.push(other.clone()),
-            }
-        }
     }
 }

@@ -243,6 +243,9 @@ impl ReasoningStore for Store {
         self.novel += self.graph.settle().await?;
         Box::pin(self.graph.find_subclasses(program)).await
     }
+    fn found_paths(&mut self) -> bool {
+        self.graph.found_paths()
+    }
     async fn find_conforming(&mut self, program: &RuleProgram) -> io::Result<()> {
         self.work.step()?;
         self.novel += self.graph.settle().await?;

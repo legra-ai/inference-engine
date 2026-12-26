@@ -79,7 +79,9 @@ impl<'a, P: TripleSource> Round<'a, P> {
             return Ok(());
         }
         let mut all = rules.iter().chain(definitions);
-        if all.any(|rule| !rule.calculations.is_empty() || rule.grouping.is_some()) {
+        if all.any(|rule| {
+            !rule.calculations.is_empty() || rule.grouping.is_some() || rule.reads_groups()
+        }) {
             return Err(ReasoningError::UnsupportedCalculation);
         }
         if rules.iter().chain(definitions).any(Rule::reads_input) {

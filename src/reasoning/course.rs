@@ -193,6 +193,7 @@ impl<S: ReasoningStore> Course<'_, S> {
             step.seen = Some(self.changes);
             Box::pin(step.run(store, limits, self.merged, &mut report)).await?;
             self.pending.matches = self.pending.matches.saturating_add(report.matches);
+            self.pending.rounds = self.pending.rounds.saturating_add(report.rounds);
             if report.inferred > 0 {
                 self.pending.inferred += report.inferred;
                 self.changes += 1;
@@ -275,6 +276,19 @@ impl<S: ReasoningStore> Step<'_, S> {
             Round::new(&view, earlier, merged)
                 .derive(store, &stage, limits, &mut staging, report)
                 .await?;
+            // Each round leads one step further.
+            while stage.follows_paths() && self.program.found_paths(store) {
+                Reasoner::check_cancelled(store)?;
+                if report.rounds == limits.rounds.get() {
+                    return Err(ReasoningError::LimitExceeded(Limit::Rounds));
+                }
+                report.rounds += 1;
+                let next = store.snapshot().await.map_err(ReasoningError::Storage)?;
+                let earlier = std::mem::replace(&mut view, next);
+                Round::new(&view, Some(&earlier), merged)
+                    .derive(store, &stage, limits, &mut staging, report)
+                    .await?;
+            }
         }
         if is_first {
             for fact in &resolved.facts {

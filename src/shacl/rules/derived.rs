@@ -218,7 +218,7 @@ impl<'g> DerivedReader<'_, 'g> {
                         elements: translation.start.clone(),
                         node: translation.evaluation.focus()?,
                     };
-                    if let Some(end) = next.evaluation.walk(node, &steps) {
+                    if let Some(end) = next.evaluation.walk(node, &steps)? {
                         next.start = end.elements;
                         next.evaluation.focus = Some(end.node);
                         longer.push(next);

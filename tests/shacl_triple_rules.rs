@@ -33,6 +33,8 @@ enum Path {
     Sequence(Vec<Path>),
     Alternative(Vec<Path>),
     ZeroOrOne(Box<Path>),
+    ZeroOrMore(Box<Path>),
+    OneOrMore(Box<Path>),
 }
 #[derive(Clone, Debug)]
 enum Expression {
@@ -61,12 +63,14 @@ impl Path {
             let parts = (0..2 + choice.below(2)).map(|_| Self::new(choice, depth - 1));
             parts.collect()
         };
-        match choice.below(if depth == 0 { 4 } else { 9 }) {
+        match choice.below(if depth == 0 { 4 } else { 11 }) {
             0..4 => Self::Property(choice.of(&["<urn:p>", "<urn:p>", "<urn:q>", TYPE])),
             4 | 5 => Self::Inverse(Box::new(Self::new(choice, depth - 1))),
             6 => Self::Sequence(parts(choice)),
             7 => Self::Alternative(parts(choice)),
-            _ => Self::ZeroOrOne(Box::new(Self::new(choice, depth - 1))),
+            8 => Self::ZeroOrOne(Box::new(Self::new(choice, depth - 1))),
+            9 => Self::ZeroOrMore(Box::new(Self::new(choice, depth - 1))),
+            _ => Self::OneOrMore(Box::new(Self::new(choice, depth - 1))),
         }
     }
     fn from(&self, data: &Data, node: &str, is_inverse: bool) -> BTreeSet<String> {
@@ -98,6 +102,23 @@ impl Path {
                 let mut nodes = path.from(data, node, is_inverse);
                 nodes.insert(node.to_owned());
                 nodes
+            }
+            Self::ZeroOrMore(path) => {
+                let mut nodes = BTreeSet::from([node.to_owned()]);
+                loop {
+                    let next = nodes.iter().flat_map(|n| path.from(data, n, is_inverse));
+                    let all: BTreeSet<_> = nodes.iter().cloned().chain(next).collect();
+                    if all == nodes {
+                        return nodes;
+                    }
+                    nodes = all;
+                }
+            }
+            Self::OneOrMore(path) => {
+                let more = Self::ZeroOrMore(path.clone());
+                let first = path.from(data, node, is_inverse);
+                let nodes = first.iter().flat_map(|n| more.from(data, n, is_inverse));
+                nodes.collect()
             }
         }
     }
@@ -230,6 +251,8 @@ impl Writer {
             }
             Path::Inverse(path) => ("inversePath", self.path(path)),
             Path::ZeroOrOne(path) => ("zeroOrOnePath", self.path(path)),
+            Path::ZeroOrMore(path) => ("zeroOrMorePath", self.path(path)),
+            Path::OneOrMore(path) => ("oneOrMorePath", self.path(path)),
             Path::Alternative(paths) => {
                 let paths: Vec<_> = paths.iter().map(|path| self.path(path)).collect();
                 ("alternativePath", self.list(&paths))

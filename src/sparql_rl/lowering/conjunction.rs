@@ -1,8 +1,10 @@
+use crate::reasoning::BASE_TRIPLE_RELATION;
 use datalog_structural_model::{Atom, BuiltinFilter, Literal, Term, VariableSymbol};
+use rdf_reasoning::TRIPLE_RELATION;
 use std::collections::HashSet;
 
 /// The body of a Datalog rule while it is made.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Conjunction {
     // bounded: some literals per element of one rule body.
     pub literals: Vec<Literal>,
@@ -14,8 +16,24 @@ pub(super) struct Conjunction {
     calculated: HashSet<VariableSymbol>,
     /// An atom with all variables that has a fact for each solution.
     pub solutions: Option<Atom>,
+    /// Those that are certainly nodes of the graph.
+    pub nodes: HashSet<VariableSymbol>,
+    /// The body around this one, if it is that of a `NOT` or `GROUP` with a path.
+    pub outside: Option<Box<Outside>>,
+}
+/// What a path in a `NOT` or `GROUP` can start from.
+#[derive(Clone)]
+pub(super) struct Outside {
+    pub body: Conjunction,
+    /// The variables that the inside shares with it. `None` for all of them, which then stand
+    /// for their values.
+    // bounded: variables that one rule names.
+    pub keys: Option<Vec<VariableSymbol>>,
 }
 impl Conjunction {
+    pub fn is_calculated(&self, variable: &VariableSymbol) -> bool {
+        self.calculated.contains(variable)
+    }
     pub fn is_bound(&self, variable: &VariableSymbol) -> bool {
         self.known.contains(variable)
     }
@@ -56,6 +74,13 @@ impl Conjunction {
                 self.bind(variable.clone());
             }
         });
+        if [TRIPLE_RELATION, BASE_TRIPLE_RELATION].contains(&atom.predicate.as_str()) {
+            for term in [&atom.terms[0], &atom.terms[2]] {
+                if let Term::Variable(variable) = term {
+                    self.nodes.insert(variable.clone());
+                }
+            }
+        }
         self.literals.push(Literal::Positive(atom));
         for (left, right) in renamed {
             let same = BuiltinFilter::SameTerm(Term::Variable(left), Term::Variable(right));

@@ -32,7 +32,7 @@ impl Rule {
     pub(super) fn makes_names(&self) -> bool {
         self.body.iter().any(|part| match &part.element {
             Element::Triple(pattern) => pattern.opens_triple_terms(),
-            Element::Target(_) => false,
+            Element::Path(_) | Element::Target(_) => false,
             Element::Set(set) => set.expression.makes_names(),
             Element::Group(group) => {
                 let mut parts = group.pattern.iter();

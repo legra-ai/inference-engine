@@ -50,6 +50,12 @@ impl Rule {
                     });
                     false
                 }
+                Element::Path(path) => {
+                    path.pattern.visit_variables(&mut |variable| {
+                        given.insert(variable);
+                    });
+                    false
+                }
                 Element::Target(target) => {
                     has_target = true;
                     target.pattern.visit_variables(&mut |variable| {
@@ -102,8 +108,8 @@ impl RuleFocus {
     }
 }
 impl Negation {
-    /// Whether one of its filters needs a value from outside. The engine then looks for the
-    /// absence of each solution so far, and later ones are not among them.
+    /// Whether one of its filters needs a value from outside, or a path starts there. The engine
+    /// then looks for the absence of each solution so far, and later ones are not among them.
     fn reads(&self, given: &HashSet<&Variable>) -> bool {
         // bounded: variables that one rule names.
         let mut matched = HashSet::new();
@@ -113,9 +119,18 @@ impl Negation {
                     matched.insert(variable);
                 });
             }
+            if let Element::Path(path) = &part.element {
+                path.pattern.visit_variables(&mut |variable| {
+                    matched.insert(variable);
+                });
+            }
         }
         let mut reads = false;
         for part in &self.body {
+            if let Element::Path(path) = &part.element {
+                path.pattern
+                    .visit_variables(&mut |variable| reads |= given.contains(variable));
+            }
             if let Element::Filter(condition) = &part.element {
                 condition.visit_variables(&mut |variable| {
                     reads |= given.contains(variable) && !matched.contains(variable);

@@ -17,7 +17,7 @@ pub(super) struct Named {
     terms: HashMap<RuleConstant, Id>,
     /// Whether a rule looks into triple terms.
     pub opens: bool,
-    /// Whether a rule reads what a `GROUP` calculated.
+    /// Whether a rule reads what a `GROUP` calculated, or where a path leads.
     pub groups: bool,
     /// Whether a rule asks what is in the input.
     pub input: bool,

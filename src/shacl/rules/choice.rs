@@ -45,7 +45,10 @@ impl RuleElement {
     /// Whether it can be inside a `NOT` or `GROUP`: the engine has no absence of an absence or
     /// of a number.
     pub(super) const fn is_plain(&self) -> bool {
-        matches!(self.element, Element::Triple(_) | Element::Target(_))
+        matches!(
+            self.element,
+            Element::Triple(_) | Element::Path(_) | Element::Target(_)
+        )
     }
     /// Whether it is a pattern with this variable.
     pub(super) fn has(&self, wanted: &Variable) -> bool {
@@ -53,6 +56,7 @@ impl RuleElement {
         let mut look = |variable: &Variable| has |= variable == wanted;
         match &self.element {
             Element::Triple(pattern) => pattern.visit_variables(&mut look),
+            Element::Path(path) => path.pattern.visit_variables(&mut look),
             Element::Target(target) => target.pattern.visit_variables(&mut look),
             _ => {}
         }

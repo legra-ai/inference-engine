@@ -22,6 +22,7 @@ punctuation! {
     Less = "<", Greater = ">", Equal = "=", Not = "!", Caret = "^", Tilde = "~",
     OpenBrace = "{", CloseBrace = "}", OpenBracket = "[", CloseBracket = "]",
     OpenParenthesis = "(", CloseParenthesis = ")",
+    Bar = "|", Question = "?",
     Dot = ".", Semicolon = ";", Comma = ",", Star = "*", Slash = "/", Plus = "+", Minus = "-",
 }
 

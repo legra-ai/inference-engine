@@ -12,8 +12,14 @@ mod compile;
 #[cfg(feature = "engine")]
 mod condition;
 mod error;
+#[cfg(all(test, feature = "engine"))]
+mod path_tests;
+#[cfg(feature = "engine")]
+mod paths;
 #[cfg(feature = "engine")]
 mod query;
+#[cfg(feature = "engine")]
+mod repeated;
 #[cfg(all(test, feature = "engine"))]
 mod tests;
 #[cfg(feature = "engine")]

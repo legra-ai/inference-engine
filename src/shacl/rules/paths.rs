@@ -4,16 +4,69 @@ use super::{
     evaluation::{Evaluated, Evaluation},
 };
 use crate::shacl::{EvaluationFailure, expression::Expression, vocabulary as v};
-use crate::sparql_rl::{Element, PredicatePattern, Target, TermPattern, TriplePattern};
+use crate::sparql_rl::{
+    Element, Path, PathPattern, PathStart, PredicatePattern, RepeatedPath, Repetition, Target,
+    TermPattern, TriplePattern,
+};
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
 use shacl_structural_model::ShaclPath;
 
-/// One property of a path, forwards or backwards.
-#[derive(Clone, Copy)]
+/// One property of a path, or a part of it with `*` or `+`, forwards or backwards.
+#[derive(Clone)]
 pub(super) struct Step<'p> {
-    property: &'p Iri<String>,
+    kind: StepKind<'p>,
     is_inverse: bool,
+}
+#[derive(Clone)]
+enum StepKind<'p> {
+    Property(&'p Iri<String>),
+    Repeated(Path),
+}
+impl Step<'_> {
+    fn element(&self, here: TermPattern, next: TermPattern) -> Element {
+        match &self.kind {
+            StepKind::Property(property) => {
+                let (subject, object) = match self.is_inverse {
+                    true => (next, here),
+                    false => (here, next),
+                };
+                Element::Triple(TriplePattern {
+                    subject,
+                    predicate: PredicatePattern::Iri((*property).clone()),
+                    object,
+                })
+            }
+            StepKind::Repeated(path) => {
+                let path = path.clone();
+                let pattern = PathPattern {
+                    subject: here,
+                    path: match self.is_inverse {
+                        true => path.inverse(),
+                        false => path,
+                    },
+                    object: next,
+                };
+                Element::Path(RepeatedPath::new(pattern, PathStart::Value))
+            }
+        }
+    }
+}
+impl From<&ShaclPath> for Path {
+    fn from(path: &ShaclPath) -> Self {
+        let all = |paths: &[ShaclPath]| paths.iter().map(Self::from).collect();
+        let repeated =
+            |path: &ShaclPath, repetition| Self::Repeated(Box::new(path.into()), repetition);
+        match path {
+            ShaclPath::Predicate(property) => Self::Predicate(property.clone()),
+            ShaclPath::Inverse(path) => Self::Inverse(Box::new((&**path).into())),
+            ShaclPath::Sequence(paths) => Self::Sequence(all(paths)),
+            ShaclPath::Alternative(paths) => Self::Alternative(all(paths)),
+            ShaclPath::ZeroOrMore(path) => repeated(path, Repetition::ZeroOrMore),
+            ShaclPath::OneOrMore(path) => repeated(path, Repetition::OneOrMore),
+            ShaclPath::ZeroOrOne(path) => repeated(path, Repetition::ZeroOrOne),
+        }
+    }
 }
 
 impl Evaluation<'_> {
@@ -42,7 +95,7 @@ impl Evaluation<'_> {
         let mut all = Vec::new();
         for start in &starts {
             for way in &ways {
-                all.extend(self.walk(start.clone(), way));
+                all.extend(self.walk(start.clone(), way)?);
             }
         }
         Ok(all)
@@ -55,7 +108,7 @@ impl Evaluation<'_> {
     ) -> Evaluated<Vec<Vec<Step<'p>>>> {
         Ok(match path {
             ShaclPath::Predicate(property) => vec![vec![Step {
-                property,
+                kind: StepKind::Property(property),
                 is_inverse,
             }]],
             ShaclPath::Inverse(path) => self.ways(path, !is_inverse)?,
@@ -88,33 +141,32 @@ impl Evaluation<'_> {
                 }
                 all
             }
-            ShaclPath::ZeroOrMore(_) => return self.unsupported(v::ZERO_OR_MORE),
-            ShaclPath::OneOrMore(_) => return self.unsupported(v::ONE_OR_MORE),
+            ShaclPath::ZeroOrMore(_) | ShaclPath::OneOrMore(_) => vec![vec![Step {
+                kind: StepKind::Repeated(path.into()),
+                is_inverse,
+            }]],
         })
     }
     /// `None` if no graph has such triples.
-    pub(super) fn walk(&mut self, start: Choice, way: &[Step<'_>]) -> Option<Choice> {
+    pub(super) fn walk(&mut self, start: Choice, way: &[Step<'_>]) -> Evaluated<Option<Choice>> {
         let mut choice = start;
         for step in way {
             let next = TermPattern::Variable(self.fresh());
             let here = std::mem::replace(&mut choice.node, next.clone());
-            let (subject, object) = match step.is_inverse {
-                true => (next, here),
-                false => (here, next),
-            };
-            if !matches!(subject, TermPattern::Variable(_) | TermPattern::Iri(_)) {
-                return None;
+            match (&step.kind, &here) {
+                (_, TermPattern::Variable(_) | TermPattern::Iri(_)) => {}
+                (StepKind::Property(_), _) if step.is_inverse => {}
+                // Nothing else is a subject.
+                (StepKind::Property(_), _) => return Ok(None),
+                (StepKind::Repeated(_), TermPattern::Triple(_)) => {
+                    return self.unsupported(v::PATH_VALUES);
+                }
+                // Without a step, it leads from a literal to itself.
+                (StepKind::Repeated(_), _) => {}
             }
-            choice.elements.push(
-                Element::Triple(TriplePattern {
-                    subject,
-                    predicate: PredicatePattern::Iri(step.property.clone()),
-                    object,
-                })
-                .here(),
-            );
+            choice.elements.push(step.element(here, next).here());
         }
-        Some(choice)
+        Ok(Some(choice))
     }
     pub(super) fn instances(&mut self, classes: &Expression) -> Evaluated<Vec<Choice>> {
         let Some(classes) = Self::constants(classes) else {

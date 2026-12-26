@@ -1,6 +1,6 @@
 //! Whether a solution without a value for some variable can be left out, as a rule does.
 use super::{ConstructError, ConstructQuery, PartKind, Pattern, condition::Unbound};
-use crate::sparql_syntax::{AggregateFunction, Position, TriplePattern, Variable};
+use crate::sparql_syntax::{AggregateFunction, PathPattern, Position, TriplePattern, Variable};
 
 /// A group, the place in it that is looked at, and the group around it.
 struct Place<'a, 'o> {
@@ -47,7 +47,10 @@ impl<'a> UnboundCheck<'a> {
                         }
                     }
                 }
-                PartKind::Triple(_) | PartKind::Filter(_) | PartKind::Absent(_) => {}
+                PartKind::Triple(_)
+                | PartKind::Path(_)
+                | PartKind::Filter(_)
+                | PartKind::Absent(_) => {}
             }
         }
         Ok(())
@@ -72,6 +75,7 @@ impl<'a> UnboundCheck<'a> {
                 match &part.kind {
                     // It can give the variable a value, and the solution another meaning.
                     PartKind::Triple(triple) if Self::uses(triple, &unbound) => return false,
+                    PartKind::Path(path) if Self::has_end(path, &unbound) => return false,
                     PartKind::Select(select) => {
                         let mut given = select.projection.variables.iter();
                         if given.any(|one| unbound.contains(one)) {
@@ -99,5 +103,10 @@ impl<'a> UnboundCheck<'a> {
         let mut uses = false;
         triple.visit_variables(&mut |variable| uses |= unbound.contains(variable));
         uses
+    }
+    fn has_end(path: &PathPattern, unbound: &Unbound<'_>) -> bool {
+        let mut has = false;
+        path.visit_variables(&mut |variable| has |= unbound.contains(variable));
+        has
     }
 }

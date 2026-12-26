@@ -48,6 +48,11 @@ impl RuleProgram {
         let found = store.find_subclasses(self).await;
         found.map_err(ReasoningError::Storage)
     }
+    /// Whether the last round found new pairs of nodes that a path connects, which rules have to
+    /// read in the next one.
+    pub(in crate::reasoning) fn found_paths<S: ReasoningStore>(&self, store: &mut S) -> bool {
+        self.relations.have_paths() && store.found_paths()
+    }
     /// Let the store find the nodes that conform to the conditions that the rules have.
     pub(in crate::reasoning) async fn find_conforming<S: ReasoningStore>(
         &self,

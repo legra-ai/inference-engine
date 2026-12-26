@@ -1,5 +1,7 @@
 use super::RuleParser;
-use crate::sparql_rl::{Assignment, Element, Negation, ParseError, RuleElement};
+use crate::sparql_rl::{
+    Assignment, Element, Negation, ParseError, PathStart, RepeatedPath, RuleElement,
+};
 use crate::sparql_syntax::{Position, Punctuation, TriplesForm, TriplesItem};
 
 /// Which elements a sequence can have besides triple patterns and filters.
@@ -85,8 +87,14 @@ impl RuleParser<'_> {
                     self.push(position, Element::Triple(triple), elements)?;
                 }
                 TriplesItem::Path(path) => {
-                    for triple in path.expand(&mut || self.syntax.fresh_blank_node()) {
-                        self.push(position, Element::Triple(triple), elements)?;
+                    for item in path.expand(&mut || self.syntax.fresh_blank_node()) {
+                        let element = match item {
+                            TriplesItem::Triple(triple) => Element::Triple(triple),
+                            TriplesItem::Path(path) => {
+                                Element::Path(RepeatedPath::new(path, PathStart::Node))
+                            }
+                        };
+                        self.push(position, element, elements)?;
                     }
                 }
             }

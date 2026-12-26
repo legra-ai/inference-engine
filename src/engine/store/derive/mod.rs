@@ -133,7 +133,9 @@ impl Derivation {
         let gathered = || joins.iter().filter_map(|join| join.gathered.as_ref());
         let has_groups = gathered().any(Gathered::is_grouping);
         let writes = gathered().any(Gathered::writes);
-        let aside = writes.then(|| Sorting::new(env, &reading.own, has_groups));
+        let has_paths = gathered().any(Gathered::is_path);
+        let beside = has_paths.then_some(&reading.beside[..]);
+        let aside = writes.then(|| Sorting::new(env, &reading.own, beside, has_groups));
         let sessions = (derived.fork(), aside.as_ref().map(Sorting::fork));
         let round = Arc::new(Round::new(
             env,

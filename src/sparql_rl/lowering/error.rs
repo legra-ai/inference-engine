@@ -53,6 +53,12 @@ pub enum LoweringErrorReason {
         /// The most levels.
         limit: usize,
     },
+    /// A property path that stands for more sequences of properties than the limit, or for
+    /// longer ones.
+    PathTooLong {
+        /// The most that is allowed.
+        limit: usize,
+    },
     /// A data block with a variable. The parser accepts none.
     VariableInData,
     /// The rule depends on itself in a way that is allowed here, but its translation
@@ -85,10 +91,15 @@ impl fmt::Display for LoweringErrorReason {
                 f,
                 "triple terms nested deeper than {limit} levels are not supported yet"
             ),
+            Self::PathTooLong { limit } => write!(
+                f,
+                "this property path stands for more than {limit} sequences of properties, or for \
+                 one with more steps than that"
+            ),
             Self::VariableInData => f.write_str("data cannot contain a variable"),
             Self::NoOrder => f.write_str(
                 "a rule that depends on itself is not supported yet if a NOT in it reads a \
-                 variable from outside only in a FILTER, or if a NOT could match a new blank \
+                 variable from outside only in a FILTER or a path, or if a NOT could match a new blank \
                  node of its head",
             ),
             Self::TooManyComparisons { limit } => write!(

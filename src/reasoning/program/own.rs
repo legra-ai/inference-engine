@@ -11,6 +11,9 @@ pub(crate) const SUBCLASSES: &str = "urn:inference-engine:subclasses:";
 /// whose number is the rest. The executor finds them before each step.
 pub(crate) const CONFORMING: &str = "urn:inference-engine:conforming:";
 
+/// The start of the name of a relation with the pairs of nodes that a property path connects.
+pub(crate) const PATHS: &str = "urn:inference-engine:sparql-rl:path:";
+
 /// The relations that a translation made for itself, each at the place that its rows name.
 ///
 /// They have the solutions of a part of a rule, such as the inside of a `NOT`, with any
@@ -29,6 +32,8 @@ enum OwnName {
     Subclasses(String),
     /// See [`CONFORMING`].
     Conforming(String),
+    /// See [`PATHS`].
+    Path(String),
 }
 impl OwnName {
     fn text(&self) -> &str {
@@ -36,7 +41,8 @@ impl OwnName {
             Self::Absent(name)
             | Self::Group(name)
             | Self::Subclasses(name)
-            | Self::Conforming(name) => name,
+            | Self::Conforming(name)
+            | Self::Path(name) => name,
         }
     }
 }
@@ -53,11 +59,12 @@ impl OwnRelations {
                 )
             {
                 let name = atom.predicate.as_str();
-                let is_group = groups.contains(&name);
-                own.place(match is_group {
-                    true => OwnName::Group(name.to_owned()),
-                    false => OwnName::Absent(name.to_owned()),
-                });
+                let kind = match groups.contains(&name) {
+                    true => OwnName::Group,
+                    false if name.starts_with(PATHS) => OwnName::Path,
+                    false => OwnName::Absent,
+                };
+                own.place(kind(name.to_owned()));
             }
             own.read_by(&rule.body);
         }
@@ -100,6 +107,10 @@ impl OwnRelations {
             _ => None,
         })
     }
+    pub fn have_paths(&self) -> bool {
+        let mut names = self.names.iter();
+        names.any(|name| matches!(name, OwnName::Path(_)))
+    }
     pub fn have_subclasses(&self) -> bool {
         let mut names = self.names.iter();
         names.any(|name| matches!(name, OwnName::Subclasses(_)))
@@ -117,6 +128,7 @@ impl OwnRelations {
         let place = self.names.iter().position(|known| known.text() == name)?;
         Some(match self.names[place] {
             OwnName::Absent(_) => Relation::Own(place),
+            OwnName::Path(_) => Relation::Path(place),
             OwnName::Group(_) | OwnName::Subclasses(_) | OwnName::Conforming(_) => {
                 Relation::Group(place)
             }
@@ -133,9 +145,10 @@ impl OwnRelations {
     /// Take in the relations of another program. The result has the new place of each.
     pub fn include(&mut self, other: &Self) -> Vec<usize> {
         let places = other.names.iter().map(|name| match name {
-            OwnName::Absent(_) | OwnName::Subclasses(_) | OwnName::Conforming(_) => {
-                self.place(name.clone())
-            }
+            OwnName::Absent(_)
+            | OwnName::Subclasses(_)
+            | OwnName::Conforming(_)
+            | OwnName::Path(_) => self.place(name.clone()),
             OwnName::Group(_) => self.add(name.clone()),
         });
         // bounded: the relations of the other program.

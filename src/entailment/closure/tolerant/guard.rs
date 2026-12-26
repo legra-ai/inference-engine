@@ -252,6 +252,9 @@ where
     async fn find_subclasses(&mut self, program: &RuleProgram) -> Result<bool, S::Error> {
         self.store.find_subclasses(program).await
     }
+    fn found_paths(&mut self) -> bool {
+        self.store.found_paths()
+    }
     async fn find_conforming(&mut self, program: &RuleProgram) -> Result<(), S::Error> {
         self.store.find_conforming(program).await
     }

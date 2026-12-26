@@ -36,6 +36,9 @@ impl RuleLowering {
             self.rules.push(Rule::new(values.clone(), values_of));
             inner.matches(values, || self.fresh());
         }
+        if Conjunction::has_path(&group.pattern) {
+            inner.starts_in(body, Some(&keys));
+        }
         self.sequence(&group.pattern, graph, &mut inner)?;
         // A key that the pattern does not mention has the same groups for each value.
         let mentioned = |key: &&VariableSymbol| inner.is_bound(key);

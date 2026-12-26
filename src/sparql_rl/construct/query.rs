@@ -1,5 +1,5 @@
 use crate::sparql_rl::{AggregateAssignment, Assignment};
-use crate::sparql_syntax::{Expression, Position, TriplePattern, Variable};
+use crate::sparql_syntax::{Expression, PathPattern, Position, TriplePattern, Variable};
 
 /// A `CONSTRUCT` query with only such parts as rules can have.
 #[derive(Clone, Debug, PartialEq)]
@@ -24,6 +24,8 @@ pub(in crate::sparql_rl) struct Part {
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::sparql_rl) enum PartKind {
     Triple(TriplePattern),
+    /// A path with `*`, `+` or `?` around it.
+    Path(PathPattern),
     Filter(Expression),
     /// `FILTER NOT EXISTS { ... }`
     Absent(Pattern),

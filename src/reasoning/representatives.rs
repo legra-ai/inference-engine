@@ -124,7 +124,8 @@ impl<'a, C> Representatives<'a, C> {
                     .await?;
             }
             Reasoner::check_cancelled(store)?;
-            let is_closed = staging.inferred() == report.inferred;
+            let has_paths = self.program.found_paths(store);
+            let is_closed = staging.inferred() == report.inferred && !has_paths;
             report.inferred = staging.inferred();
             read_by_new = None;
             previous = Some(view);

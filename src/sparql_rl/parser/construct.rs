@@ -3,8 +3,10 @@ use crate::sparql_rl::construct::{
     ConstructError, ConstructQuery, Part, PartKind, Pattern, Projection, SubSelect,
     UnsupportedSparql as Unsupported,
 };
-use crate::sparql_rl::{AggregateAssignment, Assignment, Element, ParseError, RuleElement};
-use crate::sparql_syntax::{Position, Punctuation, SyntaxError, SyntaxErrorReason, TriplesForm};
+use crate::sparql_rl::{AggregateAssignment, Assignment, Element, RepeatedPath, RuleElement};
+use crate::sparql_syntax::{
+    PathPattern, Position, Punctuation, SyntaxError, SyntaxErrorReason, TriplesForm, Variable,
+};
 
 type Parsed<T> = Result<T, ConstructError>;
 
@@ -106,36 +108,46 @@ impl RuleParser<'_> {
     fn triple_parts(&mut self, parts: &mut Vec<Part>) -> Parsed<()> {
         // bounded: `RuleLimits::body_elements`.
         let mut elements: Vec<RuleElement> = Vec::new();
-        self.triples(&mut elements)
-            .map_err(|error| self.explained(error))?;
-        parts.extend(elements.into_iter().filter_map(|element| {
-            let Element::Triple(triple) = element.element else {
-                return None;
-            };
-            Some(Part {
-                position: element.position,
-                kind: PartKind::Triple(triple),
-            })
-        }));
+        self.triples(&mut elements)?;
+        // Those of paths. Between patterns they would split the block that a blank node is in.
+        // bounded: `RuleLimits::body_elements`.
+        let mut filters = Vec::new();
+        for RuleElement { position, element } in elements {
+            match element {
+                Element::Triple(triple) => parts.push(Part {
+                    position,
+                    kind: PartKind::Triple(triple),
+                }),
+                Element::Path(RepeatedPath { pattern: path, .. }) => {
+                    self.path_parts(position, path, parts, &mut filters)?;
+                }
+                _ => unreachable!("a block of triples has nothing else"),
+            }
+        }
+        parts.append(&mut filters);
         Ok(())
     }
-    /// The same error, or that a path is not supported if it is about one.
-    fn explained(&self, error: ParseError) -> ConstructError {
-        let ParseError::Syntax(syntax) = &error else {
-            return error.into();
-        };
-        use Punctuation::{Not, Plus, Star};
-        let is_path = match syntax.reason() {
-            SyntaxErrorReason::Unexpected { .. } => [Star, Plus, Not]
-                .into_iter()
-                .any(|sign| self.syntax.at(sign)),
-            SyntaxErrorReason::UnexpectedCharacter(sign) => ['?', '|'].contains(sign),
-            _ => false,
-        };
-        match is_path {
-            true => ConstructError::unsupported(syntax.position(), Unsupported::Path),
-            false => error.into(),
+    fn path_parts(
+        &mut self,
+        position: Position,
+        path: PathPattern,
+        parts: &mut Vec<Part>,
+        filters: &mut Vec<Part>,
+    ) -> Parsed<()> {
+        self.predicates += 1;
+        // No text can name it.
+        let predicate = Variable::new(format!("predicate {}", self.predicates));
+        let kinds = path.parts(predicate);
+        let kinds = kinds.map_err(|part| ConstructError::unsupported(position, part))?;
+        for kind in kinds {
+            if matches!(kind, PartKind::Filter(_)) {
+                self.count(position)?;
+                filters.push(Part { position, kind });
+            } else {
+                parts.push(Part { position, kind });
+            }
         }
+        Ok(())
     }
     fn other_part(&mut self, levels: usize) -> Parsed<PartKind> {
         const EXPECTED: &str = "a triple pattern, FILTER, BIND, a group or \"}\"";

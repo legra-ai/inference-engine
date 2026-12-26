@@ -87,11 +87,10 @@ impl<T> Rule<T> {
         let mut premises = self.premises.iter();
         premises.any(|premise| premise.relation == Relation::TripleTerm)
     }
-    /// Whether a premise reads what a `GROUP` calculated.
-    #[cfg(feature = "engine")]
+    /// Whether a premise reads what a `GROUP` calculated, or where a path leads.
     pub fn reads_groups(&self) -> bool {
         let mut premises = self.premises.iter();
-        premises.any(|premise| matches!(premise.relation, Relation::Group(_)))
+        premises.any(|premise| matches!(premise.relation, Relation::Group(_) | Relation::Path(_)))
     }
     /// Whether the rule asks what is in the input.
     pub fn reads_input(&self) -> bool {
@@ -106,7 +105,11 @@ impl<T> Rule<T> {
     /// The rows of a relation of the program itself, for a rule that concludes some.
     pub fn defines(&self) -> Option<Relation> {
         let relation = self.head.relation;
-        matches!(relation, Relation::Own(_) | Relation::Group(_)).then_some(relation)
+        let is_own = matches!(
+            relation,
+            Relation::Own(_) | Relation::Group(_) | Relation::Path(_)
+        );
+        is_own.then_some(relation)
     }
     /// The order in which to read the premises, from a first one. Each next one has
     /// the lowest rank, given which variables the ones before it bind; of equals,
@@ -156,11 +159,14 @@ impl<T: Clone + Eq> Rule<T> {
         Some(self.head.ground(&bindings))
     }
     /// The facts that a match uses, in the order of the premises. That a triple term has
-    /// certain components is no fact, and neither is a group.
+    /// certain components is no fact, and neither is a group or a path.
     pub fn evidence(&self, bindings: &Bindings<T>) -> Vec<[T; 3]> {
         let premises = self.premises.iter();
         let premises = premises.filter(|premise| {
-            !matches!(premise.relation, Relation::TripleTerm | Relation::Group(_))
+            !matches!(
+                premise.relation,
+                Relation::TripleTerm | Relation::Group(_) | Relation::Path(_)
+            )
         });
         let matched = premises.map(|premise| premise.ground(bindings));
         self.given.iter().cloned().chain(matched).collect()

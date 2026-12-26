@@ -87,6 +87,13 @@ impl<'a, T> Stage<'a, T> {
         }
     }
 }
+impl<T> Stage<'_, T> {
+    /// Whether its rules find where paths lead. Some of these read what others of them find.
+    pub fn follows_paths(&self) -> bool {
+        let mut rules = self.defining.all.iter();
+        rules.any(|rule| matches!(rule.head.relation, Relation::Path(_)))
+    }
+}
 impl<'a, T> Group<'a, T> {
     const fn settled(rules: &'a [Rule<T>]) -> Self {
         Self {
@@ -105,7 +112,7 @@ impl<'a, T> Group<'a, T> {
     }
 }
 impl<T> Rule<T> {
-    /// The rule that defines a relation of the program. Each has exactly one.
+    /// The rule that defines a relation of the program. Each has exactly one, but for a path.
     pub fn definition(definitions: &[Self], relation: Relation) -> &Self {
         let mut rules = definitions.iter();
         let found = rules.find(|rule| rule.head.relation == relation);

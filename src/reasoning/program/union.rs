@@ -183,7 +183,7 @@ impl RuleProgram {
     pub(in crate::reasoning) fn is_watched(&self) -> bool {
         self.goes_on && self.strata.iter().flatten().any(Rule::is_revocable)
     }
-    /// Whether a rule reads what a `GROUP` calculated.
+    /// Whether a rule reads what a `GROUP` calculated, or where a path leads.
     #[cfg(feature = "engine")]
     pub(crate) fn reads_groups(&self) -> bool {
         self.strata.iter().flatten().any(Rule::reads_groups)
@@ -215,7 +215,9 @@ impl<T> Rule<T> {
         let negated = self.negations.iter_mut().map(|negation| &mut negation.atom);
         let atoms = self.premises.iter_mut().chain(negated);
         for atom in atoms.chain([&mut self.head]) {
-            if let Relation::Own(place) | Relation::Group(place) = &mut atom.relation {
+            if let Relation::Own(place) | Relation::Group(place) | Relation::Path(place) =
+                &mut atom.relation
+            {
                 *place = places[*place];
             }
         }
