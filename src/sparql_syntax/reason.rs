@@ -74,6 +74,8 @@ pub enum SyntaxErrorReason {
         /// How many terms the row has.
         found: usize,
     },
+    /// The variable `PATH` of a constraint where it is no predicate.
+    PathVariable,
     /// A part of SPARQL that this version does not have.
     NotSupported(String),
     /// The text is longer than the limit.
@@ -172,6 +174,10 @@ impl fmt::Display for SyntaxErrorReason {
             Self::RowLength { expected, found } => write!(
                 f,
                 "a row needs one term for each variable, which is {expected}, but has {found}"
+            ),
+            Self::PathVariable => f.write_str(
+                "the variable PATH stands for the path of the shape, so it can only be the \
+                 predicate of a triple pattern",
             ),
             Self::NotSupported(part) => write!(f, "{part} is not supported"),
             Self::UnknownFunction(name) => write!(

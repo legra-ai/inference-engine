@@ -17,16 +17,32 @@ pub(crate) struct Prebound {
     pub columns: Vec<Variable>,
     /// Those that always have the same value.
     pub constants: Vec<(Variable, Term)>,
-    /// What the predicate `$PATH` stands for.
-    pub path: Option<Path>,
+    /// Those that could have a value and have none, such as optional parameters. The query
+    /// cannot give them one either.
+    pub unbound: Vec<Variable>,
+    pub path: PathVariable,
+}
+
+/// What the variable `PATH` is.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) enum PathVariable {
+    /// A variable like any other.
+    #[default]
+    Ordinary,
+    /// It can only be a predicate, and has no value. So it is in the constraints of node shapes.
+    Predicate,
+    /// It can only be a predicate, and stands for this path.
+    Path(Path),
 }
 impl Prebound {
     fn is_empty(&self) -> bool {
-        self.columns.is_empty() && self.constants.is_empty()
+        self.columns.is_empty() && self.constants.is_empty() && self.unbound.is_empty()
     }
     pub fn has(&self, variable: &Variable) -> bool {
         let mut constants = self.constants.iter();
-        self.columns.contains(variable) || constants.any(|(constant, _)| constant == variable)
+        self.columns.contains(variable)
+            || self.unbound.contains(variable)
+            || constants.any(|(constant, _)| constant == variable)
     }
 }
 
@@ -69,7 +85,7 @@ impl fmt::Display for QueryError {
             ),
             Self::Prebound { position, variable } => write!(
                 f,
-                "{position}: the query cannot give {variable} a value, since it has one already"
+                "{position}: the query cannot give {variable} a value, since that comes from outside"
             ),
         }
     }

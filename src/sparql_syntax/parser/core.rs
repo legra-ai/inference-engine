@@ -21,9 +21,8 @@ pub(crate) struct Parser<'a> {
     /// Set inside an expression of a whole query.
     #[cfg(feature = "engine")]
     pub(super) reading: Option<super::query::Reading>,
-    /// What the predicate `$PATH` stands for.
     #[cfg(feature = "engine")]
-    pub(in crate::sparql_syntax) path: Option<crate::sparql_syntax::Path>,
+    pub(in crate::sparql_syntax) path: crate::sparql_syntax::query::PathVariable,
     /// How many parts of expressions a variable stands for.
     #[cfg(feature = "engine")]
     pub(super) stand_ins: usize,
@@ -52,7 +51,7 @@ impl<'a> Parser<'a> {
             #[cfg(feature = "engine")]
             reading: None,
             #[cfg(feature = "engine")]
-            path: None,
+            path: crate::sparql_syntax::query::PathVariable::Ordinary,
             #[cfg(feature = "engine")]
             stand_ins: 0,
         })
@@ -89,6 +88,10 @@ impl<'a> Parser<'a> {
     }
     pub const fn at_variable(&self) -> bool {
         matches!(self.token, Token::Variable(_))
+    }
+    #[cfg(feature = "engine")]
+    pub(super) fn at_path_variable(&self) -> bool {
+        matches!(&self.token, Token::Variable(name) if name == "PATH")
     }
     /// Take the next token.
     pub(super) fn take(&mut self) -> Result<Token, SyntaxError> {

@@ -1,4 +1,4 @@
-use super::{ComputedKind, ElementKind, Prebound, Query, QueryError};
+use super::{ComputedKind, ElementKind, PathVariable, Prebound, Query, QueryError};
 use crate::sparql_syntax::{
     ParseOptions, Path as Steps, Repetition, SyntaxError, SyntaxErrorReason as Reason, TriplesItem,
     Variable,
@@ -142,7 +142,8 @@ fn values_from_outside() {
             variable("lang"),
             rdf_structural_model::Term::Literal(rdf_structural_model::Literal::string("de")),
         )],
-        path: None,
+        unbound: vec![variable("flags")],
+        ..Prebound::default()
     };
     for text in [
         "SELECT $this (1 AS ?x) { $this <p> ?y FILTER(?y = $lang) }",
@@ -156,6 +157,7 @@ fn values_from_outside() {
         ("ASK { { SELECT (1 AS ?lang) { } } }", "lang"),
         ("ASK { FILTER EXISTS { VALUES $this { 1 } } }", "this"),
         ("SELECT ?x { ?x <p> ?y } VALUES ?lang { 1 }", "lang"),
+        ("ASK { BIND(1 AS ?flags) }", "flags"),
         ("SELECT (1 AS ?x) { } GROUP BY (2 AS $this)", "this"),
     ] {
         let found = with(text, &prebound).unwrap_err();
@@ -178,7 +180,7 @@ fn a_path_from_outside() {
     let iri = |text: &str| iri_rfc3987::Iri::parse_owned(text.to_owned()).unwrap();
     let step = Steps::Predicate(iri("urn:p"));
     let of = |path: Steps| Prebound {
-        path: Some(path),
+        path: PathVariable::Path(path),
         ..Prebound::default()
     };
     let text = "ASK { $this $PATH ?x ; <q> ?y }";
@@ -192,6 +194,37 @@ fn a_path_from_outside() {
     assert_eq!(
         many,
         with("ASK { $this <urn:p>+ ?x ; <q> ?y }", &Prebound::default()).unwrap()
+    );
+}
+#[test]
+fn a_path_only_as_a_predicate() {
+    let of = |path: PathVariable| Prebound {
+        path,
+        ..Prebound::default()
+    };
+    let step = Steps::Predicate(iri_rfc3987::Iri::parse_owned("urn:p".to_owned()).unwrap());
+    let pattern = "SELECT ?x { ?x $PATH ?y }";
+    for text in [
+        "SELECT ?PATH { ?x <p> ?y }",
+        "ASK { ?PATH <p> ?y }",
+        "ASK { ?x <p> ?PATH }",
+        "ASK { ?x <p> ?y FILTER(BOUND(?PATH)) }",
+        "ASK { ?x <p> <<( <s> ?PATH <o> )>> }",
+        "ASK { BIND(1 AS ?PATH) }",
+        "ASK { } GROUP BY ?PATH",
+    ] {
+        with(text, &of(PathVariable::Ordinary)).unwrap();
+        for special in [PathVariable::Predicate, PathVariable::Path(step.clone())] {
+            with(pattern, &of(special.clone())).unwrap();
+            let Err(QueryError::Syntax(error)) = with(text, &of(special)) else {
+                panic!("{text} was read")
+            };
+            assert_eq!(*error.reason(), Reason::PathVariable, "{text}");
+        }
+    }
+    assert_eq!(
+        with(pattern, &of(PathVariable::Predicate)).unwrap(),
+        read(pattern).unwrap()
     );
 }
 /// Reads the files of a copy of the W3C tests, whose place an environment variable gives.
