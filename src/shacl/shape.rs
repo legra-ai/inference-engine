@@ -28,6 +28,9 @@ pub enum ShapeTarget {
     SubjectsOf(Iri<String>),
     /// The values of this property.
     ObjectsOf(Iri<String>),
+    /// Every node of the data that conforms to a shape. `None` for a deactivated one, which every
+    /// node conforms to.
+    Where(Option<ShapeIndex>),
 }
 
 /// The shapes that a constraint refers to. `None` for a deactivated one, which every node conforms
@@ -58,6 +61,7 @@ pub struct Shape {
     pub(super) path: Option<ShaclPath>,
     // bounded: by the statements of the shapes graph, as all below.
     pub(super) targets: Vec<ShapeTarget>,
+    pub(super) conditions: Vec<ShapeIndex>,
     pub(super) constraints: Vec<Constraint>,
     /// At the places of the constraints.
     pub(super) nested: Vec<Nested>,
@@ -81,6 +85,11 @@ impl Shape {
     #[must_use]
     pub fn targets(&self) -> &[ShapeTarget] {
         &self.targets
+    }
+    /// The shapes that a focus node has to conform to. The shape is not used for any other.
+    #[must_use]
+    pub fn conditions(&self) -> &[ShapeIndex] {
+        &self.conditions
     }
     /// Its constraints.
     #[must_use]
@@ -108,14 +117,22 @@ impl Shape {
     pub(crate) fn other_paths(&self) -> impl Iterator<Item = &ShaclPath> {
         self.constraints.iter().filter_map(Self::other_path)
     }
+    /// The shapes that say which nodes it is for.
+    pub(crate) fn conforming(&self) -> impl Iterator<Item = ShapeIndex> {
+        let targets = self.targets.iter().filter_map(|target| match target {
+            ShapeTarget::Where(shape) => *shape,
+            _ => None,
+        });
+        self.conditions.iter().copied().chain(targets)
+    }
     /// Every shape that it refers to, sometimes twice.
     pub(crate) fn references(&self) -> impl Iterator<Item = ShapeIndex> {
         let nested = self.nested.iter();
         let nested = nested.flat_map(|nested| nested.members.iter().chain(&nested.siblings));
-        self.properties
-            .iter()
-            .copied()
+        let properties = self.properties.iter().copied();
+        properties
             .chain(nested.flatten().copied())
+            .chain(self.conforming())
     }
     /// The property shapes that each of its value nodes is checked with.
     #[must_use]

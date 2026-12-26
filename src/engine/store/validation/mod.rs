@@ -12,6 +12,7 @@ mod instances;
 mod joined;
 mod languages;
 mod lists;
+mod matching;
 mod members;
 mod message;
 mod node;
@@ -26,6 +27,7 @@ mod terms;
 #[cfg(test)]
 mod tests;
 mod unfollowed;
+mod unique;
 mod validator;
 mod values;
 pub(crate) use conforming::KnownConditions;

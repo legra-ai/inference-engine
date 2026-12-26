@@ -23,7 +23,10 @@ pub(super) type PairRow = [u64; 6];
 /// A property, a focus node and one of its values, the use of the shape, the place of the
 /// constraint, and how often.
 pub(super) type ReifiedRow = [u64; 6];
-/// The row before with the two parts of the hash of a language before the value.
+/// The number of a constraint, a node to compare with the target nodes of its shape, the use of the
+/// shape, the focus node, and how often.
+pub(super) type UniqueRow = [u64; 5];
+/// The row of a pair with the two parts of the hash of a language before the value.
 pub(super) type LanguageRow = [u64; 7];
 /// The use of the shape, the place of the constraint, the focus node, a property, its object, the
 /// value that has them, and how often.
@@ -61,6 +64,9 @@ pub(super) struct Output {
     /// Values that have to be lists, in the order of [`TestRow`].
     pub lists: Shared<5>,
     pub reified: Shared<6>,
+    pub unique: Shared<5>,
+    /// The target nodes of shapes, by the number of the constraint that compares them.
+    pub compared: Shared<2>,
     /// In the order of [`TestRow`].
     pub closed: Shared<5>,
     /// Properties that a closed property shape does not allow for its values.
@@ -95,6 +101,8 @@ impl Output {
             languages: Mutex::new(env.sort_few()),
             lists: Mutex::new(env.sort_few()),
             reified: Mutex::new(env.sort_few()),
+            unique: Mutex::new(env.sort_few()),
+            compared: Mutex::new(env.sort_few()),
             closed: Mutex::new(env.sort_few()),
             refused: Mutex::new(env.sort_few()),
             nested: few(env, deciding),
@@ -153,6 +161,8 @@ pub(super) struct Found<'p> {
     pub languages: Vec<LanguageRow>,
     pub lists: Vec<TestRow>,
     pub reified: Vec<ReifiedRow>,
+    pub unique: Vec<UniqueRow>,
+    pub compared: Vec<[u64; 2]>,
     pub closed: Vec<TestRow>,
     pub refused: Vec<RefusedRow>,
     pub nested: Vec<(usize, NestedRow)>,
@@ -173,6 +183,8 @@ impl<'p> Found<'p> {
             languages: Vec::new(),
             lists: Vec::new(),
             reified: Vec::new(),
+            unique: Vec::new(),
+            compared: Vec::new(),
             closed: Vec::new(),
             refused: Vec::new(),
             nested: Vec::new(),
@@ -201,10 +213,14 @@ impl<'p> Found<'p> {
         let row = [shape.number(), focus];
         self.failing.push((self.plan.layer(shape), row));
     }
-    /// Have a shape decide about a node.
-    pub fn ask(&mut self, shape: ShapeUse, asked: Asked, member: u64, node: u64) {
+    /// Make a node a focus node, once however often this is done.
+    pub fn focus_on(&mut self, shape: ShapeUse, node: u64) {
         let row = [shape.number(), node, 0];
         self.focus.push((self.plan.layer(shape), row));
+    }
+    /// Have a shape decide about a node.
+    pub fn ask(&mut self, shape: ShapeUse, asked: Asked, member: u64, node: u64) {
+        self.focus_on(shape, node);
         self.nest(shape, asked, member, node);
     }
     /// Note who has to know whether a node conforms to a shape.
@@ -265,7 +281,7 @@ impl<'p> Found<'p> {
         let rows = self.focus.len() + self.tests.len() + self.classes.len() + self.pairs.len();
         let rows = rows + self.ordered.len() + self.languages.len() + self.closed.len();
         let rows = rows + self.nested.len() + self.outcomes.len() + self.failing.len();
-        let rows = rows + self.reified.len();
+        let rows = rows + self.reified.len() + self.unique.len() + self.compared.len();
         if rows + self.lists.len() + self.refused.len() + self.results.len() < Output::TOGETHER {
             return Ok(());
         }
@@ -283,6 +299,8 @@ impl<'p> Found<'p> {
         Self::give(&mut self.languages, &output.languages).await?;
         Self::give(&mut self.lists, &output.lists).await?;
         Self::give(&mut self.reified, &output.reified).await?;
+        Self::give(&mut self.unique, &output.unique).await?;
+        Self::give(&mut self.compared, &output.compared).await?;
         Self::give(&mut self.closed, &output.closed).await?;
         Self::give(&mut self.refused, &output.refused).await?;
         Self::give(&mut self.results, &output.results).await

@@ -73,11 +73,9 @@ impl Validator {
             statements,
             hierarchy: &self.hierarchy,
             classes,
-            only: None,
             results: self.results.clone(),
         };
-        Pass::open(opening).await?.run().await?;
-        Ok(())
+        Pass::open(opening).await?.report().await
     }
     /// What was found in all graphs.
     pub async fn finish(self) -> io::Result<ShapeResults> {

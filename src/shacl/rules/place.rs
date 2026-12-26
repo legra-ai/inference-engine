@@ -39,6 +39,7 @@ impl Place {
             ShapeTarget::Class(class) => {
                 return Self::Pattern(Box::new(Self::instances(Self::other(), Some(class))));
             }
+            ShapeTarget::Where(_) => unreachable!("the reader of rules refuses it"),
             ShapeTarget::SubjectsOf(property) => (this, property, Self::other()),
             ShapeTarget::ObjectsOf(property) => (Self::other(), property, this),
         };

@@ -96,6 +96,10 @@ impl<'p> Node<'p> {
                     let rows = values.map(|value| [value, number, place, focus, times]);
                     found.lists.extend(rows);
                 }
+                Check::Unique { number: unique, .. } => {
+                    let rows = values.map(|value| [*unique, value, number, focus, times]);
+                    found.unique.extend(rows);
+                }
                 Check::Reifiers { property, .. } => {
                     // A property without an identifier has no values.
                     if let Some(property) = property.map(Id::number) {

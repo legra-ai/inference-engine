@@ -113,6 +113,7 @@ pub(super) const SINGLE_LINE: &str = sh!("singleLine");
 pub(super) const MEMBER_SHAPE: &str = sh!("memberShape");
 pub(super) const UNIQUE_MEMBERS: &str = sh!("uniqueMembers");
 pub(super) const SOME_VALUE: &str = sh!("someValue");
+pub(crate) const UNIQUE_VALUES: &str = sh!("uniqueValuesFor");
 pub(super) const REIFIER_SHAPE: &str = sh!("reifierShape");
 pub(super) const REIFICATION_REQUIRED: &str = sh!("reificationRequired");
 pub(crate) const CLOSED: &str = sh!("closed");
@@ -147,11 +148,12 @@ pub(super) const HAS_RULE: &str = sh!("hasRule");
 pub(super) const INCLUDES: &str = sh!("includesRuleSet");
 pub(super) const PROCESSOR: &str = sh!("ruleProcessor");
 pub(super) const SHAPE: &str = sh!("shape");
-/// Targets that are not supported yet.
-pub(super) const OTHER_TARGETS: [&str; 2] = [sh!("targetWhere"), sh!("target")];
+pub(super) const TARGET_WHERE: &str = sh!("targetWhere");
+/// Targets that are not supported yet for rules.
+pub(super) const OTHER_TARGETS: [&str; 2] = [TARGET_WHERE, sh!("target")];
 
 /// Predicates that make their subject a shape: targets and parameters that are supported.
-pub(crate) const SUPPORTED: [&str; 49] = [
+pub(crate) const SUPPORTED: [&str; 52] = [
     "targetClass",
     "targetNode",
     "targetObjectsOf",
@@ -201,16 +203,16 @@ pub(crate) const SUPPORTED: [&str; 49] = [
     "uniqueMembers",
     "reifierShape",
     "reificationRequired",
+    "uniqueValuesFor",
+    "targetWhere",
+    "condition",
 ];
 /// The same, but not supported yet. A shape that has one is refused.
-pub(crate) const UNSUPPORTED: [&str; 18] = [
-    "targetWhere",
+pub(crate) const UNSUPPORTED: [&str; 15] = [
     "target",
-    "condition",
     "values",
     "defaultValue",
     "nodeByExpression",
-    "uniqueValuesFor",
     "sparql",
     "expression",
     "js",
@@ -224,7 +226,9 @@ pub(crate) const UNSUPPORTED: [&str; 18] = [
     "construct",
 ];
 /// Those that say what a shape is for and what it calculates, and declare no constraint.
-pub(super) const NO_CONSTRAINTS: [&str; 6] = [
+pub(super) const NO_CONSTRAINTS: [&str; 8] = [
+    "targetWhere",
+    "condition",
     "targetClass",
     "targetNode",
     "targetObjectsOf",

@@ -22,10 +22,13 @@ struct Tally {
     count: u64,
 }
 impl Pass {
-    /// Go from the innermost shapes to the outermost.
-    pub async fn decide(self: &Arc<Self>) -> io::Result<()> {
+    /// Go from the innermost shapes to the outermost. Returns the nodes that do not conform, by
+    /// the layer of the shape, if they are to be kept.
+    pub async fn decide(self: &Arc<Self>, keeps: bool) -> io::Result<Vec<Rows<2>>> {
+        // bounded: as deep as shapes are nested.
+        let mut kept = Vec::new();
         if !self.plan.decides {
-            return Ok(());
+            return Ok(kept);
         }
         for layer in (0..self.plan.layers.len()).rev() {
             let outcomes = Output::take(&self.output.outcomes[layer]).await?;
@@ -35,10 +38,13 @@ impl Pass {
             });
             while tasks.next().await?.is_some() {}
             let nested = Output::take(&self.output.nested[layer]).await?;
+            let failing = Output::take(&self.output.failing[layer]).await?;
+            if keeps {
+                kept.push(failing.clone());
+            }
             if nested.is_empty() {
                 continue;
             }
-            let failing = Output::take(&self.output.failing[layer]).await?;
             let parts = Self::parts(&nested, 2).into_iter();
             let mut tasks = Tasks::new(self.env.budget.workers(), parts, |range| {
                 let (nested, failing) = (nested.clone(), failing.clone());
@@ -46,7 +52,8 @@ impl Pass {
             });
             while tasks.next().await?.is_some() {}
         }
-        Ok(())
+        kept.reverse();
+        Ok(kept)
     }
     /// Tell the shapes that asked which values conform.
     async fn answer(

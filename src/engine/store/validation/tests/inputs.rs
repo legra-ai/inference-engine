@@ -105,6 +105,16 @@ async fn what_types_allow_can_be_said_anywhere_in_the_input() {
 }
 
 #[tokio::test]
+async fn the_classes_above_a_condition_can_be_anywhere_in_the_input() {
+    let shapes = ":S sh:targetNode :a, :b ; sh:condition :Sub ; sh:nodeKind sh:Literal .
+        :Sub a sh:NodeShape, rdfs:Class .
+        :Top a sh:NodeShape, rdfs:Class ; sh:property [ sh:path :p ; sh:minCount 1 ] .";
+    let data = ":Sub rdfs:subClassOf :Mid . :Mid rdfs:subClassOf :Top . :a :p 1 . :b :q 1 .";
+    let together = [shapes, data].concat();
+    assert_eq!(found(&[(None, &together)]).await, ["<a> <a>"]);
+}
+
+#[tokio::test]
 async fn a_report_or_plain_data_has_no_shapes() {
     let report = "[] a sh:ValidationReport ; sh:conforms false ; sh:result [
         a sh:ValidationResult ; sh:resultSeverity sh:Violation ; sh:focusNode :a ;

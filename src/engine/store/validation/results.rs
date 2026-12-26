@@ -232,6 +232,7 @@ impl ShapeResult {
             Component::UniqueMembers(_) => component!("UniqueMembers"),
             Component::MemberShape(_) => component!("MemberShape"),
             Component::RootClass(_) => component!("RootClass"),
+            Component::UniqueValuesFor(_) => component!("UniqueValuesFor"),
             Component::ReifierShape { .. } => component!("ReifierShape"),
             other => unreachable!("the reader refuses {other:?}"),
         }

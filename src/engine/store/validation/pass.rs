@@ -1,6 +1,7 @@
 //! One graph while it is validated.
 use super::{
     Hierarchy, Output, Plan,
+    focus::{Aim, Aims},
     instances::Instances,
     node::Node,
     output::{Applied, FocusRow, Found, ResultSession, Rows},
@@ -18,8 +19,8 @@ use crate::{
     },
     shacl::vocabulary as v,
 };
-use sort_governor::ColumnRow;
-use std::{collections::HashSet, io, ops::Bound, sync::Arc};
+use sort_governor::{ColumnCursor, ColumnRow, ColumnRun};
+use std::{io, ops::Bound, sync::Arc};
 use tokio::sync::Mutex;
 
 pub(super) struct Pass {
@@ -30,10 +31,6 @@ pub(super) struct Pass {
     /// The statements.
     // bounded: the runs of a view.
     pub runs: Vec<Arc<Run>>,
-    /// The shapes whose targets have to be decided about. If there are none of them, the results
-    /// of all shapes are reported.
-    // bounded: by the shapes.
-    pub only: Option<HashSet<usize>>,
     pub instances: Arc<Instances>,
     pub reifiers: Reifiers,
     /// `rdf:type`.
@@ -50,9 +47,15 @@ pub(super) struct Opening<'a> {
     pub hierarchy: &'a Hierarchy,
     /// If some terms have others as representatives in the statements.
     pub classes: Option<&'a Classes>,
-    /// The shapes whose targets have to be decided about, if results are not wanted.
-    pub only: Option<HashSet<usize>>,
     pub results: Arc<Mutex<ResultSession>>,
+}
+/// What a pass without results found out.
+pub(super) struct Decided {
+    /// The focus nodes of the first layer.
+    pub first: Rows<3>,
+    /// The nodes that do not conform, by the layer of the shape.
+    // bounded: as deep as shapes are nested.
+    pub failing: Vec<Rows<2>>,
 }
 /// Where the rows of a task begin and end.
 pub(super) type Range<const N: usize> = (Bound<[u64; N]>, Bound<[u64; N]>);
@@ -61,6 +64,8 @@ struct Part {
     shape: ShapeUse,
     nodes: Rows<3>,
     range: Range<3>,
+    /// The use of a shape, and a node that the shape is not used for.
+    unmet: Option<Rows<2>>,
 }
 impl Pass {
     pub async fn open(opening: Opening<'_>) -> io::Result<Arc<Self>> {
@@ -71,7 +76,6 @@ impl Pass {
             statements,
             hierarchy,
             classes,
-            only,
             results,
         } = opening;
         let (env, lexicon) = (&storage.0.env, &storage.0.lexicon);
@@ -91,7 +95,6 @@ impl Pass {
             plan,
             graph: graph.name().map_or(0, Id::number),
             runs,
-            only,
             instances: Arc::new(instances),
             rdf_type: names[0],
             texts: lexicon.texts().clone(),
@@ -105,17 +108,54 @@ impl Pass {
             lexicon.resolve_iri(v::SUBCLASS).await?,
         ])
     }
-    /// Find all results. Returns the focus nodes of the first layer if only some targets count, as
-    /// for the conditions of rules.
-    pub async fn run(self: &Arc<Self>) -> io::Result<Rows<3>> {
-        self.aim().await?;
+    /// Find all results.
+    pub async fn report(self: &Arc<Self>) -> io::Result<()> {
+        let mut aims = Aims::default();
+        for place in 0..self.plan.len() {
+            aims.add(place, Aim::Check(ShapeUse::reporting(place)));
+        }
+        self.aim(&aims).await?;
+        self.check_all(false).await?;
+        self.decide(false).await?;
+        Ok(())
+    }
+    /// Decide about the target nodes of some shapes.
+    pub async fn decide_targets(
+        self: &Arc<Self>,
+        shapes: impl Iterator<Item = usize>,
+    ) -> io::Result<Decided> {
+        let mut aims = Aims::default();
+        for place in shapes {
+            aims.add(place, Aim::Check(ShapeUse::deciding(place)));
+        }
+        self.aim(&aims).await?;
+        self.decided().await
+    }
+    /// Decide about all focus nodes that were handed over.
+    pub async fn decided(self: &Arc<Self>) -> io::Result<Decided> {
+        let first = self.check_all(true).await?;
+        let first = match first {
+            Some(nodes) => nodes,
+            None => self.env.sort_all().finish().await?,
+        };
+        Ok(Decided {
+            first,
+            failing: self.decide(true).await?,
+        })
+    }
+    /// Look at all focus nodes and their values. Returns the focus nodes of the first layer, if
+    /// they are to be kept.
+    async fn check_all(self: &Arc<Self>, keeps: bool) -> io::Result<Option<Rows<3>>> {
         let mut first = None;
         for layer in 0..self.plan.layers.len() {
             let nodes = Output::take(&self.output.focus[layer]).await?;
-            self.check(layer, &nodes).await?;
-            self.read_lists().await?;
-            self.read_reifiers().await?;
-            if self.only.is_some() {
+            if !nodes.is_empty() {
+                let unmet = self.unmet(layer, &nodes).await?;
+                self.check(layer, &nodes, unmet.as_ref()).await?;
+                self.read_lists().await?;
+                self.read_reifiers().await?;
+            }
+            if keeps {
                 first.get_or_insert(nodes);
             }
         }
@@ -124,12 +164,9 @@ impl Pass {
         self.compare_sets().await?;
         self.compare_order().await?;
         self.count_languages().await?;
+        self.compare_nodes().await?;
         self.test_closed().await?;
-        self.decide().await?;
-        match first {
-            Some(nodes) => Ok(nodes),
-            None => Ok(self.env.sort_all().finish().await?),
-        }
+        Ok(first)
     }
     pub fn found(&self) -> Found<'_> {
         Found::new(&self.plan, self.graph)
@@ -156,7 +193,12 @@ impl Pass {
         parts.map(|(from, to)| (before(from), before(to))).collect()
     }
     /// Check the shapes of one layer, and give those below their focus nodes.
-    async fn check(self: &Arc<Self>, layer: usize, nodes: &Rows<3>) -> io::Result<()> {
+    async fn check(
+        self: &Arc<Self>,
+        layer: usize,
+        nodes: &Rows<3>,
+        unmet: Option<&Rows<2>>,
+    ) -> io::Result<()> {
         let parts = self.plan.layers[layer].iter().flat_map(|shape| {
             let number = shape.number();
             let range = [number, 0, 0]..[number + 1, 0, 0];
@@ -166,10 +208,13 @@ impl Pass {
             ranges.into_iter().flatten().map(|(from, to)| Part {
                 shape: *shape,
                 nodes: nodes.clone(),
+                unmet: unmet.cloned(),
                 // The rows of one node stay together.
                 range: (Self::before_node(from), Self::before_node(to)),
             })
         });
+        // bounded: by the shapes, and by the size of a part.
+        let parts = parts.collect::<Vec<_>>().into_iter();
         let mut tasks = Tasks::new(self.env.budget.workers(), parts, |part| {
             self.clone().check_part(part)
         });
@@ -210,6 +255,8 @@ struct PartCheck<'p> {
     // bounded: by the constraints of one shape.
     others: Vec<(u64, Values)>,
     node: Node<'p>,
+    shape: ShapeUse,
+    unmet: Option<ColumnCursor<[u64; 2], 2, Env>>,
     found: Found<'p>,
     // bounded: one block of rows.
     read: Vec<u64>,
@@ -241,6 +288,8 @@ impl<'p> PartCheck<'p> {
             values: open(&shape.path).await?,
             others,
             node: Node::new(&pass.plan, part.shape),
+            shape: part.shape,
+            unmet: part.unmet.as_ref().map(ColumnRun::cursor),
             found: pass.found(),
             read: Vec::new(),
         })
@@ -249,6 +298,13 @@ impl<'p> PartCheck<'p> {
     async fn node(&mut self, applied: Applied) -> io::Result<()> {
         if applied.focus == 0 {
             return Ok(());
+        }
+        if let Some(unmet) = &mut self.unmet {
+            let node = [self.shape.number(), applied.focus];
+            let next = unmet.seek(&node).await?;
+            if next.is_some_and(|rows| rows[0] == node) {
+                return Ok(());
+            }
         }
         self.node.start(applied);
         self.values.find(applied.focus);

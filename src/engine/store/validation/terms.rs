@@ -12,8 +12,8 @@ use crate::{
         store::{Batch, EncodedTerm, lexicon::Lexicon},
     },
     shacl::{
-        Borrowed as _, Constraint, Count, Nested, Shape, ShapeTarget, Shapes, ValueTest,
-        vocabulary as v,
+        Borrowed as _, Constraint, Count, Nested, Shape, ShapeIndex, ShapeTarget, Shapes,
+        ValueTest, vocabulary as v,
     },
 };
 use iri_rfc3987::Iri;
@@ -73,11 +73,14 @@ impl<'s> Terms<'s> {
                     ShapeTarget::Class(iri)
                     | ShapeTarget::SubjectsOf(iri)
                     | ShapeTarget::ObjectsOf(iri) => wanted.insert(named(iri)),
+                    ShapeTarget::Where(_) => false,
                 };
             }
             for constraint in shape.constraints() {
                 match constraint {
-                    Component::Class(names) | Component::RootClass(names) => {
+                    Component::Class(names)
+                    | Component::RootClass(names)
+                    | Component::UniqueValuesFor(names) => {
                         wanted.extend(names.iter().map(named));
                     }
                     Component::HasValue(value) => _ = wanted.insert(value.borrowed()),
@@ -174,6 +177,7 @@ impl<'s> Terms<'s> {
                 }
                 ShapeTarget::SubjectsOf(property) => Target::SubjectsOf(self.iri(property)?),
                 ShapeTarget::ObjectsOf(property) => Target::ObjectsOf(self.iri(property)?),
+                ShapeTarget::Where(shape) => Target::Where(shape.map(ShapeIndex::place)),
             })
         });
         let targets = targets.collect();
@@ -211,6 +215,7 @@ impl<'s> Terms<'s> {
             others: others.collect(),
             matters: matters.collect(),
             targets,
+            conditions: shape.conditions().iter().map(|c| c.place()).collect(),
             properties: shape
                 .properties()
                 .iter()
@@ -251,6 +256,10 @@ impl<'s> Terms<'s> {
                     _ => Check::Closed(allowed),
                 }
             }
+            Component::UniqueValuesFor(names) => Check::Unique {
+                number: 0,
+                properties: names.iter().filter_map(|name| self.iri(name)).collect(),
+            },
             Component::Node(_) | Component::And(_) => members(Verdict::All),
             Component::Not(_) => members(Verdict::None),
             Component::Or(_) => members(Verdict::Any),

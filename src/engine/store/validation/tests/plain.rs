@@ -26,26 +26,7 @@ impl<'a> Plain<'a> {
     pub fn validate(&self) -> BTreeMap<Found, u64> {
         let mut found = BTreeMap::new();
         for shape in self.shapes.iter() {
-            // A node that several targets have is one focus node.
-            let mut nodes: HashSet<&'a Term> = HashSet::new();
-            for target in shape.targets() {
-                let more: Vec<&'a Term> = match target {
-                    ShapeTarget::Node(node) => vec![node],
-                    ShapeTarget::Class(class) => {
-                        let subjects = self.data.iter().map(|[s, ..]| s);
-                        subjects
-                            .filter(|node| self.is_instance(node, class))
-                            .collect()
-                    }
-                    ShapeTarget::SubjectsOf(property) => {
-                        self.having(property).map(|[s, ..]| s).collect()
-                    }
-                    ShapeTarget::ObjectsOf(property) => {
-                        self.having(property).map(|[.., o]| o).collect()
-                    }
-                };
-                nodes.extend(more);
-            }
+            let nodes = self.targets(shape);
             for node in nodes {
                 self.check(shape, node, &mut found);
             }
@@ -54,6 +35,35 @@ impl<'a> Plain<'a> {
             .into_iter()
             .map(|((key, _), times)| (key, times))
             .collect()
+    }
+    fn targets(&self, shape: &'a Shape) -> HashSet<&'a Term> {
+        // A node that several targets have is one focus node.
+        let mut nodes: HashSet<&'a Term> = HashSet::new();
+        for target in shape.targets() {
+            let more: Vec<&'a Term> = match target {
+                ShapeTarget::Node(node) => vec![node],
+                ShapeTarget::Class(class) => {
+                    let subjects = self.data.iter().map(|[s, ..]| s);
+                    subjects
+                        .filter(|node| self.is_instance(node, class))
+                        .collect()
+                }
+                ShapeTarget::Where(shape) => {
+                    let nodes = self.data.iter().flat_map(|[s, _, o]| [s, o]);
+                    nodes
+                        .filter(|node| self.conforms(shape.as_ref(), node))
+                        .collect()
+                }
+                ShapeTarget::SubjectsOf(property) => {
+                    self.having(property).map(|[s, ..]| s).collect()
+                }
+                ShapeTarget::ObjectsOf(property) => {
+                    self.having(property).map(|[.., o]| o).collect()
+                }
+            };
+            nodes.extend(more);
+        }
+        nodes
     }
     fn having(&self, property: &Iri<String>) -> impl Iterator<Item = &'a Triple> {
         let is_it = move |p: &Term| matches!(p, Term::Iri(iri) if iri == property);
@@ -173,6 +183,10 @@ impl<'a> Plain<'a> {
         })
     }
     fn check(&self, shape: &Shape, focus: &'a Term, found: &mut BTreeMap<Checked, u64>) {
+        let mut conditions = shape.conditions().iter();
+        if !conditions.all(|condition| self.conforms(Some(condition), focus)) {
+            return;
+        }
         let path = shape.path();
         let values = path.map_or_else(|| vec![focus], |path| self.reached(path, focus, false));
         let shown = path.map_or_else(String::new, |path| ReadablePath(path).to_string());
@@ -259,6 +273,25 @@ impl<'a> Plain<'a> {
                             if !is_less {
                                 add(&shown, Some(value));
                             }
+                        }
+                    }
+                    true
+                }
+                Component::UniqueValuesFor(names) => {
+                    let values_of = |node: &Term| {
+                        let names = names.iter();
+                        let values =
+                            names.map(|name| self.objects(node, name.as_str()).into_iter());
+                        values.map(Iterator::collect).collect::<Vec<HashSet<_>>>()
+                    };
+                    let targets = self.targets(shape);
+                    for value in &values {
+                        let own = values_of(value);
+                        let mut others = targets.iter().filter(|other| *other != value);
+                        if own.iter().any(|values| !values.is_empty())
+                            && others.any(|other| values_of(other) == own)
+                        {
+                            add(&shown, None);
                         }
                     }
                     true

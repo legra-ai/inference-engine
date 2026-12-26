@@ -7,8 +7,10 @@ use rdf_structural_model::Term;
 use shacl_structural_model::Component;
 use std::collections::HashSet;
 
-/// Constraints whose value is a shape.
-const ONE: [&str; 6] = [
+/// Those whose value is a shape: constraints, and what says which nodes a shape is for.
+const ONE: [&str; 8] = [
+    v::CONDITION,
+    v::TARGET_WHERE,
     v::REIFIER_SHAPE,
     v::NODE,
     v::NOT,

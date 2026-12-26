@@ -1,8 +1,8 @@
 //! The nodes that conform to the conditions of rules.
 use super::{
-    Basis, Hierarchy, Output, Plan,
+    Basis, Hierarchy, Plan,
     output::{ResultSession, Rows},
-    pass::{Opening, Pass},
+    pass::{Decided, Opening, Pass},
     plan::ShapeUse,
 };
 use crate::{
@@ -66,27 +66,23 @@ impl KnownConditions {
             statements: view,
             hierarchy,
             classes,
-            only: Some(roots.map(|(shape, _)| shape.place()).collect()),
             results,
         };
         let pass = Pass::open(opening).await?;
-        let nodes = pass.run().await?;
-        let failing = Output::take(&pass.output.failing[0]).await?;
-        self.others(env, &nodes, failing).await
+        let roots = roots.map(|(shape, _)| shape.place());
+        let decided = pass.decide_targets(roots).await?;
+        self.others(env, decided).await
     }
     /// The nodes that were looked at and did not fail. Nothing refers to the shapes that stand for
     /// conditions, so all of them are in the first layer.
-    async fn others(
-        &self,
-        env: &Arc<Env>,
-        nodes: &Rows<3>,
-        failing: Rows<2>,
-    ) -> io::Result<Rows<2>> {
+    async fn others(&self, env: &Arc<Env>, decided: Decided) -> io::Result<Rows<2>> {
         let roots = &self.conditions.roots;
         let first = roots.first().map_or(0, |(shape, _)| shape.place());
         let mut left: Session = env.sort_few();
-        left = left.without(failing);
-        let mut rows = nodes.cursor();
+        for failing in decided.failing.into_iter().take(1) {
+            left = left.without(failing);
+        }
+        let mut rows = decided.first.cursor();
         while let Some(rows) = rows.next().await? {
             // bounded: one block of rows.
             let nodes: Vec<_> = rows

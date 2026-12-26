@@ -254,6 +254,7 @@ fn what_is_not_supported_is_refused() {
         ":S sh:targetNode :a ; sh:parameter [ sh:path :p ] .",
         ":G sh:entailment <http://www.w3.org/ns/entailment/OWL-Direct> .",
         ":S sh:targetClass :A {| sh:deactivated true |} ; sh:minLength 1 .",
+        ":S sh:condition :A {| sh:deactivated true |} ; sh:minLength 1 .",
     ] {
         assert_eq!(
             error(shape).problem(),
@@ -361,6 +362,27 @@ fn a_shape_that_leads_to_itself_is_refused() {
         .map(|n| format!(":S{n} sh:path :p ; sh:property :S{} .\n", n + 1))
         .collect();
     read(&format!("{deep} :S20000 sh:path :p ."));
+}
+
+#[test]
+fn conditions_count_for_what_leads_to_itself_and_have_a_depth() {
+    for shape in [
+        ":S sh:condition [ sh:node :S ] .",
+        ":S sh:targetWhere :S .",
+        ":S sh:property :T . :T sh:path :p ; sh:condition [ sh:targetWhere :S ] .",
+    ] {
+        assert_eq!(error(shape).problem(), &ShapeProblem::Recursive, "{shape}");
+    }
+    let nested = |count: usize| {
+        let shapes = (0..count).map(|n| match n % 2 {
+            0 => format!(":S{n} sh:targetWhere :S{} .", n + 1),
+            _ => format!(":S{n} sh:node [ sh:condition :S{} ] .", n + 1),
+        });
+        shapes.collect::<String>() + &format!(":S{count} sh:minLength 1 .")
+    };
+    read(&nested(64));
+    assert_eq!(error(&nested(65)).problem(), &ShapeProblem::TooLarge);
+    assert_eq!(error(&nested(5_000)).problem(), &ShapeProblem::TooLarge);
 }
 
 #[test]

@@ -81,11 +81,11 @@ impl Search<'_> {
         }
         if self.has_rules().await? {
             self.rules().await?;
-            self.superclasses().await?;
             for predicate in &predicates.expressing {
                 self.statements(*predicate, None, |_, _| true).await?;
             }
         }
+        self.superclasses().await?;
         self.types_of_closed().await?;
         self.lists(predicates).await
     }

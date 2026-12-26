@@ -114,7 +114,8 @@ impl Names {
     /// The parts of a triple rule, each an expression.
     const OF_TRIPLES: [&'static str; 3] = [v::SUBJECT, v::PREDICATE, v::OBJECT];
     /// The parameters of shapes that can have a list, apart from those that are not supported.
-    const LISTS: [&'static str; 10] = [
+    const LISTS: [&'static str; 11] = [
+        v::UNIQUE_VALUES,
         "http://www.w3.org/ns/shacl#rootClass",
         "http://www.w3.org/ns/shacl#in",
         "http://www.w3.org/ns/shacl#class",

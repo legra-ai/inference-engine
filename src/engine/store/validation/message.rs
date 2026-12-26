@@ -132,6 +132,12 @@ impl ShapeResult {
                 };
                 format!("{relation} than {count} {values} to the shape {shape}.")
             }
+            Component::UniqueValuesFor(names) => {
+                let names = names.iter().map(|name| format!("<{name}>"));
+                // bounded: by the statements of the shape.
+                let names = names.collect::<Vec<_>>().join(" and ");
+                format!("Another target node of the shape has the same values for {names}.")
+            }
             Component::ReifierShape {
                 shape,
                 reification_required,

@@ -67,6 +67,10 @@ impl<'g> Values<'g> {
             let constraint = Component::RootClass(self.names(ROOT_CLASS, class)?);
             found.push(Declared::by(ROOT_CLASS, class, constraint));
         }
+        for names in self.all(v::UNIQUE_VALUES) {
+            let constraint = Component::UniqueValuesFor(self.names(v::UNIQUE_VALUES, names)?);
+            found.push(Declared::by(v::UNIQUE_VALUES, names, constraint));
+        }
         if let Some(datatype) = self.one(DATATYPE)? {
             let constraint = Component::Datatype(self.names(DATATYPE, datatype)?);
             found.push(Declared::once(DATATYPE, constraint));

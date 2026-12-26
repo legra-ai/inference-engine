@@ -1,6 +1,6 @@
 use super::{
-    Entailment, IllFormed, Shape, ShapeError, ShapeIndex, ShapeProblem, Shapes, ShapesGraph,
-    annotation::Annotations, by_types::ByTypes, discovery::Kinds, error::Role,
+    Entailment, IllFormed, Shape, ShapeError, ShapeIndex, ShapeProblem, ShapeTarget, Shapes,
+    ShapesGraph, annotation::Annotations, by_types::ByTypes, discovery::Kinds, error::Role,
     recursion::Recursion, values::Values, vocabulary as v,
 };
 use rdf_structural_model::Term;
@@ -30,17 +30,21 @@ impl<'g> Reader<'g> {
         graph: &'g ShapesGraph,
         shapes: impl IntoIterator<Item = &'g Term>,
     ) -> Result<Self, ShapeError> {
-        // bounded: by the statements of the shapes graph.
-        let mut found = Vec::new();
-        let mut seen = HashSet::new();
-        found.extend(shapes.into_iter().filter(|shape| seen.insert(*shape)));
-        let mut place = 0;
-        while let Some(shape) = found.get(place).copied() {
-            place += 1;
-            let nested = graph.referred_by(shape).into_iter();
-            found.extend(nested.filter(|shape| seen.insert(*shape)));
-        }
-        Self::of(graph, |_| found)
+        Self::of(graph, |kinds| {
+            // bounded: by the statements of the shapes graph.
+            let mut found = Vec::new();
+            let mut seen = HashSet::new();
+            found.extend(shapes.into_iter().filter(|shape| seen.insert(*shape)));
+            let mut place = 0;
+            while let Some(shape) = found.get(place).copied() {
+                place += 1;
+                let nested = graph.referred_by(shape).into_iter();
+                // Any of them can be a condition.
+                let nested = nested.flat_map(|shape| kinds.of_condition(graph, shape));
+                found.extend(nested.filter(|shape| seen.insert(*shape)));
+            }
+            found
+        })
     }
     fn of(
         graph: &'g ShapesGraph,
@@ -108,12 +112,25 @@ impl<'g> Reader<'g> {
     pub fn place(&self, id: &Term) -> Option<ShapeIndex> {
         self.places.get(id).copied()
     }
+    /// The places of the shapes that some conditions stand for, without the deactivated ones.
+    pub fn conditions(&self, shapes: impl Iterator<Item = &'g Term>) -> Vec<ShapeIndex> {
+        let shapes = shapes.flat_map(|shape| self.kinds.of_condition(self.graph, shape));
+        // bounded: by the statements of the shapes graph.
+        let mut places: Vec<_> = shapes.filter_map(|shape| self.place(shape)).collect();
+        places.sort_unstable();
+        places.dedup();
+        places
+    }
     pub fn read(&self) -> Result<Shapes, ShapeError> {
         let shapes = self.active.iter().map(|id| self.shape(id));
         let shapes = shapes.collect::<Result<Vec<_>, _>>()?;
-        if let Some(index) = Recursion::find(&shapes) {
+        if let Some((index, problem)) = Recursion::find(&shapes) {
             let values = self.values(self.active[index.0]);
-            return Err(values.error(v::PROPERTY, ShapeProblem::Recursive));
+            let property = match problem {
+                ShapeProblem::TooLarge => v::CONDITION,
+                _ => v::PROPERTY,
+            };
+            return Err(values.error(property, problem));
         }
         Ok(Shapes {
             shapes,
@@ -136,6 +153,9 @@ impl<'g> Reader<'g> {
                 annotations.push(annotation);
             }
         }
+        let mut targets = self.kinds.targets(values)?;
+        let matching = values.all(v::TARGET_WHERE);
+        targets.extend(matching.map(|shape| ShapeTarget::Where(self.place(shape))));
         let severity = values.one(v::SEVERITY)?;
         let severity = severity.map(|severity| values.severity(severity));
         let nested = constraints.iter();
@@ -144,7 +164,8 @@ impl<'g> Reader<'g> {
             nested: nested.collect(),
             id: id.clone(),
             path: self.path(values)?,
-            targets: self.kinds.targets(values)?,
+            targets,
+            conditions: self.conditions(values.all(v::CONDITION)),
             constraints,
             properties: self.properties(values)?,
             annotations,

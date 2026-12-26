@@ -55,6 +55,8 @@ pub(super) enum Target {
     Class(u32),
     SubjectsOf(Id),
     ObjectsOf(Id),
+    /// What conforms to the shape at this place. `None` for a deactivated shape.
+    Where(Option<usize>),
 }
 /// One constraint of a shape.
 #[derive(Debug)]
@@ -87,6 +89,13 @@ pub(super) enum Check {
     /// The properties that a value can have besides those that its types allow.
     // bounded: by the statements of the shapes graph.
     ClosedByTypes(HashSet<u64>),
+    /// No other target node has the same values for all these properties.
+    Unique {
+        /// The place in [`Plan::unique`].
+        number: u64,
+        // bounded: by the statements of the shapes graph.
+        properties: Vec<Id>,
+    },
     /// The nodes about the statements with the values.
     Reifiers {
         /// `None` for a deactivated shape.
@@ -134,6 +143,8 @@ pub(super) struct Planned {
     pub path: Path,
     // bounded: by the statements of the shapes graph, as all below.
     pub targets: Vec<Target>,
+    /// The shapes that a focus node has to conform to.
+    pub conditions: Vec<usize>,
     /// At the places of the constraints of the shape.
     pub checks: Vec<Check>,
     /// The other paths of some checks, by the places of these.
@@ -183,6 +194,9 @@ pub(super) struct Plan {
     /// If any shape is about lists.
     pub lists: Option<ListTerms>,
     pub types: TypeProperties,
+    /// The places of the constraints that compare the target nodes of a shape with each other, and
+    /// of the shapes.
+    pub unique: Vec<(usize, usize)>,
     /// `rdf:reifies`, if the data has it.
     pub reifies: Option<Id>,
     /// `sh:shape`, if the data has it.
@@ -220,9 +234,18 @@ impl Plan {
     fn with(terms: &Terms<'_>, shapes: &Shapes) -> Self {
         let mut classes = ClassSets::default();
         let planned = shapes.iter();
-        let planned: Vec<_> = planned
+        let mut planned: Vec<_> = planned
             .map(|shape| terms.planned(shape, &mut classes))
             .collect();
+        let mut unique = Vec::new();
+        for (shape, planned) in planned.iter_mut().enumerate() {
+            for (place, check) in planned.checks.iter_mut().enumerate() {
+                if let Check::Unique { number, .. } = check {
+                    *number = unique.len() as u64;
+                    unique.push((shape, place));
+                }
+            }
+        }
         let layer_of = Self::layers(&planned);
         let count = layer_of.iter().max().map_or(0, |last| last + 1);
         let mut by_layer = vec![Vec::new(); count];
@@ -238,6 +261,11 @@ impl Plan {
                     | Check::Reifiers { shape: Some(_), .. }
             )
         });
+        let decides = decides
+            || planned.iter().any(|shape| {
+                let mut targets = shape.targets.iter();
+                !shape.conditions.is_empty() || targets.any(|t| matches!(t, Target::Where(_)))
+            });
         // bounded: by the statements of the shapes graph.
         let mut names: HashMap<_, Vec<_>> = HashMap::new();
         for (index, shape) in shapes.iter().enumerate() {
@@ -257,6 +285,7 @@ impl Plan {
             decides,
             classes,
             lists: terms.lists,
+            unique,
             types: TypeProperties::new(terms, shapes.by_types()),
             reifies: terms.known.get(&reifies()).copied(),
             link: terms.known.get(&link()).copied(),
@@ -267,8 +296,11 @@ impl Plan {
     pub fn shape(&self, shape: ShapeUse) -> &Planned {
         &self.shapes[shape.place()]
     }
-    pub fn iter(&self) -> impl Iterator<Item = &Planned> {
-        self.shapes.iter()
+    pub fn at(&self, place: usize) -> &Planned {
+        &self.shapes[place]
+    }
+    pub const fn len(&self) -> usize {
+        self.shapes.len()
     }
     /// The properties whose statements need a look at their reifiers.
     // bounded: by the statements of the shapes graph.
