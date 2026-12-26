@@ -67,6 +67,18 @@ impl Search<'_> {
             let is_it = |_: &Self, subject| described.contains(&subject);
             self.statements(reifies, None, is_it).await?;
         }
+        if self.found.iter().any(|row| self.names.has_long_path(*row)) {
+            for kind in v::PATH_KINDS {
+                if let Some(kind) = self.names.get(kind) {
+                    self.statements(kind, None, |_, _| true).await?;
+                }
+            }
+        }
+        if !self.found.is_empty()
+            && let Some(entailment) = self.names.get(v::ENTAILMENT)
+        {
+            self.statements(entailment, None, |_, _| true).await?;
+        }
         if self.has_rules().await? {
             self.rules().await?;
             self.superclasses().await?;

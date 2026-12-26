@@ -3,7 +3,7 @@ use super::error::OverturnedRule;
 use crate::engine::{ShapesRefusal, finding::FindingKind as ProblemKind, unused::UnusedReason};
 use rdf_reasoning::RdfMappedDatatypeSet;
 use rdf_structural_model::{GraphName, Literal, Term, Triple};
-use shacl_structural_model as shacl;
+use shacl_structural_model::{self as shacl, ShaclPath};
 
 /// Something that a run found, about one place in the data.
 #[derive(Clone, Debug, PartialEq)]
@@ -17,8 +17,8 @@ pub struct Finding {
     pub details: FindingDetails,
     /// The term that the finding is about.
     pub focus: Term,
-    /// The property that leads from the focus to the value.
-    pub path: Option<iri_rfc3987::Iri<String>>,
+    /// The property that leads from the focus to the value. For a shape it can be a longer path.
+    pub path: Option<ShaclPath>,
     /// The value with the problem, the term of OWL that has no effect, or the shapes that were
     /// not loaded.
     pub value: Option<Term>,

@@ -13,7 +13,7 @@ use crate::{
         store::{EncodedTerm, Handle},
     },
     shacl::{
-        Borrowed as _, Shapes, ShapesGraph,
+        Borrowed as _, ReadablePath, Shapes, ShapesGraph,
         tests::{PREFIXES, blank, iri, term},
     },
 };
@@ -52,7 +52,7 @@ fn text(term: &Term) -> String {
     encoded.unwrap().text
 }
 
-/// The place of the shape and of the constraint, the graph, the focus node and the value.
+/// The shape, the constraint with the path, the graph, the focus node and the value.
 type Found = (Term, String, Option<String>, String, Option<String>);
 
 /// A store with some triples in the default graph and in named ones.
@@ -106,7 +106,9 @@ async fn validate(
     let mut found = BTreeMap::new();
     while let Some(result) = reader.next().await.unwrap() {
         let times = result.times();
-        let constraint = format!("{:?}", result.constraint());
+        let path = result.path();
+        let path = path.map_or_else(String::new, |path| ReadablePath(&path).to_string());
+        let constraint = format!("{:?} {path}", result.constraint());
         let key = (
             result.shape().id().clone(),
             constraint,

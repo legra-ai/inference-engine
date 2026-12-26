@@ -1,7 +1,7 @@
 //! What the terms of the input mean for shapes.
 use crate::{
     engine::{
-        id::Id,
+        id::{Id, TermClass},
         store::{EncodedTerm, Handle, texts::TextReader},
     },
     shacl::vocabulary as v,
@@ -111,11 +111,24 @@ impl Names {
     /// The parts of a triple rule, each an expression.
     const OF_TRIPLES: [&'static str; 3] = [v::SUBJECT, v::PREDICATE, v::OBJECT];
     /// The parameters of shapes that can have a list, apart from those that are not supported.
-    const LISTS: [&'static str; 4] = [
+    const LISTS: [&'static str; 9] = [
         "http://www.w3.org/ns/shacl#in",
         "http://www.w3.org/ns/shacl#class",
         "http://www.w3.org/ns/shacl#datatype",
         "http://www.w3.org/ns/shacl#nodeKind",
+        v::AND,
+        v::OR,
+        v::XONE,
+        v::LANGUAGE_IN,
+        v::IGNORED,
+    ];
+    /// The parameters whose value is a path, and so can be a list.
+    const PATHS: [&'static str; 5] = [
+        v::PATH,
+        v::EQUALS,
+        v::DISJOINT,
+        v::LESS_THAN,
+        v::LESS_THAN_OR_EQUALS,
     ];
 
     pub(super) async fn look_up(handle: &Handle) -> io::Result<Self> {
@@ -126,6 +139,8 @@ impl Names {
             &Self::FOR_RULES,
             &Self::ABOUT_RULES,
             &Self::OF_TRIPLES,
+            &Self::PATHS,
+            &v::PATH_KINDS,
             &v::DECLARING,
         ]
         .concat();
@@ -141,10 +156,14 @@ impl Names {
         iris: impl Iterator<Item = String>,
     ) -> io::Result<Vec<Option<Id>>> {
         let mut batch = handle.batch();
+        // A batch has a term once, and some names are asked for twice.
+        // bounded: by the vocabulary.
+        let mut places = Vec::new();
         for iri in iris {
-            batch.encoded(&EncodedTerm::iri(&iri)?)?;
+            places.push(batch.encoded(&EncodedTerm::iri(&iri)?)? as usize);
         }
-        handle.0.lexicon.known(batch).await
+        let known = handle.0.lexicon.known(batch).await?;
+        Ok(places.into_iter().map(|place| known[place]).collect())
     }
     pub(super) fn get(&self, iri: &str) -> Option<u64> {
         self.known.get(iri).copied()
@@ -152,7 +171,14 @@ impl Names {
     /// The properties whose value can be a list, but for those of expressions.
     pub(super) fn with_lists(&self) -> impl Iterator<Item = u64> + '_ {
         let names = Self::LISTS.iter().chain(&Self::OF_TRIPLES);
+        let names = names.chain(&Self::PATHS).chain(&v::PATH_KINDS);
         names.filter_map(|name| self.get(name))
+    }
+    /// Whether a statement has a path that is more than one property.
+    pub(super) fn has_long_path(&self, [_, predicate, object]: [u64; 3]) -> bool {
+        let mut names = Self::PATHS.iter();
+        Id::from_number(object).class() == TermClass::Blank
+            && names.any(|name| self.get(name) == Some(predicate))
     }
     pub(super) fn is_kind(&self, class: u64) -> bool {
         Self::KINDS.iter().any(|kind| self.get(kind) == Some(class))

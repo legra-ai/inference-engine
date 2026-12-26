@@ -91,11 +91,35 @@ pub(crate) const OBJECT: &str = sh!("object");
 /// What a property shape can calculate.
 pub(super) const DERIVED: [&str; 2] = [sh!("values"), sh!("defaultValue")];
 
+pub(super) const NODE: &str = sh!("node");
+pub(super) const NOT: &str = sh!("not");
+pub(crate) const AND: &str = sh!("and");
+pub(crate) const OR: &str = sh!("or");
+pub(crate) const XONE: &str = sh!("xone");
+pub(super) const QUALIFIED: &str = sh!("qualifiedValueShape");
+pub(super) const QUALIFIED_DISJOINT: &str = sh!("qualifiedValueShapesDisjoint");
+pub(super) const QUALIFIED_MIN: &str = sh!("qualifiedMinCount");
+pub(super) const QUALIFIED_MAX: &str = sh!("qualifiedMaxCount");
+pub(crate) const LANGUAGE_IN: &str = sh!("languageIn");
+pub(super) const UNIQUE_LANG: &str = sh!("uniqueLang");
+pub(crate) const EQUALS: &str = sh!("equals");
+pub(crate) const DISJOINT: &str = sh!("disjoint");
+pub(crate) const LESS_THAN: &str = sh!("lessThan");
+pub(crate) const LESS_THAN_OR_EQUALS: &str = sh!("lessThanOrEquals");
+pub(super) const CLOSED: &str = sh!("closed");
+pub(super) const BY_TYPES: &str = sh!("ByTypes");
+pub(crate) const IGNORED: &str = sh!("ignoredProperties");
+
 pub(super) const INVERSE: &str = sh!("inversePath");
 pub(super) const ALTERNATIVE: &str = sh!("alternativePath");
 pub(super) const ZERO_OR_MORE: &str = sh!("zeroOrMorePath");
 pub(super) const ONE_OR_MORE: &str = sh!("oneOrMorePath");
 pub(super) const ZERO_OR_ONE: &str = sh!("zeroOrOnePath");
+
+/// What a path other than a property or a sequence has.
+#[cfg(feature = "engine")]
+pub(crate) const PATH_KINDS: [&str; 5] =
+    [INVERSE, ALTERNATIVE, ZERO_OR_MORE, ONE_OR_MORE, ZERO_OR_ONE];
 
 /// The focus node in SHACL 1.0. SHACL 1.2 replaced it by `shnex:var`.
 pub(super) const THIS: &str = sh!("this");
@@ -118,7 +142,7 @@ pub(super) const SHAPE: &str = sh!("shape");
 pub(super) const OTHER_TARGETS: [&str; 2] = [sh!("targetWhere"), sh!("target")];
 
 /// Predicates that make their subject a shape: targets and parameters that are supported.
-pub(crate) const SUPPORTED: [&str; 22] = [
+pub(crate) const SUPPORTED: [&str; 39] = [
     "targetClass",
     "targetNode",
     "targetObjectsOf",
@@ -141,24 +165,10 @@ pub(crate) const SUPPORTED: [&str; 22] = [
     "property",
     "path",
     "rule",
-];
-/// The same, but not supported yet. A shape that has one is refused.
-pub(crate) const UNSUPPORTED: [&str; 45] = [
-    "targetWhere",
-    "target",
-    "condition",
-    "values",
-    "defaultValue",
-    "singleLine",
     "languageIn",
     "uniqueLang",
-    "memberShape",
-    "minListLength",
-    "maxListLength",
-    "uniqueMembers",
     "equals",
     "disjoint",
-    "subsetOf",
     "lessThan",
     "lessThanOrEquals",
     "not",
@@ -166,16 +176,30 @@ pub(crate) const UNSUPPORTED: [&str; 45] = [
     "or",
     "xone",
     "node",
-    "nodeByExpression",
-    "someValue",
     "qualifiedValueShape",
     "qualifiedValueShapesDisjoint",
     "qualifiedMinCount",
     "qualifiedMaxCount",
-    "reifierShape",
-    "reificationRequired",
     "closed",
     "ignoredProperties",
+];
+/// The same, but not supported yet. A shape that has one is refused.
+pub(crate) const UNSUPPORTED: [&str; 28] = [
+    "targetWhere",
+    "target",
+    "condition",
+    "values",
+    "defaultValue",
+    "singleLine",
+    "memberShape",
+    "minListLength",
+    "maxListLength",
+    "uniqueMembers",
+    "subsetOf",
+    "nodeByExpression",
+    "someValue",
+    "reifierShape",
+    "reificationRequired",
     "rootClass",
     "uniqueValuesFor",
     "sparql",
@@ -219,9 +243,8 @@ pub(crate) fn local(iri: &str) -> Option<&str> {
 /// Whether an expression, or a path in one, has this property.
 #[cfg(any(test, feature = "engine"))]
 pub(crate) fn is_of_expression(iri: &str) -> bool {
-    const PATHS: [&str; 5] = [INVERSE, ALTERNATIVE, ZERO_OR_MORE, ONE_OR_MORE, ZERO_OR_ONE];
     let functions = [shnex!(""), "http://www.w3.org/ns/sparql#"];
-    functions.iter().any(|space| iri.starts_with(space)) || PATHS.contains(&iri)
+    functions.iter().any(|space| iri.starts_with(space)) || PATH_KINDS.contains(&iri)
 }
 /// Whether the term is this IRI.
 pub(super) fn is(term: &Term, iri: &str) -> bool {

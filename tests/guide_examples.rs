@@ -302,7 +302,7 @@ fn rule_examples() {
 #[test]
 fn shape_examples() {
     let (_, commands, checks) = follow("guides/shape-examples.md");
-    assert_eq!((commands, checks), (6, 6));
+    assert_eq!((commands, checks), (10, 10));
 }
 
 #[test]

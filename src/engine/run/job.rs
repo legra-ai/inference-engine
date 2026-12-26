@@ -8,7 +8,8 @@ use super::{
 };
 use crate::{
     engine::{
-        Evaluation, Limit, Rules, RulesWanted, Settings, ShapesApart, ShapesRefusal,
+        Evaluation, Limit, Rules, RulesWanted, Settings, ShapesApart, ShapesRefusal, ShapesView,
+        Validation,
         delivery::{Delivery, Record},
         failure::EvaluationError,
         finding::FindingPath,
@@ -102,6 +103,8 @@ pub(super) struct Job {
     pub shapes: Option<ShapesApart>,
     /// The rules of a shapes graph that this run takes.
     pub wanted: RulesWanted,
+    /// What the shapes see.
+    pub view: ShapesView,
     /// Whether the shapes tell about imports, as no rules do.
     pub with_imports: bool,
 }
@@ -144,6 +147,7 @@ impl Job {
             decoder: Decoder::new(self.nodes.clone()),
             nodes: self.nodes,
             wanted: self.wanted,
+            view: self.view,
             with_imports: self.with_imports,
             terms,
             outputs: outputs.clone(),
@@ -182,6 +186,7 @@ pub(super) struct Task {
     pub(super) decoder: Decoder,
     nodes: Arc<Nodes>,
     pub(super) wanted: RulesWanted,
+    pub(super) view: ShapesView,
     pub(super) with_imports: bool,
     terms: TermLimits,
     outputs: mpsc::Sender<Output>,
@@ -224,13 +229,15 @@ impl Task {
             if let Some(validation) = &mut validation {
                 evaluation.validate(validation, &mut store).await?;
             }
-            self.graph(&mut evaluation, store).await?;
+            self.graph(&mut evaluation, store, validation.as_mut())
+                .await?;
         }
         if let Some(validation) = &mut validation {
             evaluation.validate_implied(validation).await?;
         }
         if let Some(store) = evaluation.implied_graph() {
-            self.graph(&mut evaluation, store).await?;
+            self.graph(&mut evaluation, store, validation.as_mut())
+                .await?;
         }
         for unused in found.unused {
             self.send(self.unused(unused)?).await?;
@@ -271,10 +278,15 @@ impl Task {
         Ok(loaded?)
     }
     /// Reason over one graph, and deliver its findings.
-    async fn graph(&self, evaluation: &mut Evaluation, store: Store) -> Result<(), Failure> {
+    async fn graph(
+        &self,
+        evaluation: &mut Evaluation,
+        store: Store,
+        validation: Option<&mut Validation>,
+    ) -> Result<(), Failure> {
         let graph = store.graph.name;
         let stated = store.graph.stated();
-        let (failure, overturned) = match Box::pin(evaluation.close(store)).await {
+        let (failure, overturned) = match Box::pin(evaluation.close(store, validation)).await {
             Ok(overturned) => (None, overturned),
             Err(error) => (Some(Failure::from(error)), None),
         };
@@ -308,8 +320,8 @@ impl Task {
         let finding = &reported.finding;
         let term = |id| self.decoder.term(reported.text(id));
         let path = match finding.path() {
-            Some(FindingPath::Term(path)) => Some(self.decoder.iri(reported.text(path))?),
-            Some(FindingPath::Type) => Some(self.decoder.iri(FindingPath::TYPE)?),
+            Some(FindingPath::Term(path)) => Some(self.decoder.path(reported.text(path))?),
+            Some(FindingPath::Type) => Some(self.decoder.path(FindingPath::TYPE)?),
             None => None,
         };
         let statement = match finding.statement.filter(Record::is_rdf) {

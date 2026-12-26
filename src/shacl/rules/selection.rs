@@ -1,7 +1,7 @@
 //! Which rules run.
 use super::Purpose;
 use crate::shacl::{
-    IllFormed, ShapeError, ShapeProblem, ShapesGraph, discovery::Kinds, error::Role,
+    Entailment, IllFormed, ShapeError, ShapeProblem, ShapesGraph, discovery::Kinds, error::Role,
     values::Values, vocabulary as v,
 };
 use rdf_structural_model::Term;
@@ -35,18 +35,17 @@ impl<'g> Selector<'g, '_> {
         // bounded: by the statements of the shapes graph, as all below.
         let mut asked = Vec::new();
         for node in graph.subjects() {
-            for value in graph.objects(node, v::ENTAILMENT) {
+            let place = Values {
+                graph,
+                id: node,
+                role: Role::Shape,
+            };
+            let values = place.all(v::ENTAILMENT);
+            for (value, entailment) in values.zip(place.entailments(self.kinds)?) {
                 if v::is(value, v::RULES_ENTAILMENT) {
                     asks_for_all = true;
-                } else if self.kinds.rule_sets.has(value) {
+                } else if entailment == Entailment::Rules {
                     asked.push(value);
-                } else {
-                    let place = Values {
-                        graph,
-                        id: node,
-                        role: Role::Shape,
-                    };
-                    return Err(place.error(v::ENTAILMENT, ShapeProblem::Unsupported));
                 }
             }
         }

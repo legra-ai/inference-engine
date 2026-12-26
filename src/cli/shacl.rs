@@ -1,13 +1,8 @@
 //! What a run takes from a shapes graph: that of `--shapes`, or of the inputs.
-use super::{
-    args::Args,
-    check::Purpose,
-    metadata::Input,
-    shape_files::ShapeFiles,
-    store::{Handle, validation::Basis},
-};
+use super::{args::Args, check::Purpose, metadata::Input, shape_files::ShapeFiles, store::Handle};
 use crate::engine::{
-    Program, RulesOutcome, ShaclOutcome, ShapesFailure, ShapesOfInput, ShapesOutcome, Validation,
+    Program, RulesOutcome, Seen, ShaclOutcome, ShapesFailure, ShapesOfInput, ShapesOutcome,
+    Validation,
 };
 use std::io;
 
@@ -42,10 +37,7 @@ impl Shacl {
             described: Vec::new(),
         };
         let is_check = args.purpose == Purpose::Check;
-        let basis = |has_rules| match is_check && has_rules {
-            true => Basis::Inferred,
-            false => Basis::Stated,
-        };
+        let view = args.shapes_view();
         let rules = if let Some(ShapeFiles {
             mut shapes,
             described,
@@ -54,14 +46,17 @@ impl Shacl {
             found.described = described;
             let rules = shapes.rules.take();
             found.validation =
-                Validation::with(storage.clone(), shapes, basis(rules.is_some())).await?;
+                Validation::with(storage.clone(), shapes, &view, rules.is_some()).await?;
             rules
         } else {
             let input = ShapesOfInput::read(storage, &args.wanted_rules()).await?;
             let (rules, shapes) = input.apart();
             let with_imports = !args.rules().checks();
-            let basis = basis(matches!(rules, Ok(Some(_))));
-            match Validation::of_input(storage.clone(), shapes, with_imports, basis).await {
+            let has_program = matches!(rules, Ok(Some(_)));
+            let storage = storage.clone();
+            let validation =
+                Validation::of_input(storage, shapes, with_imports, &view, has_program);
+            match validation.await {
                 Err(ShapesFailure::Refused(refusal)) if !is_check => {
                     found.outcome.shapes = ShapesOutcome::Refused(refusal);
                 }
@@ -81,6 +76,13 @@ impl Shacl {
                 }
             }
         };
+        let sees_all = |validation: &Validation| validation.seen() == Seen::Everything;
+        if args.shapes_on.is_none()
+            && !args.quiet
+            && found.validation.as_ref().is_some_and(sees_all)
+        {
+            eprintln!("the shapes see inferred facts too, as sh:entailment asks for it");
+        }
         if let Some(rules) = rules {
             found.outcome.rules = RulesOutcome::Applied(rules.count());
             found.program = Some(rules.start(storage).await?);

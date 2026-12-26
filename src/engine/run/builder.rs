@@ -11,7 +11,7 @@ use super::{
 use crate::{
     engine::{
         Limits, Program, RuleNames, Rules, RulesWanted, Settings, ShaclRules, ShapesApart,
-        ShapesFailure, ShapesRefusal,
+        ShapesFailure, ShapesOn, ShapesRefusal, ShapesView,
         choice::{Emit, SameAs},
         datatypes::Mentions,
         profile::{self, IgnoredDatatype, LiteralMeaning, RuleSet},
@@ -70,6 +70,7 @@ pub struct Engine {
     program: Option<ExecutableRuleSet>,
     /// Shapes that are apart from the data.
     shapes: Option<Arc<ShapesGraph>>,
+    shapes_on: Option<ShapesOn>,
     // bounded: as many as the caller names.
     ignored: Vec<IgnoredDatatype>,
     numeric_identity: NumericIdentityPolicy,
@@ -93,6 +94,7 @@ impl Default for Engine {
             sets: vec![RuleSet::Owl2Rl],
             program: None,
             shapes: None,
+            shapes_on: None,
             ignored: Vec::new(),
             numeric_identity: NumericIdentityPolicy::XsdValueSpaces,
             same_as: SameAs::Linked,
@@ -137,7 +139,8 @@ impl Engine {
     /// Check the data against these SHACL shapes. Shapes among the statements are then only
     /// data; without this they are what the data is checked against.
     ///
-    /// Shapes see what is stated, and not what is derived. Nothing is loaded for `owl:imports`:
+    /// Shapes see what is stated, and not what is derived, unless [`Self::shapes_on`] or
+    /// `sh:entailment` says otherwise. Nothing is loaded for `owl:imports`:
     /// add the statements of imported shapes yourself. A blank node is the same here and in the
     /// data if it has the same scope and label.
     ///
@@ -146,6 +149,12 @@ impl Engine {
     /// then see what they infer.
     pub fn shapes(mut self, shapes: ShapesGraph) -> Self {
         self.shapes = Some(Arc::new(shapes));
+        self
+    }
+    /// Which statements shapes are checked against. By default it is what is stated, or what
+    /// `sh:entailment` of the shapes graph asks for.
+    pub const fn shapes_on(mut self, statements: ShapesOn) -> Self {
+        self.shapes_on = Some(statements);
         self
     }
     /// Do not interpret the literals of these datatypes.
@@ -336,6 +345,7 @@ impl Engine {
             nodes,
             shapes,
             wanted,
+            view: ShapesView::new(self.shapes_on, &rules, self.emit == Emit::Nothing),
             with_imports: !rules.checks(),
         })
     }

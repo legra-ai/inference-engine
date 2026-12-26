@@ -5,8 +5,7 @@ use super::{
     metadata::PersonalData,
     store::Handle,
 };
-use crate::cli::rdf::vocab::rdf;
-use crate::engine::ShapeResult;
+use crate::{cli::rdf::vocab::rdf, engine::ShapeResult, shacl::ReadablePath};
 use shacl_structural_model::Severity;
 use std::io;
 
@@ -73,6 +72,7 @@ impl Summary {
             _ => "Note of a shape",
         };
         let path = result.path();
+        let path = path.map(|path| ReadablePath(&path).to_string());
         let terms = [Some(&result.focus), path.as_ref(), result.value.as_ref()];
         // bounded: three.
         let terms: Vec<_> = terms

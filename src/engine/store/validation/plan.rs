@@ -1,20 +1,49 @@
 //! The shapes with the identifiers of their terms.
-use super::TermTest;
+use super::{
+    TermTest,
+    paths::Path,
+    terms::{Terms, link},
+};
 use crate::{
     engine::{
         id::Id,
-        rdf::BlankLabels,
-        store::{Batch, EncodedTerm, equality::Classes, lexicon::Lexicon},
+        store::{equality::Classes, lexicon::Lexicon},
     },
-    shacl::{Borrowed as _, Count, Shape, ShapeTarget, Shapes, ValueTest},
+    shacl::{Count, Shapes},
 };
-use iri_rfc3987::Iri;
-use rdf_structural_model::Term;
-use shacl_structural_model::{Component, ShaclPath};
 use std::{
     collections::{HashMap, HashSet},
-    io, iter,
+    io,
 };
+
+/// A shape in one of its two uses: to report what is wrong with a node, or only to decide whether
+/// the node conforms, which a constraint of another shape or the condition of a rule asks.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct ShapeUse(u64);
+impl ShapeUse {
+    pub const fn reporting(place: usize) -> Self {
+        Self(2 * place as u64)
+    }
+    pub const fn deciding(place: usize) -> Self {
+        Self(2 * place as u64 + 1)
+    }
+    pub const fn from_number(number: u64) -> Self {
+        Self(number)
+    }
+    pub const fn number(self) -> u64 {
+        self.0
+    }
+    pub const fn place(self) -> usize {
+        (self.0 / 2) as usize
+    }
+    pub const fn reports(self) -> bool {
+        self.0.is_multiple_of(2)
+    }
+    /// Another shape in the same use.
+    pub const fn beside(self, place: usize) -> Self {
+        Self(2 * place as u64 + self.0 % 2)
+    }
+}
 
 /// Which nodes a shape is for. Those of a term that no statement has are left out.
 #[derive(Clone, Copy, Debug)]
@@ -37,28 +66,53 @@ pub(super) enum Check {
     /// The number of the set of classes.
     Class(u32),
     Value(TermTest),
+    /// The values are those of another path.
+    Equals,
+    /// None of the values is one of another path.
+    Disjoint,
+    /// Each value is less than each one of another path.
+    Less {
+        or_equal: bool,
+    },
+    UniqueLang,
+    /// The properties that a value can have.
+    // bounded: by the statements of the shapes graph.
+    Closed(HashSet<u64>),
+    Members(Members),
+}
+/// Shapes that decide about a value.
+#[derive(Debug)]
+pub(super) struct Members {
+    pub verdict: Verdict,
+    /// `None` for a deactivated shape, which every node conforms to. For the qualified values,
+    /// those after the first are shapes that a value must not conform to.
+    // bounded: by the statements of the shapes graph.
+    pub shapes: Vec<Option<ShapeUse>>,
+}
+/// How many of the shapes a value has to conform to, or how many values to the shape.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Verdict {
+    All,
+    None,
+    Any,
+    One,
+    AtLeast(Count),
+    AtMost(Count),
 }
 /// A shape that is ready for a graph.
 #[derive(Debug)]
 pub(super) struct Planned {
-    /// Shapes with a lower number give this one focus nodes.
-    pub layer: usize,
     pub path: Path,
     // bounded: by the statements of the shapes graph, as all below.
     pub targets: Vec<Target>,
     /// At the places of the constraints of the shape.
     pub checks: Vec<Check>,
+    /// The other paths of some checks, by the places of these.
+    pub others: Vec<(usize, Path)>,
+    /// Whether a node with a result of this shape does not conform.
+    pub matters: bool,
     /// The shapes that the values are checked with.
     pub properties: Vec<usize>,
-}
-/// What the values of a shape are.
-#[derive(Clone, Copy, Debug)]
-pub(super) enum Path {
-    /// The focus node itself.
-    Itself,
-    Predicate(Id),
-    /// Values of a property that no statement has.
-    Nothing,
 }
 /// Sets of classes, of which a node has to be an instance of one.
 #[derive(Debug, Default)]
@@ -67,7 +121,7 @@ pub(super) struct ClassSets {
     pub sets: Vec<Vec<Id>>,
 }
 impl ClassSets {
-    fn number(&mut self, mut classes: Vec<Id>) -> u32 {
+    pub fn number(&mut self, mut classes: Vec<Id>) -> u32 {
         classes.sort_unstable();
         classes.dedup();
         *self.numbers.entry(classes).or_insert_with_key(|classes| {
@@ -80,9 +134,13 @@ impl ClassSets {
 #[derive(Debug)]
 pub(super) struct Plan {
     /// At the places of [`Shapes`].
-    pub shapes: Vec<Planned>,
+    shapes: Vec<Planned>,
+    /// By the number of the use. Shapes with a lower one give a shape focus nodes.
+    layer_of: Vec<usize>,
     /// The shapes of each layer.
-    pub layers: Vec<Vec<usize>>,
+    pub layers: Vec<Vec<ShapeUse>>,
+    /// Whether shapes decide anything.
+    pub decides: bool,
     pub classes: ClassSets,
     /// `sh:shape`, if the data has it.
     pub link: Option<Id>,
@@ -90,8 +148,6 @@ pub(super) struct Plan {
     pub names: HashMap<Id, Vec<usize>>,
     /// Subclasses and their superclasses that the shapes graph has, by superclass.
     pub hierarchy: Vec<[Id; 2]>,
-    /// Whether to keep which node the values of a nested shape come from.
-    pub traces: bool,
 }
 /// Which statements of a graph shapes are checked against.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -120,16 +176,18 @@ impl Plan {
     }
     fn with(terms: &Terms<'_>, shapes: &Shapes) -> Self {
         let mut classes = ClassSets::default();
-        let layers = Self::layers(shapes);
-        let planned = shapes.iter().zip(&layers);
+        let planned = shapes.iter();
         let planned: Vec<_> = planned
-            .map(|(shape, layer)| terms.planned(shape, *layer, &mut classes))
+            .map(|shape| terms.planned(shape, &mut classes))
             .collect();
-        let count = layers.iter().max().map_or(0, |last| last + 1);
+        let layer_of = Self::layers(&planned);
+        let count = layer_of.iter().max().map_or(0, |last| last + 1);
         let mut by_layer = vec![Vec::new(); count];
-        for (index, layer) in layers.into_iter().enumerate() {
-            by_layer[layer].push(index);
+        for (number, layer) in layer_of.iter().enumerate() {
+            by_layer[*layer].push(ShapeUse::from_number(number as u64));
         }
+        let mut checks = planned.iter().flat_map(|shape| &shape.checks);
+        let decides = checks.any(|check| matches!(check, Check::Members(_)));
         // bounded: by the statements of the shapes graph.
         let mut names: HashMap<_, Vec<_>> = HashMap::new();
         for (index, shape) in shapes.iter().enumerate() {
@@ -144,166 +202,66 @@ impl Plan {
         hierarchy.sort_unstable_by_key(|[below, above]| [*above, *below]);
         Self {
             shapes: planned,
+            layer_of,
             layers: by_layer,
+            decides,
             classes,
             link: terms.known.get(&link()).copied(),
             names,
             hierarchy,
-            traces: false,
         }
     }
-    /// The longest way to each shape from one that nothing refers to. There are no cycles.
-    fn layers(shapes: &Shapes) -> Vec<usize> {
-        fn places(shape: &Shape) -> impl Iterator<Item = usize> {
-            shape.properties().iter().map(|index| index.place())
-        }
+    pub fn shape(&self, shape: ShapeUse) -> &Planned {
+        &self.shapes[shape.place()]
+    }
+    pub fn iter(&self) -> impl Iterator<Item = &Planned> {
+        self.shapes.iter()
+    }
+    pub fn layer(&self, shape: ShapeUse) -> usize {
+        self.layer_of[shape.number() as usize]
+    }
+    /// The longest way to each use of a shape from one that nothing refers to. There are no
+    /// cycles.
+    fn layers(shapes: &[Planned]) -> Vec<usize> {
+        let below = |number: usize| {
+            let shape = ShapeUse::from_number(number as u64);
+            shapes[shape.place()].below(shape)
+        };
         // bounded: by the statements of the shapes graph, as all here.
-        let all: Vec<_> = shapes.iter().collect();
-        let mut references = vec![0_usize; shapes.len()];
-        for shape in shapes.iter() {
-            places(shape).for_each(|property| references[property] += 1);
+        let count = 2 * shapes.len();
+        let mut references = vec![0_usize; count];
+        for number in 0..count {
+            below(number).for_each(|next| references[next.number() as usize] += 1);
         }
-        let mut layers = vec![0; shapes.len()];
-        let mut open: Vec<_> = (0..shapes.len())
-            .filter(|index| references[*index] == 0)
+        let mut layers = vec![0; count];
+        let mut open: Vec<_> = (0..count)
+            .filter(|number| references[*number] == 0)
             .collect();
-        while let Some(index) = open.pop() {
-            for property in places(all[index]) {
-                layers[property] = layers[property].max(layers[index] + 1);
-                references[property] -= 1;
-                if references[property] == 0 {
-                    open.push(property);
+        while let Some(number) = open.pop() {
+            for next in below(number).map(|next| next.number() as usize) {
+                layers[next] = layers[next].max(layers[number] + 1);
+                references[next] -= 1;
+                if references[next] == 0 {
+                    open.push(next);
                 }
             }
         }
         layers
     }
 }
-
-/// The property by which a node of the data names a shape for itself.
-fn link() -> Term<&'static str> {
-    let iri = Iri::parse("http://www.w3.org/ns/shacl#shape");
-    Term::Iri(iri.expect("the vocabulary has valid names"))
-}
-
-/// The term that an IRI is.
-fn named(iri: &Iri<String>) -> Term<&str> {
-    Term::Iri(iri.borrow())
-}
-
-/// The identifiers of the terms that shapes name.
-struct Terms<'s> {
-    // bounded: by the statements of the shapes graph.
-    known: HashMap<Term<&'s str>, Id>,
-}
-impl<'s> Terms<'s> {
-    async fn look_up(lexicon: &Lexicon, shapes: &'s Shapes, basis: Basis) -> io::Result<Self> {
-        // bounded: by the statements of the shapes graph, as are the others.
-        let mut wanted = HashSet::new();
-        // A focus node needs an identifier even if the data does not mention it. So does a
-        // class between two others.
-        let mut needed = HashSet::new();
-        needed.extend(shapes.hierarchy().iter().flatten().map(named));
-        wanted.insert(link());
-        for shape in shapes.iter() {
-            wanted.extend(matches!(shape.id(), Term::Iri(_)).then(|| shape.id().borrowed()));
-            if let Some(ShaclPath::Predicate(iri)) = shape.path() {
-                wanted.insert(named(iri));
-            }
-            for target in shape.targets() {
-                match target {
-                    ShapeTarget::Node(node) => needed.insert(node.borrowed()),
-                    ShapeTarget::Class(iri)
-                    | ShapeTarget::SubjectsOf(iri)
-                    | ShapeTarget::ObjectsOf(iri) => wanted.insert(named(iri)),
-                };
-            }
-            for constraint in shape.constraints() {
-                match constraint {
-                    Component::Class(names) => wanted.extend(names.iter().map(named)),
-                    Component::HasValue(value) => _ = wanted.insert(value.borrowed()),
-                    Component::In(members) => wanted.extend(members.iter().map(Term::borrowed)),
-                    _ => {}
-                }
-            }
-        }
-        if basis == Basis::Inferred {
-            needed.extend(wanted.drain());
-        }
-        let mut known = HashMap::new();
-        let (batch, terms) = Self::batch(lexicon, wanted)?;
-        let ids = lexicon.known(batch).await?;
-        known.extend(terms.filter_map(|(term, place)| Some((term, ids[place as usize]?))));
-        let (batch, terms) = Self::batch(lexicon, needed)?;
-        let ids = lexicon.resolve(&[batch.seal()]).await?.swap_remove(0);
-        known.extend(terms.map(|(term, place)| (term, ids[place as usize])));
-        Ok(Self { known })
+impl Planned {
+    /// Whether the only value is the focus node itself.
+    pub const fn is_of_node(&self) -> bool {
+        matches!(self.path, Path::Itself)
     }
-    /// The terms and their places in a batch.
-    fn batch(
-        lexicon: &Lexicon,
-        terms: HashSet<Term<&'s str>>,
-    ) -> io::Result<(Batch, impl Iterator<Item = (Term<&'s str>, u32)>)> {
-        let mut batch = lexicon.batch();
-        let mut places = Vec::with_capacity(terms.len());
-        for term in terms {
-            let encoded = EncodedTerm::new(&term, BlankLabels::Kept, lexicon.limits())?;
-            places.push((term, batch.encoded(&encoded)?));
-        }
-        Ok((batch, places.into_iter()))
-    }
-    fn iri(&self, iri: &Iri<String>) -> Option<Id> {
-        self.known.get(&named(iri)).copied()
-    }
-    fn term(&self, term: &Term) -> Option<Id> {
-        self.known.get(&term.borrowed()).copied()
-    }
-    fn planned(&self, shape: &Shape, layer: usize, classes: &mut ClassSets) -> Planned {
-        let mut set = |names: &mut dyn Iterator<Item = &Iri<String>>| {
-            classes.number(names.filter_map(|name| self.iri(name)).collect())
-        };
-        let targets = shape.targets().iter().filter_map(|target| {
-            Some(match target {
-                ShapeTarget::Node(node) => Target::Node(self.term(node)?),
-                ShapeTarget::Class(class) => Target::Class(set(&mut iter::once(class))),
-                ShapeTarget::SubjectsOf(property) => Target::SubjectsOf(self.iri(property)?),
-                ShapeTarget::ObjectsOf(property) => Target::ObjectsOf(self.iri(property)?),
-            })
+    /// The shapes that get focus nodes from this one.
+    fn below(&self, own: ShapeUse) -> impl Iterator<Item = ShapeUse> {
+        let properties = self.properties.iter();
+        let members = self.checks.iter().filter_map(|check| match check {
+            Check::Members(members) => Some(members.shapes.iter().flatten().copied()),
+            _ => None,
         });
-        let targets = targets.collect();
-        let checks = shape
-            .constraints()
-            .iter()
-            .map(|constraint| match constraint {
-                Component::MinCount(count) => Check::MinCount(*count),
-                Component::MaxCount(count) => Check::MaxCount(*count),
-                Component::HasValue(value) => Check::HasValue(self.term(value)),
-                Component::In(members) => {
-                    Check::In(members.iter().filter_map(|term| self.term(term)).collect())
-                }
-                Component::Class(names) => Check::Class(set(&mut names.iter())),
-                other => {
-                    let test =
-                        ValueTest::of(other).expect("the reader refuses all other constraints");
-                    Check::Value(TermTest::new(other, test))
-                }
-            });
-        Planned {
-            layer,
-            path: match shape.path() {
-                None => Path::Itself,
-                Some(ShaclPath::Predicate(iri)) => {
-                    self.iri(iri).map_or(Path::Nothing, Path::Predicate)
-                }
-                Some(other) => unreachable!("the reader refuses the path {other}"),
-            },
-            checks: checks.collect(),
-            targets,
-            properties: shape
-                .properties()
-                .iter()
-                .map(|index| index.place())
-                .collect(),
-        }
+        let properties = properties.map(move |place| own.beside(*place));
+        properties.chain(members.flatten())
     }
 }

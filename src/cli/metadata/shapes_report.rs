@@ -12,6 +12,7 @@ use crate::{
         store::{EncodedTerm, ReportedOverturned},
     },
     engine::{FindingKind, ShapeResult, ShapesRefusal, Unfollowed},
+    shacl::{PathNode, PathStatements},
 };
 use rdf_structural_model::Term;
 use std::io;
@@ -23,7 +24,19 @@ impl Report<'_> {
         let result = self.add(out)?;
         out.state_text(&result, sh::FOCUS_NODE, &found.focus)?;
         if let Some(path) = found.path() {
-            out.state_text(&result, sh::RESULT_PATH, &path)?;
+            let written = PathStatements::of(&path);
+            let number = self.latest();
+            // An input cannot have such a label, as all of its nodes get longer ones.
+            let shown = |node: &PathNode| match node {
+                PathNode::Iri(iri) => format!("<{iri}>"),
+                PathNode::Known(iri) => format!("<{iri}>"),
+                PathNode::Blank(place) => format!("_:result{number}_path{place}"),
+            };
+            out.state_text(&result, sh::RESULT_PATH, &shown(&written.path))?;
+            for (node, property, value) in &written.statements {
+                let node = shown(&PathNode::Blank(*node));
+                out.state_about(&node, NamedNode::known(property), &shown(value))?;
+            }
         }
         if let Some(value) = &found.value {
             out.state_text(&result, sh::VALUE, value)?;

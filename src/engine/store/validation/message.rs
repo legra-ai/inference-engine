@@ -1,8 +1,8 @@
 //! What a result says if its shape has no message.
 use super::ShapeResult;
-use crate::engine::store::EncodedTerm;
+use crate::{engine::store::EncodedTerm, shacl::ReadablePath};
 use rdf_structural_model::Term;
-use shacl_structural_model::Component;
+use shacl_structural_model::{Component, ShaclPath};
 use std::fmt::Display;
 
 impl ShapeResult {
@@ -59,7 +59,69 @@ impl ShapeResult {
                 format!("The value {} is missing.", Self::text(value))
             }
             Component::In(_) => "The value is not in the list of allowed values.".to_owned(),
+            Component::LanguageIn(ranges) => {
+                let ranges = Self::listed(ranges.iter().map(|range| range.as_str()));
+                format!("The value is no text in the language {ranges}.")
+            }
+            Component::UniqueLang(_) => "Several values are in the same language.".to_owned(),
+            Component::Equals(path) => {
+                let path = ReadablePath(path);
+                format!("The value is not a value of both the path of the shape and {path}.")
+            }
+            Component::Disjoint(path) => {
+                format!("The value is a value of {}, too.", ReadablePath(path))
+            }
+            Component::LessThan(path) => Self::not_before("less than", path),
+            Component::LessThanOrEquals(path) => Self::not_before("at most", path),
+            Component::Node(shape) => {
+                format!(
+                    "The value does not conform to the shape {}.",
+                    Self::name(shape)
+                )
+            }
+            Component::Not(shape) => {
+                format!(
+                    "The value conforms to the shape {}, and must not.",
+                    Self::name(shape)
+                )
+            }
+            Component::And(_) => "The value does not conform to all shapes of the list.".to_owned(),
+            Component::Or(_) => "The value conforms to no shape of the list.".to_owned(),
+            Component::Xone(_) => {
+                "The value does not conform to exactly one shape of the list.".to_owned()
+            }
+            Component::QualifiedValueShape {
+                shape,
+                min_count,
+                max_count,
+                ..
+            } => {
+                let (relation, count) = match (min_count, max_count) {
+                    (Some(least), _) => ("Fewer", least.to_string()),
+                    (None, Some(most)) => ("More", most.to_string()),
+                    (None, None) => unreachable!("the reader gives each limit"),
+                };
+                let (values, shape) = match count.as_str() {
+                    "1" => ("value conforms", Self::name(shape)),
+                    _ => ("values conform", Self::name(shape)),
+                };
+                format!("{relation} than {count} {values} to the shape {shape}.")
+            }
+            Component::Closed { .. } => {
+                "The shape is closed and does not allow this property.".to_owned()
+            }
             other => unreachable!("the reader refuses {other:?}"),
+        }
+    }
+    fn not_before(relation: &str, path: &ShaclPath) -> String {
+        let path = ReadablePath(path);
+        format!("The value is not {relation} each value of {path}, or cannot be compared with it.")
+    }
+    /// A blank node has no name that says anything to a reader.
+    fn name(shape: &Term) -> String {
+        match shape {
+            Term::Iri(iri) => format!("<{iri}>"),
+            _ => "that the constraint has".to_owned(),
         }
     }
     fn text(term: &Term) -> String {

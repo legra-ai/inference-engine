@@ -1,15 +1,16 @@
 //! Checks what is stated in each graph of a run against shapes (ADR 0025).
 use super::{
+    Seen, ShapesView,
     shacl_rules::{RulesOutcome, RulesWanted, ShaclRules},
     store::{
-        EncodedTerm, Graph, Handle,
+        EncodedTerm, Graph, Handle, Stated,
         validation::{
-            Basis, Hierarchy, InputShapes, InputShapesError, Links, SeverityCounts, ShapeResult,
+            Hierarchy, InputShapes, InputShapesError, Links, SeverityCounts, ShapeResult,
             ShapeResults, Unfollowed, Validator,
         },
     },
 };
-use crate::shacl::{GraphTooLarge, ShapeError, Shapes};
+use crate::shacl::{Entailment, GraphTooLarge, ShapeError, Shapes};
 use std::{error::Error, fmt, io, sync::Arc};
 
 /// Why shapes or their rules are not used. None of them is, as a report of the others could be
@@ -25,6 +26,11 @@ pub enum ShapesRefusal {
     Literal(String),
     /// The run has rules of SPARQL RL too, and nothing says which come first.
     OtherRules,
+    /// The shapes are written for facts that the rules of the run do not infer.
+    NotInferred(Entailment),
+    /// The shapes are written for inferred facts, and the caller wants them to see only what is
+    /// stated.
+    NotSeen(Entailment),
 }
 impl ShapesRefusal {
     /// The shape and the property that it is about, in N-Triples syntax.
@@ -34,7 +40,11 @@ impl ShapesRefusal {
                 let shape = EncodedTerm::text_of(error.shape().id())?;
                 Ok(Some([shape, format!("<{}>", error.property())]))
             }
-            Self::TooLarge(_) | Self::Literal(_) | Self::OtherRules => Ok(None),
+            Self::TooLarge(_)
+            | Self::Literal(_)
+            | Self::OtherRules
+            | Self::NotInferred(_)
+            | Self::NotSeen(_) => Ok(None),
         }
     }
 }
@@ -52,6 +62,14 @@ impl fmt::Display for ShapesRefusal {
                 "a run cannot have SHACL rules and SPARQL RL rules together, as nothing says \
                  which come first",
             ),
+            Self::NotInferred(entailment) => write!(
+                f,
+                "sh:entailment asks for {entailment}, and the rules of this run are not that"
+            ),
+            Self::NotSeen(entailment) => write!(
+                f,
+                "sh:entailment asks for {entailment}, and the shapes are to see only what is stated"
+            ),
         }
     }
 }
@@ -60,7 +78,7 @@ impl Error for ShapesRefusal {
         match self {
             Self::Shape(error) => Some(error),
             Self::TooLarge(error) => Some(error),
-            Self::Literal(_) | Self::OtherRules => None,
+            Self::Literal(_) | Self::OtherRules | Self::NotInferred(_) | Self::NotSeen(_) => None,
         }
     }
 }
@@ -171,6 +189,9 @@ pub(crate) struct Validation {
     storage: Handle,
     shapes: usize,
     validator: Validator,
+    seen: Seen,
+    /// The statements of a graph that gets checked once it is closed.
+    stated: Option<Stated>,
     links: Links,
     unfollowed: Vec<Unfollowed>,
     graphs: u64,
@@ -180,21 +201,17 @@ impl Validation {
     pub async fn with(
         storage: Handle,
         apart: ShapesApart,
-        basis: Basis,
-    ) -> io::Result<Option<Self>> {
+        view: &ShapesView,
+        has_program: bool,
+    ) -> Result<Option<Self>, ShapesFailure> {
         let ShapesApart {
             shapes, unfollowed, ..
         } = apart;
+        let seen = view.of(&shapes, has_program);
+        let seen = seen.map_err(ShapesFailure::Refused)?;
         let links = Links::new(&storage, false).await?;
-        Self::new(
-            storage,
-            shapes,
-            Hierarchy::default(),
-            links,
-            unfollowed,
-            basis,
-        )
-        .await
+        let hierarchy = Hierarchy::default();
+        Ok(Self::new(storage, shapes, hierarchy, links, unfollowed, seen).await?)
     }
     /// Check with the shapes that the input has. `None` if it has none. Its imports are for the
     /// report of the shapes, unless the rules report them.
@@ -202,11 +219,14 @@ impl Validation {
         storage: Handle,
         input: ShapesInGraphs,
         with_imports: bool,
-        basis: Basis,
+        view: &ShapesView,
+        has_program: bool,
     ) -> Result<Option<Self>, ShapesFailure> {
         let shapes = input.shapes.map_err(ShapesFailure::Refused)?;
+        let seen = view.of(&shapes, has_program);
+        let seen = seen.map_err(ShapesFailure::Refused)?;
         let links = Links::new(&storage, with_imports).await?;
-        Ok(Self::new(storage, shapes, input.hierarchy, links, Vec::new(), basis).await?)
+        Ok(Self::new(storage, shapes, input.hierarchy, links, Vec::new(), seen).await?)
     }
     async fn new(
         storage: Handle,
@@ -214,19 +234,36 @@ impl Validation {
         hierarchy: Hierarchy,
         links: Links,
         unfollowed: Vec<Unfollowed>,
-        basis: Basis,
+        seen: Seen,
     ) -> io::Result<Option<Self>> {
         if shapes.is_empty() {
             return Ok(None);
         }
         Ok(Some(Self {
             shapes: shapes.len(),
-            validator: Validator::new(storage.clone(), shapes, hierarchy, basis).await?,
+            validator: Validator::new(storage.clone(), shapes, hierarchy, seen.basis()).await?,
+            seen,
+            stated: None,
             storage,
             links,
             unfollowed,
             graphs: 0,
         }))
+    }
+    pub const fn seen(&self) -> Seen {
+        self.seen
+    }
+    /// Look at the statements of a graph that gets checked once it is closed.
+    pub async fn look(&mut self, graph: &mut Graph) -> io::Result<()> {
+        self.stated = Some(graph.stated());
+        self.links.look(graph.name, &graph.stated_view()).await
+    }
+    /// Check a graph from which everything is derived.
+    pub async fn check_closed(&mut self, graph: &mut Graph) -> io::Result<()> {
+        self.graphs += 1;
+        // A graph without statements was not looked at.
+        let stated = self.stated.take().unwrap_or_default();
+        self.validator.validate_closed(graph, &stated).await
     }
     /// Check a graph that nothing is derived from yet.
     pub async fn check(&mut self, graph: &mut Graph) -> io::Result<()> {
@@ -248,6 +285,7 @@ impl Validation {
         unfollowed.extend(self.links.finish(&self.storage).await?);
         Ok(Validated {
             shapes: self.shapes,
+            seen: self.seen,
             results,
             counts,
             first,
@@ -259,6 +297,8 @@ impl Validation {
 pub(crate) struct Validated {
     /// How many shapes were used.
     pub shapes: usize,
+    /// What they saw.
+    pub seen: Seen,
     pub results: ShapeResults,
     pub counts: SeverityCounts,
     /// The results to show.
@@ -286,6 +326,14 @@ impl ShaclOutcome {
     pub const fn is_reported(&self) -> bool {
         !matches!(self.shapes, ShapesOutcome::None)
             || matches!(self.rules, RulesOutcome::Refused(_))
+    }
+    /// What the shapes saw, if any were used.
+    #[cfg(feature = "cli")]
+    pub fn seen(&self) -> Option<Seen> {
+        match &self.shapes {
+            ShapesOutcome::Checked(validated) => Some(validated.seen),
+            ShapesOutcome::None | ShapesOutcome::Refused(_) => None,
+        }
     }
     pub const fn conforms(&self) -> bool {
         if matches!(self.rules, RulesOutcome::Refused(_)) {

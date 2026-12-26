@@ -6,6 +6,7 @@ use crate::engine::{
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::{GraphName, Quad, Subject, Term, Triple};
+use shacl_structural_model::ShaclPath;
 use std::{io, pin::Pin, sync::Arc};
 use tokio::sync::mpsc;
 
@@ -36,6 +37,9 @@ impl Decoder {
             Term::Iri(iri) => Ok(iri),
             _ => Err(io::Error::other("a predicate is an IRI")),
         }
+    }
+    pub fn path(&self, property: &str) -> io::Result<ShaclPath> {
+        self.iri(property).map(ShaclPath::Predicate)
     }
     pub fn graph(&self, text: &str) -> io::Result<GraphName> {
         Ok(match self.subject(text)? {

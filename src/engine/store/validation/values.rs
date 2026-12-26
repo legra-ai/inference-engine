@@ -1,37 +1,24 @@
 //! The checks that are made for all values of a graph together.
 use super::{
-    Check,
+    Check, Output,
     instances::Instances,
-    output::{Applied, Found, TestRow},
-    pass::Pass,
+    languages::Language,
+    output::{Applied, Asked, Rows},
+    pass::{Pass, Range},
+    plan::ShapeUse,
 };
 use crate::engine::{
     id::Id,
     rdf::TermSyntax,
-    store::{Env, tasks::Tasks, texts::TextReader, texts::Texts},
+    store::{tasks::Tasks, texts::TextReader, texts::Texts},
 };
-use sort_governor::{ColumnRun, ColumnSession};
-use std::{io, ops::Bound, sync::Arc};
-use tokio::sync::Mutex;
+use std::{io, sync::Arc};
 
 impl Pass {
-    /// Rows that are worth a task of their own.
-    const TESTS: u64 = 64 * 1024;
-
-    pub async fn take<const N: usize>(
-        session: &Mutex<ColumnSession<[u64; N], N, Env>>,
-    ) -> io::Result<ColumnRun<[u64; N], N, Env>>
-    where
-        [u64; N]: sort_governor::ColumnRow<N>,
-    {
-        let mut session = session.lock().await;
-        let empty = session.fork();
-        Ok(std::mem::replace(&mut *session, empty).finish().await?)
-    }
     /// Read the text of each value that needs it once, and decide its tests.
     pub async fn test_values(self: &Arc<Self>, texts: &Arc<Texts>) -> io::Result<()> {
-        let tests = Self::take(&self.output.tests).await?;
-        let parts = tests.split(.., Self::TESTS).into_iter();
+        let tests = Output::take(&self.output.tests).await?;
+        let parts = Self::parts(&tests, 5).into_iter();
         let mut tasks = Tasks::new(self.env.budget.workers(), parts, |range| {
             self.clone().test_part(tests.clone(), range, texts.clone())
         });
@@ -40,11 +27,11 @@ impl Pass {
     }
     async fn test_part(
         self: Arc<Self>,
-        tests: ColumnRun<TestRow, 5, Env>,
-        range: (Bound<TestRow>, Bound<TestRow>),
+        tests: Rows<5>,
+        range: Range<5>,
         texts: Arc<Texts>,
     ) -> io::Result<()> {
-        let mut found = Found::new(self.graph);
+        let mut found = self.found();
         let mut reader = TextReader::new(&texts);
         let syntax = TermSyntax::new();
         // bounded: the longest term.
@@ -62,9 +49,16 @@ impl Pass {
                     let term = syntax.term(&mut text)?;
                     for rows in rows.chunk_by(|a, b| a[..3] == b[..3]) {
                         let [_, shape, place, ..] = rows[0];
-                        let checks = &self.plan.shapes[shape as usize].checks;
-                        let Check::Value(test) = &checks[place as usize] else {
-                            continue;
+                        let shape = ShapeUse::from_number(shape);
+                        let test = match &self.plan.shape(shape).checks[place as usize] {
+                            Check::Value(test) => test,
+                            Check::UniqueLang => {
+                                if let Some(language) = Language::of(&term) {
+                                    language.note(rows, &mut found);
+                                }
+                                continue;
+                            }
+                            _ => continue,
                         };
                         if !test.accepts(&term) {
                             for [.., focus, times] in rows {
@@ -72,7 +66,7 @@ impl Pass {
                                     focus: *focus,
                                     times: *times,
                                 };
-                                found.result([shape, place], node, value);
+                                found.violated(Asked { shape, place, node }, value);
                             }
                         }
                     }
@@ -84,10 +78,10 @@ impl Pass {
     }
     /// Find the values that are no instances of the classes that they should have.
     pub async fn test_classes(&self, instances: &Instances) -> io::Result<()> {
-        let mut found = Found::new(self.graph);
+        let mut found = self.found();
         let mut instances = instances.0.cursor();
         let mut last = None;
-        let mut rows = Self::take(&self.output.classes).await?.cursor();
+        let mut rows = Output::take(&self.output.classes).await?.cursor();
         while let Some(rows) = rows.next().await? {
             for [set, value, shape, place, focus, times] in rows {
                 let wanted = [*set, *value];
@@ -104,7 +98,12 @@ impl Pass {
                         focus: *focus,
                         times: *times,
                     };
-                    found.result([*shape, *place], node, *value);
+                    let asked = Asked {
+                        shape: ShapeUse::from_number(*shape),
+                        place: *place,
+                        node,
+                    };
+                    found.violated(asked, *value);
                 }
             }
             found.hand_over(&self.output).await?;

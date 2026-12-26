@@ -1,4 +1,3 @@
-TripleRule-example-squares 5 sh:equals
 expectedPredicate-also-inferred 4 sh:expectedPredicate
 expectedPredicate-example 4 sh:expectedPredicate
 expectedPredicate-layers 4 sh:expectedPredicate
