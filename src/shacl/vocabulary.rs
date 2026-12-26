@@ -97,6 +97,8 @@ pub(super) const ZERO_OR_MORE: &str = sh!("zeroOrMorePath");
 pub(super) const ONE_OR_MORE: &str = sh!("oneOrMorePath");
 pub(super) const ZERO_OR_ONE: &str = sh!("zeroOrOnePath");
 
+/// The focus node in SHACL 1.0. SHACL 1.2 replaced it by `shnex:var`.
+pub(super) const THIS: &str = sh!("this");
 pub(super) const VAR: &str = shnex!("var");
 pub(super) const PATH_VALUES: &str = shnex!("pathValues");
 pub(super) const FOCUS_NODE: &str = shnex!("focusNode");

@@ -276,7 +276,7 @@ fact for each combination. What RDF does not allow, such as a literal as subject
 | Node expression | What it gives |
 | --- | --- |
 | An IRI, a literal, or a list such as `( :a :b )` | These nodes |
-| `[ shnex:var "focusNode" ]` | The target node |
+| `[ shnex:var "focusNode" ]`, or `sh:this` as in SHACL 1.0 | The target node |
 | `[ shnex:pathValues :child ]` | The values of a property of the target node, or of another node with `shnex:focusNode`. Paths can have sequences, `sh:inversePath`, `sh:alternativePath` and `sh:zeroOrOnePath`. |
 | `[ shnex:instancesOf :Person ]` | The instances of a class and its subclasses |
 | `[ shnex:count … ]` | How many nodes a path or a class gives, or `0` |
