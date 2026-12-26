@@ -1,4 +1,4 @@
-use super::{Count, pattern::TextPattern};
+use super::{Count, annotation::Annotation, pattern::TextPattern};
 use iri_rfc3987::Iri;
 use rdf_structural_model::{Literal, Term};
 use shacl_structural_model::{Component, Severity, ShaclPath};
@@ -61,6 +61,7 @@ pub struct Shape {
     pub(super) constraints: Vec<Constraint>,
     /// At the places of the constraints.
     pub(super) nested: Vec<Nested>,
+    pub(super) annotations: Vec<Annotation>,
     pub(super) properties: Vec<ShapeIndex>,
     pub(super) severity: Severity,
     pub(super) messages: Vec<Literal>,
@@ -125,6 +126,26 @@ impl Shape {
     #[must_use]
     pub const fn severity(&self) -> &Severity {
         &self.severity
+    }
+    /// The severity of the results of the constraint at a place, which can have its own.
+    ///
+    /// # Panics
+    /// There is no constraint at this place.
+    #[must_use]
+    pub fn severity_of(&self, constraint: usize) -> &Severity {
+        let severity = self.annotations[constraint].severity.as_ref();
+        severity.unwrap_or(&self.severity)
+    }
+    /// The messages of the results of the constraint at a place, which can have its own.
+    ///
+    /// # Panics
+    /// There is no constraint at this place.
+    #[must_use]
+    pub fn messages_of(&self, constraint: usize) -> &[Literal] {
+        match &self.annotations[constraint].messages[..] {
+            [] => &self.messages,
+            messages => messages,
+        }
     }
     /// The messages of its results. Without any, the validator words one.
     #[must_use]

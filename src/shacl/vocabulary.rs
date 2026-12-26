@@ -220,6 +220,15 @@ pub(crate) const UNSUPPORTED: [&str; 20] = [
     "ask",
     "construct",
 ];
+/// Those that say what a shape is for and what it calculates, and declare no constraint.
+pub(super) const NO_CONSTRAINTS: [&str; 6] = [
+    "targetClass",
+    "targetNode",
+    "targetObjectsOf",
+    "targetSubjectsOf",
+    "path",
+    "rule",
+];
 /// What says something about a shape without an effect on the validation.
 pub(super) const DESCRIPTIVE: [&str; 17] = [
     // A statement of the data, by which a node asks to be checked with a shape.

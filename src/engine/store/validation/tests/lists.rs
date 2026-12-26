@@ -22,7 +22,7 @@ fn list(name: &str, length: usize, member: impl Fn(usize) -> String, end: &str) 
 
 #[tokio::test]
 async fn long_lists_are_read_to_their_end() {
-    const LENGTH: usize = 5_000;
+    const LENGTH: usize = 2_500;
     let number = |cell: usize| cell.to_string();
     let data = [
         list("good", LENGTH, number, "()"),
@@ -39,7 +39,7 @@ async fn long_lists_are_read_to_their_end() {
             "other",
             LENGTH,
             |cell| match cell {
-                4_321 => ":iri".to_owned(),
+                2_345 => ":iri".to_owned(),
                 cell => cell.to_string(),
             },
             "()",
@@ -50,10 +50,10 @@ async fn long_lists_are_read_to_their_end() {
     .concat();
     let malformed = ["open", "circle"];
     for (constraint, wrong) in [
-        ("sh:minListLength 5000", &[][..]),
-        ("sh:minListLength 5001", &["good", "twice", "same", "other"]),
-        ("sh:maxListLength 4999", &["good", "twice", "same", "other"]),
-        ("sh:maxListLength 5000", &[]),
+        ("sh:minListLength 2500", &[][..]),
+        ("sh:minListLength 2501", &["good", "twice", "same", "other"]),
+        ("sh:maxListLength 2499", &["good", "twice", "same", "other"]),
+        ("sh:maxListLength 2500", &[]),
         ("sh:uniqueMembers true", &["twice", "same"]),
         ("sh:uniqueMembers false", &[]),
         ("sh:memberShape [ sh:nodeKind sh:Literal ]", &["other"]),

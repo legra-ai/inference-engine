@@ -1,6 +1,9 @@
 //! Constraints about languages, about other properties of the focus node, and about all
 //! statements of a value.
-use super::{Constraint, IllFormed, ShapeError, ShapeProblem, values::Values, vocabulary as v};
+use super::{
+    Constraint, IllFormed, ShapeError, ShapeProblem, annotation::Declared, values::Values,
+    vocabulary as v,
+};
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
 use shacl_structural_model::{Closedness, Component, LanguageTag, ShaclPath};
@@ -15,7 +18,7 @@ const PAIRS: [(&str, OfPath, bool); 5] = [
     (v::LESS_THAN_OR_EQUALS, Component::LessThanOrEquals, true),
 ];
 
-impl Values<'_> {
+impl<'g> Values<'g> {
     /// What only a property shape can have.
     pub fn needs_path(self, property: &str) -> Result<(), ShapeError> {
         if self.all(v::PATH).next().is_none() {
@@ -31,7 +34,7 @@ impl Values<'_> {
         self.boolean(property, value)?;
         Ok(self.typed(value, v::XSD_BOOLEAN) == Some("true"))
     }
-    pub fn relations(self) -> Result<Vec<Constraint>, ShapeError> {
+    pub fn relations(self) -> Result<Vec<Declared<'g>>, ShapeError> {
         // bounded: by the statements of the shape, as all here.
         let mut found = Vec::new();
         if let Some(list) = self.one(v::LANGUAGE_IN)? {
@@ -42,17 +45,21 @@ impl Values<'_> {
                     .and_then(|range| LanguageTag::try_new(range).ok())
                     .ok_or_else(|| self.ill_formed(v::LANGUAGE_IN, IllFormed::NotA("language tag")))
             });
-            found.push(Component::LanguageIn(ranges.collect::<Result<_, _>>()?));
+            let constraint = Component::LanguageIn(ranges.collect::<Result<_, _>>()?);
+            found.push(Declared::once(v::LANGUAGE_IN, constraint));
         }
         if self.flag(v::SINGLE_LINE)? {
-            found.push(Component::SingleLine(true));
+            let constraint = Component::SingleLine(true);
+            found.push(Declared::once(v::SINGLE_LINE, constraint));
         }
         if self.all(v::UNIQUE_MEMBERS).next().is_some() {
             // Even with `false` the value has to be a list.
-            found.push(Component::UniqueMembers(self.flag(v::UNIQUE_MEMBERS)?));
+            let constraint = Component::UniqueMembers(self.flag(v::UNIQUE_MEMBERS)?);
+            found.push(Declared::once(v::UNIQUE_MEMBERS, constraint));
         }
         if self.flag(v::UNIQUE_LANG)? {
-            found.push(Component::UniqueLang(true));
+            let constraint = Component::UniqueLang(true);
+            found.push(Declared::once(v::UNIQUE_LANG, constraint));
         }
         if self.all(v::UNIQUE_LANG).next().is_some() {
             self.needs_path(v::UNIQUE_LANG)?;
@@ -62,7 +69,8 @@ impl Values<'_> {
                 if needs_path {
                     self.needs_path(property)?;
                 }
-                found.push(constraint(self.property_path(property, path)?));
+                let constraint = constraint(self.property_path(property, path)?);
+                found.push(Declared::by(property, path, constraint));
             }
         }
         found.extend(self.closed()?);
@@ -70,7 +78,7 @@ impl Values<'_> {
     }
     /// The constraint has all properties that a value can have, those of the property shapes
     /// included.
-    fn closed(self) -> Result<Option<Constraint>, ShapeError> {
+    fn closed(self) -> Result<Option<Declared<'g>>, ShapeError> {
         let Some(value) = self.one(v::CLOSED)? else {
             return Ok(None);
         };
@@ -94,9 +102,10 @@ impl Values<'_> {
                 _ => None,
             }));
         }
-        Ok(Some(Component::Closed {
+        let constraint = Component::Closed {
             closedness: Closedness::Closed,
             ignored_properties: allowed,
-        }))
+        };
+        Ok(Some(Declared::once(v::CLOSED, constraint).with(v::IGNORED)))
     }
 }

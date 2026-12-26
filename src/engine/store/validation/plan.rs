@@ -125,8 +125,8 @@ pub(super) struct Planned {
     pub checks: Vec<Check>,
     /// The other paths of some checks, by the places of these.
     pub others: Vec<(usize, Path)>,
-    /// Whether a node with a result of this shape does not conform.
-    pub matters: bool,
+    /// Whether a node with a result of each constraint does not conform.
+    pub matters: Vec<bool>,
     /// The shapes that the values are checked with.
     pub properties: Vec<usize>,
 }

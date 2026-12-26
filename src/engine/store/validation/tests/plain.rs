@@ -171,8 +171,10 @@ impl<'a> Plain<'a> {
         let path = shape.path();
         let values = path.map_or_else(|| vec![focus], |path| self.reached(path, focus, false));
         let shown = path.map_or_else(String::new, |path| ReadablePath(path).to_string());
-        let matters = matches!(shape.severity(), Severity::Violation | Severity::Warning);
-        for (constraint, nested) in shape.constraints().iter().zip(shape.nested()) {
+        let constraints = shape.constraints().iter().zip(shape.nested());
+        for (place, (constraint, nested)) in constraints.enumerate() {
+            let severity = shape.severity_of(place);
+            let matters = matches!(severity, Severity::Violation | Severity::Warning);
             let mut add = |path: &str, value: Option<&Term>| {
                 let name = format!("{constraint:?} {path}");
                 let key = (shape.id().clone(), name, None, text(focus), value.map(text));

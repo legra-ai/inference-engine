@@ -106,6 +106,7 @@ impl<'g> ConditionsReader<'g> {
                 targets: self.kinds.targets(*owner)?,
                 constraints: Vec::new(),
                 nested: Vec::new(),
+                annotations: Vec::new(),
                 properties: shapes.clone(),
                 severity: Severity::default(),
                 messages: Vec::new(),

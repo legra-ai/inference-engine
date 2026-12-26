@@ -25,6 +25,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod annotation;
 #[cfg(any(test, feature = "engine"))]
 mod borrowed;
 #[cfg(feature = "engine")]

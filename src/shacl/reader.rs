@@ -1,9 +1,10 @@
 use super::{
     Entailment, IllFormed, Shape, ShapeError, ShapeIndex, ShapeProblem, Shapes, ShapesGraph,
-    discovery::Kinds, error::Role, recursion::Recursion, values::Values, vocabulary as v,
+    annotation::Annotations, discovery::Kinds, error::Role, recursion::Recursion, values::Values,
+    vocabulary as v,
 };
-use rdf_structural_model::{Literal, Term};
-use shacl_structural_model::{Severity, ShaclPath};
+use rdf_structural_model::Term;
+use shacl_structural_model::ShaclPath;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Reads the shapes of one graph.
@@ -15,6 +16,7 @@ pub(super) struct Reader<'g> {
     active: Vec<&'g Term>,
     places: HashMap<&'g Term, ShapeIndex>,
     entailments: Vec<Entailment>,
+    annotations: Annotations<'g>,
     /// The shapes that have each property shape.
     parents: HashMap<&'g Term, Vec<&'g Term>>,
 }
@@ -50,6 +52,7 @@ impl<'g> Reader<'g> {
             active: Vec::new(),
             places: HashMap::new(),
             entailments: Vec::new(),
+            annotations: Annotations::new(graph),
             parents: HashMap::new(),
         };
         reader.read_statements_about_the_graph()?;
@@ -87,13 +90,8 @@ impl<'g> Reader<'g> {
                 return Err(values.error(v::COMPONENT, ShapeProblem::Unsupported));
             }
             entailments.extend(values.entailments(&self.kinds)?);
-            // A severity, a message or a deactivation of one constraint.
-            if values.all(v::REIFIES).next().is_some() {
-                for property in [v::SEVERITY, v::MESSAGE, v::DEACTIVATED] {
-                    if values.all(property).next().is_some() {
-                        return Err(values.error(v::REIFIES, ShapeProblem::Unsupported));
-                    }
-                }
+            if self.annotations.without_meaning(values) {
+                return Err(values.error(v::DEACTIVATED, ShapeProblem::Unsupported));
             }
         }
         self.entailments = entailments.into_iter().collect();
@@ -126,9 +124,19 @@ impl<'g> Reader<'g> {
     fn shape(&self, id: &'g Term) -> Result<Shape, ShapeError> {
         let values = self.values(id);
         Self::refuse_other_terms(values)?;
-        let mut constraints = values.constraints()?;
-        constraints.extend(values.relations()?);
-        constraints.extend(values.shape_constraints()?);
+        let mut declared = values.constraints()?;
+        declared.extend(values.relations()?);
+        declared.extend(values.shape_constraints()?);
+        // bounded: by the statements of the shape, as is the other one.
+        let (mut constraints, mut annotations) = (Vec::new(), Vec::new());
+        for declared in declared {
+            if let Some(annotation) = self.annotations.about(values, &declared)? {
+                constraints.push(declared.constraint);
+                annotations.push(annotation);
+            }
+        }
+        let severity = values.one(v::SEVERITY)?;
+        let severity = severity.map(|severity| values.severity(severity));
         let nested = constraints.iter();
         let nested = nested.map(|constraint| self.nested(values, constraint));
         Ok(Shape {
@@ -138,8 +146,9 @@ impl<'g> Reader<'g> {
             targets: self.kinds.targets(values)?,
             constraints,
             properties: self.properties(values)?,
-            severity: Self::severity(values)?,
-            messages: Self::messages(values)?,
+            annotations,
+            severity: severity.transpose()?.unwrap_or_default(),
+            messages: values.messages(values.all(v::MESSAGE))?,
         })
     }
     fn refuse_other_terms(values: Values<'_>) -> Result<(), ShapeError> {
@@ -168,7 +177,7 @@ impl<'g> Reader<'g> {
         }
         values.property_path(v::PATH, path).map(Some)
     }
-    fn properties(&self, values: Values<'_>) -> Result<Vec<ShapeIndex>, ShapeError> {
+    fn properties(&self, values: Values<'g>) -> Result<Vec<ShapeIndex>, ShapeError> {
         // bounded: by the statements of the shape.
         let mut properties = Vec::new();
         for value in values.all(v::PROPERTY) {
@@ -180,27 +189,10 @@ impl<'g> Reader<'g> {
                 return Err(values.ill_formed(v::PROPERTY, reason));
             }
             // A shape without a place is deactivated.
-            properties.extend(self.places.get(value));
+            if !self.annotations.is_off(values, v::PROPERTY, value)? {
+                properties.extend(self.places.get(value));
+            }
         }
         Ok(properties)
-    }
-    fn severity(values: Values<'_>) -> Result<Severity, ShapeError> {
-        let Some(severity) = values.one(v::SEVERITY)? else {
-            return Ok(Severity::default());
-        };
-        let iri = values.iri(v::SEVERITY, severity)?;
-        Severity::from_iri(iri.as_str())
-            .map_err(|_| values.ill_formed(v::SEVERITY, IllFormed::NoIri))
-    }
-    fn messages(values: Values<'_>) -> Result<Vec<Literal>, ShapeError> {
-        let messages = values.all(v::MESSAGE).map(|message| {
-            let error = || values.ill_formed(v::MESSAGE, IllFormed::NotA("text"));
-            let Term::Literal(text) = message else {
-                return Err(error());
-            };
-            let known = v::TEXTS.contains(&text.metadata().datatype().as_str());
-            known.then(|| text.clone()).ok_or_else(error)
-        });
-        messages.collect()
     }
 }

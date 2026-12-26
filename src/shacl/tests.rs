@@ -165,6 +165,85 @@ fn deactivated_shapes_are_left_out() {
 }
 
 #[test]
+fn a_constraint_can_have_its_own_severity_and_messages() {
+    let shape = only(
+        ":S sh:severity sh:Warning ; sh:message \"all\" ;
+           sh:minLength 1 {| sh:severity sh:Info |} ;
+           sh:class :A, :B {| sh:message \"no B\" |} ;
+           sh:pattern \"a\" ; sh:flags \"i\" {| sh:severity sh:Violation ; sh:message \"no a\" |} .",
+    );
+    let stated = shape.constraints().iter().enumerate();
+    let mut stated: Vec<_> = stated
+        .map(|(place, constraint)| {
+            let kind = match constraint {
+                Component::Class(names) => names.iter().next().unwrap().as_str(),
+                Component::MinLength(_) => "length",
+                _ => "pattern",
+            };
+            let message = shape.messages_of(place)[0].lexical();
+            (kind, shape.severity_of(place).clone(), message)
+        })
+        .collect();
+    stated.sort_unstable_by_key(|(kind, ..)| *kind);
+    assert_eq!(
+        stated,
+        [
+            ("http://example.org/A", Severity::Warning, "all"),
+            ("http://example.org/B", Severity::Warning, "no B"),
+            ("length", Severity::Info, "all"),
+            ("pattern", Severity::Violation, "no a"),
+        ]
+    );
+}
+
+#[test]
+fn a_constraint_can_be_deactivated() {
+    let shape = only(
+        ":S sh:minLength 1 {| sh:deactivated true |} ; sh:maxLength 2 {| sh:deactivated false |} ;
+           sh:pattern \"a\" ; sh:flags \"i\" {| sh:deactivated true |} ;
+           sh:class :A {| sh:deactivated true |}, :B .",
+    );
+    let names: Vec<_> = shape
+        .constraints()
+        .iter()
+        .map(|c| format!("{c:?}"))
+        .collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(names[0].contains("/B") && names[1].starts_with("MaxLength"));
+    let shapes = read(
+        ":S sh:closed true ; sh:property :P {| sh:deactivated true |} . :P sh:path :p ; sh:minCount 1 .",
+    );
+    let shape = shapes.iter().next().unwrap();
+    assert!(shape.properties().is_empty());
+    let Component::Closed {
+        ignored_properties, ..
+    } = &shape.constraints()[0]
+    else {
+        panic!("{shape:?}");
+    };
+    // The property is still one of the shape.
+    assert_eq!(ignored_properties.len(), 1);
+}
+
+#[test]
+fn what_is_said_about_a_constraint_has_to_be_well_formed() {
+    for (statement, reason) in [
+        ("sh:severity sh:Info, sh:Warning", IllFormed::SeveralValues),
+        ("sh:severity \"Info\"", IllFormed::NoIri),
+        ("sh:message :a", IllFormed::NotA("text")),
+        ("sh:deactivated true, false", IllFormed::SeveralValues),
+        ("sh:deactivated 1", IllFormed::NotA("xsd:boolean")),
+    ] {
+        let shape = format!(":S sh:minLength 1 {{| {statement} |}} .");
+        assert_eq!(
+            error(&shape).problem(),
+            &ShapeProblem::IllFormed(reason),
+            "{shape}"
+        );
+    }
+}
+
+#[test]
 fn what_is_not_supported_is_refused() {
     for shape in [
         ":S sh:targetNode :a ; sh:closed sh:ByTypes .",
@@ -175,7 +254,7 @@ fn what_is_not_supported_is_refused() {
         ":C a sh:ConstraintComponent . :S sh:targetNode :a .",
         ":S sh:targetNode :a ; sh:parameter [ sh:path :p ] .",
         ":G sh:entailment <http://www.w3.org/ns/entailment/OWL-Direct> .",
-        ":S sh:targetNode :a . [] rdf:reifies :t ; sh:severity sh:Info .",
+        ":S sh:targetClass :A {| sh:deactivated true |} ; sh:minLength 1 .",
     ] {
         assert_eq!(
             error(shape).problem(),

@@ -179,7 +179,7 @@ impl<'p> Found<'p> {
             let shape = shape.place() as u64;
             let row = [shape, place, self.graph, focus, property, value, times];
             self.results.push(row);
-        } else if self.plan.shape(shape).matters {
+        } else if self.plan.shape(shape).matters[place as usize] {
             self.fails(shape, focus);
         }
     }

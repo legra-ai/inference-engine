@@ -100,7 +100,7 @@ impl Task {
         let messages = found.messages();
         let constraint = ViolatedConstraint {
             component: found.component(),
-            severity: match shape.severity() {
+            severity: match found.severity() {
                 shacl::Severity::Violation => Severity::Violation,
                 shacl::Severity::Warning => Severity::Warning,
                 _ => Severity::Information,
@@ -116,7 +116,7 @@ impl Task {
                 .unwrap_or_default(),
             details: FindingDetails::Shape(Box::new(ShapeDetails {
                 shape: self.decoder.named(shape.id().clone())?,
-                severity: shape.severity().clone(),
+                severity: found.severity().clone(),
                 messages,
                 times: found.times(),
             })),

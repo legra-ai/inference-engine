@@ -1,6 +1,7 @@
 //! The shapes that values have to conform to.
 use super::{
-    Constraint, Nested, ShapeError, ShapesGraph, reader::Reader, values::Values, vocabulary as v,
+    Constraint, Nested, ShapeError, ShapesGraph, annotation::Declared, reader::Reader,
+    values::Values, vocabulary as v,
 };
 use rdf_structural_model::Term;
 use shacl_structural_model::Component;
@@ -43,8 +44,15 @@ impl ShapesGraph {
 }
 impl<'g> Values<'g> {
     /// The constraints that are about other shapes, but for those of `sh:property`.
-    pub fn shape_constraints(self) -> Result<Vec<Constraint>, ShapeError> {
+    pub fn shape_constraints(self) -> Result<Vec<Declared<'g>>, ShapeError> {
         type OfMembers = fn(Vec<Term>) -> Constraint;
+        type OfShape = fn(Term) -> Constraint;
+        const SINGLE: [(&str, OfShape); 4] = [
+            (v::NODE, Component::Node),
+            (v::NOT, Component::Not),
+            (v::MEMBER_SHAPE, Component::MemberShape),
+            (v::SOME_VALUE, Component::SomeValue),
+        ];
         const LISTS: [(&str, OfMembers); 3] = [
             (v::AND, Component::And),
             (v::OR, Component::Or),
@@ -52,29 +60,23 @@ impl<'g> Values<'g> {
         ];
         // bounded: by the statements of the shape.
         let mut found = Vec::new();
-        for shape in self.all(v::NODE) {
-            found.push(Component::Node(shape.clone()));
-        }
-        for shape in self.all(v::NOT) {
-            found.push(Component::Not(shape.clone()));
-        }
-        for shape in self.all(v::MEMBER_SHAPE) {
-            found.push(Component::MemberShape(shape.clone()));
-        }
-        for shape in self.all(v::SOME_VALUE) {
-            found.push(Component::SomeValue(shape.clone()));
+        for (property, constraint) in SINGLE {
+            for shape in self.all(property) {
+                found.push(Declared::by(property, shape, constraint(shape.clone())));
+            }
         }
         for (property, constraint) in LISTS {
             for list in self.all(property) {
                 let members = self.list(property, list)?;
-                found.push(constraint(members.into_iter().cloned().collect()));
+                let constraint = constraint(members.into_iter().cloned().collect());
+                found.push(Declared::by(property, list, constraint));
             }
         }
         self.qualified(&mut found)?;
         Ok(found)
     }
     /// The two limits are constraints of their own.
-    fn qualified(self, found: &mut Vec<Constraint>) -> Result<(), ShapeError> {
+    fn qualified(self, found: &mut Vec<Declared<'g>>) -> Result<(), ShapeError> {
         let counts = [self.count(v::QUALIFIED_MIN)?, self.count(v::QUALIFIED_MAX)?];
         // A constraint has a shape and a count. One without the other says nothing.
         let Some(shape) = self.one(v::QUALIFIED)? else {
@@ -83,14 +85,20 @@ impl<'g> Values<'g> {
         self.needs_path(v::QUALIFIED)?;
         let [min_count, max_count] = counts;
         let disjoint = self.flag(v::QUALIFIED_DISJOINT)?;
-        for (min_count, max_count) in [(min_count, None), (None, max_count)] {
+        let limits = [
+            (v::QUALIFIED_MIN, min_count, None),
+            (v::QUALIFIED_MAX, None, max_count),
+        ];
+        for (property, min_count, max_count) in limits {
             if min_count.is_some() || max_count.is_some() {
-                found.push(Component::QualifiedValueShape {
+                let constraint = Component::QualifiedValueShape {
                     shape: shape.clone(),
                     min_count,
                     max_count,
                     disjoint,
-                });
+                };
+                let declared = Declared::once(v::QUALIFIED, constraint);
+                found.push(declared.with(v::QUALIFIED_DISJOINT).with(property));
             }
         }
         Ok(())

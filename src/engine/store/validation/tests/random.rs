@@ -74,7 +74,10 @@ const PATHS: [&str; 12] = [
     "[ sh:inversePath ( :p0 [ sh:zeroOrMorePath :p1 ] ) ]",
 ];
 /// Constraints about other shapes and other paths. The last six are for property shapes only.
-const OTHERS: [&str; 38] = [
+const OTHERS: [&str; 41] = [
+    "sh:not :T0 {| sh:severity sh:Info |}",
+    "sh:node :T0 {| sh:deactivated true |} , :T1",
+    "sh:or ( :T0 :T7 ) {| sh:severity sh:Warning |}",
     "sh:minListLength 1",
     "sh:maxListLength 2",
     "sh:uniqueMembers true",
@@ -123,6 +126,7 @@ const NESTED: &str = ":T0 sh:nodeKind sh:IRI .
         sh:xone ( :T0 :T5 ) .
     :T5 sh:closed true ; sh:ignoredProperties ( :p0 :p2 rdf:type rdfs:subClassOf ) .
     :T6 sh:property [ sh:path :p1 ; sh:minCount 1 ; sh:severity sh:Info ] ; sh:minLength 1 .
+    :T7 sh:nodeKind sh:Literal {| sh:severity sh:Info |} ; sh:class :C1 .
     :Off sh:nodeKind sh:Literal ; sh:deactivated true .
 ";
 fn data(random: &mut Random, nodes: u64, count: u64) -> Vec<Triple> {
@@ -193,7 +197,7 @@ fn some_shapes(random: &mut Random, paths: &[&str]) -> Shapes {
         let constraint = CONSTRAINTS[4 + random.below(16) as usize];
         write!(turtle, "; {constraint} ").unwrap();
         if random.below(2) == 0 {
-            write!(turtle, "; {} ", random.one(&OTHERS[..32])).unwrap();
+            write!(turtle, "; {} ", random.one(&OTHERS[..35])).unwrap();
         }
         for property in 0..random.below(3) {
             let shape = 10 * shape + property;

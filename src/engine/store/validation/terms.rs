@@ -177,11 +177,14 @@ impl<'s> Terms<'s> {
         let others = shape.constraints().iter().enumerate();
         let others =
             others.filter_map(|(place, other)| Some((place, self.path(Shape::other_path(other)?))));
+        let severities = (0..shape.constraints().len()).map(|place| shape.severity_of(place));
+        let matters =
+            severities.map(|severity| matches!(severity, Severity::Violation | Severity::Warning));
         Planned {
             path: shape.path().map_or(Path::Itself, |path| self.path(path)),
             checks: checks.collect(),
             others: others.collect(),
-            matters: matches!(shape.severity(), Severity::Violation | Severity::Warning),
+            matters: matters.collect(),
             targets,
             properties: shape
                 .properties()

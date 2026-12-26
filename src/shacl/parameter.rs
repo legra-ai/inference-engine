@@ -1,7 +1,7 @@
 //! From the parameters of a shape to its constraints.
 use super::{
-    Constraint, Count, IllFormed, ShapeError, ShapeProblem, pattern::TextPattern, values::Values,
-    vocabulary as v,
+    Constraint, Count, IllFormed, ShapeError, ShapeProblem, annotation::Declared,
+    pattern::TextPattern, values::Values, vocabulary as v,
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
@@ -54,53 +54,59 @@ const LENGTHS: [(&str, OfCount); 4] = [
     ("http://www.w3.org/ns/shacl#maxLength", Component::MaxLength),
 ];
 
-impl Values<'_> {
+impl<'g> Values<'g> {
     /// All constraints of the shape but its property shapes.
-    pub fn constraints(self) -> Result<Vec<Constraint>, ShapeError> {
+    pub fn constraints(self) -> Result<Vec<Declared<'g>>, ShapeError> {
         // bounded: by the statements of the shape, as all here.
         let mut found = Vec::new();
         for class in self.all(CLASS) {
-            found.push(Component::Class(self.names(CLASS, class)?));
+            let constraint = Component::Class(self.names(CLASS, class)?);
+            found.push(Declared::by(CLASS, class, constraint));
         }
         for class in self.all(ROOT_CLASS) {
-            found.push(Component::RootClass(self.names(ROOT_CLASS, class)?));
+            let constraint = Component::RootClass(self.names(ROOT_CLASS, class)?);
+            found.push(Declared::by(ROOT_CLASS, class, constraint));
         }
         if let Some(datatype) = self.one(DATATYPE)? {
-            found.push(Component::Datatype(self.names(DATATYPE, datatype)?));
+            let constraint = Component::Datatype(self.names(DATATYPE, datatype)?);
+            found.push(Declared::once(DATATYPE, constraint));
         }
         if let Some(kind) = self.one(NODE_KIND)? {
-            found.push(Component::NodeKind(self.node_kind(kind)?));
+            let constraint = Component::NodeKind(self.node_kind(kind)?);
+            found.push(Declared::once(NODE_KIND, constraint));
         }
         for (property, constraint) in CARDINALITIES {
             if let Some(count) = self.count(property)? {
                 if self.all(v::PATH).next().is_none() {
                     return Err(self.ill_formed(property, IllFormed::OnlyForProperties));
                 }
-                found.push(constraint(count));
+                found.push(Declared::once(property, constraint(count)));
             }
         }
         for (property, constraint) in RANGES {
             if let Some(value) = self.one(property)? {
                 self.literal(property, value)?;
-                found.push(constraint(value.clone()));
+                found.push(Declared::once(property, constraint(value.clone())));
             }
         }
         for (property, constraint) in LENGTHS {
             if let Some(count) = self.count(property)? {
-                found.push(constraint(count));
+                found.push(Declared::once(property, constraint(count)));
             }
         }
         found.extend(self.pattern()?);
         for value in self.all(HAS_VALUE) {
-            found.push(Component::HasValue(value.clone()));
+            let constraint = Component::HasValue(value.clone());
+            found.push(Declared::by(HAS_VALUE, value, constraint));
         }
         if let Some(list) = self.one(IN)? {
             let members = self.list(IN, list)?;
-            found.push(Component::In(members.into_iter().cloned().collect()));
+            let constraint = Component::In(members.into_iter().cloned().collect());
+            found.push(Declared::once(IN, constraint));
         }
         Ok(found)
     }
-    fn pattern(self) -> Result<Option<Constraint>, ShapeError> {
+    fn pattern(self) -> Result<Option<Declared<'g>>, ShapeError> {
         let flags = self.string(v::FLAGS)?;
         let Some(pattern) = self.string(PATTERN)? else {
             return flags.map_or(Ok(None), |_| {
@@ -109,10 +115,11 @@ impl Values<'_> {
         };
         let pattern = TextPattern::try_new(pattern, flags.unwrap_or_default());
         let pattern = pattern.map_err(|error| self.error(PATTERN, ShapeProblem::Pattern(error)))?;
-        Ok(Some(Component::Pattern {
+        let constraint = Component::Pattern {
             pattern,
             flags: None,
-        }))
+        };
+        Ok(Some(Declared::once(PATTERN, constraint).with(v::FLAGS)))
     }
     /// One IRI, or a list of them of which one has to hold.
     fn names(self, property: &str, value: &Term) -> Result<NamedOrList<Iri<String>>, ShapeError> {

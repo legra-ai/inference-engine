@@ -124,7 +124,7 @@ async fn rows(results: ShapeResults) -> Vec<Row> {
             path.unwrap_or_else(|| "-".to_owned()),
             node(result.value.as_ref()),
             format!("<{}>", result.component()),
-            format!("<{}>", shape.severity().as_iri()),
+            format!("<{}>", result.severity().as_iri()),
             name(Some(shape.id())),
         ];
         // The suites have a result as often as SHACL finds it.
