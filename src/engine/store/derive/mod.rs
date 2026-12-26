@@ -30,6 +30,7 @@ use crate::{
     engine::id::Id,
     reasoning::{Evidence, Inference, Premises, program::Rule},
 };
+pub(super) use calculate::{Calculating, Calculator};
 pub(super) use gathered::{Aside, UsedRow};
 use gathered::{Gathered, Sorting};
 pub(super) use groups::{Folding, GroupedRows, GroupingRule};

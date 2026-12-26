@@ -1,0 +1,171 @@
+//! A query as its evaluation needs it: names are numbers, terms that it names have places in a
+//! list, and a group is a list of steps.
+use super::slot::{Slot, Slots};
+use crate::{
+    expressions::Expression,
+    sparql_syntax::{Path, Variable},
+};
+use iri_rfc3987::Iri;
+use rdf_structural_model::Term;
+
+/// The place of a term in [`Plan::terms`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct Constant(pub usize);
+
+// bounded: as everything here, by the text of one query.
+#[derive(Debug, Default)]
+pub(super) struct Plan {
+    pub group: Group,
+    /// The expressions of `SELECT`, in order.
+    pub calculated: Vec<(Calculation, Slot)>,
+    /// `VALUES` after the pattern.
+    pub table: Option<Table>,
+    /// What `SELECT` asks for. Nothing for `ASK`.
+    pub projection: Vec<(Variable, Slot)>,
+    pub terms: Vec<Term>,
+    /// The properties of paths.
+    pub properties: Vec<Iri<String>>,
+    /// The variables that have another value for each start, in the order of its columns.
+    pub columns: Vec<Slot>,
+    /// Those that always have the same value from outside.
+    pub fixed: Vec<(Slot, Constant)>,
+}
+
+/// The solutions of a group: one step after the other, and the filters at the end.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Group {
+    /// Whether an empty pattern stays at its begin. Its solution has the values from outside.
+    /// A pattern that is joined with the empty one takes its place (SPARQL 1.2, 18.3.2.9).
+    pub is_empty_first: bool,
+    pub steps: Vec<Step>,
+    pub filters: Vec<Calculation>,
+    /// Every variable that solutions can have.
+    pub provided: Slots,
+    /// Every variable that stands somewhere in it, also in an `EXISTS`.
+    pub mentioned: Slots,
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum Step {
+    Links(Vec<Link>),
+    Join(Pattern),
+    /// `OPTIONAL`, with the filters of its group. They can read the solutions before it.
+    Optional(Group, Vec<Calculation>),
+    Minus(Group),
+    Bind(Calculation, Slot),
+}
+#[derive(Clone, Debug)]
+pub(super) enum Pattern {
+    Group(Group),
+    Union(Vec<Group>),
+    Table(Table),
+}
+
+/// A part of a basic graph pattern.
+#[derive(Clone, Debug)]
+pub(super) enum Link {
+    Triple([Node; 3]),
+    /// Each has the solutions of its own links, so equal ones stay.
+    Alternatives(Vec<Vec<Self>>),
+    /// A path that gives each pair of nodes once.
+    Walk {
+        from: Node,
+        path: Path,
+        to: Node,
+    },
+    /// A triple term and what it consists of.
+    Quoted(Slot, [Node; 3]),
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Node {
+    Slot(Slot),
+    Constant(Constant),
+}
+impl Node {
+    pub const fn slot(self) -> Option<Slot> {
+        match self {
+            Self::Slot(slot) => Some(slot),
+            Self::Constant(_) => None,
+        }
+    }
+}
+impl Link {
+    pub fn visit(&self, look: &mut impl FnMut(Slot)) {
+        match self {
+            Self::Triple(nodes) => nodes.iter().filter_map(|node| node.slot()).for_each(look),
+            Self::Walk { from, to, .. } => {
+                [from, to]
+                    .iter()
+                    .filter_map(|node| node.slot())
+                    .for_each(look);
+            }
+            Self::Quoted(term, nodes) => {
+                look(*term);
+                nodes.iter().filter_map(|node| node.slot()).for_each(look);
+            }
+            Self::Alternatives(parts) => {
+                for link in parts.iter().flatten() {
+                    link.visit(&mut *look);
+                }
+            }
+        }
+    }
+    pub fn slots<'l>(links: impl IntoIterator<Item = &'l Self>) -> Slots {
+        let mut slots = Slots::new();
+        for link in links {
+            link.visit(&mut |slot| {
+                slots.insert(slot);
+            });
+        }
+        slots
+    }
+}
+
+/// Solutions that the query writes out.
+#[derive(Clone, Debug)]
+pub(super) struct Table {
+    pub columns: Vec<Slot>,
+    pub rows: Vec<Vec<Option<Constant>>>,
+}
+
+/// An expression, with the patterns that it asks about.
+#[derive(Clone, Debug)]
+pub(super) struct Calculation {
+    pub expression: Expression<Operand>,
+    pub exists: Vec<Exists>,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Operand {
+    Constant(Term),
+    Variable(Slot),
+    /// Whether the variable has a value.
+    Bound(Slot),
+}
+/// Whether a pattern has a solution that fits a row. The answer has a column of its own, with
+/// a value for yes.
+#[derive(Clone, Debug)]
+pub(super) struct Exists {
+    pub answer: Slot,
+    pub group: Group,
+}
+impl Calculation {
+    /// The variables whose values the expression reads.
+    pub fn read(&self) -> Slots {
+        let mut slots = Slots::new();
+        self.expression.visit(&mut |operand| match operand {
+            Operand::Variable(slot) | Operand::Bound(slot) => {
+                slots.insert(*slot);
+            }
+            Operand::Constant(_) => {}
+        });
+        slots
+    }
+    /// Those that stand somewhere in it.
+    pub fn mentioned(&self) -> Slots {
+        let mut slots = self.read();
+        for exists in &self.exists {
+            slots.extend(&exists.group.mentioned);
+        }
+        slots
+    }
+}

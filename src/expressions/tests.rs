@@ -76,7 +76,7 @@ fn value(expression: &str) -> String {
         .unwrap_or_else(|_| panic!("{expression} is not supported"));
     let found = Evaluator::default().value(&translated, &|term| {
         // The operands live as long as the test.
-        Box::leak(Box::new(term.clone()))
+        Some(Box::leak(Box::new(term.clone())))
     });
     found.map_or_else(|| "none".to_owned(), |term| shown(&term))
 }

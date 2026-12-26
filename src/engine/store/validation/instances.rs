@@ -1,5 +1,5 @@
 //! The instances of the classes that shapes name, and the classes below them.
-use super::{Hierarchy, Plan, joined::Joined, plan::Relation};
+use super::{Hierarchy, Plan, paths::Joined, plan::Relation};
 use crate::engine::{
     id::Id,
     store::{Env, key::Order, run::Run, tiers::Tiers},

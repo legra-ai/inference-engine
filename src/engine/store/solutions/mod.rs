@@ -1,0 +1,22 @@
+//! Evaluates SPARQL queries that run once for each of many starts.
+//!
+//! A start gives values to some variables, as a focus node does for a query in a shapes graph.
+//! A query does not run in a loop over the starts. Each part of it has the solutions of all
+//! starts together, as sorted rows with the place of the start, and is a pass or a few over them.
+mod ask;
+mod bag;
+mod calculate;
+mod evaluation;
+mod frame;
+mod join;
+mod links;
+mod optional;
+mod plan;
+mod query;
+mod rows;
+mod slot;
+mod starts;
+#[cfg(test)]
+mod tests;
+mod translate;
+mod unsupported;

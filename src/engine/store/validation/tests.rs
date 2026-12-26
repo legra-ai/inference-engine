@@ -27,9 +27,9 @@ use std::{
     sync::Arc,
 };
 
-type Triple = [Term; 3];
+pub(in crate::engine::store) type Triple = [Term; 3];
 
-fn triples(turtle: &str) -> Vec<Triple> {
+pub(in crate::engine::store) fn triples(turtle: &str) -> Vec<Triple> {
     let text = format!("{PREFIXES}{turtle}");
     let triples = TurtleParser::new().for_slice(&text).map(|triple| {
         let triple = triple.unwrap();
@@ -49,7 +49,7 @@ fn shapes(triples: &[Triple]) -> Shapes {
     }
     Shapes::read(&graph).unwrap()
 }
-fn text(term: &Term) -> String {
+pub(in crate::engine::store) fn text(term: &Term) -> String {
     let settings = Settings::default();
     let encoded = EncodedTerm::new(&term.borrowed(), BlankLabels::Kept, settings.terms);
     encoded.unwrap().text
@@ -59,7 +59,10 @@ fn text(term: &Term) -> String {
 type Found = (Term, String, Option<String>, String, Option<String>);
 
 /// A store with some triples in the default graph and in named ones.
-async fn load(settings: Settings, graphs: &[(Option<&str>, &[Triple])]) -> Handle {
+pub(in crate::engine::store) async fn load(
+    settings: Settings,
+    graphs: &[(Option<&str>, &[Triple])],
+) -> Handle {
     let limits = settings.terms;
     let storage = Handle::open(settings, || Ok(Arc::new(Nowhere))).unwrap();
     let (sender, batches) = tokio::sync::mpsc::channel(1);

@@ -1,5 +1,5 @@
 //! What the types of a node allow it to have.
-use super::{joined::Joined, pass::Pass, terms::Terms};
+use super::{pass::Pass, paths::Joined, terms::Terms};
 use crate::{
     engine::{id::Id, store::key::Order},
     shacl::ByTypes,

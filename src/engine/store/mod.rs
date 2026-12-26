@@ -28,12 +28,21 @@ mod opening;
 mod overturned;
 mod owl_uses;
 mod pairs;
+mod paths;
 mod pattern;
 mod relation;
 mod results;
 mod rounds;
 mod run;
 mod service;
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "SPARQL constraints and rules of SHACL are built on it"
+    )
+)]
+mod solutions;
 mod stated;
 mod storage;
 mod structures;

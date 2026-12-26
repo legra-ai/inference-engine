@@ -10,6 +10,11 @@ use iri_rfc3987::Iri;
 pub(super) type Lowered<T> = Result<T, LoweringErrorReason>;
 
 impl Expression {
+    /// The same expression in the shared model, for whoever calculates it outside of a rule.
+    #[cfg(feature = "engine")]
+    pub(crate) fn in_shared_model(&self) -> Lowered<BindExpr> {
+        self.value()
+    }
     /// The expression for its value.
     pub(super) fn value(&self) -> Lowered<BindExpr> {
         Ok(match self {
