@@ -1,102 +1,57 @@
 ---
-title: Proposition construction
+title: Triple terms in a question
 permalink: /rdfs-targets/
 parent: Rust library
 nav_order: 3
 grapharch:
   subject: urn:inference-engine:docs:rdfs-targets
 ---
-# Target-selected proposition construction
+# Triple terms in a question
 
-`reasoning::Rdf12TargetConstructor` selects substituted original-target triple
-terms for the existing shared Grdfs14 constructor. It is one finite positive
-search phase. Complete RDFS 1.2 entailment remains in development. The
-[materialized RDFS closure](adr/0009-rdfs-closure.md) does not use it.
+RDF 1.2 can use a triple as a term, as in "Ann says that Bob works for Acme". RDFS says that such a triple term
+is an `rdfs:Proposition`, if its parts have the right types. To prove a question with triple terms, the engine
+first has to find out which ones matter. `reasoning::Rdf12TargetConstructor` does that.
 
-Run `Rdfs12Context` over a fresh selected source and an independently scoped,
-immutable target first. Continue only after `Prepared`; retain source conflicts
-and abort errors under that controller's contract. The constructor does not
-repeat source preparation or run source consistency on target-augmented scratch.
+Run it after the [context for a question](rdfs-context.md), and only if that gave `Prepared`. The
+[complete closure](rdfs-subclass.md#the-complete-closure) does not need it.
 
-## Selection and shared execution
+## What it does
 
-The phase freezes one snapshot for both partial matching and all constructor
-premises. It streams source scans/probes while retaining only explicitly capped
-target patterns, active cursors, blank bindings and recursive worklists. It
-enumerates consistent bindings from matched subsets of the target, including the
-empty subset. The existing simple-entailment unifier handles nested terms and
-repeated blanks. A skipped pattern is a search choice and supplies no proof.
+1. It looks for all ways to match a part of the target with your data. Matching nothing is one of them.
+2. For each way, it fills in the blank nodes of the triple terms in the target. A blank node without a value gets
+   `rdf:type`.
+3. It checks each triple term that comes out: its subject and object have to be resources, and its middle part a
+   property. If so, it adds that the term is a proposition.
 
-Each binding substitutes the original target's triple-term templates. An unbound
-blank receives the single `rdf:type` representative; distinct target blanks may
-share that representative. Already bound variables retain their exact values.
-This selects concrete candidate witnesses; it does not enumerate every possible
-RDFS interpretation or prove selection adequacy. No target predicate becomes a
-property merely by appearing in a target.
+It does not say that the triple inside the term is true, or that the target is. Facts that it adds are not used in
+the same run.
 
-Grounding traverses templates iteratively, including nested triple terms. It
-resolves canonical generalized keys and verifies their decomposition. A term
-whose components are unchanged must retain its original key. Dictionary entries
-alone supply no denotation or typing premise. The shared constructor still checks
-the exact resource/property/resource premises for every candidate, against the
-fixed phase snapshot, before emitting proposition membership. Unsupported
-candidates emit no fact. Neither target triples nor quoted contents are asserted.
+To answer a question, run this, then the rules of `rdfs-core`, and then see whether the complete target matches.
+Sometimes you need to do that twice, when one triple term is inside another. If the target matches, it follows.
+If not, you do not know: a further run could still find something. Do not repeat this without a limit, as terms
+can keep getting deeper.
 
-New facts cannot feed matching or constructor premises in the same pass. Close
-the existing shared `RdfsCore` rules before any explicitly selected later pass.
-The coupling regression needs one construction/core cycle; the chained regression
-needs two. A separate consistent match of the entire target supplies the positive
-proof. Constructor reports alone are not entailment verdicts.
+## Limits and errors
 
-## Bounds, evidence and failures
+`TargetConstructionLimits::new` takes four limits:
 
-`TargetConstructionLimits::new` requires four independent settings:
+| Limit | What it is about |
+| --- | --- |
+| `EntailmentLimits` | Matching: the triples of the target, the blank nodes and the total work. |
+| `PropositionLimits` | Checked terms and new facts, for the whole run. |
+| `slots` | Parts of triple terms that wait to be filled in. |
+| `work` | Steps to fill in triple terms. |
 
-- `EntailmentLimits` bounds retained target patterns, active blank bindings,
-  unification worklists and total matching/probe work.
-- `PropositionLimits` bounds cumulative candidate/premise rows and novel output
-  across the complete pass, rather than resetting per substitution.
-- `slots` bounds the combined pending grounding tasks and values. Each task owns
-  at most four bounded-clone term handles; no dictionary or relation is hydrated.
-- `work` bounds total template inspection and grounding steps across substitutions.
+You always need a limit for the work: the number of ways to match grows very fast, also for a small target. Your
+storage needs limits of its own too, also for how deep triple terms can be.
 
-The backend must additionally enforce attempt-wide scratch, dictionary, metadata,
-actual substituted nesting, I/O and cancellation limits. Source graphs remain
-streamed. Matching can examine exponentially many subsets, so configured work
-caps are required even for a small target. Cooperative checkpoints run throughout
-cached reads, matching and grounding.
+If anything fails, throw away all new facts. No error, and no run that adds nothing, means that the target does
+not follow.
 
-`TargetConstructionReport` reports substitutions, matching steps, grounding steps
-and the shared constructor's counters. `Evidence::Proposition` retains the shared
-rule and its three actual typing premises. Callers also retain original source,
-target and phase snapshots, profile/catalogue/implementation versions, graph
-provenance and the selected scheduling configuration. No target assertion is
-fabricated as a premise. Callers own freshness and atomic promotion.
+`TargetConstructionReport` has the counts. Each new fact comes with `Evidence::Proposition`, which has the three
+facts that it follows from.
 
-Any storage, identity, malformed-probe, cancellation or exhausted-cap error
-invalidates the entire scratch attempt. Late failures remain errors after useful
-reads or writes. No error or zero-output report becomes negative entailment.
+## How it is tested
 
-## Measured scope and remaining procedure
-
-The 24-case authored fixture harness from `rdf-reasoning` 2.17.7, revision 4,
-first runs the [checked source-fragment decider](rdfs-ground.md) and then the
-[ordinary-schema decider](rdfs-schema.md). For inputs they cannot decide, the
-harness runs ordered source/context preparation, whole-target matching and up to
-two construction/core cycles with matching after each. Actual errors abort the
-case. Expected verdicts never select phases or substitutions.
-
-The integrated harness records 16 positive proofs and 8 negative decisions,
-with no unsupported cases. The negative decisions come from checked countermodel
-procedures, not from this constructor's finite positive schedule. The original
-twenty authored cases are unchanged. These are project-authored regressions,
-separate from official W3C conformance.
-
-Two passes are a measured positive-witness schedule, not a fixpoint or a complete
-entailment algorithm. An unmatched target can cause deeper terms to be generated
-on later passes. A separate regression demonstrates that the third pass of the
-conflicting inner/outer blank case reaches the backend's substituted-depth limit
-and returns the actual error. Do not turn this operation into an unrestricted
-constructor-feedback loop or interpret a finite unsuccessful schedule as a
-negative answer. Complete consistency and a justified adequate finite decision
-procedure remain outstanding before full RDFS support.
+The 24 cases of `rdf-reasoning` use this together with the other steps. In 16 the target follows, and in 8 it does
+not. Every "no" comes from [the procedures that can say no](rdfs-ground.md), and none from here.

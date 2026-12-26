@@ -1,184 +1,104 @@
 ---
-title: Selected datatype value proofs
+title: Values of datatypes
 permalink: /numeric-datatypes/
 parent: Rust library
 nav_order: 7
 grapharch:
   subject: urn:inference-engine:docs:numeric-datatypes
 ---
-# Selected datatype value proofs
+# Values of datatypes
 
-`NumericProofSearch` can prove a graph target using explicitly recognized
-datatype values. Any of the 40 datatypes in `rdf_reasoning::RdfSelectedDatatype::ALL`
-can be selected: every XSD 1.1 datatype that RDF 1.2 Semantics lists for
-D-entailment other than the mandatory `xsd:string`, plus `rdf:XMLLiteral` and
-`rdf:JSON`. The "Numeric" type names predate this extension; they now cover all
-selected datatypes. For example,
-it can match the object `"+001"^^xsd:integer` to `"1.00"^^xsd:decimal` when both
-datatypes are selected, or `"1E400"^^xsd:float` to `"INF"^^xsd:float`.
-It reuses `xsd-datatypes` for strict parsing and exact values, and the graph
-matcher for one consistent target blank-node assignment.
+`"+001"^^xsd:integer` and `"1.00"^^xsd:decimal` are two different terms in RDF, but they are the same number. The
+Rust library can take that into account when you ask whether a graph follows from another. This page is about that
+part of the library. The [command](cli.md#equal-terms) compares values by itself.
 
-RDF term IDs and asserted triples keep their original identities. A datatype
-that is not selected has no numeric value operation, even when its lexical form
-looks numeric. The mandatory RDF 1.2 datatype map is independent of this selection.
+You choose which datatypes count, from the 40 in `rdf_reasoning::RdfSelectedDatatype::ALL`: all of XSD 1.1 that
+RDF 1.2 names, `rdf:XMLLiteral` and `rdf:JSON`. Many names in the API start with "Numeric", but they work for all
+40. If you do not choose a datatype, its literals are only equal if they are written in the same way.
 
-## Datatype families
+The literals themselves never change. Your data keeps `"+001"`.
 
-Values come from `xsd-datatypes` through `rdf-reasoning`, with exact XSD 1.1
-identity (measured in `tests/xsd_datatype_entailment.rs` and the persisted
-`tests/numeric_entailment_disk.rs`):
+## Which values are the same
 
-- Derived types share values with their base. `"01"^^xsd:byte` proves
-  `"1"^^xsd:integer`; `"P1Y"^^xsd:yearMonthDuration` proves `"P12M"^^xsd:duration`;
-  `"a"^^xsd:token` proves `"a"^^xsd:NCName`, and also `"a"^^xsd:string` when a
-  string-derived type is selected. Integer-derived types with disjoint bounds
-  (for example `xsd:negativeInteger` and `xsd:unsignedByte`) are disjoint.
-- Primitive value spaces are disjoint: `"1"^^xsd:boolean` is not `"1"^^xsd:integer`,
-  `"00"^^xsd:hexBinary` is not `"AA=="^^xsd:base64Binary`, and `xsd:anyURI` values
-  are not strings.
-- Calendar values keep their timezone offset as part of their identity:
-  `"2000-01-01T12:00:00Z"` and `"2000-01-01T13:00:00+01:00"` are different
-  `xsd:dateTime` values, and `"12:00:00"^^xsd:time` differs from `"12:00:00Z"`.
-  `"24:00:00"` is the next day's midnight. `xsd:dateTimeStamp` values are the
-  timezoned `xsd:dateTime` values.
-- `xsd:yearMonthDuration` and `xsd:dayTimeDuration` share only the zero duration.
-  `"P1M"` and `"P30D"` are different durations.
-- `rdf:JSON` values follow RDF 1.2: object member order does not matter, numbers
-  are binary64 values, and `-0` differs from `0`.
-- Lexical forms outside a value space or facet, such as `"128"^^xsd:byte`,
-  `"2001-02-29"^^xsd:date` or a timezone-free `xsd:dateTimeStamp`, are ill-typed.
+Values are exact, as XSD 1.1 defines them.
 
-## Floating values
+**Numbers**
 
-`xsd:float` and `xsd:double` use the XML Schema 1.1 value spaces as implemented by
-`xsd-datatypes`. A lexical form is rounded directly to binary32 or binary64 with
-round-half-to-even, so `"16777206.5"` and `"16777205.5"` denote the same float
-while `"16777207.5"` does not. Out-of-range forms such as `"1E400"` denote the
-signed infinity. Values compare by datatype value identity, not IEEE `==`:
+- `xsd:byte`, `xsd:int`, `xsd:integer`, `xsd:decimal` and the others of that family share their numbers. So
+  `"01"^^xsd:byte` is `"1"^^xsd:integer`, and `"+003"^^xsd:int` is `"3.00"^^xsd:decimal`.
+- `xsd:float`, `xsd:double` and `xsd:decimal` do not share any. `1` is a different value in each.
+- A float or double is rounded to the nearest number it can have. So `"16777206.5"` and `"16777205.5"` are the same
+  float, and `"16777207.5"` is another one. A number that is too large, such as `"1E400"`, is infinity.
+- `0` and `-0` are different floats. `NaN` is the same as `NaN`. `INF`, `+INF` and `-INF` are valid.
 
-- positive and negative zero are distinct values;
-- each floating space has exactly one NaN, equal to itself as a value identity;
-- float, double and decimal value spaces are disjoint, so `"1"^^xsd:float`,
-  `"1"^^xsd:double` and `"1"^^xsd:decimal` denote three different values.
+**Dates and times**
 
-## Negative decisions
+- A time zone is part of the value. `12:00:00Z` and `13:00:00+01:00` are the same moment, but two values. A time with
+  a zone is never the same as one without.
+- `24:00:00` is midnight of the next day.
+- `P1Y` is `P12M`, but `P1M` is not `P30D`. An `xsd:yearMonthDuration` and an `xsd:dayTimeDuration` are only the same if
+  both are zero.
 
-`Rdfs12FragmentEntailment::check_numeric` extends the restricted literal-free
-fragment with selected numeric literals in root object positions. Every admitted
-selected literal is read through EOF and strictly interpreted; in the countermodel
-it denotes exactly its prescribed value. Ordinary-projection matching then uses
-the same exact value comparison. `NotEntailed` with `OrdinaryProjection` is a
-checked RDFS countermodel, and therefore also an RDF countermodel for the same
-datatype map. It decides, for example, that `"0"^^xsd:float` does not entail
-`"-0"^^xsd:float`.
+**Text and other values**
 
-Opaque, mandatory-map and unselected literals, and literals inside triple terms,
-remain `Unsupported` with the `Literal` restriction. A selected literal whose
-lexical form has no value yields `IllTypedLiteral`; in the source this means no
-interpretation satisfies the graph, so it is never used as a countermodel.
-Admission and matching share one cumulative lexical-byte budget.
+- `"a"^^xsd:token` is `"a"^^xsd:NCName`. It is also the plain text `"a"`, if you chose a datatype that comes from
+  `xsd:string`.
+- An `xsd:anyURI` is not a text, and an `xsd:boolean` is not a number. `xsd:hexBinary` and `xsd:base64Binary` never
+  have the same value.
+- In `rdf:JSON` the order of the members of an object does not matter. `0` and `-0` are different.
+- In `rdf:XMLLiteral`, `<a b='1' c='2'/>` is `<a c='2' b='1'></a>`.
 
-## Rust API
+**Wrong values**: `"128"^^xsd:byte`, `"2001-02-29"^^xsd:date`, `" 3 "^^xsd:int` (no spaces allowed), an
+`xsd:dateTimeStamp` without a time zone, and `"<"^^rdf:XMLLiteral` have no value at all.
 
-Construct `NumericProofSearch` with a `LiteralRuleSelection` (or anything that
-converts into one, such as `&[RdfSelectedDatatype]`), `EntailmentLimits` and
-`NumericValueLimits`. Construction cannot fail: every catalogued datatype is
-supported. `check_numeric`, `check_numeric_consistency` and `Rdfs12NumericSource`
-take the same selection. Its asynchronous `check` takes immutable `TripleSource`
-views and the same `LiteralTermAccess` dictionary for both graphs.
+## Which function to use
 
-`NumericProofOutcome::Proved` records a positive proof search result.
-`Unsupported` means this procedure did not prove the target; it never means
-non-entailment. Neither result certifies source consistency. A caller checking
-RDFS entailment must also prepare the required RDFS context and apply its source
-consistency policy. The command-line profiles do not implicitly select numeric
-recognition.
+| You want to | Use | Possible answers |
+| --- | --- | --- |
+| Prove that a graph follows | `NumericProofSearch::check` | `Proved`, or `Unsupported` if it found no proof. That does not mean no. |
+| Find out that it does not follow | `Rdfs12FragmentEntailment::check_numeric` | `NotEntailed`, for the graphs that [this page](rdfs-ground.md) describes |
+| Find out whether your data has a contradiction | `Rdfs12SchemaEntailment::check_numeric_consistency` | `Consistent`, `Inconsistent` or `Unsupported` |
+| Prepare data that the one above does not support | `Rdfs12NumericSource` | `Prepared` or `Conflicting` |
+| Add the types of literals | `NumericLiteralTyper` | New facts |
+| Find something in two datatypes that share no values | `NumericDatatypeConflictChecker` | Each problem, with the two facts |
 
-## Storage and failures
+All of them take a `LiteralRuleSelection` with your datatypes, or a list such as `&[RdfSelectedDatatype]`. Add one
+with `LiteralRuleSelection::with`. A datatype that appears in your data is never turned on by itself.
 
-Choose graph-local or selected-union views explicitly. The matcher retains capped
-target patterns and bindings, and requests source tuples through cursors. It does
-not collect a source graph or an equality index. Identity-only probes are disabled
-for this operation because different RDF term IDs can denote equal numeric values.
+If you check RDFS, also do [source preparation](rdfs-source.md) and check for contradictions. From data with a
+contradiction, everything follows.
 
-One configured numeric lexical buffer is limited to the shared interpreter's
-1 MiB ceiling. At most two interpreted values are compared at once. The aggregate
-byte budget includes repeated operands during backtracking. Native structure,
-metadata, payload and interpretation work counts against the same step budget as
-matching. A selected payload must reach successful EOF before its value is used.
-Storage, invalid metadata/UTF-8/lexical forms, cancellation and exhausted budgets
-are errors. A failure invalidates the attempted proof.
+### Say that a graph does not follow
 
-These bounds apply to the execution service. A storage adapter still needs its
-own bounded cursor, metadata, cache and snapshot contract. The small fixture
-adapters are test evidence and do not qualify arbitrary production databases.
-See [the architecture decision](adr/0006-selected-numeric-values.md) and
-[the measured conformance matrix](rdfs-inherited.md).
+`check_numeric` allows literals of the datatypes that you chose as the object of a triple. For example,
+`"0"^^xsd:float` does not give you `"-0"^^xsd:float`. The answer is `Unsupported` for all other literals, and for
+literals inside a triple term. A literal with a wrong value gives `IllTypedLiteral`, and never a "no".
 
-## Int and XMLLiteral values
+### Find contradictions
 
-`xsd:int` is derived from `xsd:integer`: its valid forms denote integer values,
-so `"+003"^^xsd:int` proves `"3"^^xsd:integer` and `"3.00"^^xsd:decimal` when
-those types are selected. `" 3 "^^xsd:int` and `"2147483648"^^xsd:int` are
-ill-typed. Int/float and int/double are disjoint; int/integer and int/decimal are not.
+`check_numeric_consistency` works for the graphs that [this page](rdfs-schema.md) describes. They can also have domains
+and ranges with the datatypes that you chose, and `rdfs:subClassOf` between two of them if all values of the first are
+also values of the second, such as from `xsd:byte` to `xsd:integer`.
 
-Add `rdf:XMLLiteral` with `LiteralRuleSelection::with(RdfSelectedDatatype::XmlLiteral)`.
-`"<a b='1' c='2'/>"` and `"<a c='2' b='1'></a>"` are the same XMLLiteral value;
-`"<"` is ill-typed (`NumericLiteralDiagnostic::SelectedLexical`). XML depth, node
-and byte refusals are errors (`NumericValueError::Interpretation`). XMLLiteral
-values are disjoint from string and numeric values.
+`Rdfs12NumericSource` takes more graphs, but says less. It finds, for example, a text where the range is
+`xsd:integer`, or a decimal where the range is `xsd:float`. `Prepared` means that it found no such problem. There can
+still be others. For example, it does not see that `1.5` is wrong where the range is `xsd:integer`. Give it only your
+own facts and an empty place for the new ones. Add the [context for a question](rdfs-context.md) afterwards.
 
-## Selected typing and contradictions
+## Memory, limits and errors
 
-`NumericLiteralTyper` executes the shared `GrdfD1` clause of each selected
-datatype from
-validated metadata. It reads all supplied literal occurrences through EOF and
-retains original keys, roots, paths and source/target roles in inference evidence.
-Encountered or graph-declared datatypes never select an operation implicitly.
-A retained lexical diagnostic prevents promotion of the attempt.
+- Your data is read as a stream and must not change during the call. Two values at most are in memory at once, and one
+  value can be 1 MiB at most.
+- You set limits for the steps and for the bytes of all literals together. A literal that is read twice counts twice.
+- A value is only used if it was read to the end. A failed read, a wrong value that you did not expect, a cancelled call
+  and a limit are errors. Then there is no answer.
+- Your storage needs its own limits for memory.
+- Choose yourself which graphs belong to the question: one, or several together.
 
-`NumericDatatypeConflictChecker` executes the selected shared two-premise
-contradiction clauses on a source-only closure, one per disjoint pair named by
-`RdfSelectedDatatypeConflictId::selected`. A member of two disjoint value spaces,
-selected or mandatory, is a contradiction. Overlapping pairs such as integer and
-decimal, or a string-derived type and `xsd:string`, are not. A diagnostic retains the exact member
-and both original premises. Zero diagnostics do not establish consistency.
+[ADR 0006](adr/0006-selected-numeric-values.md) explains the design. The tests are in
+`tests/xsd_datatype_entailment.rs` and `tests/numeric_entailment_disk.rs`.
 
-## Source consistency
+## Not there yet
 
-`Rdfs12SchemaEntailment::check_numeric_consistency` checks an immutable source
-against a separate model theorem. Supply a `LiteralRuleSelection` and
-`NumericValueLimits`. It accepts the existing ordinary-schema grammar plus
-selected datatype/Literal declarations and subclass edges between two selected
-datatypes whose value spaces are nested (for example byte to integer, or
-yearMonthDuration to duration). Subclass edges between other value spaces, such
-as float to double, are not admitted.
-It reads root and nested object literals through EOF without constructing a
-closure. `Consistent` means this admitted source has a model; `Inconsistent`
-retains a fully inspected lexical witness. Other source forms return `Unsupported`.
-The fragment's step budget bounds native inspection, separately from byte bounds.
-
-For source graphs outside that model grammar, `Rdfs12NumericSource` composes
-selected typing, shared numeric class axioms, the existing source preparation and
-numeric/default contradiction checks. For example, a string object on a property
-whose range is selected integer, or a selected decimal object on a property whose
-range is selected float, yields a disjoint-membership witness. Its
-`Prepared` outcome means the supported checks completed; it does not establish
-consistency. Both operations retain original RDF identities and require immutable
-term metadata and payloads for the whole attempt.
-
-The controller starts with exactly the selected assertions in fresh unpublished
-scratch. Its configuration bounds each stated phase; storage adapters also enforce
-attempt-wide storage and I/O bounds. It retains at most one diagnostic while
-checkers exhaust their selected phases. Discard all staged results after any error
-or `Conflicting` outcome. Add target context only after source checking.
-
-Integer/decimal value-space overlap never creates an RDF subclass assertion.
-Numeric ranges such as a known nonintegral decimal constrained to integer need
-additional value-membership checks and remain outside the current consistency
-model. Complete non-entailment for selected maps under the RDF regime, and
-automatic CLI profiles, remain future work. Selected float and double literal typing, RDFS source
-consistency and datatype conflicts use the shared `rdf-reasoning` clauses;
-`+0`/`-0` stay distinct values, each floating space has one NaN and `INF`,
-`+INF` and `-INF` are valid lexical forms.
+The library cannot always say that a graph does not follow if values matter. The command uses its own way to work with
+datatypes, which finds all facts and does not answer single questions.
