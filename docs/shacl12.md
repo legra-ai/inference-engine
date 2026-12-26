@@ -6,97 +6,70 @@ nav_order: 10
 grapharch:
   subject: urn:inference-engine:docs:shacl12
 ---
-# SHACL 1.2 scheduling controller
+# Run a schedule of SHACL rules
 
-`shacl12::Controller` implements the scheduling loop of the
-[10 November 2026 SHACL 1.2 Inference Rules draft](https://www.w3.org/TR/2026/WD-shacl12-inference-rules-20261110/).
-It is a partial Rust-native execution slice, not a full SHACL processor.
+Do you just want to run rules in SHACL? Use the [command](cli.md#rules-in-shacl) or
+[the complete engine](library.md#run-the-complete-engine). This page is for developers who run SHACL rules
+on their own database, with their own query engine.
 
-## Checked programme and ownership
+`shacl12::Controller` decides which rule runs when, as the
+[SHACL 1.2 Inference Rules draft of 10 November 2026](https://www.w3.org/TR/2026/WD-shacl12-inference-rules-20261110/)
+describes. Your code reads the shapes and runs the queries. So this is one part of a SHACL processor, and
+not all of it.
 
-A native compiler preflights the entire requested programme before creating a
-`Plan`. It selects supported rule types, resolves global versus shape-rule status,
-deduplicates identities shared by multiple shapes, removes deactivated rules and
-rejects unsupported processors, conditions, expressions and entailment requests.
-No unsupported construct may be silently ignored or evaluated as SHACL-AF.
+## What the controller does
 
-Each `Rule` associates a backend-owned compiled handle with the existing
-`shacl-structural-model` `RuleSchedule`. The explicit programme count cap applies
-before sorting. Rule identities must be unique. The shared model preserves exact
-integer/decimal lexical identity and compares numeric values without floats.
-Absent layer/order declarations take the standard zero default; absent run-once
-is false. The model's declarations pin the 28 October draft; the scheduling fields
-used here are unchanged in the selected 10 November execution contract. This
-reuse does not claim coverage of the model's excluded expression forms.
+1. It takes the layers in order, from the lowest `sh:layer` to the highest.
+2. In a layer, rules with `sh:runOnce` run first, once.
+3. The other rules then run in the order of `sh:order`, again and again, until a round adds nothing new.
+4. Rules with the same order do not see each other's facts. Their facts are added together, when all of
+   them are done. The rules with the next order do see them.
 
-Compiled handles and plans are runtime resources, separate from portable Serde
-models. Terms and graph-scaled relations stay in canonical backend storage. The
-controller retains only the capped programme and constant-sized counters. It does
-not depend on Oxigraph, another database, or a particular asynchronous runtime.
-Oxigraph is a dev dependency used to execute the original SPARQL test queries.
+## Prepare the rules
 
-## Execution and snapshot boundaries
+Make a `Plan` from all your rules before anything runs. For each `Rule` you give the query, prepared in
+the form that your database uses, and its `RuleSchedule` from `shacl-structural-model`.
 
-For each ascending numeric layer, the controller calls `begin_layer` once with
-that layer's exact rule slice. The backend computes expected derived triples
-before taking rule-execution snapshots. Run-once rules execute first, in numeric
-order. Iterating rules then execute in numeric order until a whole iteration
-adds no novel inferred triples. Same-order rules share one immutable snapshot;
-the complete pending phase merges only after every rule in that group succeeds.
-Lower-order additions are visible to the next group and later iterations.
+- Refuse rules that you cannot run. Do not skip them silently, and do not run them as the older SHACL-AF.
+- Leave out deactivated rules.
+- Give each rule only once, also if several shapes have it.
+- Without `sh:layer` or `sh:order` the value is 0, and without `sh:runOnce` it is false. Numbers are
+  compared exactly.
+- Set a maximum number of rules. It is checked before the controller sorts them.
 
-`RuleBackend` supplies immutable query/dataset snapshots in addition to the
-streaming/probed triple-read capabilities of existing storage adapters. Snapshot
-handles must retain their pinned meaning after later writes. They are not
-permission to hydrate a graph or flatten a dataset. The caller explicitly pins
-base and shapes graph identities, graph scope and attempt identity. All original
-inputs remain immutable. Pending phases and inferred output require separately
-queryable indexed scratch that can spill; they are never controller collections.
+## What your database has to do
 
-The backend executes precompiled native rules. Global execution has no focus
-binding. Shape-rule execution streams the deduplicated union of active target
-nodes and checks all active conditions. A run-once rule shared by two shapes must
-execute only once per focus node. The controller supplies an attempt-local phase
-ordinal; the backend retains actual rule/focus/source/shapes/phase evidence,
-profile and implementation revisions. Do not fabricate RDFS rule IDs or asserted
-premises for SHACL output.
+Implement `RuleBackend`:
 
-After a layer's fixed point, `finish_layer` removes derived-only triples and their
-annotations, retaining independently inferred triples. `finish` removes temporary
-triples and annotations. These callbacks are required native capabilities, not
-optional fallbacks: a compiler must reject constructs its adapter cannot execute.
+- **Before a layer**, `begin_layer` gives you its rules. Work out the derived triples that they need.
+- **Give each group of rules a fixed view of the data.** Facts that you write later must not show up in it.
+- **Run a rule** once by itself if it does not belong to a shape. Otherwise run it for each target node of
+  its shapes, and check the conditions. A node counts once, also if two shapes have it as a target.
+- **After a layer**, `finish_layer` removes triples that were only there as derived triples. If a rule also
+  inferred such a triple, it stays.
+- **At the end**, `finish` removes temporary triples.
+- **Keep new facts on disk** if they can be many. The controller itself only keeps the rules and a few
+  counters in memory.
+- **Record where a fact came from**: the rule, the target node, the graphs and the round. Do not label it
+  with the name of an RDFS rule.
 
-## Failure, limits and publication
+The original data and the shapes must not change during a run.
 
-Limits cap iterations per layer, charged attempt-wide work and novel inferred
-triples. Iteration counts include the final empty round. Novel-output counts
-include temporary output before cleanup. Backends charge streamed rows, target
-nodes, expression work and candidate triples before processing them. Work
-exhaustion is sticky even if a backend accidentally ignores the charge error.
-Backends additionally enforce query-internal, dictionary, nesting, storage/I/O
-and term-creation limits and cancellation. The controller cooperatively yields
-independently of backend work-charge granularity and checks cancellation at native
-operation boundaries.
+## Limits and errors
 
-A backend error, exhausted budget or cancellation invalidates the **whole
-attempt**, including earlier merged phases. No successful report is returned.
-Callers must discard or abort all attempt-owned staging; this controller neither
-publishes nor rolls partial output into the caller's graph. After success the
-caller still validates snapshot currentness and atomically promotes its own
-inference contribution. A successful report alone grants no publication authority.
+You set limits for the rounds in a layer, the work and the number of new facts. The last round, which adds
+nothing, counts too. So do temporary facts. Your database reports work before it does it, and needs limits
+of its own for memory, disk and the size of a query.
 
-## Evidence and outstanding integration
+If anything fails, a limit is reached or the run is cancelled, **nothing of the run is valid**. Throw away
+all its facts, also those of finished layers. After a run that succeeded, check that your data has not
+changed in the meantime, and then add the new facts in one step. The controller does not do that for you.
 
-`tests/shacl12_w3c.rs` reads the unmodified W3C `same-order.ttl`, extracts its actual
-CONSTRUCT strings and expected result list, and runs the queries through an
-Oxigraph test adapter under the native controller. Provenance records the exact
-suite revision and original SHA-256; the fixture, W3C license and notice are
-packaged. This tests one scheduling case, not all SHACL syntax or conformance.
-The test adapter is finite-fixture infrastructure, not a production adapter.
+## What is tested, and what is missing
 
-The remaining work includes the production preflight compiler, full native
-query/target/condition/expression adapters, derived/temporary/provenance lifecycle,
-rule-set and entailment integration, the complete pinned W3C Infer suite and
-explicit Python consumer invocation. Python and Node bindings currently expose
-profile inspection only. Existing pySHACL-compatible/AF calls must retain their
-behavior when the new mode is added; both paths require regression verification.
+`tests/shacl12_w3c.rs` takes one original W3C test, about rules with the same order, and runs its queries
+through Oxigraph. That tests the order of rules, and not the rest of SHACL. The adapter in that test is
+small and not meant for real use.
+
+There is no ready adapter for a real database, and nothing here reads the rules from a shapes graph for
+you. Python and Node.js cannot use this controller.

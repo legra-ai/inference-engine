@@ -141,5 +141,5 @@ semantic results as well as time and memory on the actual integration route.
   declared built-ins and safeness conditions.
 - [OWL 2 RL/RDF rules](https://www.w3.org/TR/owl2-profiles/#Reasoning_in_OWL_2_RL_and_RDF_Graphs_using_Rules).
 - [Database adapter contract](../rdfs-subclass.md#database-adapter).
-- [Checked source/scratch identity](../rdfs-schema.md#storage-and-input-identity).
+- [Checked source/scratch identity](../rdfs-schema.md#ask-a-question).
 - [CLI graph boundaries and streaming](../cli.md).
