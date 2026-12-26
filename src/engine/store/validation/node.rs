@@ -96,7 +96,15 @@ impl<'p> Node<'p> {
                     let rows = values.map(|value| [value, number, place, focus, times]);
                     found.lists.extend(rows);
                 }
-                Check::Closed(_) => {
+                Check::Reifiers { property, .. } => {
+                    // A property without an identifier has no values.
+                    if let Some(property) = property.map(Id::number) {
+                        let rows =
+                            values.map(|value| [property, focus, value, number, place, times]);
+                        found.reified.extend(rows);
+                    }
+                }
+                Check::Closed(_) | Check::ClosedByTypes(_) => {
                     let rows = values.map(|value| [value, number, place, focus, times]);
                     found.closed.extend(rows);
                 }

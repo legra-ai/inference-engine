@@ -18,7 +18,7 @@ use crate::{
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
-use shacl_structural_model::{Component, Severity, ShaclPath};
+use shacl_structural_model::{Closedness, Component, Severity, ShaclPath};
 use std::{
     collections::{HashMap, HashSet},
     io, iter,
@@ -27,6 +27,12 @@ use std::{
 /// The property by which a node of the data names a shape for itself.
 pub(super) fn link() -> Term<&'static str> {
     let iri = Iri::parse("http://www.w3.org/ns/shacl#shape");
+    Term::Iri(iri.expect("the vocabulary has valid names"))
+}
+
+/// The property of the nodes that say something about a statement.
+pub(super) fn reifies() -> Term<&'static str> {
+    let iri = Iri::parse(v::REIFIES);
     Term::Iri(iri.expect("the vocabulary has valid names"))
 }
 
@@ -51,6 +57,11 @@ impl<'s> Terms<'s> {
         let mut needed = HashSet::new();
         needed.extend(shapes.hierarchy().iter().flatten().map(named));
         wanted.insert(link());
+        wanted.insert(reifies());
+        for allowing in &shapes.by_types().0 {
+            wanted.insert(allowing.id.borrowed());
+            wanted.extend(allowing.properties.iter().map(named));
+        }
         for shape in shapes.iter() {
             wanted.extend(matches!(shape.id(), Term::Iri(_)).then(|| shape.id().borrowed()));
             for path in shape.path().into_iter().chain(shape.other_paths()) {
@@ -172,6 +183,20 @@ impl<'s> Terms<'s> {
             Component::RootClass(names) => {
                 Check::RootClass(set(Relation::Subclass, &mut names.iter()))
             }
+            Component::ReifierShape {
+                reification_required,
+                ..
+            } => {
+                let nested = nested.members()[0];
+                Check::Reifiers {
+                    shape: nested.map(|shape| ShapeUse::deciding(shape.place())),
+                    property: match shape.path() {
+                        Some(ShaclPath::Predicate(property)) => self.iri(property),
+                        _ => None,
+                    },
+                    required: *reification_required == Some(true),
+                }
+            }
             other => self.check(other, nested),
         });
         let others = shape.constraints().iter().enumerate();
@@ -216,10 +241,15 @@ impl<'s> Terms<'s> {
             Component::LessThanOrEquals(_) => Check::Less { or_equal: true },
             Component::UniqueLang(_) => Check::UniqueLang,
             Component::Closed {
-                ignored_properties, ..
+                closedness,
+                ignored_properties,
             } => {
                 let allowed = ignored_properties.iter().filter_map(|iri| self.iri(iri));
-                Check::Closed(allowed.map(Id::number).collect())
+                let allowed = allowed.map(Id::number).collect();
+                match closedness {
+                    Closedness::ByTypes => Check::ClosedByTypes(allowed),
+                    _ => Check::Closed(allowed),
+                }
             }
             Component::Node(_) | Component::And(_) => members(Verdict::All),
             Component::Not(_) => members(Verdict::None),

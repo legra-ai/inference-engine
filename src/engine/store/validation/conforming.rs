@@ -2,11 +2,14 @@
 use super::{
     Basis, Hierarchy, Output, Plan,
     output::{ResultSession, Rows},
-    pass::Pass,
+    pass::{Opening, Pass},
     plan::ShapeUse,
 };
 use crate::{
-    engine::store::{Env, Handle, View, equality::Classes},
+    engine::{
+        id::GraphId,
+        store::{Env, Handle, View, equality::Classes},
+    },
     shacl::Conditions,
 };
 use sort_governor::ColumnSession;
@@ -44,13 +47,9 @@ impl KnownConditions {
     ) -> io::Result<Rows<2>> {
         let env = &storage.0.env;
         let lexicon = &storage.0.lexicon;
-        let mut names = Pass::names(lexicon).await?;
         let plan = match classes {
             None => self.plan.clone(),
             Some(classes) => {
-                for name in &mut names {
-                    *name = classes.representative(*name).await?;
-                }
                 let shapes = &self.conditions.shapes;
                 let mut plan = Plan::represented(lexicon, shapes, classes).await?;
                 plan.decides = true;
@@ -60,15 +59,18 @@ impl KnownConditions {
         let roots = self.conditions.roots.iter();
         let roots = roots.filter(|(_, condition)| wanted.contains(condition));
         let results: Arc<Mutex<ResultSession>> = Arc::new(Mutex::new(env.sort_few()));
-        let pass = Arc::new(Pass {
-            env: env.clone(),
-            graph: 0,
-            runs: view.runs(),
-            only: Some(roots.map(|(shape, _)| shape.place()).collect()),
-            output: Output::new(env, &plan, &results),
+        let opening = Opening {
+            storage,
             plan,
-        });
-        let nodes = pass.run(hierarchy, names, lexicon.texts()).await?;
+            graph: GraphId::DEFAULT,
+            statements: view,
+            hierarchy,
+            classes,
+            only: Some(roots.map(|(shape, _)| shape.place()).collect()),
+            results,
+        };
+        let pass = Pass::open(opening).await?;
+        let nodes = pass.run().await?;
         let failing = Output::take(&pass.output.failing[0]).await?;
         self.others(env, &nodes, failing).await
     }

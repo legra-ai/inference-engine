@@ -97,6 +97,10 @@ impl Pass {
         }
         found.finish(&self.output).await
     }
+    fn is_about_reifiers(&self, asked: Asked) -> bool {
+        let check = &self.plan.shape(asked.shape).checks[asked.place as usize];
+        matches!(check, Check::Reifiers { .. })
+    }
     fn members(&self, asked: Asked) -> Option<&Members> {
         match &self.plan.shape(asked.shape).checks[asked.place as usize] {
             Check::Members(members) => Some(members),
@@ -113,18 +117,24 @@ impl Tally {
             place,
             node: Applied { focus, times },
         };
+        if pass.is_about_reifiers(asked) {
+            // Each row is a result. Those with the same value differ in nothing else.
+            if let Some((known, of)) = &mut self.group
+                && *of == value
+                && known.is_like(asked)
+            {
+                known.node.times = known.node.times.saturating_add(times);
+                return None;
+            }
+            let before = self.end(pass);
+            self.group = Some((asked, value));
+            return before;
+        }
         let verdict = pass.members(asked)?.verdict;
         let all_together = matches!(verdict, Verdict::AtLeast(_) | Verdict::AtMost(_));
         let of = if all_together { 0 } else { value };
-        let is_same = self.group.is_some_and(|(known, known_of)| {
-            let known = [
-                known.shape.number(),
-                known.place,
-                known.node.focus,
-                known_of,
-            ];
-            known == [shape, place, focus, of]
-        });
+        let is_same = |(known, known_of): (Asked, u64)| known_of == of && known.is_like(asked);
+        let is_same = self.group.is_some_and(is_same);
         let before = if is_same { None } else { self.end(pass) };
         self.group = Some((asked, of));
         if all_together {
@@ -153,6 +163,9 @@ impl Tally {
         self.settle();
         let count = std::mem::take(&mut self.count);
         let (asked, value) = self.group.take()?;
+        if pass.is_about_reifiers(asked) {
+            return Some((asked, value));
+        }
         let members = pass.members(asked)?;
         let holds = match members.verdict {
             // These need no count.

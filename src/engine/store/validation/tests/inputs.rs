@@ -81,6 +81,30 @@ async fn only_the_hierarchy_of_graphs_with_shapes_counts_elsewhere() {
 }
 
 #[tokio::test]
+async fn what_types_allow_can_be_said_anywhere_in_the_input() {
+    let shapes =
+        ":A a rdfs:Class, sh:NodeShape ; sh:closed sh:ByTypes ; sh:ignoredProperties ( :i ) ;
+            sh:property [ sh:path :a ] .
+        [] sh:targetClass :B ; sh:node [ sh:property [ sh:path :no ] ] , :More .
+        :More a sh:NodeShape ; sh:property [ sh:path :more ] .
+        [] a sh:NodeShape ; sh:targetClass :C ; sh:node :More .";
+    // Only the middle one is no shape, and nothing says that the last one is a class.
+    let classes = ":B a rdfs:Class ; rdfs:subClassOf :A . :C a rdfs:Class ; rdfs:subClassOf :B .
+        :D rdfs:subClassOf :C .";
+    let data = ":1 a :A ; :a 1 ; :i 1 ; :more 1 . :2 a :B ; :a 1 ; :more 1 .
+        :3 a :C ; :a 1 ; :i 1 ; :more 1 . :4 a :D ; :i 1 ; :a 1 .";
+    let expected = ["<1> \"1\"", "<2> \"1\"", "<4> \"1\""];
+    let together = [shapes, classes, data].concat();
+    assert_eq!(found(&[(None, &together)]).await, expected);
+    let apart = [
+        (Some("urn:s"), [shapes, classes].concat()),
+        (Some("urn:d"), data.to_owned()),
+    ];
+    let apart = apart.each_ref().map(|(name, text)| (*name, text.as_str()));
+    assert_eq!(found(&apart).await, expected);
+}
+
+#[tokio::test]
 async fn a_report_or_plain_data_has_no_shapes() {
     let report = "[] a sh:ValidationReport ; sh:conforms false ; sh:result [
         a sh:ValidationResult ; sh:resultSeverity sh:Violation ; sh:focusNode :a ;

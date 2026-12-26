@@ -69,7 +69,10 @@ pub(super) struct Names {
     pub(super) known: HashMap<&'static str, u64>,
 }
 impl Names {
-    const STRUCTURE: [&'static str; 6] = [
+    const STRUCTURE: [&'static str; 9] = [
+        v::CLOSED,
+        v::BY_TYPES,
+        v::TARGET_CLASS,
         v::TYPE,
         v::SUBCLASS,
         v::FIRST,

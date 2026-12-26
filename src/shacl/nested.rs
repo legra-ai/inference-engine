@@ -1,6 +1,6 @@
 //! The shapes that values have to conform to.
 use super::{
-    Constraint, Nested, ShapeError, ShapesGraph, annotation::Declared, reader::Reader,
+    Constraint, IllFormed, Nested, ShapeError, ShapesGraph, annotation::Declared, reader::Reader,
     values::Values, vocabulary as v,
 };
 use rdf_structural_model::Term;
@@ -8,7 +8,8 @@ use shacl_structural_model::Component;
 use std::collections::HashSet;
 
 /// Constraints whose value is a shape.
-const ONE: [&str; 5] = [
+const ONE: [&str; 6] = [
+    v::REIFIER_SHAPE,
     v::NODE,
     v::NOT,
     v::QUALIFIED,
@@ -73,7 +74,31 @@ impl<'g> Values<'g> {
             }
         }
         self.qualified(&mut found)?;
+        self.reifiers(&mut found)?;
         Ok(found)
+    }
+    /// The shapes for those nodes that say something about the statements with the values.
+    fn reifiers(self, found: &mut Vec<Declared<'g>>) -> Result<(), ShapeError> {
+        let is_stated = self.all(v::REIFICATION_REQUIRED).next().is_some();
+        let required = self.flag(v::REIFICATION_REQUIRED)?;
+        let mut shapes = self.all(v::REIFIER_SHAPE).peekable();
+        if shapes.peek().is_none() {
+            let alone = self.ill_formed(v::REIFICATION_REQUIRED, IllFormed::RequiredAlone);
+            return if is_stated { Err(alone) } else { Ok(()) };
+        }
+        self.needs_path(v::REIFIER_SHAPE)?;
+        if !matches!(self.one(v::PATH)?, Some(Term::Iri(_))) {
+            return Err(self.ill_formed(v::REIFIER_SHAPE, IllFormed::LongPath));
+        }
+        for shape in shapes {
+            let constraint = Component::ReifierShape {
+                shape: shape.clone(),
+                reification_required: is_stated.then_some(required),
+            };
+            let declared = Declared::by(v::REIFIER_SHAPE, shape, constraint);
+            found.push(declared.with(v::REIFICATION_REQUIRED));
+        }
+        Ok(())
     }
     /// The two limits are constraints of their own.
     fn qualified(self, found: &mut Vec<Declared<'g>>) -> Result<(), ShapeError> {
@@ -112,7 +137,8 @@ impl Reader<'_> {
             Component::Node(shape)
             | Component::Not(shape)
             | Component::SomeValue(shape)
-            | Component::MemberShape(shape) => Nested {
+            | Component::MemberShape(shape)
+            | Component::ReifierShape { shape, .. } => Nested {
                 members: places(std::slice::from_ref(shape)),
                 siblings: Vec::new(),
             },

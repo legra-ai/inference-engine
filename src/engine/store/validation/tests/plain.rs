@@ -5,8 +5,8 @@ use crate::shacl::{
     Shapes, ValueTest, vocabulary as v,
 };
 use iri_rfc3987::Iri;
-use rdf_structural_model::Term;
-use shacl_structural_model::{Component, Severity, ShaclPath};
+use rdf_structural_model::{Subject, Term};
+use shacl_structural_model::{Closedness, Component, Severity, ShaclPath};
 use std::{
     cmp::Ordering,
     collections::{BTreeMap, HashSet},
@@ -67,14 +67,19 @@ impl<'a> Plain<'a> {
     fn is_instance(&self, node: &Term, class: &Iri<String>) -> bool {
         self.is_below(self.objects(node, TYPE), class)
     }
-    /// Whether one of some classes is the class, or below it.
-    fn is_below(&self, mut seen: Vec<&'a Term>, class: &Iri<String>) -> bool {
+    /// Whether one of some classes is the class, or below it. The shapes graph can say so, too.
+    fn is_below(&self, classes: Vec<&'a Term>, class: &Iri<String>) -> bool {
+        let mut seen: Vec<_> = classes.into_iter().cloned().collect();
         let mut next = 0;
-        while let Some(known) = seen.get(next).copied() {
-            if matches!(known, Term::Iri(iri) if iri == class) {
+        while let Some(known) = seen.get(next).cloned() {
+            if matches!(&known, Term::Iri(iri) if iri == class) {
                 return true;
             }
-            for above in self.objects(known, SUBCLASS) {
+            let stated = self.objects(&known, SUBCLASS).into_iter().cloned();
+            let of_shapes = self.shapes.hierarchy().iter();
+            let of_shapes = of_shapes.filter(|[below, _]| known == Term::Iri(below.clone()));
+            let above = stated.chain(of_shapes.map(|[_, above]| Term::Iri(above.clone())));
+            for above in above.collect::<Vec<_>>() {
                 if !seen.contains(&above) {
                     seen.push(above);
                 }
@@ -258,13 +263,65 @@ impl<'a> Plain<'a> {
                     }
                     true
                 }
+                Component::ReifierShape {
+                    reification_required,
+                    ..
+                } => {
+                    let property: Term = Term::iri(shown[1..shown.len() - 1].parse().unwrap());
+                    for value in &values {
+                        let is_it = |o: &Term| match o {
+                            Term::Triple(triple) => {
+                                let subject = match triple.subject() {
+                                    Subject::Iri(iri) => Term::Iri(iri.clone()),
+                                    Subject::BlankNode(node) => Term::BlankNode(node.clone()),
+                                    Subject::Extension(never) => match *never {},
+                                };
+                                let predicate = Term::Iri(triple.predicate().clone());
+                                subject == *focus
+                                    && predicate == property
+                                    && triple.object() == *value
+                            }
+                            _ => false,
+                        };
+                        let reifies = v::REIFIES.parse().unwrap();
+                        let reifiers = self.having(&reifies).filter(|[.., o]| is_it(o));
+                        let reifiers: Vec<_> = reifiers.map(|[r, ..]| r).collect();
+                        if reifiers.is_empty() && *reification_required == Some(true) {
+                            add(&shown, Some(value));
+                        }
+                        for reifier in reifiers {
+                            if !self.conforms(nested.members()[0].as_ref(), reifier) {
+                                add(&shown, Some(value));
+                            }
+                        }
+                    }
+                    true
+                }
                 Component::Closed {
-                    ignored_properties, ..
+                    closedness,
+                    ignored_properties,
                 } => {
                     for value in &values {
+                        let mut allowed = ignored_properties.clone();
+                        if *closedness == Closedness::ByTypes {
+                            let all = &self.shapes.by_types().0;
+                            let types = self.objects(value, TYPE);
+                            let places = (0..all.len()).filter(|n| types.contains(&&all[*n].id));
+                            let mut open: Vec<_> = places.collect();
+                            let mut next = 0;
+                            while let Some(place) = open.get(next).copied() {
+                                allowed.extend(all[place].properties.iter().cloned());
+                                for more in &all[place].more {
+                                    if !open.contains(more) {
+                                        open.push(*more);
+                                    }
+                                }
+                                next += 1;
+                            }
+                        }
                         for [s, p, o] in self.data {
                             let Term::Iri(property) = p else { panic!() };
-                            if s == *value && !ignored_properties.contains(property) {
+                            if s == *value && !allowed.contains(property) {
                                 add(&format!("<{property}>"), Some(o));
                             }
                         }

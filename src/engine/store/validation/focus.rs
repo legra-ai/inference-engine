@@ -1,7 +1,6 @@
 //! The nodes that shapes are for.
 use super::{
     Target,
-    instances::Instances,
     output::{FocusRow, Found},
     pass::Pass,
     plan::ShapeUse,
@@ -17,7 +16,7 @@ use std::io;
 
 impl Pass {
     /// Give every shape the focus nodes of its targets.
-    pub async fn aim(&self, instances: &Instances) -> io::Result<()> {
+    pub async fn aim(&self) -> io::Result<()> {
         let mut found = self.found();
         for (place, shape) in self.plan.iter().enumerate() {
             let Some(aimed) = self.aimed(place) else {
@@ -30,7 +29,7 @@ impl Pass {
                     Target::Node(node) => found.focus.push(row(node.number())),
                     Target::Class(set) => {
                         let set = u64::from(set);
-                        let mut members = instances.0.range([set, 0]..[set + 1, 0]);
+                        let mut members = self.instances.0.range([set, 0]..[set + 1, 0]);
                         while let Some(members) = members.next().await? {
                             found
                                 .focus

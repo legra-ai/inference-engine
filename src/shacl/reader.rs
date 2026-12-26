@@ -1,7 +1,7 @@
 use super::{
     Entailment, IllFormed, Shape, ShapeError, ShapeIndex, ShapeProblem, Shapes, ShapesGraph,
-    annotation::Annotations, discovery::Kinds, error::Role, recursion::Recursion, values::Values,
-    vocabulary as v,
+    annotation::Annotations, by_types::ByTypes, discovery::Kinds, error::Role,
+    recursion::Recursion, values::Values, vocabulary as v,
 };
 use rdf_structural_model::Term;
 use shacl_structural_model::ShaclPath;
@@ -118,6 +118,7 @@ impl<'g> Reader<'g> {
         Ok(Shapes {
             shapes,
             hierarchy: self.graph.hierarchy(),
+            by_types: ByTypes::new(self.graph, &self.kinds),
             entailments: self.entailments.clone(),
         })
     }

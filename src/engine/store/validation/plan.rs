@@ -1,9 +1,10 @@
 //! The shapes with the identifiers of their terms.
 use super::{
     TermTest,
+    by_types::TypeProperties,
     lists::ListTerms,
     paths::Path,
-    terms::{Terms, link},
+    terms::{Terms, link, reifies},
 };
 use crate::{
     engine::{
@@ -83,6 +84,18 @@ pub(super) enum Check {
     /// The properties that a value can have.
     // bounded: by the statements of the shapes graph.
     Closed(HashSet<u64>),
+    /// The properties that a value can have besides those that its types allow.
+    // bounded: by the statements of the shapes graph.
+    ClosedByTypes(HashSet<u64>),
+    /// The nodes about the statements with the values.
+    Reifiers {
+        /// `None` for a deactivated shape.
+        shape: Option<ShapeUse>,
+        /// The path of the shape. `None` if no statement has it.
+        property: Option<Id>,
+        /// Whether each statement needs one.
+        required: bool,
+    },
     Members(Members),
     List(ListTest),
 }
@@ -169,6 +182,9 @@ pub(super) struct Plan {
     pub classes: ClassSets,
     /// If any shape is about lists.
     pub lists: Option<ListTerms>,
+    pub types: TypeProperties,
+    /// `rdf:reifies`, if the data has it.
+    pub reifies: Option<Id>,
     /// `sh:shape`, if the data has it.
     pub link: Option<Id>,
     /// The places of the shapes that the data can name.
@@ -217,7 +233,9 @@ impl Plan {
         let decides = checks.any(|check| {
             matches!(
                 check,
-                Check::Members(_) | Check::List(ListTest::Members(Some(_)))
+                Check::Members(_)
+                    | Check::List(ListTest::Members(Some(_)))
+                    | Check::Reifiers { shape: Some(_), .. }
             )
         });
         // bounded: by the statements of the shapes graph.
@@ -239,6 +257,8 @@ impl Plan {
             decides,
             classes,
             lists: terms.lists,
+            types: TypeProperties::new(terms, shapes.by_types()),
+            reifies: terms.known.get(&reifies()).copied(),
             link: terms.known.get(&link()).copied(),
             names,
             hierarchy,
@@ -249,6 +269,16 @@ impl Plan {
     }
     pub fn iter(&self) -> impl Iterator<Item = &Planned> {
         self.shapes.iter()
+    }
+    /// The properties whose statements need a look at their reifiers.
+    // bounded: by the statements of the shapes graph.
+    pub fn reified_properties(&self) -> HashSet<u64> {
+        let checks = self.shapes.iter().flat_map(|shape| &shape.checks);
+        let properties = checks.filter_map(|check| match check {
+            Check::Reifiers { property, .. } => property.map(Id::number),
+            _ => None,
+        });
+        properties.collect()
     }
     pub fn layer(&self, shape: ShapeUse) -> usize {
         self.layer_of[shape.number() as usize]
@@ -292,7 +322,9 @@ impl Planned {
         let properties = self.properties.iter();
         let members = self.checks.iter().filter_map(|check| match check {
             Check::Members(members) => Some(members.shapes.as_slice()),
-            Check::List(ListTest::Members(shape)) => Some(std::slice::from_ref(shape)),
+            Check::List(ListTest::Members(shape)) | Check::Reifiers { shape, .. } => {
+                Some(std::slice::from_ref(shape))
+            }
             _ => None,
         });
         let properties = properties.map(move |place| own.beside(*place));

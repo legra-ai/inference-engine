@@ -1,8 +1,7 @@
 //! Constraints about languages, about other properties of the focus node, and about all
 //! statements of a value.
 use super::{
-    Constraint, IllFormed, ShapeError, ShapeProblem, annotation::Declared, values::Values,
-    vocabulary as v,
+    Constraint, IllFormed, ShapeError, annotation::Declared, values::Values, vocabulary as v,
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
@@ -76,18 +75,19 @@ impl<'g> Values<'g> {
         found.extend(self.closed()?);
         Ok(found)
     }
-    /// The constraint has all properties that a value can have, those of the property shapes
-    /// included.
+    /// The constraint has all properties that a value can have whatever its types are, those of the
+    /// property shapes included.
     fn closed(self) -> Result<Option<Declared<'g>>, ShapeError> {
         let Some(value) = self.one(v::CLOSED)? else {
             return Ok(None);
         };
-        if v::is(value, v::BY_TYPES) {
-            return Err(self.error(v::CLOSED, ShapeProblem::Unsupported));
-        }
-        if !self.boolean(v::CLOSED, value)? {
+        let closedness = if v::is(value, v::BY_TYPES) {
+            Closedness::ByTypes
+        } else if self.boolean(v::CLOSED, value)? {
+            Closedness::Closed
+        } else {
             return Ok(None);
-        }
+        };
         // bounded: by the statements of the shapes graph.
         let mut allowed: Vec<Iri<String>> = Vec::new();
         if let Some(list) = self.one(v::IGNORED)? {
@@ -95,7 +95,12 @@ impl<'g> Values<'g> {
                 allowed.push(self.iri(v::IGNORED, property)?);
             }
         }
-        for shape in self.all(v::PROPERTY) {
+        if closedness == Closedness::ByTypes {
+            let rdf_type = Iri::parse(v::TYPE).expect("the vocabulary has valid names");
+            allowed.push(rdf_type.to_owned());
+        }
+        let own = self.all(v::PROPERTY);
+        for shape in own.filter(|_| closedness == Closedness::Closed) {
             let paths = self.graph.objects(shape, v::PATH);
             allowed.extend(paths.filter_map(|path| match path {
                 Term::Iri(iri) => Some(iri.clone()),
@@ -103,7 +108,7 @@ impl<'g> Values<'g> {
             }));
         }
         let constraint = Component::Closed {
-            closedness: Closedness::Closed,
+            closedness,
             ignored_properties: allowed,
         };
         Ok(Some(Declared::once(v::CLOSED, constraint).with(v::IGNORED)))

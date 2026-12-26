@@ -28,6 +28,8 @@
 mod annotation;
 #[cfg(any(test, feature = "engine"))]
 mod borrowed;
+#[cfg_attr(not(feature = "engine"), allow(dead_code))]
+mod by_types;
 #[cfg(feature = "engine")]
 mod conditions;
 mod count;
@@ -69,6 +71,8 @@ mod written_path;
 
 #[cfg(any(test, feature = "engine"))]
 pub(crate) use borrowed::Borrowed;
+#[cfg(feature = "engine")]
+pub(crate) use by_types::ByTypes;
 #[cfg(feature = "engine")]
 pub(crate) use conditions::Conditions;
 pub use count::Count;

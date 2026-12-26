@@ -3,6 +3,7 @@ mod inputs;
 mod lists;
 mod plain;
 mod random;
+mod reifiers;
 mod w3c;
 use super::{Basis, Hierarchy, ShapeResults, Validator};
 use crate::{

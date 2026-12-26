@@ -75,25 +75,19 @@ impl Pass {
         }
     }
     /// Find the values that are not less than all of the other path.
-    pub async fn compare_order(self: &Arc<Self>, texts: &Arc<Texts>) -> io::Result<()> {
+    pub async fn compare_order(self: &Arc<Self>) -> io::Result<()> {
         let values = Output::take(&self.output.ordered).await?;
         let parts = Self::parts(&values, 3).into_iter();
         let mut tasks = Tasks::new(self.env.budget.workers(), parts, |range| {
-            self.clone()
-                .compare_order_of(values.clone(), range, texts.clone())
+            self.clone().compare_order_of(values.clone(), range)
         });
         while tasks.next().await?.is_some() {}
         Ok(())
     }
-    async fn compare_order_of(
-        self: Arc<Self>,
-        values: Rows<6>,
-        range: Range<6>,
-        texts: Arc<Texts>,
-    ) -> io::Result<()> {
+    async fn compare_order_of(self: Arc<Self>, values: Rows<6>, range: Range<6>) -> io::Result<()> {
         let mut found = self.found();
-        let mut reader = ValueReader::new(&texts);
-        let mut others = ValueReader::new(&texts);
+        let mut reader = ValueReader::new(&self.texts);
+        let mut others = ValueReader::new(&self.texts);
         let mut left = Left::default();
         let mut rows = values.range(range);
         while let Some(rows) = rows.next().await? {

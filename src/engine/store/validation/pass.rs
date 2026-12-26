@@ -3,16 +3,24 @@ use super::{
     Hierarchy, Output, Plan,
     instances::Instances,
     node::Node,
-    output::{Applied, FocusRow, Found, Rows},
+    output::{Applied, FocusRow, Found, ResultSession, Rows},
     paths::{PairSession, Path, Values},
     plan::ShapeUse,
+    reifiers::Reifiers,
 };
-use crate::engine::{
-    id::Id,
-    store::{Env, lexicon::Lexicon, run::Run, tasks::Tasks, texts::Texts},
+use crate::{
+    engine::{
+        id::{GraphId, Id},
+        store::{
+            Env, Handle, View, equality::Classes, lexicon::Lexicon, run::Run, tasks::Tasks,
+            texts::Texts,
+        },
+    },
+    shacl::vocabulary as v,
 };
 use sort_governor::ColumnRow;
 use std::{collections::HashSet, io, ops::Bound, sync::Arc};
+use tokio::sync::Mutex;
 
 pub(super) struct Pass {
     pub env: Arc<Env>,
@@ -26,7 +34,25 @@ pub(super) struct Pass {
     /// of all shapes are reported.
     // bounded: by the shapes.
     pub only: Option<HashSet<usize>>,
+    pub instances: Arc<Instances>,
+    pub reifiers: Reifiers,
+    /// `rdf:type`.
+    pub rdf_type: Id,
+    pub texts: Arc<Texts>,
     pub output: Output,
+}
+/// What to validate, and how.
+pub(super) struct Opening<'a> {
+    pub storage: &'a Handle,
+    pub plan: Arc<Plan>,
+    pub graph: GraphId,
+    pub statements: &'a View,
+    pub hierarchy: &'a Hierarchy,
+    /// If some terms have others as representatives in the statements.
+    pub classes: Option<&'a Classes>,
+    /// The shapes whose targets have to be decided about, if results are not wanted.
+    pub only: Option<HashSet<usize>>,
+    pub results: Arc<Mutex<ResultSession>>,
 }
 /// Where the rows of a task begin and end.
 pub(super) type Range<const N: usize> = (Bound<[u64; N]>, Bound<[u64; N]>);
@@ -37,39 +63,66 @@ struct Part {
     range: Range<3>,
 }
 impl Pass {
-    /// `rdf:type` and `rdfs:subClassOf`.
+    pub async fn open(opening: Opening<'_>) -> io::Result<Arc<Self>> {
+        let Opening {
+            storage,
+            plan,
+            graph,
+            statements,
+            hierarchy,
+            classes,
+            only,
+            results,
+        } = opening;
+        let (env, lexicon) = (&storage.0.env, &storage.0.lexicon);
+        let mut names = Self::names(lexicon).await?;
+        if let Some(classes) = classes {
+            for name in &mut names {
+                *name = classes.representative(*name).await?;
+            }
+        }
+        let runs = statements.runs();
+        let instances = Instances::find(env, &runs, hierarchy, &plan, names).await?;
+        let reifiers = Reifiers::find(env, lexicon, &runs, &plan, classes).await?;
+        Ok(Arc::new(Self {
+            env: env.clone(),
+            reifiers,
+            output: Output::new(env, &plan, &results),
+            plan,
+            graph: graph.name().map_or(0, Id::number),
+            runs,
+            only,
+            instances: Arc::new(instances),
+            rdf_type: names[0],
+            texts: lexicon.texts().clone(),
+        }))
+    }
+    /// `rdf:type` and `rdfs:subClassOf`, which get into the dictionary before any graph is handed
+    /// out.
     pub async fn names(lexicon: &Lexicon) -> io::Result<[Id; 2]> {
-        const TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
-        const SUBCLASS: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
         Ok([
-            lexicon.resolve_iri(TYPE).await?,
-            lexicon.resolve_iri(SUBCLASS).await?,
+            lexicon.resolve_iri(v::TYPE).await?,
+            lexicon.resolve_iri(v::SUBCLASS).await?,
         ])
     }
     /// Find all results. Returns the focus nodes of the first layer if only some targets count, as
     /// for the conditions of rules.
-    pub async fn run(
-        self: &Arc<Self>,
-        hierarchy: &Hierarchy,
-        names: [Id; 2],
-        texts: &Arc<Texts>,
-    ) -> io::Result<Rows<3>> {
-        let instances =
-            Instances::find(&self.env, &self.runs, hierarchy, &self.plan, names).await?;
-        self.aim(&instances).await?;
+    pub async fn run(self: &Arc<Self>) -> io::Result<Rows<3>> {
+        self.aim().await?;
         let mut first = None;
         for layer in 0..self.plan.layers.len() {
             let nodes = Output::take(&self.output.focus[layer]).await?;
             self.check(layer, &nodes).await?;
             self.read_lists().await?;
+            self.read_reifiers().await?;
             if self.only.is_some() {
                 first.get_or_insert(nodes);
             }
         }
-        self.test_classes(&instances).await?;
-        self.test_values(texts).await?;
+        self.test_classes().await?;
+        self.test_values().await?;
         self.compare_sets().await?;
-        self.compare_order(texts).await?;
+        self.compare_order().await?;
         self.count_languages().await?;
         self.test_closed().await?;
         self.decide().await?;

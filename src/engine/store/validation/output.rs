@@ -20,13 +20,17 @@ pub(super) type ClassRow = [u64; 6];
 /// The use of the shape, the place of the constraint, the focus node, a value, whether it is one
 /// of the other path, and how often.
 pub(super) type PairRow = [u64; 6];
-/// The same with the two parts of the hash of a language before the value.
+/// A property, a focus node and one of its values, the use of the shape, the place of the
+/// constraint, and how often.
+pub(super) type ReifiedRow = [u64; 6];
+/// The row before with the two parts of the hash of a language before the value.
 pub(super) type LanguageRow = [u64; 7];
 /// The use of the shape, the place of the constraint, the focus node, a property, its object, the
 /// value that has them, and how often.
 pub(super) type RefusedRow = [u64; 7];
 /// A shape that decides, a value, the use of the shape that asks, the place of its constraint or
-/// [`Asked::PROPERTY`], the place among the members or the list with the value, the focus node, and
+/// [`Asked::PROPERTY`], the place among the members or what the value belongs to, which is a list
+/// or the value of a reified statement, the focus node, and
 /// how often.
 pub(super) type NestedRow = [u64; 7];
 /// The use of the shape that asked, the place of its constraint, the focus node, the value or 0,
@@ -56,6 +60,7 @@ pub(super) struct Output {
     pub languages: Shared<7>,
     /// Values that have to be lists, in the order of [`TestRow`].
     pub lists: Shared<5>,
+    pub reified: Shared<6>,
     /// In the order of [`TestRow`].
     pub closed: Shared<5>,
     /// Properties that a closed property shape does not allow for its values.
@@ -89,6 +94,7 @@ impl Output {
             ordered: Mutex::new(env.sort_few()),
             languages: Mutex::new(env.sort_few()),
             lists: Mutex::new(env.sort_few()),
+            reified: Mutex::new(env.sort_few()),
             closed: Mutex::new(env.sort_few()),
             refused: Mutex::new(env.sort_few()),
             nested: few(env, deciding),
@@ -126,6 +132,12 @@ pub(super) struct Asked {
 impl Asked {
     /// Instead of the place of a constraint, for the property shapes of a shape that decides.
     pub const PROPERTY: u64 = u64::MAX;
+
+    /// Whether another one is the same constraint for the same node.
+    pub fn is_like(self, other: Self) -> bool {
+        let key = |asked: Self| [asked.shape.number(), asked.place, asked.node.focus];
+        key(self) == key(other)
+    }
 }
 
 /// Rows of one worker.
@@ -140,6 +152,7 @@ pub(super) struct Found<'p> {
     pub ordered: Vec<PairRow>,
     pub languages: Vec<LanguageRow>,
     pub lists: Vec<TestRow>,
+    pub reified: Vec<ReifiedRow>,
     pub closed: Vec<TestRow>,
     pub refused: Vec<RefusedRow>,
     pub nested: Vec<(usize, NestedRow)>,
@@ -159,6 +172,7 @@ impl<'p> Found<'p> {
             ordered: Vec::new(),
             languages: Vec::new(),
             lists: Vec::new(),
+            reified: Vec::new(),
             closed: Vec::new(),
             refused: Vec::new(),
             nested: Vec::new(),
@@ -216,6 +230,11 @@ impl<'p> Found<'p> {
                 self.violated(asked, member);
                 return;
             }
+            Check::Reifiers { .. } if !conforms => {
+                // Each node is a result, about the value of the statement.
+                self.outcome(asked, value, member, false);
+                return;
+            }
             _ => return,
         };
         let counts = match members.verdict {
@@ -246,6 +265,7 @@ impl<'p> Found<'p> {
         let rows = self.focus.len() + self.tests.len() + self.classes.len() + self.pairs.len();
         let rows = rows + self.ordered.len() + self.languages.len() + self.closed.len();
         let rows = rows + self.nested.len() + self.outcomes.len() + self.failing.len();
+        let rows = rows + self.reified.len();
         if rows + self.lists.len() + self.refused.len() + self.results.len() < Output::TOGETHER {
             return Ok(());
         }
@@ -262,6 +282,7 @@ impl<'p> Found<'p> {
         Self::give(&mut self.ordered, &output.ordered).await?;
         Self::give(&mut self.languages, &output.languages).await?;
         Self::give(&mut self.lists, &output.lists).await?;
+        Self::give(&mut self.reified, &output.reified).await?;
         Self::give(&mut self.closed, &output.closed).await?;
         Self::give(&mut self.refused, &output.refused).await?;
         Self::give(&mut self.results, &output.results).await

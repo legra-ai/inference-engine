@@ -86,7 +86,30 @@ impl Search<'_> {
                 self.statements(*predicate, None, |_, _| true).await?;
             }
         }
+        self.types_of_closed().await?;
         self.lists(predicates).await
+    }
+    /// Take what says which types have the properties of shapes, if a shape is closed by types.
+    async fn types_of_closed(&mut self) -> Result<(), InputShapesError> {
+        let names = [v::CLOSED, v::BY_TYPES].map(|name| self.names.get(name));
+        let [Some(closed), Some(by_types)] = names else {
+            return Ok(());
+        };
+        if !self
+            .found
+            .iter()
+            .any(|[_, p, o]| [*p, *o] == [closed, by_types])
+        {
+            return Ok(());
+        }
+        let target = self.names.get(v::TARGET_CLASS);
+        let targets = self.found.iter().filter(|[_, p, _]| Some(*p) == target);
+        // bounded: by the statements that are found.
+        let mut classes: BTreeSet<_> = targets.map(|[.., class]| *class).collect();
+        classes.extend(&self.shapes);
+        let below = self.with_subclasses(classes).await?;
+        let kinds = self.classes(&[v::CLASS, v::SHAPE_CLASS]).await?;
+        self.typed(&kinds, |_, class| below.contains(&class)).await
     }
     /// Whether anything that was found is about rules.
     async fn has_rules(&mut self) -> Result<bool, InputShapesError> {
@@ -157,12 +180,16 @@ impl Search<'_> {
     }
     /// These classes and all below them, with the statements that say so.
     async fn classes(&mut self, first: &[&str]) -> Result<BTreeSet<u64>, InputShapesError> {
+        let first = first.iter().filter_map(|name| self.names.get(name));
+        let first = first.collect();
+        self.with_subclasses(first).await
+    }
+    async fn with_subclasses(
+        &mut self,
+        mut open: BTreeSet<u64>,
+    ) -> Result<BTreeSet<u64>, InputShapesError> {
         // bounded: by the statements that are found.
         let mut all = BTreeSet::new();
-        let mut open: BTreeSet<_> = first
-            .iter()
-            .filter_map(|name| self.names.get(name))
-            .collect();
         while let Some(class) = open.pop_first() {
             if !all.insert(class) {
                 continue;

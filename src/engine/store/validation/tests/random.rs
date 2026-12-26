@@ -73,8 +73,10 @@ const PATHS: [&str; 12] = [
     "[ sh:oneOrMorePath [ sh:alternativePath ( :p1 [ sh:inversePath :p2 ] ) ] ]",
     "[ sh:inversePath ( :p0 [ sh:zeroOrMorePath :p1 ] ) ]",
 ];
-/// Constraints about other shapes and other paths. The last six are for property shapes only.
-const OTHERS: [&str; 41] = [
+/// Constraints about other shapes and other paths. The last eight are for property shapes only.
+const OTHERS: [&str; 45] = [
+    "sh:closed sh:ByTypes",
+    "sh:closed sh:ByTypes ; sh:ignoredProperties ( :p2 )",
     "sh:not :T0 {| sh:severity sh:Info |}",
     "sh:node :T0 {| sh:deactivated true |} , :T1",
     "sh:or ( :T0 :T7 ) {| sh:severity sh:Warning |}",
@@ -116,6 +118,8 @@ const OTHERS: [&str; 41] = [
     "sh:qualifiedValueShape :T0 ; sh:qualifiedMinCount 1 ; sh:qualifiedMaxCount 1",
     "sh:qualifiedValueShape :T3 ; sh:qualifiedMinCount 2 ; sh:qualifiedValueShapesDisjoint true",
     "sh:qualifiedValueShape :T4 ; sh:qualifiedMaxCount 0 ; sh:qualifiedValueShapesDisjoint true",
+    "sh:reifierShape :T1",
+    "sh:reifierShape :T0, :T3 ; sh:reificationRequired true",
 ];
 /// The shapes that these name. They lead to each other, and never back.
 const NESTED: &str = ":T0 sh:nodeKind sh:IRI .
@@ -127,6 +131,10 @@ const NESTED: &str = ":T0 sh:nodeKind sh:IRI .
     :T5 sh:closed true ; sh:ignoredProperties ( :p0 :p2 rdf:type rdfs:subClassOf ) .
     :T6 sh:property [ sh:path :p1 ; sh:minCount 1 ; sh:severity sh:Info ] ; sh:minLength 1 .
     :T7 sh:nodeKind sh:Literal {| sh:severity sh:Info |} ; sh:class :C1 .
+    :C0 a rdfs:Class, sh:NodeShape ; sh:property [ sh:path :p0 ] .
+    :C1 a rdfs:Class ; rdfs:subClassOf :C0 .
+    [] sh:targetClass :C1 ; sh:property [ sh:path :p1 ] .
+    :C2 a sh:NodeShape ; sh:property [ sh:path :p2 ] .
     :Off sh:nodeKind sh:Literal ; sh:deactivated true .
 ";
 fn data(random: &mut Random, nodes: u64, count: u64) -> Vec<Triple> {
@@ -165,7 +173,12 @@ fn data(random: &mut Random, nodes: u64, count: u64) -> Vec<Triple> {
             }
             3..=6 => {
                 let (property, value) = (random.below(3), random.one(&VALUES));
-                writeln!(turtle, ":n{subject} :p{property} {value} .")
+                let about = match random.below(6) {
+                    0 => format!("~ :n{} ~ :n{}", random.below(nodes), random.below(nodes)),
+                    1 => "{| :p0 :n1 |}".to_owned(),
+                    _ => String::new(),
+                };
+                writeln!(turtle, ":n{subject} :p{property} {value} {about} .")
             }
             _ => {
                 let (property, value) = (random.below(3), random.below(nodes));
@@ -197,7 +210,7 @@ fn some_shapes(random: &mut Random, paths: &[&str]) -> Shapes {
         let constraint = CONSTRAINTS[4 + random.below(16) as usize];
         write!(turtle, "; {constraint} ").unwrap();
         if random.below(2) == 0 {
-            write!(turtle, "; {} ", random.one(&OTHERS[..35])).unwrap();
+            write!(turtle, "; {} ", random.one(&OTHERS[..37])).unwrap();
         }
         for property in 0..random.below(3) {
             let shape = 10 * shape + property;
@@ -206,17 +219,18 @@ fn some_shapes(random: &mut Random, paths: &[&str]) -> Shapes {
         writeln!(turtle, ".").unwrap();
         for property in 0..3 {
             let shape = 10 * shape + property;
-            match random.below(2) {
-                0 => write!(turtle, ":P{shape} sh:path :p{} ", random.below(4)),
-                _ => write!(turtle, ":P{shape} sh:path {} ", random.one(paths)),
-            }
-            .unwrap();
+            let is_short = random.below(2) == 0;
+            let path = format!(":p{}", random.below(4));
+            let path = if is_short { &path } else { random.one(paths) };
+            write!(turtle, ":P{shape} sh:path {path} ").unwrap();
             let first = random.below(20) as usize;
             for constraint in [first, (first + 7) % 20] {
                 write!(turtle, "; {} ", CONSTRAINTS[constraint]).unwrap();
             }
             if random.below(3) > 0 {
-                write!(turtle, "; {} ", random.one(&OTHERS)).unwrap();
+                // The last two are only for a path that is a property.
+                let others = &OTHERS[..OTHERS.len() - if is_short { 0 } else { 2 }];
+                write!(turtle, "; {} ", random.one(others)).unwrap();
             }
             // Later shapes only, so that none refers to itself.
             if random.below(2) == 0 {

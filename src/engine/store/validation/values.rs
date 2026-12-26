@@ -1,7 +1,6 @@
 //! The checks that are made for all values of a graph together.
 use super::{
     Check, Output,
-    instances::Instances,
     languages::Language,
     output::{Applied, Asked, Rows},
     pass::{Pass, Range},
@@ -10,29 +9,24 @@ use super::{
 use crate::engine::{
     id::Id,
     rdf::TermSyntax,
-    store::{tasks::Tasks, texts::TextReader, texts::Texts},
+    store::{tasks::Tasks, texts::TextReader},
 };
 use std::{io, sync::Arc};
 
 impl Pass {
     /// Read the text of each value that needs it once, and decide its tests.
-    pub async fn test_values(self: &Arc<Self>, texts: &Arc<Texts>) -> io::Result<()> {
+    pub async fn test_values(self: &Arc<Self>) -> io::Result<()> {
         let tests = Output::take(&self.output.tests).await?;
         let parts = Self::parts(&tests, 5).into_iter();
         let mut tasks = Tasks::new(self.env.budget.workers(), parts, |range| {
-            self.clone().test_part(tests.clone(), range, texts.clone())
+            self.clone().test_part(tests.clone(), range)
         });
         while tasks.next().await?.is_some() {}
         Ok(())
     }
-    async fn test_part(
-        self: Arc<Self>,
-        tests: Rows<5>,
-        range: Range<5>,
-        texts: Arc<Texts>,
-    ) -> io::Result<()> {
+    async fn test_part(self: Arc<Self>, tests: Rows<5>, range: Range<5>) -> io::Result<()> {
         let mut found = self.found();
-        let mut reader = TextReader::new(&texts);
+        let mut reader = TextReader::new(&self.texts);
         let syntax = TermSyntax::new();
         // bounded: the longest term.
         let mut text = Vec::new();
@@ -77,9 +71,9 @@ impl Pass {
         found.finish(&self.output).await
     }
     /// Find the values that are no instances of the classes that they should have.
-    pub async fn test_classes(&self, instances: &Instances) -> io::Result<()> {
+    pub async fn test_classes(&self) -> io::Result<()> {
         let mut found = self.found();
-        let mut instances = instances.0.cursor();
+        let mut instances = self.instances.0.cursor();
         let mut last = None;
         let mut rows = Output::take(&self.output.classes).await?.cursor();
         while let Some(rows) = rows.next().await? {

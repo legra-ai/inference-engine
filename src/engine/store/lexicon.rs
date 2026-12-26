@@ -232,6 +232,25 @@ impl Lexicon {
     }
     /// The components of some triple terms, as dictionary entries of their own.
     pub async fn components_of(&self, terms: &[Id]) -> io::Result<Vec<[Id; 3]>> {
+        let (batch, places) = self.component_places(terms).await?;
+        let ids = self.resolve(&[batch.seal()]).await?;
+        let components = places.into_iter();
+        Ok(components
+            .map(|places| places.map(|place| ids[0][place as usize]))
+            .collect())
+    }
+    /// The same without new entries. `None` for a term with a component that has none.
+    pub async fn known_components_of(&self, terms: &[Id]) -> io::Result<Vec<Option<[Id; 3]>>> {
+        let (batch, places) = self.component_places(terms).await?;
+        let ids = self.known(batch).await?;
+        let components = places.into_iter().map(|places| {
+            let [subject, predicate, object] = places.map(|place| ids[place as usize]);
+            Some([subject?, predicate?, object?])
+        });
+        Ok(components.collect())
+    }
+    /// The components of some triple terms, by their places in a batch.
+    async fn component_places(&self, terms: &[Id]) -> io::Result<(Batch, Vec<[u32; 3]>)> {
         let mut reader = TextReader::new(self.texts());
         reader.fetch(terms.iter().copied()).await?;
         let mut batch = self.batch();
@@ -242,11 +261,7 @@ impl Lexicon {
             let triple = self.syntax.triple(&mut text)?;
             places.push(self.entries(&mut batch, &triple)?);
         }
-        let ids = self.resolve(&[batch.seal()]).await?;
-        let components = places.into_iter();
-        Ok(components
-            .map(|places| places.map(|place| ids[0][place as usize]))
-            .collect())
+        Ok((batch, places))
     }
     /// Add the components of a triple term to a batch.
     fn entries(&self, batch: &mut Batch, triple: &Triple<&str>) -> io::Result<[u32; 3]> {

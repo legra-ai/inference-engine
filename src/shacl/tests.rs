@@ -246,7 +246,6 @@ fn what_is_said_about_a_constraint_has_to_be_well_formed() {
 #[test]
 fn what_is_not_supported_is_refused() {
     for shape in [
-        ":S sh:targetNode :a ; sh:closed sh:ByTypes .",
         ":S sh:targetNode :a ; sh:expression [] .",
         ":S sh:targetNode :a ; sh:property [ sh:path :p ; sh:sparql [] ] .",
         ":S sh:targetNode [ sh:nodes :a ] .",
@@ -290,6 +289,15 @@ fn what_is_not_well_formed_is_refused() {
         ),
         (":S sh:nodeKind :IRI .", IllFormed::NoNodeKind),
         (":S sh:uniqueLang true .", IllFormed::OnlyForProperties),
+        (":S sh:reifierShape :T .", IllFormed::OnlyForProperties),
+        (
+            ":S sh:path ( :p :q ) ; sh:reifierShape :T .",
+            IllFormed::LongPath,
+        ),
+        (
+            ":S sh:path :p ; sh:reificationRequired true .",
+            IllFormed::RequiredAlone,
+        ),
         (":S sh:lessThan :p .", IllFormed::OnlyForProperties),
         (
             ":S sh:qualifiedValueShape [] ; sh:qualifiedMinCount 1 .",

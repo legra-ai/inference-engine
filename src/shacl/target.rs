@@ -6,7 +6,6 @@ use super::{
 use rdf_structural_model::Term;
 
 const TARGET_NODE: &str = "http://www.w3.org/ns/shacl#targetNode";
-const TARGET_CLASS: &str = "http://www.w3.org/ns/shacl#targetClass";
 const TARGET_SUBJECTS: &str = "http://www.w3.org/ns/shacl#targetSubjectsOf";
 const TARGET_OBJECTS: &str = "http://www.w3.org/ns/shacl#targetObjectsOf";
 
@@ -22,8 +21,8 @@ impl Kinds<'_> {
             }
             targets.push(ShapeTarget::Node(node.clone()));
         }
-        for class in values.all(TARGET_CLASS) {
-            targets.push(ShapeTarget::Class(values.iri(TARGET_CLASS, class)?));
+        for class in values.all(v::TARGET_CLASS) {
+            targets.push(ShapeTarget::Class(values.iri(v::TARGET_CLASS, class)?));
         }
         for property in values.all(TARGET_SUBJECTS) {
             let property = values.iri(TARGET_SUBJECTS, property)?;

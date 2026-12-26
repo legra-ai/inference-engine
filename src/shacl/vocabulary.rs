@@ -47,6 +47,7 @@ pub(crate) const NODE_SHAPE: &str = sh!("NodeShape");
 pub(crate) const PROPERTY_SHAPE: &str = sh!("PropertyShape");
 pub(crate) const SHAPE_CLASS: &str = sh!("ShapeClass");
 pub(crate) const COMPONENT: &str = sh!("ConstraintComponent");
+pub(crate) const TARGET_CLASS: &str = sh!("targetClass");
 pub(crate) const PATH: &str = sh!("path");
 pub(super) const PROPERTY: &str = sh!("property");
 pub(super) const DEACTIVATED: &str = sh!("deactivated");
@@ -112,8 +113,10 @@ pub(super) const SINGLE_LINE: &str = sh!("singleLine");
 pub(super) const MEMBER_SHAPE: &str = sh!("memberShape");
 pub(super) const UNIQUE_MEMBERS: &str = sh!("uniqueMembers");
 pub(super) const SOME_VALUE: &str = sh!("someValue");
-pub(super) const CLOSED: &str = sh!("closed");
-pub(super) const BY_TYPES: &str = sh!("ByTypes");
+pub(super) const REIFIER_SHAPE: &str = sh!("reifierShape");
+pub(super) const REIFICATION_REQUIRED: &str = sh!("reificationRequired");
+pub(crate) const CLOSED: &str = sh!("closed");
+pub(crate) const BY_TYPES: &str = sh!("ByTypes");
 pub(crate) const IGNORED: &str = sh!("ignoredProperties");
 
 pub(super) const INVERSE: &str = sh!("inversePath");
@@ -148,7 +151,7 @@ pub(super) const SHAPE: &str = sh!("shape");
 pub(super) const OTHER_TARGETS: [&str; 2] = [sh!("targetWhere"), sh!("target")];
 
 /// Predicates that make their subject a shape: targets and parameters that are supported.
-pub(crate) const SUPPORTED: [&str; 47] = [
+pub(crate) const SUPPORTED: [&str; 49] = [
     "targetClass",
     "targetNode",
     "targetObjectsOf",
@@ -196,17 +199,17 @@ pub(crate) const SUPPORTED: [&str; 47] = [
     "minListLength",
     "maxListLength",
     "uniqueMembers",
+    "reifierShape",
+    "reificationRequired",
 ];
 /// The same, but not supported yet. A shape that has one is refused.
-pub(crate) const UNSUPPORTED: [&str; 20] = [
+pub(crate) const UNSUPPORTED: [&str; 18] = [
     "targetWhere",
     "target",
     "condition",
     "values",
     "defaultValue",
     "nodeByExpression",
-    "reifierShape",
-    "reificationRequired",
     "uniqueValuesFor",
     "sparql",
     "expression",

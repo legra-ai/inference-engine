@@ -2,7 +2,7 @@
 use super::ShapeResult;
 use crate::{engine::store::EncodedTerm, shacl::ReadablePath};
 use rdf_structural_model::Term;
-use shacl_structural_model::{Component, ShaclPath};
+use shacl_structural_model::{Closedness, Component, ShaclPath};
 use std::fmt::Display;
 
 impl ShapeResult {
@@ -132,6 +132,21 @@ impl ShapeResult {
                 };
                 format!("{relation} than {count} {values} to the shape {shape}.")
             }
+            Component::ReifierShape {
+                shape,
+                reification_required,
+            } => {
+                let shape = Self::name(shape);
+                let missing = match reification_required {
+                    Some(true) => "The statement with the value has no reifier, or one",
+                    _ => "The statement with the value has a reifier",
+                };
+                format!("{missing} that does not conform to the shape {shape}.")
+            }
+            Component::Closed {
+                closedness: Closedness::ByTypes,
+                ..
+            } => "No type of the node allows this property.".to_owned(),
             Component::Closed { .. } => {
                 "The shape is closed and does not allow this property.".to_owned()
             }
