@@ -13,7 +13,7 @@ New here? [Get started](../home/get-started.md) takes five minutes.
 ## Understand it
 
 - [What is inference?](what-is-inference.md) — the idea, with everyday examples.
-- [Forward and backward chaining](forward-and-backward.md) — reason before the questions, or when they come.
+- [Forward and backward chaining](forward-and-backward.md) — reason before the questions, or when they come, and which databases do which.
 - [Find a hidden connection](hidden-connection.md) — combine three sources, and see what none of them says.
 - [Choose the rules](choose-rules.md) — what each set of rules adds, and which you need.
 
