@@ -910,3 +910,34 @@ fn a_condition_sees_what_was_inferred_so_far() {
         &["a was unnamed", "a name n", "a was named", "end of a"],
     );
 }
+
+#[test]
+fn sh_this_is_the_target_node_as_in_shacl_1_0() {
+    let prefix = "@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .";
+    let rules = ":S sh:targetClass :C ; sh:rule
+        [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate :kind ; sh:object :Flat ] ,
+        [ a sh:TripleRule ; sh:predicate :of ; sh:subject [ shnex:pathValues :p ] ; sh:object sh:this ] ,
+        [ a sh:TripleRule ; sh:predicate :q ;
+            sh:object [ shnex:pathValues :p ; shnex:focusNode sh:this ] ] .";
+    let refused = ":S sh:targetClass :C ; sh:rule [ a sh:TripleRule ; sh:subject sh:this ;
+        sh:predicate :q ; sh:object ( :a sh:this ) ] .";
+    let folder = folder(&[
+        ("data.ttl", ":a a :C ; :p :b ."),
+        ("rules.ttl", &format!("{prefix} {rules}")),
+        ("refused.ttl", refused),
+    ]);
+    for args in [
+        "data.ttl rules.ttl --rules none",
+        "data.ttl --shapes rules.ttl",
+    ] {
+        let found = inferred(folder.path(), args);
+        assert_eq!(found, set(&["a kind Flat", "b of a", "a q b"]), "{args}");
+    }
+    let output = run(folder.path(), "data.ttl --shapes refused.ttl");
+    assert_eq!(status(&output), 2);
+    assert!(
+        errors(&output).contains("sh:this is not supported yet"),
+        "{}",
+        errors(&output)
+    );
+}

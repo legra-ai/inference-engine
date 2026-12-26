@@ -33,13 +33,25 @@ impl<'g> ExpressionReader<'g, '_> {
     fn constant(self, property: &str, node: &Term) -> Read<Term> {
         match node {
             Term::BlankNode(_) => Err(self.owner.ill_formed(property, IllFormed::NoExpression)),
+            // A list has constants only, and this is none.
+            Term::Iri(iri) if iri.as_str() == v::THIS => {
+                Err(self.owner.error(v::THIS, ShapeProblem::Unsupported))
+            }
             constant => Ok(constant.clone()),
         }
     }
     /// `depth` is how deep it can be nested. It can contain itself, and the calls need a stack.
     fn read(self, property: &str, node: &'g Term, depth: usize) -> Read<Expression> {
-        if !matches!(node, Term::BlankNode(_)) {
-            return Ok(Expression::constant(node.clone()));
+        match node {
+            Term::BlankNode(_) => {}
+            // The draft reads any IRI as itself. But its vocabulary has this one, as deprecated,
+            // and rules with it mean the focus node.
+            Term::Iri(iri) if iri.as_str() == v::THIS => {
+                let name = VariableName::try_new("focusNode").expect("the name is valid");
+                let variable = Expression::try_new(ExpressionForm::Var(name));
+                return variable.map_err(|_| self.too_large(property));
+            }
+            _ => return Ok(Expression::constant(node.clone())),
         }
         let Some(depth) = depth.checked_sub(1) else {
             return Err(self.too_large(property));
