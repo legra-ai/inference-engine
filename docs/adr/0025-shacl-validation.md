@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0025: SHACL validation
 
-Status: Accepted. Slices 1 and 2 are implemented.
+Status: Accepted. Slices 1 to 3 are implemented.
 
 ## Context
 
@@ -118,6 +118,15 @@ The evaluation goes shape by shape, not node by node:
    evaluated first, for all nodes that need them together. Their answer is a run of the nodes
    that conform.
 
+**Conditions come first.** `sh:condition` and `sh:targetWhere` name shapes that decide which nodes another
+shape is for. They have to be known before that shape gets its focus nodes, so they are a pass of their
+own, for all nodes together. A condition can have conditions, and each level is one more pass within the one
+before; more than 64 levels are refused. `sh:targetWhere` is about every node of the graph. If its shape needs
+a class or a value for a property, only the nodes with one are looked at.
+
+**Nodes are compared by a hash of their values.** For `sh:uniqueValuesFor` all values of a node are sorted and
+hashed, and nodes with the same hash are found by one more sort. So a node can have any number of values.
+
 Runs, workers, memory and spilling are those of
 [ADR 0015](0015-sorted-column-runs.md). No result, target set or shape answer is held in memory
 as a whole. The number of pairs of a `*` path can grow with the square of the graph; the limits of
@@ -157,9 +166,9 @@ not change: it ends on none of these results.
 | --- | --- |
 | 1 | Shapes among the inputs, `--shapes`, reading and checking shapes, targets by node, class and property, one property as path; class, datatype, node kind, counts, ranges, lengths, pattern, `sh:in`, `sh:hasValue` |
 | 2 | The rest of SHACL 1.0 Core: all paths, languages, pairs of properties, `sh:closed`, logic, nested and qualified shapes, `--shapes-on inferred`, `sh:entailment` |
-| 3 | What SHACL 1.2 Core adds: `sh:targetWhere`, `sh:condition`, lists, `sh:subsetOf`, `sh:someValue`, reifiers, `sh:rootClass`, `sh:uniqueValuesFor`, closing by types |
+| 3 | What SHACL 1.2 Core adds: `sh:targetWhere`, `sh:condition`, lists, `sh:singleLine`, `sh:subsetOf`, `sh:someValue`, reifiers, `sh:rootClass`, `sh:uniqueValuesFor`, closing by types, and annotations of single constraints |
 | 4 | SPARQL constraints and components. They need `FILTER`, `SET` and `GROUP` of [ADR 0023](0023-running-sparql-rl-rules.md), and an evaluator for `SELECT` on top |
-| 5 | Node expressions. [ADR 0026](0026-shacl-inference-rules.md) has SHACL Inference Rules and their own slices |
+| 5 | Node expressions, with `sh:values` and `sh:defaultValue`. [ADR 0026](0026-shacl-inference-rules.md) has SHACL Inference Rules and their own slices |
 | 6 | pyshacl-turbo uses the engine |
 
 Each slice is released when it is ready.
