@@ -50,6 +50,7 @@ pub(super) struct Kinds<'g> {
     pub components: Instances<'g>,
     pub rules: Instances<'g>,
     pub sparql_rules: Instances<'g>,
+    pub triple_rules: Instances<'g>,
     pub templates: Instances<'g>,
     pub rule_sets: Instances<'g>,
     /// Graphs whose prefixes are for all queries.
@@ -78,6 +79,7 @@ impl<'g> Kinds<'g> {
             components: of(v::COMPONENT, &[]),
             rules: of(v::RULE_CLASS, &[v::SPARQL_RULE, v::TRIPLE_RULE]),
             sparql_rules: of(v::SPARQL_RULE, &[]),
+            triple_rules: of(v::TRIPLE_RULE, &[]),
             templates: of(v::TEMPLATE, &[]),
             rule_sets: of(v::RULE_SET, &[]),
             declaring: of(v::DECLARING[0], &v::DECLARING[1..]),

@@ -17,6 +17,8 @@ pub(super) enum Meaning {
     Describes,
     /// Another term of SHACL.
     Other,
+    /// Its subject is a node expression or a path.
+    Expresses,
     /// A term of RDF or RDFS that shapes are written with.
     Structure,
     Nothing,
@@ -27,6 +29,9 @@ impl Meaning {
         let iri = text.trim_start_matches('<').trim_end_matches('>');
         if [v::TYPE, v::SUBCLASS, v::FIRST, v::REST, v::REIFIES].contains(&iri) {
             return Self::Structure;
+        }
+        if v::is_of_expression(iri) {
+            return Self::Expresses;
         }
         match v::local(iri) {
             None => Self::Nothing,
@@ -102,8 +107,10 @@ impl Names {
         v::VERSION,
     ];
     pub(super) const OF_TEMPLATES: [&'static str; 3] = [v::RULE, v::PARAMETER, v::PATH];
-    /// The parameters that can have a list, apart from those that are not supported.
-    pub(super) const LISTS: [&'static str; 4] = [
+    /// The parts of a triple rule, each an expression.
+    const OF_TRIPLES: [&'static str; 3] = [v::SUBJECT, v::PREDICATE, v::OBJECT];
+    /// The parameters of shapes that can have a list, apart from those that are not supported.
+    const LISTS: [&'static str; 4] = [
         "http://www.w3.org/ns/shacl#in",
         "http://www.w3.org/ns/shacl#class",
         "http://www.w3.org/ns/shacl#datatype",
@@ -117,6 +124,7 @@ impl Names {
             &Self::LISTS,
             &Self::FOR_RULES,
             &Self::OF_TEMPLATES,
+            &Self::OF_TRIPLES,
             &v::DECLARING,
         ]
         .concat();
@@ -139,6 +147,11 @@ impl Names {
     }
     pub(super) fn get(&self, iri: &str) -> Option<u64> {
         self.known.get(iri).copied()
+    }
+    /// The properties whose value can be a list, but for those of expressions.
+    pub(super) fn with_lists(&self) -> impl Iterator<Item = u64> + '_ {
+        let names = Self::LISTS.iter().chain(&Self::OF_TRIPLES);
+        names.filter_map(|name| self.get(name))
     }
     pub(super) fn is_kind(&self, class: u64) -> bool {
         Self::KINDS.iter().any(|kind| self.get(kind) == Some(class))

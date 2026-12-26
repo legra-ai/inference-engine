@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0026: SHACL Inference Rules
 
-Status: Accepted. [Slices 1 and 2](#slices) are implemented.
+Status: Accepted. [Slices 1 and 2](#slices) are implemented, and the triple rules of slice 3.
 
 ## Context
 
@@ -93,8 +93,11 @@ with the same checks and errors.
   is then a target. Instances of subclasses count, also of subclasses that a rule infers. A rule that
   makes blank nodes makes them once for each target, however many ways lead to it.
 - **Conditions** (`sh:condition`) are nested shapes, and use the passes of the validation.
-- **Triple rules** become patterns and calculations if their expressions allow it, such as constants,
-  paths, `shnex:count` and arithmetic.
+- **Triple rules** become patterns, one rule for each way in which their expressions give a triple. An
+  expression gives a list, and what counts here is which nodes are in it. `shnex:count` counts the list,
+  so it is only for expressions that give each node once. An expression whose failure depends on the
+  data is refused, such as a function of SPARQL with a path as argument: a rule has no way to fail for
+  one node. One that always fails is refused before the run.
 - **Rule templates** are filled in before anything else and are then SPARQL rules.
 - **`GRAPH <urn:graph:base>`** is `GROUND` of SPARQL RL. The targets are still those of the whole
   graph.
@@ -116,16 +119,16 @@ This is what ADR 0025 has for shapes.
 
 ### Slices
 
-The W3C has 49 tests for this. With slices 1 and 2, 34 of them pass.
+The W3C has 49 tests for this. With slices 1 and 2 and triple rules, 39 of them pass.
 The file `later.txt` beside those tests has the slice and the missing part for each of the others.
 
 | Slice | What it adds |
 | --- | --- |
 | 1 | SPARQL rules that can be translated, alone or with targets; prefixes, templates, layers, deactivated rules and shapes, rule sets, `sh:entailment`, `sh:ruleProcessor "SRL"` |
 | 2 | The second way to run a layer: `sh:order`, `sh:runOnce`, `NOT`, aggregates and new terms |
-| 3 | Triple rules and `sh:condition` with the constraints that the validation has; more node expressions |
+| 3 | Triple rules, and `sh:condition` with the constraints that the validation has |
 | 4 | Expected derived triples and temporary triples |
-| 5 | The rest of SPARQL, such as `OPTIONAL`, `UNION`, `*` in paths and `ORDER BY`, with the evaluator of ADR 0025, slice 4 |
+| 5 | The other node expressions, and the rest of SPARQL, such as `OPTIONAL`, `UNION`, `*` in paths and `ORDER BY`, with the evaluator of ADR 0025, slice 4 |
 
 After slices 1 and 2 most published rules run. The documentation does not claim conformance before
 slice 5 is done, and says which parts are missing until then.

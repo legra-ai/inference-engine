@@ -29,6 +29,7 @@ impl<'g> RulesReader<'g> {
                 prefixes: Declarations::new(graph, &kinds),
                 kinds,
                 limits,
+                derived: RuleReader::derived(graph),
             },
         }
     }
@@ -75,7 +76,9 @@ impl<'g> RulesReader<'g> {
                 in_steps |= rule.runs_once;
                 let owner = index;
                 let mut programs = Vec::new();
-                for (one, focus) in rule.rules(None)? {
+                let rules = rule.rules(None, limits)?;
+                Self::refuse_more_than(limits.rules(), index + rules.len(), rule)?;
+                for (one, focus) in rules {
                     in_steps |= one.depends_on_order();
                     let program = one.compile(index, &Origin { owner, focus }, limits);
                     programs.push(program.map_err(|error| Self::query(rule, error))?);
@@ -157,6 +160,9 @@ impl<'g> RulesReader<'g> {
             if !selection.ordered.contains(rule.values.id) {
                 return Err(set.error(v::PROCESSOR, ShapeProblem::ProcessorOfSome));
             }
+            if !rule.is_query() {
+                return Err(set.error(v::PROCESSOR, ShapeProblem::ProcessorOfSparql));
+            }
             for property in [v::LAYER, v::ORDER, v::RUN_ONCE] {
                 if rule.values.all(property).next().is_some() {
                     return Err(rule.values.ill_formed(property, IllFormed::UpToProcessor));
@@ -164,7 +170,11 @@ impl<'g> RulesReader<'g> {
             }
             let width = rule.width(|class| below(class).len());
             Self::refuse_more_than(limits.rules(), all.len() + width, rule)?;
-            all.extend(rule.rules(Some(&below))?.into_iter().map(|(rule, _)| rule));
+            all.extend(
+                rule.rules(Some(&below), limits)?
+                    .into_iter()
+                    .map(|(rule, _)| rule),
+            );
             names.resize(all.len(), rule.values.name());
         }
         let checked = RuleSet::of(all).check(limits);
@@ -183,12 +193,12 @@ impl<'g> RulesReader<'g> {
     ) -> Result<(), ShapeError> {
         if rules > limit {
             let problem = ShapeProblem::TooManyRules(limit);
-            return Err(rule.values.error(v::CONSTRUCT, problem));
+            return Err(rule.values.error(rule.main_property(), problem));
         }
         Ok(())
     }
     fn query(rule: &ShapeRule<'_>, error: ConstructError) -> ShapeError {
         let error = ShapeProblem::Query(Box::new(error));
-        rule.values.error(v::CONSTRUCT, error)
+        rule.values.error(rule.main_property(), error)
     }
 }

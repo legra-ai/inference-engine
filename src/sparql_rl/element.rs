@@ -1,4 +1,6 @@
-use crate::sparql_syntax::{AggregateCall, Expression, Position, TriplePattern, Variable};
+use crate::sparql_syntax::{
+    AggregateCall, Expression, Position, PredicatePattern, TermPattern, TriplePattern, Variable,
+};
 use iri_rfc3987::Iri;
 
 /// Which triples a pattern matches.
@@ -46,6 +48,18 @@ pub struct Target {
 }
 
 impl Target {
+    /// Every instance of a class and its subclasses. `way` gets the class of each.
+    pub(crate) fn instances(node: Variable, way: Variable, class: Iri<String>) -> Self {
+        let rdf_type = Iri::<String>::known("http://www.w3.org/1999/02/22-rdf-syntax-ns#type");
+        Self {
+            pattern: TriplePattern {
+                subject: TermPattern::Variable(node),
+                predicate: PredicatePattern::Iri(rdf_type),
+                object: TermPattern::Variable(way),
+            },
+            class: Some(class),
+        }
+    }
     /// The variable of the node that a rule is for.
     pub(crate) fn node() -> Variable {
         Variable::new("this".to_owned())

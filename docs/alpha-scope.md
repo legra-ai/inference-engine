@@ -137,8 +137,8 @@ normal run, and so does the [library](library.md). They have the most common par
 datatypes, counts, ranges, lengths, patterns and lists of allowed values. If a shape needs another
 part, the run says which one, and uses none of the shapes.
 
-[Rules in SHACL](cli.md#rules-in-shacl) run too, if they are SPARQL rules, in the order that SHACL gives
-them. This is experimental, and 34 of the 49 W3C tests pass. The library also has a separate
+[Rules in SHACL](cli.md#rules-in-shacl) run too, as SPARQL queries and as [triple rules](cli.md#triple-rules), in the order that SHACL gives
+them. This is experimental, and 39 of the 49 W3C tests pass. The library also has a separate
 [SHACL 1.2 scheduling controller](shacl12.md), which executes parts of a rule schedule that the caller
 supplies. It keeps rules at the same order separate and repeats layers until they stop adding facts.
 One original W3C same-order SPARQL fixture runs in a test adapter.

@@ -755,3 +755,63 @@ fn a_rule_does_not_see_the_types_of_literals() {
         assert_eq!(found, set(&["a all C", "a not C", "c target b"]), "{args}");
     }
 }
+
+#[test]
+fn a_triple_rule_infers_like_a_query() {
+    let rules = ":S sh:targetClass :Person ; sh:rule [ a sh:TripleRule ; sh:layer 1 ;
+            sh:predicate :childCount ; sh:object [ shnex:count [ shnex:pathValues :child ] ] ] .
+        :Turn a sh:TripleRule ; sh:subject [ shnex:instancesOf :Person ] ;
+            sh:predicate :kind ; sh:object :Agent .
+        :T sh:targetSubjectsOf :parent ; sh:rule [ a sh:TripleRule ;
+            sh:subject [ shnex:pathValues :parent ] ; sh:predicate :child ] .";
+    let prefix = "@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .";
+    let data = ":a a :Parent ; :child :c . :d :parent :a . :c a :Person .
+        :Parent rdfs:subClassOf :Person . :x :child :y .";
+    let later = format!(
+        "{prefix} :S sh:targetClass :Person ; sh:rule [ a sh:TripleRule ;
+        sh:predicate :p ; sh:object [ shnex:sum (1 2) ] ] ."
+    );
+    let folder = folder(&[
+        ("data.ttl", data),
+        ("rules.ttl", &format!("{prefix}{rules}")),
+        ("rules.trig", &format!("{prefix} :rules {{ {rules} }}")),
+        ("later.ttl", &later),
+    ]);
+    let expected = [
+        "a child d",
+        "a childCount \"2\"^^<http://www.w3.org/2001/XMLSchema#integer",
+        "a kind Agent",
+        "c childCount \"0\"^^<http://www.w3.org/2001/XMLSchema#integer",
+        "c kind Agent",
+    ];
+    let args = "data.ttl rules.ttl --emit inferred --no-metadata --rules none";
+    let output = run(folder.path(), args);
+    let text = std::str::from_utf8(&output.stdout).unwrap();
+    let short = |line: &str| {
+        let line = line.strip_suffix(" .").unwrap();
+        line.replace("<http://e.org/", "")
+            .replace("> ", " ")
+            .trim_end_matches('>')
+            .to_owned()
+    };
+    assert_eq!(
+        text.lines().map(short).collect::<BTreeSet<_>>(),
+        set(&expected),
+        "{}",
+        errors(&output)
+    );
+    for args in [
+        "rules.ttl --rules rdfs --max-memory 1",
+        "rules.trig --rules owl2-rl",
+        "--shapes rules.ttl",
+    ] {
+        let found = inferred(folder.path(), &format!("data.ttl {args}"));
+        for fact in ["a child d", "a kind Agent", "c kind Agent"] {
+            assert!(found.contains(fact), "{args}: {found:?}");
+        }
+    }
+    let output = run(folder.path(), "data.ttl --shapes later.ttl");
+    assert_eq!(status(&output), 2);
+    let message = "<http://www.w3.org/ns/shacl-node-expr#sum> is not supported yet";
+    assert!(errors(&output).contains(message), "{}", errors(&output));
+}
