@@ -200,12 +200,13 @@ somebody who could switch your shapes off.
 | Statements about statements | `sh:reifierShape`, `sh:reificationRequired` |
 | Shapes in shapes | `sh:property`, `sh:node`, `sh:not`, `sh:and`, `sh:or`, `sh:xone`, `sh:someValue`, `sh:qualifiedValueShape` with its counts and `sh:qualifiedValueShapesDisjoint` |
 | About a shape | `sh:condition`, `sh:deactivated`, `sh:severity`, `sh:message`. The last three also for [a single constraint](#say-something-about-one-constraint) |
+| Queries | `sh:sparql`, and constraint components of your own. See [SPARQL in shapes](#sparql-in-shapes) |
 | Inference | `sh:entailment` for RDFS and OWL 2 RL |
 
 This is all of SHACL Core 1.0, and SHACL Core 1.2 as in the
 [draft of 17 December 2026](https://www.w3.org/TR/2026/WD-shacl12-core-20261217/), apart from node expressions:
 `sh:values`, `sh:defaultValue`, and an expression in place of a target or of `true`. SHACL 1.2 is not final, so what
-it adds can still change. SPARQL in shapes is not there yet. [Rules](#facts-that-are-not-in-the-result) can use
+it adds can still change. [Rules](#facts-that-are-not-in-the-result) can use
 `sh:values` and `sh:defaultValue`.
 
 If a shape has something else, is not well-formed or refers to itself, no shape is used, as a report
@@ -260,6 +261,52 @@ ex:NameShape sh:path ex:name ;
   sh:maxLength 40 {| sh:severity sh:Warning ; sh:message "A long name is cut off on labels." |} ;
   sh:pattern "^[A-Z]" {| sh:deactivated true |} .
 ```
+
+#### SPARQL in shapes
+
+A query can say what the other constraints cannot, such as how two properties belong together. It finds what is
+wrong: each solution is a result. `$this` is the node that is checked.
+
+```turtle
+ex: sh:declare [ sh:prefix "ex" ; sh:namespace "https://example.org/"^^xsd:anyURI ] .
+
+ex:StayShape sh:targetClass ex:Stay ; sh:sparql [
+  sh:prefixes ex: ;
+  sh:select "SELECT $this ?value WHERE { $this ex:from ?from ; ex:until ?value FILTER (?value < ?from) }" ;
+  sh:message "The stay ends on {?value}, before it starts." ] .
+```
+
+| Variable of the query | What it does |
+| --- | --- |
+| `$this` | The node that is checked. The query starts with its value. |
+| `$PATH` | Stands for the path of the shape, in a shape with `sh:path`. |
+| `?value` | The value in the result |
+| `?path` | The path in the result, if it is an IRI |
+| `?message` | The message of this result, before any `sh:message` |
+| `?failure` | If it is `true`, the query cannot tell. `check` then ends with status 2, and a normal run says that no shape was used. |
+
+A message can have the values of all variables that the query selects, as `{?value}`.
+
+**A constraint component is a query with a name and parameters**, for use in many shapes. With this one, any shape can
+say `ex:mostWords 5`:
+
+```turtle
+ex:MostWords a sh:ConstraintComponent ;
+  sh:parameter [ sh:path ex:mostWords ] ;
+  sh:validator [ sh:prefixes ex: ;
+    sh:ask "ASK { FILTER (!REGEX(STR($value), CONCAT('^([^ ]+ +){', STR($mostWords), '}[^ ]'))) }" ;
+    sh:message "More than {$mostWords} words." ] .
+```
+
+An `ASK` query gets each value as `$value`, and says whether it is good. `sh:nodeValidator` and
+`sh:propertyValidator` have a `SELECT` query instead, as `sh:sparql` does. If a shape has no value for a parameter
+that is not `sh:optional`, the component does nothing there, and the report has an `sh:Info` that says so.
+
+Queries have patterns, paths, `FILTER`, `BIND`, `OPTIONAL`, `UNION`, `VALUES` and `EXISTS`. Not there yet are a `SELECT`
+inside of a query, `DISTINCT`, `GROUP BY`, `ORDER BY`, `LIMIT` and `GRAPH`. SHACL does not allow `MINUS` and `SERVICE`. A shape
+with such a query is [refused](#check-data-against-shapes) before the run, with the line and the column.
+
+This follows the [draft of 19 November 2026](https://www.w3.org/TR/2026/WD-shacl12-sparql-20261119/).
 
 The same severities decide whether a value conforms to a shape in `sh:node`, `sh:or` and the like.
 
