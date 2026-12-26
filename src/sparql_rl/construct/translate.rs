@@ -3,11 +3,15 @@ use super::{
     UnsupportedSparql as Unsupported, unbound::UnboundCheck,
 };
 use crate::sparql_rl::{
-    Assignment, Element, Group, MatchedGraph, Negation, Rule, RuleElement, RuleLimits, Target,
-    parser::RuleParser,
+    AggregateAssignment, Assignment, Element, Group, MatchedGraph, Negation, Rule, RuleElement,
+    RuleLimits, Target, parser::RuleParser,
 };
-use crate::sparql_syntax::{BlankNode, ParseOptions, Position, Variable};
+use crate::sparql_syntax::{
+    AggregateArgument, AggregateCall, AggregateFunction, BinaryOperator, BlankNode, Expression,
+    ParseOptions, Position, Variable,
+};
 use iri_rfc3987::Iri;
+use rdf_structural_model::Literal;
 use std::collections::HashSet;
 
 type Translated<T> = Result<T, ConstructError>;
@@ -256,7 +260,19 @@ impl Translation {
                 }
                 PartKind::Select(select) if within == Within::Rule => {
                     let before = &before[..before.len() - 1];
-                    Element::Group(self.group(position, select, before)?)
+                    let has_known_key = select.has_known_key();
+                    let mut group = self.group(position, select, before)?;
+                    if has_known_key {
+                        // Without a key a rule always has a group, and here there is none if
+                        // nothing matches.
+                        let (count, is_some) = SubSelect::solutions(position);
+                        group.aggregates.push(count);
+                        let element = Element::Group(group);
+                        elements.push(RuleElement { position, element });
+                        Element::Filter(is_some)
+                    } else {
+                        Element::Group(group)
+                    }
                 }
                 PartKind::Nested(_) if within == Within::Rule => {
                     return Err(ConstructError::unsupported(position, Unsupported::Group));
@@ -301,7 +317,7 @@ impl Translation {
         match &keys {
             Some(keys) if !same(keys) => return Err(ConstructError::GroupKeys { position }),
             None if projection.aggregates.is_empty() => {
-                if !distinct || projection.variables.is_empty() {
+                if !distinct {
                     return refuse(Unsupported::Select);
                 }
             }
@@ -363,6 +379,37 @@ impl Within {
     }
 }
 impl SubSelect {
+    /// Whether the query was bound to a value of its only key.
+    fn has_known_key(&self) -> bool {
+        self.projection.variables.is_empty()
+            && match &self.keys {
+                Some(keys) => keys.is_empty(),
+                None => self.projection.aggregates.is_empty(),
+            }
+    }
+    /// The number of solutions, and whether there are some.
+    fn solutions(position: Position) -> (AggregateAssignment, Expression) {
+        // No query can name it.
+        let variable = Variable::new(format!("solutions at {position}"));
+        let zero = Iri::<String>::known("http://www.w3.org/2001/XMLSchema#integer");
+        let zero = Literal::typed("0", zero).expect("0 is an integer");
+        let is_some = Expression::Binary {
+            operator: BinaryOperator::NotEqual,
+            left: Box::new(Expression::Variable(variable.clone())),
+            right: Box::new(Expression::Literal(zero)),
+        };
+        let call = AggregateCall {
+            function: AggregateFunction::Count,
+            distinct: false,
+            argument: AggregateArgument::Solutions,
+        };
+        let count = AggregateAssignment {
+            position,
+            variable,
+            call,
+        };
+        (count, is_some)
+    }
     /// Whether it gives distinct values of what is `before` it, and nothing else.
     fn only_repeats(&self, before: &[Part]) -> bool {
         self.distinct

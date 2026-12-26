@@ -45,7 +45,11 @@ impl Changes {
 }
 impl Relation {
     /// Leave these rows out.
-    pub(super) async fn remove(&mut self, env: &Arc<Env>, removed: &Keys) -> io::Result<()> {
+    pub(in super::super) async fn remove(
+        &mut self,
+        env: &Arc<Env>,
+        removed: &Keys,
+    ) -> io::Result<()> {
         let mut smaller = Vec::new();
         for (place, keys) in self.runs() {
             if let Some(kept) = Self::without(env, &keys, removed).await? {

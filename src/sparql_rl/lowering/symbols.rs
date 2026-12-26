@@ -46,7 +46,7 @@ impl BlankNode {
 }
 
 /// Turns the triples of patterns, templates and data into atoms.
-pub(super) struct Atoms {
+pub(in crate::sparql_rl) struct Atoms {
     relation: PredicateSymbol,
     blank_node: fn(&BlankNode) -> Term,
 }
@@ -62,9 +62,9 @@ impl Atoms {
         }
     }
     /// For heads, whose blank nodes are new each time.
-    pub fn template() -> Self {
+    pub const fn template(relation: PredicateSymbol) -> Self {
         Self {
-            relation: MatchedGraph::Everything.relation(),
+            relation,
             blank_node: |node| Term::Variable(node.made()),
         }
     }

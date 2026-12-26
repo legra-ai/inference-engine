@@ -17,6 +17,8 @@ pub(super) struct RuleLowering {
     index: usize,
     names: usize,
     relations: usize,
+    /// The relation of what it concludes.
+    concludes: PredicateSymbol,
     /// Rules for the relations that only this rule uses.
     // bounded: at most three per element of the body.
     pub rules: Vec<DatalogRule>,
@@ -24,11 +26,16 @@ pub(super) struct RuleLowering {
 impl RuleLowering {
     /// The Datalog rules for a rule: those that others need first, and its own last. None
     /// if the rule has an empty head.
-    pub fn lower(index: usize, rule: &Rule) -> Result<Vec<DatalogRule>, LoweringError> {
+    pub fn lower(
+        index: usize,
+        rule: &Rule,
+        concludes: PredicateSymbol,
+    ) -> Result<Vec<DatalogRule>, LoweringError> {
         let mut lowering = Self {
             index,
             names: 0,
             relations: 0,
+            concludes,
             rules: Vec::new(),
         };
         let lowered = lowering.rule(rule);
@@ -44,11 +51,12 @@ impl RuleLowering {
         let mut body = Conjunction::default();
         self.sequence(&rule.body, rule.graph, &mut body)?;
         let in_head = |reason| (rule.position, reason);
+        let templates = Atoms::template(self.concludes.clone());
         let mut made = HashSet::new();
         // bounded: written out in the head of one rule.
         let mut atoms = Vec::with_capacity(rule.head.len());
         for template in &rule.head {
-            atoms.push(Atoms::template().atom(template).map_err(in_head)?);
+            atoms.push(templates.atom(template).map_err(in_head)?);
             template.visit_blank_nodes(&mut |node| {
                 let var = node.made();
                 if made.insert(var.clone()) {

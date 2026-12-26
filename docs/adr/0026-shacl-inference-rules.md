@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0026: SHACL Inference Rules
 
-Status: Accepted. [Slice 1](#slices) is implemented.
+Status: Accepted. [Slices 1 and 2](#slices) are implemented.
 
 ## Context
 
@@ -61,16 +61,27 @@ The draft says that all rules of a layer run again until nothing is new, group b
 `sh:order`. Doing that literally reads every fact in every round.
 
 1. **If the order cannot matter, the engine takes its fast path.** That holds for a layer whose
-   rules have no aggregate and no condition, make no new blank nodes, and have a `NOT` only about the
-   stated facts. A term that a rule calculates, as with `BIND`, is always the same one, so that
-   is fine. Any order then has the same result, and the layer is one fixpoint that reads only what is
+   rules have no aggregate, no condition and no `sh:runOnce`, and have a `NOT` only about the
+   stated facts. A term that a rule calculates, as with `BIND`, is always the same one, and so is a
+   [new blank node](#new-blank-nodes). Any order then has the same result, and the layer is one fixpoint that reads only what is
    new in each round.
 2. **Otherwise it does what the draft says**, step by step: the rules that run once, then groups by
    `sh:order`. All rules of a group read the same facts, and what they infer is there for the next
-   group. Rules without the parts above still read only what is new.
+   group. The named rules that run beside them, such as `rdfs`, are at their fixpoint before each step.
+   Rules without the parts above still read only what is new.
 
-The second way has a result where SPARQL RL has none. A rule that brings a new blank node each time
-never ends; `sh:runOnce` is for that, and the limits of the run end it otherwise.
+The second way has a result where SPARQL RL has none. A conclusion stays if its `NOT` becomes false
+later, also if a named rule made it false. A rule that counts its own results never ends, and the
+limits of the run end it.
+
+### New blank nodes
+
+A rule makes a new blank node once for each target node and each solution of its query, however often it
+runs. In the draft, each execution makes another one, so a rule with a blank node in its template runs
+forever unless it has `sh:runOnce`. Where the draft has an end, the result is the same, but for one case:
+a solution that is found in two rounds and is ruled out after that has two nodes in the draft, and one
+here. The rule belongs to the identity of the node, and the way to the target does not: two shapes
+that lead to the same target node give one new node.
 
 A rule set with `sh:ruleProcessor "SRL"` asks for the order of SPARQL RL. It runs as such a file does,
 with the same checks and errors.
@@ -80,7 +91,7 @@ with the same checks and errors.
 - **Targets** become patterns in front of the rule, so they are joined and not looped over. They are
   read again for new facts, as the draft requires: a node that a rule makes an instance of a class
   is then a target. Instances of subclasses count, also of subclasses that a rule infers. A rule that
-  makes blank nodes runs once for each node, however many ways lead to that node.
+  makes blank nodes makes them once for each target, however many ways lead to it.
 - **Conditions** (`sh:condition`) are nested shapes, and use the passes of the validation.
 - **Triple rules** become patterns and calculations if their expressions allow it, such as constants,
   paths, `shnex:count` and arithmetic.
@@ -105,12 +116,12 @@ This is what ADR 0025 has for shapes.
 
 ### Slices
 
-The W3C has 49 tests for this. With slice 1, 27 of them pass.
+The W3C has 49 tests for this. With slices 1 and 2, 34 of them pass.
 The file `later.txt` beside those tests has the slice and the missing part for each of the others.
 
 | Slice | What it adds |
 | --- | --- |
-| 1 | SPARQL rules that can be translated, alone or with targets; prefixes, templates, layers, deactivated rules and shapes, rule sets, `sh:entailment`, `sh:ruleProcessor "SRL"`. A layer in which order matters is refused |
+| 1 | SPARQL rules that can be translated, alone or with targets; prefixes, templates, layers, deactivated rules and shapes, rule sets, `sh:entailment`, `sh:ruleProcessor "SRL"` |
 | 2 | The second way to run a layer: `sh:order`, `sh:runOnce`, `NOT`, aggregates and new terms |
 | 3 | Triple rules and `sh:condition` with the constraints that the validation has; more node expressions |
 | 4 | Expected derived triples and temporary triples |

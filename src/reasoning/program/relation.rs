@@ -7,6 +7,10 @@ use rdf_reasoning::{
 /// The relation of the triples in the base graph, without data blocks and conclusions.
 pub const BASE_TRIPLE_RELATION: &str = "urn:inference-engine:sparql-rl:base-triple";
 
+/// The relation of the triples that a rule concludes, if it does not have to read them itself.
+/// A rule can then infer something because it is absent.
+pub(crate) const CONCLUDED_TRIPLE_RELATION: &str = "urn:inference-engine:concluded-triple";
+
 /// A relation that this crate can supply or store.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Relation {

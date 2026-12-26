@@ -5,8 +5,8 @@ use crate::shacl::{
     error::Role, values::Values, vocabulary as v,
 };
 use crate::sparql_rl::{
-    BoundValue, ConstructError, ConstructQuery, PredicatePattern, Rule, RuleLimits, Target,
-    TermPattern, TriplePattern, UnsupportedSparql, Variable,
+    BoundValue, ConstructError, ConstructQuery, PredicatePattern, Rule, RuleFocus, RuleLimits,
+    Target, TermPattern, TriplePattern, UnsupportedSparql,
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
@@ -33,6 +33,8 @@ pub(super) struct ShapeRule<'g> {
     pub values: Values<'g>,
     /// The number of its layer, if it has one.
     pub layer: Option<OrderedValue>,
+    /// The number of its place in the layer, if it has one.
+    pub order: Option<OrderedValue>,
     pub runs_once: bool,
     query: ConstructQuery,
     // bounded: by the statements of the shapes graph.
@@ -61,13 +63,13 @@ impl<'g> RuleReader<'g> {
             }
         }
         let layer = values.number(v::LAYER)?;
-        // It has no effect in a layer without rules whose result depends on when they run.
-        values.number(v::ORDER)?;
+        let order = values.number(v::ORDER)?;
         let once = values.one(v::RUN_ONCE)?;
         let runs_once = once.map(|once| values.boolean(v::RUN_ONCE, once));
         Ok(Some(ShapeRule {
             values,
             layer,
+            order,
             runs_once: runs_once.transpose()?.unwrap_or(false),
             query: self.query(values)?,
             places: self.places(values)?,
@@ -172,36 +174,39 @@ impl ShapeRule<'_> {
         });
         widths.sum()
     }
-    /// The rules, with the subclasses that `below` gives written out.
-    pub fn rules(&self, below: Option<&Subclasses<'_>>) -> Result<Vec<Rule>, ShapeError> {
+    /// The rules and what each runs for, with the subclasses that `below` gives written out.
+    pub fn rules(
+        &self,
+        below: Option<&Subclasses<'_>>,
+    ) -> Result<Vec<(Rule, RuleFocus)>, ShapeError> {
         let refused = |error| RuleReader::refused(self.values, error);
         // bounded: the places of the rule, with the subclasses of the shapes graph.
         let mut rules = Vec::new();
         for place in &self.places {
             let mut query = self.query.clone();
-            let target = match place {
-                Place::Global => None,
+            let (target, focus) = match place {
+                Place::Global => (None, RuleFocus::Graph),
                 Place::Node(node) => {
-                    let bound = query.bind(&Place::this(), node);
+                    let bound = query.bind(&Target::node(), node);
                     query = bound.map_err(refused)?;
-                    None
+                    (None, RuleFocus::Node(node.clone()))
                 }
                 Place::Pattern(target) => match (&target.class, below) {
                     (Some(class), Some(below)) => {
                         for class in below(class) {
                             let target = Place::instances(TermPattern::Iri(class), None);
                             let rule = query.clone().into_rule(self.name(), Some(target));
-                            rules.push(rule.map_err(refused)?);
+                            rules.push((rule.map_err(refused)?, RuleFocus::Target));
                         }
                         continue;
                     }
-                    _ => Some(target.as_ref().clone()),
+                    _ => (Some(target.as_ref().clone()), RuleFocus::Target),
                 },
             };
             let rule = query.into_rule(self.name(), target);
-            rules.push(rule.map_err(refused)?);
+            rules.push((rule.map_err(refused)?, focus));
         }
-        for rule in &rules {
+        for (rule, _) in &rules {
             let is_temporary = |triple: &TriplePattern| matches!(&triple.predicate, PredicatePattern::Iri(iri) if iri.as_str() == v::TEMPORARY);
             if rule.head.iter().any(is_temporary) {
                 return Err(refused(ConstructError::Unsupported {
@@ -221,12 +226,8 @@ impl ShapeRule<'_> {
     }
 }
 impl Place {
-    fn this() -> Variable {
-        Variable::new("this".to_owned())
-    }
-    /// A variable that no query can name.
     fn other() -> TermPattern {
-        TermPattern::Variable(Variable::new("target of this".to_owned()))
+        TermPattern::Variable(Target::way())
     }
     fn iri(text: &str) -> PredicatePattern {
         let iri = Iri::parse_owned(text.to_owned());
@@ -234,14 +235,14 @@ impl Place {
     }
     fn instances(object: TermPattern, class: Option<Iri<String>>) -> Target {
         let pattern = TriplePattern {
-            subject: TermPattern::Variable(Self::this()),
+            subject: TermPattern::Variable(Target::node()),
             predicate: Self::iri(v::TYPE),
             object,
         };
         Target { pattern, class }
     }
     fn of(target: ShapeTarget) -> Self {
-        let this = TermPattern::Variable(Self::this());
+        let this = TermPattern::Variable(Target::node());
         let (subject, property, object) = match target {
             ShapeTarget::Node(Term::Iri(iri)) => return Self::Node(BoundValue::Iri(iri)),
             ShapeTarget::Node(Term::Literal(literal)) => {
@@ -267,7 +268,7 @@ impl Place {
     fn naming(shape: &Iri<String>) -> Self {
         Self::Pattern(Box::new(Target {
             pattern: TriplePattern {
-                subject: TermPattern::Variable(Self::this()),
+                subject: TermPattern::Variable(Target::node()),
                 predicate: Self::iri(v::SHAPE),
                 object: TermPattern::Iri(shape.clone()),
             },

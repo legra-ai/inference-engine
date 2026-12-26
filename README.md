@@ -27,7 +27,7 @@ rules of [OWL 2 RL](docs/owl2-rl.md). It combines [equal terms](docs/equal-terms
 (`owl:sameAs`) and reports contradictions. It also runs [your own
 rules](docs/sparql-rl.md), written in SPARQL 1.2 RL, and [checks data against
 shapes](docs/cli.md#check-data-against-shapes) with the most common parts of SHACL. It runs
-[rules in SHACL](docs/cli.md#rules-in-shacl) that are simple enough. The rest of SHACL follows.
+[rules in SHACL](docs/cli.md#rules-in-shacl) that are SPARQL queries. The rest of SHACL follows.
 
 ## Reference
 

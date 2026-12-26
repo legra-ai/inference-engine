@@ -1,7 +1,8 @@
 use super::{InferenceRules, Purpose};
 use crate::{
+    reasoning::Layer,
     shacl::{IllFormed, ShapeError, ShapeProblem, Shapes, tests::graph},
-    sparql_rl::{OrderMatters, RuleLimits},
+    sparql_rl::RuleLimits,
 };
 
 /// Declares the prefix that the queries need.
@@ -32,7 +33,7 @@ fn sizes(rules: &InferenceRules) -> Vec<usize> {
         .program
         .layers()
         .iter()
-        .map(|layer| layer.rules())
+        .map(|layer| layer.programs().map(|program| program.rules()).sum())
         .collect()
 }
 
@@ -69,7 +70,10 @@ fn layers_are_in_the_order_of_their_numbers() {
     ));
     assert_eq!((rules.rules, sizes(&rules)), (6, vec![1, 2, 2, 1]));
     for layer in rules.program.layers() {
-        assert_eq!(layer.constants(), rules.program.whole().constants());
+        let Layer::Together(program) = layer else {
+            panic!("the order of these rules makes no difference");
+        };
+        assert_eq!(program.constants(), rules.program.whole().constants());
     }
 }
 #[test]
@@ -190,12 +194,11 @@ fn a_rule_set_can_ask_for_the_order_of_sparql_rl() {
 }
 #[test]
 fn what_cannot_run_is_refused() {
-    let not = "sh:construct \"CONSTRUCT { ?x :q 1 } { ?x :p 1 FILTER NOT EXISTS { ?x :q 2 } }\"";
     let temporary = "CONSTRUCT { ?x sh:tempTriple true } WHERE { ?x a :C }";
     for (rules, problem) in [
         (
-            format!(":A {COPY} ; sh:runOnce true ."),
-            ShapeProblem::Unsupported,
+            format!(":A {COPY} ; sh:runOnce 1 ."),
+            ShapeProblem::IllFormed(IllFormed::NotA("xsd:boolean")),
         ),
         (
             format!(":A {COPY} ; sh:condition :S ."),
@@ -238,27 +241,6 @@ fn what_cannot_run_is_refused() {
         let found = error(&rules);
         assert_eq!(found.problem(), &problem, "{rules}");
     }
-    let found = error(&format!(
-        ":S sh:targetNode :a ; sh:rule [ a sh:SPARQLRule ; {not} ] ."
-    ));
-    let ShapeProblem::Query(query) = found.problem() else {
-        panic!("{found}");
-    };
-    let matters = |error: &_| {
-        matches!(
-            error,
-            crate::sparql_rl::ConstructError::OrderMatters {
-                reason: OrderMatters::NotExists,
-                ..
-            }
-        )
-    };
-    assert!(matters(query), "{found}");
-    assert_eq!(
-        found.to_string(),
-        "a rule of shape <http://example.org/S>: sh:construct: line 1, column 33: FILTER NOT EXISTS about \
-         facts that rules can infer is not supported yet in rules of SHACL"
-    );
     let declared = "[] a sh:DataGraph ; sh:declare [ sh:prefix \"sh\" ;
         sh:namespace \"http://www.w3.org/ns/shacl#\" ] .";
     let found = error(&format!(
@@ -269,5 +251,30 @@ fn what_cannot_run_is_refused() {
             .to_string()
             .ends_with("sh:tempTriple is not supported yet"),
         "{found}"
+    );
+}
+/// How many rules the steps of each layer have: those that are made once, and the others.
+fn steps(rules: &InferenceRules) -> Vec<[Vec<usize>; 2]> {
+    let layers = rules.program.layers().iter();
+    let layers = layers.map(|layer| {
+        let Layer::InSteps { once, repeated } = layer else {
+            panic!("the order of these rules matters");
+        };
+        [once, repeated].map(|steps| steps.iter().map(|step| step.rules()).collect())
+    });
+    layers.collect()
+}
+#[test]
+fn a_layer_runs_in_steps_if_the_order_matters() {
+    let not = "a sh:SPARQLRule ; sh:construct \"CONSTRUCT { ?x :r 1 } { ?x :p 1 \
+        FILTER NOT EXISTS { ?x :q 1 } }\"";
+    let rules = read(&format!(
+        ":A {COPY} . :B {not} ; sh:order -1 . :C {COPY} ; sh:order 0.0 . :D {COPY} ; sh:order 2 .
+         :E {COPY} ; sh:layer 1 ; sh:runOnce true ; sh:order 3 .
+         :F {COPY} ; sh:layer 1 ; sh:runOnce true ."
+    ));
+    assert_eq!(
+        steps(&rules),
+        [[vec![], vec![1, 2, 1]], [vec![1, 1], vec![]]]
     );
 }

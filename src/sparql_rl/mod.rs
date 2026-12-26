@@ -38,7 +38,7 @@ mod union;
 mod well_formed;
 
 pub use checked::CheckedRuleSet;
-pub use construct::{ConstructError, OrderMatters, UnsupportedSparql};
+pub use construct::{ConstructError, UnsupportedSparql};
 pub use dependency::{Dependency, DependencyGraph, DependencyKind};
 pub use error::{CheckError, ParseError, UnstratifiableRules};
 pub use executable::{ExecutableRuleSet, ExecutionError};
@@ -59,7 +59,7 @@ pub use crate::sparql_syntax::{
 };
 
 pub(crate) use crate::sparql_syntax::{PredicatePattern, TermPattern, TriplePattern};
-pub(crate) use construct::{BoundValue, ConstructQuery};
+pub(crate) use construct::{BoundValue, ConstructQuery, Origin, RuleFocus};
 pub(crate) use element::Target;
 pub(crate) use rule::Rule;
 

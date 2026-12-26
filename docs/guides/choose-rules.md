@@ -99,4 +99,4 @@ examples.
 
 ## Not there yet
 
-SHACL shapes [check data](check-data.md), but rules in SHACL do not run yet. [Current capabilities](../alpha-scope.md) has the details.
+SHACL shapes [check data](check-data.md), and [rules in SHACL](rule-examples.md#write-the-rule-in-shacl) run together with the rules you choose. [Current capabilities](../alpha-scope.md) has the details.

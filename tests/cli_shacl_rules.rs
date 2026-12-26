@@ -309,11 +309,7 @@ fn rules_that_cannot_be_used_end_a_check_and_not_a_normal_run() {
             "OPTIONAL",
         ),
         ("", "{ ?a :q ?b }", "sh:construct"),
-        (
-            "; sh:runOnce true",
-            "{ ?a :q ?b } { ?a :p ?b }",
-            "sh:runOnce",
-        ),
+        ("; sh:runOnce 1", "{ ?a :q ?b } { ?a :p ?b }", "sh:runOnce"),
         ("; sh:layer \"x\"", "{ ?a :q ?b } { ?a :p ?b }", "sh:layer"),
     ] {
         let bad = rule("Bad", rest, query);
@@ -445,5 +441,261 @@ fn a_rule_of_the_input_can_look_into_triple_terms() {
     ] {
         let found = inferred(folder.path(), &format!("{files} --rules none"));
         assert_eq!(found, set(&["a said c"]), "{files}");
+    }
+}
+
+/// Runs that all have to infer the same.
+const WAYS: [&str; 5] = [
+    "--rules none",
+    "--rules none --workers 1 --max-memory 1",
+    "--rules rdfs",
+    "--rules owl-equality",
+    "",
+];
+fn assert_infers(data: &str, rules: &[String], expected: &[&str]) {
+    let rules = [NAMES.to_owned(), rules.concat()].concat();
+    let folder = folder(&[("data.ttl", data), ("rules.ttl", &rules)]);
+    for way in WAYS {
+        for files in ["data.ttl rules.ttl", "data.ttl --shapes rules.ttl"] {
+            let args = format!("{files} {way}");
+            assert_eq!(inferred(folder.path(), &args), set(expected), "{args}");
+        }
+    }
+}
+
+#[test]
+fn a_rule_sees_what_the_orders_before_it_inferred() {
+    let not = |what: &str| format!("{{ ?x :{what} :b }} {{ ?x :p ?y FILTER NOT EXISTS ");
+    // Neither sees the other one.
+    let same = [
+        rule("A", "", &format!("{}{{ ?x :two ?z }} }}", not("one"))),
+        rule("B", "", &format!("{}{{ ?x :one ?z }} }}", not("two"))),
+    ];
+    assert_infers(":a :p :b .", &same, &["a one b", "a two b"]);
+    let apart = [
+        rule(
+            "A",
+            "; sh:order 2",
+            &format!("{}{{ ?x :two ?z }} }}", not("one")),
+        ),
+        rule(
+            "B",
+            "; sh:order 1.5",
+            &format!("{}{{ ?x :one ?z }} }}", not("two")),
+        ),
+    ];
+    assert_infers(":a :p :b .", &apart, &["a two b"]);
+}
+
+#[test]
+fn a_fact_stays_if_its_not_becomes_false() {
+    let rules = [
+        rule(
+            "Lonely",
+            "",
+            "{ ?x :is :lonely } { ?x :p ?y FILTER NOT EXISTS { ?x a :Known } }",
+        ),
+        rule("Knows", "; sh:order 1", "{ ?x a :Known } { ?x :p ?y }"),
+    ];
+    // `rdf:type` is not among the facts that these tests show.
+    assert_infers(":a :p :b . :c :p :d ; a :Known .", &rules, &["a is lonely"]);
+}
+
+#[test]
+fn before_a_rule_with_a_not_everything_is_entailed() {
+    let rules = [
+        NAMES,
+        &rule(
+            "Lonely",
+            "",
+            "{ ?x :is :lonely } { ?x :p ?y FILTER NOT EXISTS { ?x a :Known } }",
+        ),
+        &rule(
+            "Late",
+            "; sh:order 1",
+            "{ ?x :knows :b } { ?x :is :lonely }",
+        ),
+    ]
+    .concat();
+    let data = ":a :p :b . :c :p :b ; :knows :a . :knows rdfs:domain :Known .";
+    let folder = folder(&[("data.ttl", data), ("rules.ttl", &rules)]);
+    for (sets, expected) in [
+        (
+            "none",
+            &["a is lonely", "a knows b", "c is lonely", "c knows b"][..],
+        ),
+        ("rdfs", &["a is lonely", "a knows b"]),
+        ("owl2-rl", &["a is lonely", "a knows b"]),
+    ] {
+        let args = format!("data.ttl --shapes rules.ttl --rules {sets}");
+        assert_eq!(inferred(folder.path(), &args), set(expected), "{args}");
+    }
+}
+
+#[test]
+fn a_rule_that_runs_once_does_not_see_the_others_of_its_layer() {
+    let copy = |name: &str, rest: &str, from: &str, to: &str| {
+        rule(
+            name,
+            rest,
+            &format!("{{ ?x :{to} ?y }} {{ ?x :{from} ?y }}"),
+        )
+    };
+    let rules = [
+        copy("Once", "; sh:runOnce true ; sh:order 9", "q", "once"),
+        copy("Often", "", "p", "q"),
+        copy("Next", "; sh:runOnce true ; sh:layer 1", "q", "next"),
+        // A run is one step for each order here too.
+        copy("First", "; sh:runOnce true ; sh:order 1", "p", "first"),
+        copy(
+            "Second",
+            "; sh:runOnce true ; sh:order 2",
+            "first",
+            "second",
+        ),
+        copy(
+            "Zeroth",
+            "; sh:runOnce true ; sh:order 0",
+            "first",
+            "zeroth",
+        ),
+        copy("Not", "; sh:runOnce false", "first", "often"),
+    ];
+    let expected = ["a q b", "a next b", "a first b", "a second b", "a often b"];
+    assert_infers(":a :p :b .", &rules, &expected);
+}
+
+#[test]
+fn an_aggregate_is_calculated_again_for_new_facts() {
+    let rules = [
+        rule("Q", "", "{ ?x :q ?y } { ?x :p ?y }"),
+        rule(
+            "Two",
+            "",
+            "{ ?x :has :two } { { SELECT ?x (COUNT(?y) AS ?n) { ?x :q ?y } GROUP BY ?x } \
+             FILTER (?n = 2) }",
+        ),
+        rule(
+            "One",
+            "",
+            "{ ?x :has :one } { { SELECT ?x (COUNT(?y) AS ?n) { ?x :q ?y } GROUP BY ?x } \
+             FILTER (?n = 1) }",
+        ),
+    ];
+    // There is one before the first rule has run.
+    let expected = ["a has one", "a has two", "a q c", "d has one", "d q e"];
+    assert_infers(":a :q :b ; :p :c . :d :p :e .", &rules, &expected);
+}
+
+#[test]
+fn a_target_without_a_match_has_no_group() {
+    let shape = ":S sh:targetNode :a , :z ; sh:rule :Count . ".to_owned();
+    let query = "{ $this :count ?m } { { SELECT $this (COUNT(?y) AS ?n) { $this :p ?y } \
+                 GROUP BY $this } BIND(IF(?n = 0, :none, :some) AS ?m) }";
+    let rules = [shape, rule("Count", "", query)];
+    assert_infers(":a :p :b .", &rules, &["a count some"]);
+}
+
+#[test]
+fn a_new_node_is_made_once_for_each_focus_node() {
+    let shapes = ":S sh:targetClass :C , :D ; sh:targetNode :a , :b ; sh:rule :New .
+        :T sh:targetSubjectsOf :p ; sh:rule :New . ";
+    let new = rule("New", "", "{ $this :has _:x . _:x :of $this } { }");
+    let rest = rule("Mark", "", "{ ?x :marked :yes } { ?x :of ?y }");
+    let rules = [NAMES, shapes, &new, &rest].concat();
+    let data = ":a a :C , :D ; :p :c . :b a :C . :c a :D .";
+    let folder = folder(&[("data.ttl", data), ("rules.ttl", &rules)]);
+    for way in WAYS {
+        let args = format!("data.ttl --shapes rules.ttl {way}");
+        let found = inferred(folder.path(), &args);
+        let of = |property: &str| {
+            let facts = found.iter().map(|fact| fact.split(' ').collect::<Vec<_>>());
+            facts.filter(|fact| fact[1] == property).count()
+        };
+        assert_eq!(
+            (of("has"), of("of"), of("marked")),
+            (3, 3, 3),
+            "{args}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn each_graph_goes_through_the_steps() {
+    let rules = [
+        NAMES,
+        &rule("Q", "; sh:order 1", "{ ?x :q ?y } { ?x :p ?y }"),
+        &rule(
+            "No",
+            "; sh:order 2",
+            "{ ?x :no :q } { ?x :r ?y FILTER NOT EXISTS { ?x :q ?z } }",
+        ),
+        &rule("Fixed", "", "{ :a :fixed :b } { }"),
+    ]
+    .concat();
+    let data = ":g { :a :p :b ; :r :c . :d :r :e } :h { :a :r :c }";
+    let folder = folder(&[("data.trig", data), ("rules.ttl", &rules)]);
+    for way in WAYS {
+        let args = format!("data.trig --shapes rules.ttl {way}");
+        let found = inferred(folder.path(), &args);
+        let found: BTreeSet<_> = found
+            .into_iter()
+            .filter(|fact| fact.ends_with(" g") || fact.ends_with(" h"))
+            .collect();
+        let expected = [
+            "a q b g",
+            "d no q g",
+            "a no q h",
+            "a fixed b g",
+            "a fixed b h",
+        ];
+        assert_eq!(found, set(&expected), "{args}");
+    }
+}
+
+#[test]
+fn rules_that_never_end_stop_at_a_limit() {
+    // Each count is a new fact, and changes the next one.
+    let grows = "{ ?x :p ?n } { { SELECT ?x (COUNT(?y) AS ?n) { ?x :p ?y } GROUP BY ?x } }";
+    let rules = [NAMES, &rule("Grows", "", grows)].concat();
+    let folder = folder(&[("data.ttl", ":a :p :b ."), ("rules.ttl", &rules)]);
+    let output = run(
+        folder.path(),
+        "data.ttl --shapes rules.ttl --rules none --max-rounds 20",
+    );
+    assert_ne!(status(&output), 0);
+    assert!(errors(&output).contains("round"), "{}", errors(&output));
+}
+
+#[test]
+fn a_step_sees_what_names_that_became_equal_match() {
+    let same = "{ ?a <http://www.w3.org/2002/07/owl#sameAs> ?b } { ?a :r ?b }";
+    let rules = [
+        NAMES,
+        &rule("Same", "", same),
+        &rule("Next", "; sh:order 1", "{ ?x :r ?y } { ?x :p ?y }"),
+        // It has read all of its facts before the names are equal, and no other one is new.
+        &rule(
+            "Join",
+            "; sh:order 2",
+            "{ ?x :j ?z } { ?x :u ?y . ?y :t ?z FILTER NOT EXISTS { ?x :never ?z } }",
+        ),
+        &rule(
+            "Count",
+            "; sh:order 3",
+            "{ ?x :has :one } { { SELECT ?x (COUNT(?y) AS ?n) { ?x :v ?y } GROUP BY ?x } \
+             FILTER (?n = 1) }",
+        ),
+    ]
+    .concat();
+    let data = ":a :p :b . :x :u :a . :b :t :d . :w :v :a , :b .";
+    let folder = folder(&[("data.ttl", data), ("rules.ttl", &rules)]);
+    for way in ["", "--rules owl-equality", "--max-memory 1 --workers 1"] {
+        let args = format!("data.ttl --shapes rules.ttl --same-as expanded {way}");
+        let found = inferred(folder.path(), &args);
+        // Two names of one node count once.
+        for fact in ["x j d", "w has one"] {
+            assert!(found.contains(fact), "{args}: {fact} in {found:?}");
+        }
     }
 }
