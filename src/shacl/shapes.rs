@@ -34,7 +34,7 @@ impl Shapes {
     }
     /// Nothing checks data with queries yet, and to leave them out would hide that.
     #[cfg(feature = "engine")]
-    fn refuse_queries(&self, graph: &ShapesGraph) -> Result<(), ShapeError> {
+    pub(super) fn refuse_queries(&self, graph: &ShapesGraph) -> Result<(), ShapeError> {
         let used = self.shapes.iter().find(|shape| !shape.queries().is_empty());
         used.map_or(Ok(()), |shape| {
             let shape = Values {

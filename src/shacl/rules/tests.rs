@@ -499,3 +499,15 @@ fn equal_conditions_have_one_number() {
     assert!(without.conditions.is_none());
     assert!(matches!(without.program.layers(), [Layer::Together(_)]));
 }
+/// Neither the checks nor the conditions can run them yet, and to leave them out would hide that.
+#[test]
+fn shapes_with_queries_are_refused() {
+    let query = "sh:sparql [ sh:select \"SELECT $this WHERE { $this :p ?y }\" ]";
+    let condition = format!(
+        ":S sh:targetNode :a ; sh:rule :A . :A {COPY} ; sh:condition [ sh:node [ {query} ] ] ."
+    );
+    assert_eq!(error(&condition).problem(), &ShapeProblem::Unsupported);
+    let shape = graph(&format!("{DECLARED} :S sh:targetNode :a ; {query} ."));
+    let error = Shapes::read(&shape).unwrap_err();
+    assert_eq!(error.problem(), &ShapeProblem::Unsupported);
+}
