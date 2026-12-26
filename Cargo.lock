@@ -456,9 +456,9 @@ dependencies = [
 
 [[package]]
 name = "datalog-structural-model"
-version = "3.2.51"
+version = "3.2.52"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0063dc9baa7b2052c5288d28776d75e71d9335fc69a62ac24049145bc4e101b1"
+checksum = "b8f8aee1de88ebf950ceb0d792c3442f9ca59fc1a02c1f3012a9763c3840c096"
 dependencies = [
  "blake3",
  "rhusky",
@@ -1921,9 +1921,9 @@ checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
 
 [[package]]
 name = "napi"
-version = "3.17.0"
+version = "3.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6590f9ebfdb0a83d95f51418a2553ddc15351f56777059f63ef4f77f7453aa07"
+checksum = "375610d07c1152da6cb7c174ff8b472da3b0d0704f241ec7b5b249fc33574b92"
 dependencies = [
  "bitflags 2.13.2",
  "ctor",
@@ -1937,15 +1937,15 @@ dependencies = [
 
 [[package]]
 name = "napi-build"
-version = "2.7.0"
+version = "2.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "adb4c45ca811160461dba7eccc68b66702ddb5c9f30afb16007caac3c0eb6e2a"
+checksum = "d4a94ab2e0453ba72a1b372760a03b5d39f4b618f55b3e1be1462e9b624adba8"
 
 [[package]]
 name = "napi-derive"
-version = "3.8.0"
+version = "3.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "60484ef47346bd235846174aadcafbad82c419d269c77ad61e942bd2eb743897"
+checksum = "466a9ca9b2cda48ad5382a9fcef2d195e6653a0e3b9868b5e09c385020f33035"
 dependencies = [
  "convert_case",
  "napi-derive-backend",
@@ -2590,9 +2590,9 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "rhusky"
-version = "2.0.22"
+version = "2.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7bdf4fbada061d54de5164375c15a85834eb9b4d47d56de1c5ec3eebde67aea7"
+checksum = "7d98a7cae4fafc6ab960a20611a1d9272318ca9385df31a32654974616ee8516"
 dependencies = [
  "async-fs-io",
  "tokio",
@@ -2732,9 +2732,9 @@ dependencies = [
 
 [[package]]
 name = "shacl-structural-model"
-version = "6.5.28"
+version = "6.5.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e6d3f09dcf564aa61331af6aa81ede2e924e2b092a6ee8030485983bc92129a"
+checksum = "0b55cd523c8063735e3a26b4f1b5574a40900d9e64abd4972b22bd30be3f7a6f"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
@@ -3087,9 +3087,9 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 
 [[package]]
 name = "uuid"
-version = "1.29.3"
+version = "1.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
+checksum = "22fba122fa19a06b197404c06a270ca3f71336b6be37e3caacbb1f8060bd844b"
 dependencies = [
  "getrandom",
  "js-sys",
