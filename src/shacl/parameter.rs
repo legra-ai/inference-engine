@@ -8,6 +8,7 @@ use rdf_structural_model::Term;
 use shacl_structural_model::{Component, NamedOrList, NodeKind, NodeKindParameter};
 
 const CLASS: &str = "http://www.w3.org/ns/shacl#class";
+const ROOT_CLASS: &str = "http://www.w3.org/ns/shacl#rootClass";
 const DATATYPE: &str = "http://www.w3.org/ns/shacl#datatype";
 const NODE_KIND: &str = "http://www.w3.org/ns/shacl#nodeKind";
 const PATTERN: &str = "http://www.w3.org/ns/shacl#pattern";
@@ -52,6 +53,9 @@ impl Values<'_> {
         let mut found = Vec::new();
         for class in self.all(CLASS) {
             found.push(Component::Class(self.names(CLASS, class)?));
+        }
+        for class in self.all(ROOT_CLASS) {
+            found.push(Component::RootClass(self.names(ROOT_CLASS, class)?));
         }
         if let Some(datatype) = self.one(DATATYPE)? {
             found.push(Component::Datatype(self.names(DATATYPE, datatype)?));

@@ -7,6 +7,8 @@ use std::fmt;
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Count(i64);
 impl Count {
+    pub(crate) const ONE: Self = Self(1);
+
     /// `None` if the text is no `xsd:integer`.
     #[must_use]
     pub fn parse(lexical: &str) -> Option<Self> {

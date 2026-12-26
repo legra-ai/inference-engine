@@ -65,8 +65,10 @@ impl<'a> Plain<'a> {
         about.map(|[.., o]| o).collect()
     }
     fn is_instance(&self, node: &Term, class: &Iri<String>) -> bool {
-        // bounded: the classes of a test.
-        let mut seen: Vec<&Term> = self.objects(node, TYPE);
+        self.is_below(self.objects(node, TYPE), class)
+    }
+    /// Whether one of some classes is the class, or below it.
+    fn is_below(&self, mut seen: Vec<&'a Term>, class: &Iri<String>) -> bool {
         let mut next = 0;
         while let Some(known) = seen.get(next).copied() {
             if matches!(known, Term::Iri(iri) if iri == class) {
@@ -201,6 +203,19 @@ impl<'a> Plain<'a> {
                     }
                     true
                 }
+                Component::SubsetOf(other) => {
+                    let others = self.reached(other, focus, false);
+                    for value in values.iter().filter(|value| !others.contains(value)) {
+                        add(&shown, Some(value));
+                    }
+                    true
+                }
+                Component::SomeValue(_) => {
+                    let shape = nested.members()[0];
+                    values
+                        .iter()
+                        .any(|value| self.conforms(shape.as_ref(), value))
+                }
                 Component::Disjoint(other) => {
                     let others = self.reached(other, focus, false);
                     for value in values.iter().filter(|value| others.contains(value)) {
@@ -267,6 +282,12 @@ impl<'a> Plain<'a> {
         match constraint {
             Component::In(members) => members.contains(value),
             Component::Class(classes) => classes.iter().any(|class| self.is_instance(value, class)),
+            Component::RootClass(classes) => {
+                matches!(value, Term::Iri(_))
+                    && classes
+                        .iter()
+                        .any(|class| self.is_below(vec![value], class))
+            }
             Component::Node(_) | Component::And(_) => count() == members.len(),
             Component::Not(_) => count() == 0,
             Component::Or(_) => count() > 0,

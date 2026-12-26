@@ -280,8 +280,8 @@ fn a_shape_that_leads_to_itself_is_refused() {
 fn messages_name_the_shape_and_the_property() {
     let shown = |turtle: &str| error(turtle).to_string();
     assert_eq!(
-        shown(":S sh:rootClass :T ."),
-        "shape <http://example.org/S>: sh:rootClass is not supported yet"
+        shown(":S sh:expression :T ."),
+        "shape <http://example.org/S>: sh:expression is not supported yet"
     );
     assert_eq!(
         shown(":S sh:property [ sh:path :p ; sh:pattern \"(a\" ] ."),

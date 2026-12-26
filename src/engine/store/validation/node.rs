@@ -4,7 +4,7 @@ use super::{
     output::{Applied, Asked, Found},
     plan::{Members, ShapeUse, Verdict},
 };
-use crate::engine::id::Id;
+use crate::engine::id::{Id, TermClass};
 
 pub(super) struct Node<'p> {
     plan: &'p Plan,
@@ -66,6 +66,17 @@ impl<'p> Node<'p> {
                         }
                     }
                 }
+                Check::RootClass(set) => {
+                    for value in values {
+                        let class = Id::from_number(value).class();
+                        if matches!(class, TermClass::Iri | TermClass::ContainerIri) {
+                            let row = [u64::from(*set), value, number, place, focus, times];
+                            found.classes.push(row);
+                        } else {
+                            found.violated(asked, value);
+                        }
+                    }
+                }
                 Check::Value(test) => {
                     for value in values {
                         match test.quickly(Id::from_number(value)) {
@@ -85,7 +96,7 @@ impl<'p> Node<'p> {
                     let rows = values.map(|value| [value, number, place, focus, times]);
                     found.closed.extend(rows);
                 }
-                Check::Equals | Check::Disjoint => {
+                Check::Equals | Check::SubsetOf | Check::Disjoint => {
                     let rows = values.map(|value| [number, place, focus, value, 0, times]);
                     found.pairs.extend(rows);
                 }

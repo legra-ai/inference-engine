@@ -17,6 +17,10 @@ impl ShapeResult {
                 let classes = Self::listed(classes.iter().map(|class| format!("<{class}>")));
                 format!("The value is no instance of {classes}.")
             }
+            Component::RootClass(classes) => {
+                let classes = Self::listed(classes.iter().map(|class| format!("<{class}>")));
+                format!("The value is neither {classes} nor a subclass.")
+            }
             Component::Datatype(datatypes) => {
                 let datatypes = Self::listed(datatypes.iter().map(|iri| format!("<{iri}>")));
                 format!("The value is no valid literal of {datatypes}.")
@@ -67,6 +71,13 @@ impl ShapeResult {
             Component::Equals(path) => {
                 let path = ReadablePath(path);
                 format!("The value is not a value of both the path of the shape and {path}.")
+            }
+            Component::SubsetOf(path) => {
+                format!("The value is no value of {}.", ReadablePath(path))
+            }
+            Component::SingleLine(_) => "The value has a line break.".to_owned(),
+            Component::SomeValue(shape) => {
+                format!("No value conforms to the shape {}.", Self::name(shape))
             }
             Component::Disjoint(path) => {
                 format!("The value is a value of {}, too.", ReadablePath(path))

@@ -107,6 +107,9 @@ pub(crate) const EQUALS: &str = sh!("equals");
 pub(crate) const DISJOINT: &str = sh!("disjoint");
 pub(crate) const LESS_THAN: &str = sh!("lessThan");
 pub(crate) const LESS_THAN_OR_EQUALS: &str = sh!("lessThanOrEquals");
+pub(crate) const SUBSET_OF: &str = sh!("subsetOf");
+pub(super) const SINGLE_LINE: &str = sh!("singleLine");
+pub(super) const SOME_VALUE: &str = sh!("someValue");
 pub(super) const CLOSED: &str = sh!("closed");
 pub(super) const BY_TYPES: &str = sh!("ByTypes");
 pub(crate) const IGNORED: &str = sh!("ignoredProperties");
@@ -143,7 +146,7 @@ pub(super) const SHAPE: &str = sh!("shape");
 pub(super) const OTHER_TARGETS: [&str; 2] = [sh!("targetWhere"), sh!("target")];
 
 /// Predicates that make their subject a shape: targets and parameters that are supported.
-pub(crate) const SUPPORTED: [&str; 39] = [
+pub(crate) const SUPPORTED: [&str; 43] = [
     "targetClass",
     "targetNode",
     "targetObjectsOf",
@@ -183,25 +186,25 @@ pub(crate) const SUPPORTED: [&str; 39] = [
     "qualifiedMaxCount",
     "closed",
     "ignoredProperties",
+    "singleLine",
+    "subsetOf",
+    "someValue",
+    "rootClass",
 ];
 /// The same, but not supported yet. A shape that has one is refused.
-pub(crate) const UNSUPPORTED: [&str; 28] = [
+pub(crate) const UNSUPPORTED: [&str; 24] = [
     "targetWhere",
     "target",
     "condition",
     "values",
     "defaultValue",
-    "singleLine",
     "memberShape",
     "minListLength",
     "maxListLength",
     "uniqueMembers",
-    "subsetOf",
     "nodeByExpression",
-    "someValue",
     "reifierShape",
     "reificationRequired",
-    "rootClass",
     "uniqueValuesFor",
     "sparql",
     "expression",

@@ -96,6 +96,7 @@ impl Shape {
     pub(crate) fn other_path(constraint: &Constraint) -> Option<&ShaclPath> {
         match constraint {
             Component::Equals(path)
+            | Component::SubsetOf(path)
             | Component::Disjoint(path)
             | Component::LessThan(path)
             | Component::LessThanOrEquals(path) => Some(path),

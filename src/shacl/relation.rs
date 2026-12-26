@@ -7,7 +7,8 @@ use shacl_structural_model::{Closedness, Component, LanguageTag, ShaclPath};
 
 type OfPath = fn(ShaclPath) -> Constraint;
 /// The constraint, and whether only a property shape can have it.
-const PAIRS: [(&str, OfPath, bool); 4] = [
+const PAIRS: [(&str, OfPath, bool); 5] = [
+    (v::SUBSET_OF, Component::SubsetOf, false),
     (v::EQUALS, Component::Equals, false),
     (v::DISJOINT, Component::Disjoint, false),
     (v::LESS_THAN, Component::LessThan, true),
@@ -42,6 +43,9 @@ impl Values<'_> {
                     .ok_or_else(|| self.ill_formed(v::LANGUAGE_IN, IllFormed::NotA("language tag")))
             });
             found.push(Component::LanguageIn(ranges.collect::<Result<_, _>>()?));
+        }
+        if self.flag(v::SINGLE_LINE)? {
+            found.push(Component::SingleLine(true));
         }
         if self.flag(v::UNIQUE_LANG)? {
             found.push(Component::UniqueLang(true));

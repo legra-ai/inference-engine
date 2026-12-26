@@ -2,7 +2,7 @@
 use super::{
     Basis, Check, TermTest,
     paths::{Path, Route},
-    plan::{ClassSets, Members, Planned, ShapeUse, Target, Verdict},
+    plan::{ClassSets, Members, Planned, Relation, ShapeUse, Target, Verdict},
 };
 use crate::{
     engine::{
@@ -10,7 +10,7 @@ use crate::{
         rdf::BlankLabels,
         store::{Batch, EncodedTerm, lexicon::Lexicon},
     },
-    shacl::{Borrowed as _, Constraint, Nested, Shape, ShapeTarget, Shapes, ValueTest},
+    shacl::{Borrowed as _, Constraint, Count, Nested, Shape, ShapeTarget, Shapes, ValueTest},
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
@@ -60,7 +60,9 @@ impl<'s> Terms<'s> {
             }
             for constraint in shape.constraints() {
                 match constraint {
-                    Component::Class(names) => wanted.extend(names.iter().map(named)),
+                    Component::Class(names) | Component::RootClass(names) => {
+                        wanted.extend(names.iter().map(named));
+                    }
                     Component::HasValue(value) => _ = wanted.insert(value.borrowed()),
                     Component::In(members) => wanted.extend(members.iter().map(Term::borrowed)),
                     Component::Closed {
@@ -118,13 +120,16 @@ impl<'s> Terms<'s> {
         Path::from(Route::new(path, false, &|iri| self.iri(iri)))
     }
     pub fn planned(&self, shape: &Shape, classes: &mut ClassSets) -> Planned {
-        let mut set = |names: &mut dyn Iterator<Item = &Iri<String>>| {
-            classes.number(names.filter_map(|name| self.iri(name)).collect())
+        let mut set = |relation, names: &mut dyn Iterator<Item = &Iri<String>>| {
+            let names = names.filter_map(|name| self.iri(name));
+            classes.number(relation, names.collect())
         };
         let targets = shape.targets().iter().filter_map(|target| {
             Some(match target {
                 ShapeTarget::Node(node) => Target::Node(self.term(node)?),
-                ShapeTarget::Class(class) => Target::Class(set(&mut iter::once(class))),
+                ShapeTarget::Class(class) => {
+                    Target::Class(set(Relation::Instance, &mut iter::once(class)))
+                }
                 ShapeTarget::SubjectsOf(property) => Target::SubjectsOf(self.iri(property)?),
                 ShapeTarget::ObjectsOf(property) => Target::ObjectsOf(self.iri(property)?),
             })
@@ -132,7 +137,10 @@ impl<'s> Terms<'s> {
         let targets = targets.collect();
         let checks = shape.constraints().iter().zip(shape.nested());
         let checks = checks.map(|(constraint, nested)| match constraint {
-            Component::Class(names) => Check::Class(set(&mut names.iter())),
+            Component::Class(names) => Check::Class(set(Relation::Instance, &mut names.iter())),
+            Component::RootClass(names) => {
+                Check::RootClass(set(Relation::Subclass, &mut names.iter()))
+            }
             other => self.check(other, nested),
         });
         let others = shape.constraints().iter().enumerate();
@@ -168,6 +176,7 @@ impl<'s> Terms<'s> {
                 Check::In(members.iter().filter_map(|term| self.term(term)).collect())
             }
             Component::Equals(_) => Check::Equals,
+            Component::SubsetOf(_) => Check::SubsetOf,
             Component::Disjoint(_) => Check::Disjoint,
             Component::LessThan(_) => Check::Less { or_equal: false },
             Component::LessThanOrEquals(_) => Check::Less { or_equal: true },
@@ -182,6 +191,7 @@ impl<'s> Terms<'s> {
             Component::Not(_) => members(Verdict::None),
             Component::Or(_) => members(Verdict::Any),
             Component::Xone(_) => members(Verdict::One),
+            Component::SomeValue(_) => members(Verdict::AtLeast(Count::ONE)),
             Component::QualifiedValueShape {
                 min_count,
                 max_count,

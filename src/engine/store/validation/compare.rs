@@ -65,7 +65,12 @@ impl Pass {
     fn settle(&self, row: PairRow, is_in_both: bool, found: &mut Found<'_>) {
         let asked = Self::asked(row);
         let check = &self.plan.shape(asked.shape).checks[asked.place as usize];
-        if is_in_both == matches!(check, Check::Disjoint) {
+        let is_violated = match check {
+            Check::Disjoint => is_in_both,
+            Check::SubsetOf => !is_in_both && row[4] == 0,
+            _ => !is_in_both,
+        };
+        if is_violated {
             found.violated(asked, row[3]);
         }
     }

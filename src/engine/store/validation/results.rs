@@ -221,6 +221,10 @@ impl ShapeResult {
             } => component!("QualifiedMinCount"),
             Component::QualifiedValueShape { .. } => component!("QualifiedMaxCount"),
             Component::Closed { .. } => component!("Closed"),
+            Component::SingleLine(_) => component!("SingleLine"),
+            Component::SubsetOf(_) => component!("SubsetOf"),
+            Component::SomeValue(_) => component!("SomeValue"),
+            Component::RootClass(_) => component!("RootClass"),
             other => unreachable!("the reader refuses {other:?}"),
         }
     }

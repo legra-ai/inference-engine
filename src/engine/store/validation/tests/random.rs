@@ -15,7 +15,9 @@ impl Random {
         all[self.below(all.len() as u64) as usize]
     }
 }
-const VALUES: [&str; 17] = [
+const VALUES: [&str; 19] = [
+    "\"a\\nb\"",
+    ":C1",
     "\"b\"@en",
     "\"c\"@EN-GB",
     "\"c\"@de",
@@ -72,7 +74,13 @@ const PATHS: [&str; 12] = [
     "[ sh:inversePath ( :p0 [ sh:zeroOrMorePath :p1 ] ) ]",
 ];
 /// Constraints about other shapes and other paths. The last six are for property shapes only.
-const OTHERS: [&str; 26] = [
+const OTHERS: [&str; 32] = [
+    "sh:singleLine true",
+    "sh:subsetOf :p1",
+    "sh:subsetOf [ sh:inversePath :p2 ]",
+    "sh:rootClass :C0",
+    "sh:rootClass ( :C1 :C3 )",
+    "sh:someValue :T2",
     "sh:node :T0",
     "sh:node :T1, :T2",
     "sh:not :T2",
@@ -155,7 +163,7 @@ fn some_shapes(random: &mut Random, paths: &[&str]) -> Shapes {
         let constraint = CONSTRAINTS[4 + random.below(16) as usize];
         write!(turtle, "; {constraint} ").unwrap();
         if random.below(2) == 0 {
-            write!(turtle, "; {} ", random.one(&OTHERS[..20])).unwrap();
+            write!(turtle, "; {} ", random.one(&OTHERS[..26])).unwrap();
         }
         for property in 0..random.below(3) {
             let shape = 10 * shape + property;

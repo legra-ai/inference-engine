@@ -24,6 +24,7 @@ enum Test {
     Pattern(TextPattern),
     // bounded: by the statements of the shapes graph.
     LanguageIn(Vec<LanguageTag>),
+    SingleLine,
 }
 impl ValueTest {
     /// `None` for a constraint that depends on more than the value, and for `sh:in` and
@@ -44,6 +45,7 @@ impl ValueTest {
             Component::MaxLength(count) => Test::MaxLength(*count),
             Component::Pattern { pattern, .. } => Test::Pattern(pattern.clone()),
             Component::LanguageIn(ranges) => Test::LanguageIn(ranges.clone()),
+            Component::SingleLine(true) => Test::SingleLine,
             _ => return None,
         }))
     }
@@ -81,6 +83,12 @@ impl Test {
                 Self::length(value).is_some_and(|length| !count.is_exceeded_by(length))
             }
             Self::Pattern(pattern) => Self::text(value).is_some_and(|text| pattern.matches(text)),
+            Self::SingleLine => match value {
+                Term::Literal(literal) => {
+                    !literal.lexical().contains(['\n', '\u{b}', '\u{c}', '\r'])
+                }
+                _ => true,
+            },
             Self::LanguageIn(ranges) => Self::language(value)
                 .is_some_and(|tag| ranges.iter().any(|range| Self::is_in(tag, range.as_str()))),
         }

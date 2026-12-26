@@ -10,8 +10,6 @@
 1.2/node/memberShape-001 3 sh:memberShape
 1.2/node/minListLength-001 3 sh:minListLength
 1.2/node/nodeKind-002 5 sh:targetNode
-1.2/node/rootClass-001 3 sh:rootClass
-1.2/node/subsetOf-001 3 sh:subsetOf
 1.2/node/uniqueMembers-001 3 sh:uniqueMembers
 1.2/node/uniqueValuesFor-001 3 sh:uniqueValuesFor
 1.2/node/uniqueValuesFor-002 3 sh:uniqueValuesFor
@@ -27,12 +25,6 @@
 1.2/property/reifierShape-001 3 sh:reifierShape
 1.2/property/reifierShape-002 3 sh:reifierShape
 1.2/property/reifierShape-003 3 sh:reifierShape
-1.2/property/rootClass-001 3 sh:rootClass
-1.2/property/singleLine-001 3 sh:singleLine
-1.2/property/someValue-001 3 sh:someValue
-1.2/property/someValue-002 3 sh:someValue
-1.2/property/subsetOf-001 3 sh:subsetOf
-1.2/property/subsetOf-002 3 sh:subsetOf
 1.2/property/uniqueMembers-001 3 sh:uniqueMembers
 1.2/property/values-001 5 sh:values
 1.2/targets/targetWhere-001 3 sh:targetWhere

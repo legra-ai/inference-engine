@@ -65,9 +65,13 @@ pub(super) enum Check {
     In(HashSet<Id>),
     /// The number of the set of classes.
     Class(u32),
+    /// The value is one of the classes in the set with this number, or below one.
+    RootClass(u32),
     Value(TermTest),
     /// The values are those of another path.
     Equals,
+    /// All values are values of another path.
+    SubsetOf,
     /// None of the values is one of another path.
     Disjoint,
     /// Each value is less than each one of another path.
@@ -114,18 +118,27 @@ pub(super) struct Planned {
     /// The shapes that the values are checked with.
     pub properties: Vec<usize>,
 }
-/// Sets of classes, of which a node has to be an instance of one.
+/// What a value has to be of one of the classes in a set.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(super) enum Relation {
+    Instance,
+    /// The class itself, or one below it.
+    Subclass,
+}
+/// Sets of classes, with what they are for.
 #[derive(Debug, Default)]
 pub(super) struct ClassSets {
-    numbers: HashMap<Vec<Id>, u32>,
-    pub sets: Vec<Vec<Id>>,
+    // bounded: by the statements of the shapes graph, as is the other one.
+    numbers: HashMap<(Relation, Vec<Id>), u32>,
+    pub sets: Vec<(Relation, Vec<Id>)>,
 }
 impl ClassSets {
-    pub fn number(&mut self, mut classes: Vec<Id>) -> u32 {
+    pub fn number(&mut self, relation: Relation, mut classes: Vec<Id>) -> u32 {
         classes.sort_unstable();
         classes.dedup();
-        *self.numbers.entry(classes).or_insert_with_key(|classes| {
-            self.sets.push(classes.clone());
+        let set = (relation, classes);
+        *self.numbers.entry(set).or_insert_with_key(|set| {
+            self.sets.push(set.clone());
             self.sets.len() as u32 - 1
         })
     }
