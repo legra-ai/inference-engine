@@ -7,23 +7,22 @@ grapharch:
 ---
 # Infer facts from RDF files
 
-The `inference-engine` command reads one or more RDF files, infers what follows
-under RDFS and OWL 2 RL and writes the asserted and inferred facts together. It uses the same
-Rust executor as the library, including when installed through Python or npm.
+The `inference-engine` command reads one or more RDF files, works out what follows from them under RDFS
+and OWL 2 RL, and writes your facts and the new ones together. It is the same program however you
+install it.
 
 ```sh
 cat facts.nt | inference-engine > expanded.nq
 ```
 
-For example, if the input says every Dog is an Animal and Fido is a Dog, the
-output includes those assertions and the inferred fact that Fido is an Animal.
-With no file arguments, the command reads stdin. It writes RDF to stdout and
-diagnostics to stderr. The output ends with [metadata about the run](#metadata-about-the-run).
+For example, if the input says that every dog is an animal and that Fido is a dog, the output has both
+facts, and the new one that Fido is an animal. Without file names the command reads stdin. It writes RDF
+to stdout and messages to stderr. The output ends with [metadata about the run](#metadata-about-the-run).
 
 ## Install or run from source
 
 See [Install](install.md) for uv, pip, pipx, Homebrew, standalone executables,
-cargo-binstall, Cargo and npm. Every distribution uses the same Rust executor.
+cargo-binstall, Cargo and npm.
 
 From a source checkout:
 
@@ -32,36 +31,35 @@ cargo run --locked -- --rules rdfs-subclass schema.ttl facts.ttl
 cargo install --path . --locked
 ```
 
-The `cli` Cargo feature is enabled by default. Library-only consumers can disable
-default features to omit the command's parsing and storage dependencies.
+If you only need the library, turn off the default Cargo features. Then you do not build the
+dependencies of the command.
 
 ## Select rules
 
 `--rules` selects what to infer:
 
-| Rules | Execution |
+| Rules | What it does |
 | --- | --- |
 | `owl2-rl` | [OWL 2 RL](owl2-rl.md), all 78 rules: short for `rdfs,owl-relational,owl-equality,owl-consistency,owl-lists`. The default is the same set. |
-| `rdfs` | The finite RDFS closure: axioms, the `rdfs-core` clauses, datatypes and container properties, with checks for datatype errors. |
-| `rdfs-subclass` | Subclass chains and inherited class membership: `rdfs9`, `rdfs11`. |
+| `rdfs` | Everything that RDFS says follows from your data: the rules of `rdfs-core`, the facts that RDFS always states, datatypes and container properties. Checks for datatype errors. |
+| `rdfs-subclass` | Subclasses only: a member of a class is also a member of the classes above it (`rdfs9`, `rdfs11`). |
 | `rdfs-owl-common` | The RDFS rules that OWL 2 RL repeats: domain, range, subproperty and subclass (`prp-dom`, `prp-rng`, `prp-spo1`, `scm-spo`, `cax-sco`, `scm-sco`). Needs `rdfs-subclass`. |
-| `rdfs-core` | The fourteen shared RDF/RDFS structural clauses. Needs `rdfs-owl-common`. |
-| `owl-relational` | The thirty-six OWL 2 RL clauses without lists or `owl:sameAs`: inverse, symmetric and transitive properties, equivalent classes and properties, `owl:hasValue`, `owl:someValuesFrom`, `owl:allValuesFrom` and the `scm-*` schema rules. With `rdfs` it also has the facts that OWL 2 RL states (`prp-ap`, `cls-thing`, `cls-nothing1`, `dt-type1`) and the datatype `rdf:PlainLiteral`. Needs `rdfs-owl-common`. |
+| `rdfs-core` | Fourteen rules of RDF and RDFS, without datatypes. Needs `rdfs-owl-common`. |
+| `owl-relational` | Thirty-six OWL 2 RL rules, those without lists or `owl:sameAs`: inverse, symmetric and transitive properties, equivalent classes and properties, `owl:hasValue`, `owl:someValuesFrom`, `owl:allValuesFrom` and the `scm-*` schema rules. With `rdfs` it also has the facts that OWL 2 RL always states (`prp-ap`, `cls-thing`, `cls-nothing1`, `dt-type1`) and the datatype `rdf:PlainLiteral`. Needs `rdfs-owl-common`. |
 | `owl-equality` | `owl:sameAs`, by itself and from functional and inverse functional properties, restrictions to at most one value and keys: what `eq-ref`, `eq-sym`, `eq-trans`, `eq-rep-*`, `prp-fp`, `prp-ifp`, `cls-maxc2`, `cls-maxqc3`, `cls-maxqc4` and `prp-key` derive, with a check for terms that cannot be equal (`eq-diff1`). Literals with the same value are equal as well (`dt-eq`). |
 | `owl-lists` | Seven OWL 2 RL rules about lists: property chains, intersections, unions and `owl:oneOf` (`prp-spo2`, `cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`, `scm-int`, `scm-uni`). Needs `rdfs-owl-common`. |
 | `none` | No named rules, only the [rules in SHACL](#rules-in-shacl) that the run has. It does not go together with others. |
 | A file, `my-rules.srl` | The rules of the file, written in [SPARQL 1.2 RL](sparql-rl.md), and its `DATA`. A value is a file if it ends in `.srl` or has a folder in it, such as `./my-rules`. |
-| `owl-consistency` | The sixteen OWL 2 RL rules that conclude `false`, all but the one about datatypes, which `rdfs` has. It derives nothing and reports facts that contradict each other: `eq-diff1`, `eq-diff2`, `eq-diff3`, `prp-irp`, `prp-asyp`, `prp-pdw`, `prp-adp`, `prp-npa1`, `prp-npa2`, `cls-nothing2`, `cls-com`, `cls-maxc1`, `cls-maxqc1`, `cls-maxqc2`, `cax-dw`, `cax-adc`. |
+| `owl-consistency` | The sixteen OWL 2 RL rules that find facts that contradict each other. It reports them and adds no facts. One more rule, about datatypes, is in `rdfs`: `eq-diff1`, `eq-diff2`, `eq-diff3`, `prp-irp`, `prp-asyp`, `prp-pdw`, `prp-adp`, `prp-npa1`, `prp-npa2`, `cls-nothing2`, `cls-com`, `cls-maxc1`, `cls-maxqc1`, `cls-maxqc2`, `cax-dw`, `cax-adc`. |
 
-Except for `owl2-rl` and `rdfs`, the blocks run only their rules, without axioms or datatypes.
-Of these, only `owl-equality`, `owl-consistency` and `owl-lists` check anything.
+Only `owl2-rl` and `rdfs` also know datatypes and the facts that RDFS always states. The other sets run
+just their own rules. Of those, only `owl-equality`, `owl-consistency` and `owl-lists` also check your
+data.
 
-Rule sets combine. `--rules rdfs,owl-relational` and `--rules rdfs --rules
-owl-relational` run the same union of rules, in any order; a set that another
-already holds changes nothing, and each rule runs once. A block brings the blocks
-it needs: `--rules owl-relational` alone also runs domain, range, subproperty and
-subclass, but no RDFS axioms, `rdfs:Resource` typing, container membership or
-RDFS datatype rules. The run metadata names every selected block.
+You can combine sets, in any order: `--rules rdfs,owl-relational` is the same as
+`--rules rdfs --rules owl-relational`. Each rule runs once, also if two sets have it. A set also turns on
+the sets that it needs, so `--rules owl-relational` runs the rules for domain, range, subproperty and
+subclass too. The run metadata names all sets of the run.
 
 A rule file combines in the same way: `--rules owl2-rl,my-rules.srl` runs OWL 2 RL and your own
 rules until neither finds anything new, and `--rules my-rules.srl` only your own. [Run a rule
@@ -70,14 +68,12 @@ starts, and anything in it that cannot run, such as `IMPORTS`, ends the command.
 `--record-paths` apply to rule files as they do to inputs. A path with a comma in it cannot be
 given, because a comma separates values.
 
-Without `--rules` the command runs every block that is complete and cannot grow
-quadratically: today `rdfs,owl-relational,owl-equality,owl-consistency,owl-lists`, which is
-OWL 2 RL. Any `--rules` replaces this default.
+Without `--rules` the command runs `rdfs,owl-relational,owl-equality,owl-consistency,owl-lists`, which is
+OWL 2 RL. If you use `--rules`, only the sets you name run, and those they need.
 
-A list is only used if it is well formed: each cell has one `rdf:first` and one `rdf:rest`,
-and the last rest is `rdf:nil`. Nothing is derived from others. Each of them is a finding of the
-kind `MalformedList` in the validation report, and a violation: `check` and `--strict` end with
-status 1. A property chain or a key can have 32 properties. A longer one is not used either, which
+A list is only used if it is complete: each part has one `rdf:first` and one `rdf:rest`, and the last
+`rdf:rest` is `rdf:nil`. Nothing follows from a broken list. The validation report has it as a violation
+of the kind `MalformedList`, so `check` and `--strict` end with status 1. A property chain or a key can have 32 properties. A longer one is not used either, which
 is only a warning. Keys (`owl:hasKey`) are lists that `owl-equality` reads,
 and `owl:AllDifferent`, `owl:AllDisjointClasses` and `owl:AllDisjointProperties` have lists
 that `owl-consistency` reads.
@@ -85,7 +81,7 @@ that `owl-consistency` reads.
 One line on stderr says what a run with an `owl-` block is: `all rules of OWL 2 RL`, or only
 selected ones. A run with all rules is still not OWL 2 RL if `--numeric-identity` or
 `--ignore-datatype` change what its values mean. The line says so, and the metadata then has
-the names of the five blocks and not `owl2-rl`. The name `owl-horst` is refused.
+the names of the five sets and not `owl2-rl`. The name `owl-horst` is refused.
 [Rules in SHACL](#rules-in-shacl) need no option.
 See [Current capabilities](alpha-scope.md) and [Rule sets](rdfs-subclass.md).
 
@@ -130,9 +126,9 @@ one finding for each of them but the last, together with the next one of the lis
 goes for the properties of an `owl:AllDisjointProperties`. The only other rule of OWL 2 RL of
 this kind is `dt-not-type`, for literals outside a datatype, which `rdfs` applies.
 
-A report without findings is no proof that the data is consistent. OWL 2 RL has rules for
-a part of what OWL can say, and what follows by other means can contradict something. See
-[what is claimed](owl2-rl.md#what-is-claimed).
+If the report finds nothing, there can still be a contradiction. OWL can say more than the rules of
+OWL 2 RL can check. See [what OWL 2 RL does and does not
+do](owl2-rl.md#what-it-does-and-does-not-do).
 
 ## Check data without writing facts
 
@@ -170,7 +166,7 @@ the name of this computer, an e-mail address or a credential in a URL is therefo
 replaced, as in `(withheld: e-mail address)`. Other personal data, such as the name of a
 person, is not recognized. `--quiet` leaves out the list. The report always has the values.
 
-[ADR 0019](adr/0019-check-command.md) states the command exactly.
+[ADR 0019](adr/0019-check-command.md) has all details of this command.
 
 ### Check data against shapes
 
@@ -280,7 +276,7 @@ fact for each combination. What RDF does not allow, such as a literal as subject
 | Node expression | What it gives |
 | --- | --- |
 | An IRI, a literal, or a list such as `( :a :b )` | These nodes |
-| `[ shnex:var "focusNode" ]` | The target node |
+| `[ shnex:var "focusNode" ]`, or `sh:this` as in SHACL 1.0 | The target node |
 | `[ shnex:pathValues :child ]` | The values of a property of the target node, or of another node with `shnex:focusNode`. Paths can have sequences, `sh:inversePath`, `sh:alternativePath` and `sh:zeroOrOnePath`. |
 | `[ shnex:instancesOf :Person ]` | The instances of a class and its subclasses |
 | `[ shnex:count … ]` | How many nodes a path or a class gives, or `0` |
@@ -440,11 +436,11 @@ of these terms equal, and reports that once; more `--max-memory` avoids it. At l
 inference-engine schema.ttl facts.ttl -o closed.nq
 ```
 
-Each graph is closed separately. The output has everything that follows for the
-terms of the input. It leaves out what holds in every graph, such as
-`rdf:type rdf:type rdf:Property`, and the blank nodes, labelled `_:rdfs…`, that the
-standard requires as members of some classes. They are still used for reasoning.
-Use `--include-axioms` to write them too.
+Your data together with everything that follows from it is called the closure. Each graph gets its own.
+
+The output leaves out what is true in every graph, such as `rdf:type rdf:type rdf:Property`. It also
+leaves out blank nodes with labels such as `_:rdfs…`, which the standard requires as members of some
+classes. The rules still use both. Use `--include-axioms` to see them.
 
 Every [supported XSD datatype](numeric-datatypes.md), `rdf:JSON` and
 `rdf:XMLLiteral` are recognized. To leave some out, name each by its `xsd:` or
@@ -455,56 +451,55 @@ inference-engine --ignore-datatype xsd:date --ignore-datatype xsd:gYear facts.tt
 inference-engine --ignore-datatype all facts.ttl
 ```
 
-Literals of an ignored or unknown datatype are kept as they are, and their lexical
-forms are not checked. `xsd:string`, `rdf:langString` and `rdf:dirLangString` are
-always recognized. [ADR 0014](adr/0014-command-line-defaults.md) states the
-defaults exactly.
+Literals with an ignored or unknown datatype stay as they are and are not checked. You cannot ignore
+`xsd:string`, `rdf:langString` and `rdf:dirLangString`. [ADR 0014](adr/0014-command-line-defaults.md)
+lists all defaults.
 
 ### Datatype errors
 
-Data errors do not stop the run. A literal such as `"abc"^^xsd:integer` stays in
-the output unchanged and is treated as having no value: nothing is derived from a
-value it does not have. Everything else is inferred as usual. The same holds for
-a literal outside a datatype that a property range requires, for a resource in
-two disjoint datatypes and for false statements about the datatypes themselves.
-[ADR 0012](adr/0012-datatype-errors.md) states for each case what is withheld and
-what is kept.
+Errors in your data do not stop the run. A literal such as `"abc"^^xsd:integer` stays in the output, but
+it has no value, so nothing follows from its value. Everything else works as usual. The same goes for:
+
+- a literal that does not fit the range of its property,
+- something that is in two datatypes that share no values,
+- wrong statements about the datatypes themselves.
+
+[ADR 0012](adr/0012-datatype-errors.md) says for each case which facts you get and which you do not.
 
 Each error is one result in the [validation report](#metadata-about-the-run) at
 the end of the output, and stderr shows the number of errors of each kind. The
 exit status is 0, so pipes keep working. Use [`check`](#check-data-without-writing-facts)
-to fail with a report of every error, or `--strict` to stop with status 1 at the first. Add `--buffer-output` to withhold the partial output that was
-already written.
+to fail with a report of every error, or `--strict` to stop with status 1 at the first. Add `--buffer-output` if you do not want an incomplete output in that case.
 
-The closure is finite, and the command reports what that leaves out:
+### What the output cannot have
 
-- With `--include-axioms`, the axioms of container properties cover `rdf:_1` and those that occur in the
-  graph. RDFS has them for every `rdf:_n`.
-- Triple terms are not typed as `rdfs:Proposition`. RDF output cannot hold such
-  triples, because a triple term cannot be a subject.
-- Facts that hold only by checking each value of a small datatype, such as
-  `xsd:byte`, are not included. The command prints a note when a graph has
-  resources to which this applies. An inconsistency that depends on such a check
-  is not detected either.
+Three kinds of facts are left out:
 
-[ADR 0009](adr/0009-rdfs-closure.md) states exactly what the closure contains.
+- RDFS has facts about `rdf:_1`, `rdf:_2` and so on, without end. With `--include-axioms` you get those
+  for `rdf:_1` and for the ones in your data.
+- That a triple term is an `rdfs:Proposition`. RDF does not allow a triple term as a subject.
+- Facts that you only find by trying each value of a small datatype, such as `xsd:byte`. The same goes for
+  contradictions of this kind. The command prints a note if this can matter for your data.
+
+[ADR 0009](adr/0009-rdfs-closure.md) has the exact definition.
 
 ## Read files or stdin
 
-Inputs may mix Turtle (`.ttl`), TriG (`.trig`), N-Triples (`.nt`) and N-Quads (`.nq`).
-The extension selects the parser unless `--input-format` explicitly overrides it.
-Relative IRIs in a Turtle or TriG file resolve against `file:///` and the file's
-path below the deepest folder that it shares with the other inputs in the same
-home folder, or else below the same top folder, unless the file sets its own
-base: one input `r.ttl` gives `<#me>` the IRI `<file:///r.ttl#me>`. No home
-folder, account name or folder above that shared folder shows. Inputs in
-different homes or top folders are numbered groups, in the order the command
-line first names them: `/tmp/x/a.ttl` and `/Users/alice/r.ttl` give
-`file:///1/a.ttl` and `file:///2/r.ttl`. Folder names below the shared folder
-do show when several inputs are in different folders; run each input on its
-own or give it an `@base` to avoid that. `--base <IRI>` takes the place of
-`file:///`; it must end with `/`. Stdin has `--base` as its base, and none
-without it.
+You can mix Turtle (`.ttl`), TriG (`.trig`), N-Triples (`.nt`) and N-Quads (`.nq`).
+The extension of a file says which format it has. `--input-format` overrides that.
+
+A relative IRI such as `<#me>` needs a base. If a Turtle or TriG file does not set its own, the base is
+`file:///` with the name of the file. So `<#me>` in `r.ttl` becomes `<file:///r.ttl#me>`:
+
+- **Your folders stay private.** The IRI never has your home folder, your account name or the folders that
+  all inputs share.
+- **Several folders.** If the inputs are in different folders, the IRI has the part of the path that
+  differs. To avoid this, run each file by itself or give it an `@base`.
+- **Nothing in common.** Inputs in different home folders, or different folders at the top of the disk,
+  get a number, in the order of the command line. `/tmp/x/a.ttl` and `/Users/alice/r.ttl` become
+  `file:///1/a.ttl` and `file:///2/r.ttl`.
+- **Your own base.** `--base <IRI>` replaces `file:///`. It must end with `/`. For stdin it is the whole
+  base. Without it, stdin has none.
 
 ```sh
 inference-engine r.ttl                                    # <file:///r.ttl#me>
@@ -518,37 +513,32 @@ cat facts.ttl | inference-engine --input-format ttl
 inference-engine schema.ttl - < facts.nt
 ```
 
-Stdin defaults to N-Quads, which also accepts N-Triples. Turtle and TriG on
-stdin require `--input-format ttl` or `--input-format trig`; there is no format
-guessing. Use `-` at most once. Directories, gzip and other RDF syntaxes are not accepted
-by this first command-line slice.
+Stdin is N-Quads, which includes N-Triples. For Turtle or TriG on stdin, add `--input-format ttl` or
+`--input-format trig`. The command does not guess. Use `-` only once. Folders, gzip files and other RDF
+formats do not work yet.
 
-Blank-node labels are scoped separately for each input document. The same label
-in two files does not identify the same node. Labels may change on output;
-output order is not a canonicalization guarantee.
+A blank node belongs to its own file: `_:a` in two files is two different nodes. The output can have other
+labels for them, and the facts can come out in any order.
 
-N-Triples and N-Quads use the shared `rdf-line-codec` with RDF 1.2 grammar.
-Its version announcements are document hints, rather than an implicit change
-to the selected grammar. Literal lexical forms are preserved: for example,
-`"+01"^^xsd:integer` and `"1"^^xsd:integer` remain distinct RDF terms, which
+Literals stay as you wrote them. `"+01"^^xsd:integer` and `"1"^^xsd:integer` are two different terms that
 [have the same value](#equal-terms).
-Turtle and TriG input uses `rdf-turtle-codec`.
 
-## Graph boundaries
+All formats are read as RDF 1.2, also if a file announces another version. The parsers are
+`rdf-line-codec` and `rdf-turtle-codec`.
 
-Ordinary Turtle and N-Triples inputs share the default graph, so a schema file
-and a data file can contribute to the same inference run.
+## Named graphs
 
-Named graphs are preserved and reasoned over separately. An assertion in one
-named graph does not supply a premise in another graph, and an inferred quad
-keeps the graph in which it was derived. The default graph is separate from
-named graphs too. There is no implicit union-dataset inference mode.
+Turtle and N-Triples files all go into the default graph, so you can keep a schema and its data in
+separate files.
+
+Each named graph is worked out by itself. A fact in one graph has no effect in another, and a new fact is
+in the graph that it follows from. The default graph is separate too. The command never combines graphs by
+itself.
 
 ## Choose the output
 
-Stdout defaults to N-Quads. Give `--output-format nt` for a tool that reads only
-N-Triples. The selected profile's exclusions, statistics and errors
-go to stderr, so stdout can feed another RDF tool.
+The output on stdout is N-Quads. Use `--output-format nt` for a tool that only reads N-Triples. Counts,
+notes and errors go to stderr, so you can pipe stdout into another tool.
 
 ```sh
 inference-engine --rules rdfs-subclass schema.ttl facts.ttl -o expanded.nq
@@ -556,12 +546,13 @@ inference-engine --rules rdfs-subclass schema.ttl facts.ttl --emit inferred -o i
 inference-engine --rules rdfs-subclass data.trig --output-format trig
 ```
 
-`--emit all` is the default; `inferred` and `asserted` select just one contribution.
-Duplicate facts are emitted once per graph, and an assertion wins an identical
-inferred fact. Output format follows the destination extension or an explicit
-`--output-format nt|nq|ttl|trig`. Turtle output uses the N-Triples-compatible form.
-N-Triples and Turtle cannot preserve named graphs, so the command rejects them
-when selected output contains named graphs. Use N-Quads or TriG for a dataset.
+`--emit all` writes everything, and is the default. `--emit inferred` writes only new facts, and
+`--emit asserted` only your own. Each fact is in a graph once. A fact that you stated and that also
+follows counts as yours.
+
+The extension of the output file says which format to write, or use `--output-format nt|nq|ttl|trig`.
+Turtle is written one fact per line, without prefixes. N-Triples and Turtle have no named graphs. If your
+result has them, the command stops with an error. Use N-Quads or TriG instead.
 
 ## Metadata about the run
 
@@ -638,61 +629,43 @@ inference-engine < a.nq | inference-engine > b.nq
 This needs the separate graph, so use N-Quads or TriG between runs.
 [ADR 0013](adr/0013-run-metadata.md) defines every term and identifier.
 
-## Generalized internal facts
+## Facts that RDF cannot write
 
-Some rules can derive tuples outside standard RDF syntax. For example,
-`rdfs-core` and `rdfs` can give a literal a type, producing a tuple with a literal subject.
-Such tuples are retained during inference because later rules may need them. Your own rules, in
-SPARQL 1.2 RL or in SHACL, neither see nor make them: they work on RDF graphs.
-
-The output has no such tuples, since it is RDF, and stderr says how many conclusions were
-left out, unless `--quiet` is given. This affects serialization only; it does not
-discard premises while rules are running. There is no need for an `--rdf-only`
-switch. This output is RDF, rather than a serialization of every internal tuple.
+Some conclusions are true but not valid RDF, such as "`5` is an integer", which would have a literal as
+its subject. The rules of RDFS and OWL use them, as other facts can follow from them. They are not in the
+output, and stderr says how many there were, unless you use `--quiet`. Your own rules, in SPARQL 1.2 RL or
+in SHACL, neither see nor make them.
 
 ## Direct or buffered output
 
-Direct output is the default. Assertions are written while the input is parsed: a
-group of statements is stored when it is large enough or when no more input arrives
-for 20 ms. After all input has arrived, the engine derives facts in rounds and writes
-the new facts of a round when the round is complete. If terms of the input can be
-[equal](equal-terms.md), the inferred facts of a graph wait until its last round, as a
-later one can still change the name they are written with. A slow downstream reader
-provides backpressure; no output-sized memory queue is used. Facts can come out in
-another order each time.
+The command writes as soon as it can. Your own facts come out while it still reads the input. The new
+facts need the complete input, and come out in rounds. If your data has names that can be
+[equal](equal-terms.md), the new facts of a graph come out together at the end, because a later round can
+still change the name they are written with. If the next program in the pipe is slow, the command waits
+for it. The order of the facts can be different each time.
 
 ```sh
 cat facts.nt | inference-engine | another-rdf-tool
 cat facts.nt | inference-engine --output-format nt > expanded.nt
 ```
 
-A late parse, inference or write error, or an inconsistent graph with `--strict`, returns a nonzero exit status. In direct
-mode, stdout or the destination file can already contain a partial result; direct
-file output truncates the previous file when opened. Shell pipelines normally
-report the last command's status; enable your shell's pipeline error checking
-when the inference command is upstream of another tool.
+If something goes wrong, the exit status is not 0. By then the output can already have a part of the
+result, and an existing output file is already overwritten. In a pipe, most shells only report the status
+of the last command. Turn on `pipefail` to see an error of an earlier one.
 
-Use `--buffer-output` when you want data withheld until parsing, inference and
-serialization succeed:
+Use `--buffer-output` to get output only if everything succeeded:
 
 ```sh
 cat facts.nt | inference-engine --buffer-output > expanded.nq
 inference-engine --buffer-output schema.ttl facts.ttl -o expanded.nq
 ```
 
-Buffered output is staged on disk. With `-o`, the staging file is in the
-destination directory and replaces the previous file atomically on success.
-For stdout, successful staging is copied to the pipe; a failure during that copy
-can still leave partial output. Shell redirection (`>`) opens or truncates its
-file before the command starts, so use `-o` with buffering to preserve an existing
-result on failure. Output must not replace an input file.
+The result is first written to a temporary file. With `-o` that file is in the folder of the output, and
+replaces the old file in one step when all went well. To keep an old result when something fails, use
+`-o` and not `>`, because the shell empties the file before the command starts. On stdout, an error while
+the finished result is copied can still leave a part of it. The output cannot be one of the input files.
 
-Both modes produce the same facts, with duplicates emitted once.
-Assertions win identical inferences because inference starts after input EOF.
-`--emit inferred` consequently produces no data during parsing. This is streamed
-I/O around a reasoner that needs the complete input; inference before stdin EOF is a separate
-capability. Buffering changes publication behavior, not completeness or the chosen
-rule profile.
+You get the same facts either way.
 
 ## Working storage and limits
 
@@ -729,20 +702,14 @@ A directory that you name must be usable. If the default one is not, or if the d
 is full, everything stays in memory. The run then stops with an error when the
 budget is used up, before the system ends the process.
 
-For N-Triples and N-Quads, the shared codec retains one physical record, with
-8 KiB of read-ahead. A record can have 16 times the bytes of the largest term. For Turtle and
-TriG the codec reads 64 KiB ahead, and keeps the prefixes and the open brackets.
-A full queue of parsed statements suspends the parser, and a full output queue
-suspends the workers. Blocking OS I/O runs on the command's own threads, including
-when Python or Node embeds the command.
-Blank labels are qualified by document, so labels from separate inputs remain
-distinct.
+The command reads the input piece by piece: one line at a time for N-Triples and N-Quads, and 64 KiB at a
+time for Turtle and TriG. It stops reading while the rest of the program catches up.
 
-Two limits always apply, because they bound memory whatever the size of the input:
+Two limits are always on, so that a single huge term cannot fill the memory:
 
 | Option | Default | Limits |
 | --- | --- | --- |
-| `--max-term-bytes` | 16 MiB | One serialized term. |
+| `--max-term-bytes` | 16 MiB | One term, as text. For N-Triples and N-Quads, a line can be 16 times as long. |
 | `--max-depth` | 64 | Nesting of triple terms. It can be set to 128 at most. |
 
 In Turtle and TriG, `[ … ]` and `( … )` can be 10,000 levels deep.
@@ -759,8 +726,9 @@ The others are off until you set them:
 | `--max-scratch-bytes` | Size of all scratch files together. A run that fits in memory uses none. |
 | `--max-output-bytes` | Bytes written to the output. |
 
-Exceeding a cap is an error,
-not a truncated successful result. `--quiet` suppresses successful-run statistics, the
-notice about [names that were combined](equal-terms.md#names-that-were-combined), the count of
-[values with several spellings](equal-terms.md#values-that-are-written-in-several-ways) and the
-number of conclusions that RDF cannot have; errors and data quality findings remain visible.
+A run that reaches a limit ends with an error. It never gives a shorter result as if that were all.
+
+`--quiet` turns off the counts and the notes, such as those about
+[names that were combined](equal-terms.md#names-that-were-combined) and
+[values with several spellings](equal-terms.md#values-that-are-written-in-several-ways). You still see
+errors and problems in your data.

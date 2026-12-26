@@ -433,7 +433,7 @@ values. A large rule set can need more comparisons for its translation than for 
 Rules always end if you run them alone, but they can state many triples: a rule with two unrelated
 patterns states one for each pair of matches. `--max-inferred` and `--max-steps` limit a run.
 
-## Evidence
+## How it is tested
 
 - `tests/sparql12_rl_w3c.rs` runs the W3C tests of the same revision for reading rules: all 212
   syntax tests, 86 well-formedness tests and 21 stratification tests give the expected outcome.

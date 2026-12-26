@@ -1,95 +1,49 @@
 ---
-title: Inherited semantic test matrix
+title: Results of the older W3C tests
 permalink: /rdfs-inherited/
 parent: Rust library
 nav_order: 6
 grapharch:
   subject: urn:inference-engine:docs:rdfs-inherited
 ---
-# Inherited semantic test matrix
+# Results of the older W3C tests
 
-The pinned W3C RDF 1.1 main semantic manifest supplies 48 active cases. Running the
-selected procedures under the RDF 1.2 mandatory map and explicit integer, decimal,
-float, double, int and XMLLiteral value requests currently gives **48 passes and no
-unsupported cases**, with no
-wrong verdicts or execution errors. Unsupported cases are not passes.
+The W3C made tests for the meaning of RDF 1.1. There are 48 active ones, and **all 48 pass**. The engine works with
+RDF 1.2, so these results show that it handles these cases, not that it supports all of RDF 1.1 or RDF 1.2.
 
-This is measured compatibility evidence for the selected RDF 1.2 procedures,
-rather than a claim of full RDF 1.1 or RDF 1.2 conformance. The separate proposed
-`az-tests` suite is outside this inventory.
+## How they run
 
-## Provenance and execution
+The tests are the
+[original files](https://github.com/w3c/rdf-tests/blob/7b5afb91857a9c282c03d2e45d3f76485797c901/rdf/rdf11/rdf-mt/manifest.ttl)
+at one fixed revision. A checksum for each of the 74 files shows if one changes. Tests that the W3C has withdrawn do not
+run, and the newer `az-tests` are not included.
 
-The [original manifest](https://github.com/w3c/rdf-tests/blob/7b5afb91857a9c282c03d2e45d3f76485797c901/rdf/rdf11/rdf-mt/manifest.ttl)
-is pinned to revision `7b5afb91857a9c282c03d2e45d3f76485797c901`.
-All 74 original files, including README and license, are verified by SHA-256.
-Original approval labels and rescinded definitions are retained. Only active
-`mf:entries` execute. Original CRLF bytes are preserved on every platform.
+A test says which rules to use (simple, RDF or RDFS) and which datatypes count. Only that decides what the engine does.
+The name of the test and the expected answer are only used afterwards, to check the result.
 
-Each file uses its own retrieval IRI as the parsing base. Source and target
-blank scopes remain independent. The original parser supplies RDF terms to the
-existing engine APIs; this harness contains no replacement rule evaluator.
+- **Simple** tests only match graphs.
+- **RDF** tests use the [procedure for RDF](adr/0007-rdf-entailment-regime.md), which can say yes and no.
+- **RDFS** tests first use the procedures for [graphs with a schema](rdfs-schema.md) and for
+  [simple graphs](rdfs-ground.md). If these cannot answer, the engine looks for a proof with the
+  [context for the question](rdfs-context.md).
+- If a test asks for more datatypes, their [values](numeric-datatypes.md) are compared.
 
-The requested regime and datatype map choose execution. Case names, approval
-labels and expected answers are unavailable to the execution function. Expected
-answers only grade its returned observation.
+If the engine cannot answer, that counts as "not supported" and not as a pass.
 
-The default map recognizes strings, language strings and directional language
-strings. A request for a subset of those mandatory types is compatible.
-Explicitly unrecognized types must lie outside that mandatory map. Extra
-recognition outside the implemented integer, decimal, float, double, int and
-`rdf:XMLLiteral` value operations or disabling a mandatory datatype is unsupported. Numeric graph requests
-can use the shared matcher with exact values from `xsd-datatypes`; RDFS requests
-also use validated shared literal-typing clauses. RDF requests can be
-refuted by the selected-value fragment countermodel. RDFS requests selecting
-float, double, int or XMLLiteral use the shared typing, class and conflict clauses.
-RDFS graph requests with a selected map first try the
-[schema model](rdfs-schema.md) under that map. That model decides
-`horst-01-subPropertyOf-intensional`: the disjoint `xsd:integer` and
-`xsd:string` ranges leave `:p` with an empty extension, and the closure has no
-`:p rdfs:subPropertyOf :q` path.
-A graph request whose target contains an ill-typed selected literal has no model
-under the requested map; when the source has a checked model, the target is
-decided not entailed.
-Selected numeric consistency has a separate checked model admission; supported
-source contradictions are detected after source-only closure. A failed proof
-search never establishes non-entailment.
+Some results need an explanation:
 
-Simple requests use the existing matcher. RDF requests under the default map use
-the complete [RDF entailment procedure](adr/0007-rdf-entailment-regime.md): the
-source closure towards the target is matched, and a failed match is a verified
-canonical countermodel. RDFS proofs and RDFS countermodels are never used for RDF
-requests. RDFS graph requests use the checked source/schema fragments, then context
-preparation and positive matching where needed. Unresolved targets remain unsupported.
+- **`xmlsch-02`**: an `xsd:int` must not have spaces around it. So `" 3 "^^xsd:int` has no value, and the data has a
+  contradiction. `"3"^^xsd:int` is fine, and the other one does not follow from it.
+- **`rdfs-entailment-test001`**: `"<"` is not valid XML, so it is a wrong `rdf:XMLLiteral`.
+- **`horst-01-subPropertyOf-intensional`**: a property whose range is both a number and a text can never be used. Even
+  so, it is not a subproperty of every other property.
+- **`datatypes-non-well-formed-literal-1`**: this test does not turn on `xsd:integer`, so the wrong number in it is not
+  checked, and there is no contradiction.
 
-A Boolean `false` manifest result requests a consistency decision, rather than
-a file. Complete admission to the ordinary-schema model with streamed object literals can prove
-consistency; retained source-conflict evidence can prove inconsistency. Zero
-supported diagnostics do not prove consistency. Runtime failures remain errors.
+## Each result
 
-## Current gap groups
-
-| Group | Cases | Meaning |
-| --- | ---: | --- |
-| Passing decisions | 48 | Existing APIs return the expected proof, checked negative decision or model-existence result. |
-
-The literal-bearing consistency case is covered by complete source admission and
-streamed literal validation. Its integer datatype is unrecognized under the default
-map, so its numeric-looking lexical form is opaque. This does not establish a
-complete RDFS decision procedure for arbitrary graphs.
-
-The `xmlsch-02` cases select `xsd:int`, a type derived from `xsd:integer` whose
-values are integer values. Its lexical space has no leading or trailing
-whitespace and RDF applies no whitespace facet to lexical forms, so `" 3 "^^xsd:int`
-is ill-typed: that source is inconsistent, and the consistent `"3"^^xsd:int`
-source does not entail it. `rdfs-entailment-test001` selects `rdf:XMLLiteral`;
-`"<"` is not self-contained XML content, so the source is inconsistent.
-
-## Per-case results
-
-“Inconsistency” asks whether the source entails an inconsistent graph. Approval
-labels below are copied from the original manifest; they do not describe a new
-approval or endorsement of this engine.
+"Inconsistency" asks whether the data has a contradiction. "Graph" asks whether one graph follows from another. The
+"Approval" column has the status that the W3C gave to the test. It says nothing about this engine.
 
 | Case | Regime | Approval | Query | Result |
 | --- | --- | --- | --- | --- |
@@ -142,17 +96,11 @@ approval or endorsement of this engine.
 | `double-round-same` | RDF | NotClassified | Graph | Pass: entailed |
 | `double-infinity` | RDF | NotClassified | Graph | Pass: entailed |
 
-The manifest contains 39 Approved and nine NotClassified active entries. Every
-NotClassified entry in this snapshot requests an additional datatype map; all
-nine now receive the expected decision. The serialized baseline retains each original approval
-IRI, requested map, expected answer and observed status.
-
-## Reproducing the matrix
+## Run them yourself
 
 ```sh
 cargo test --locked --test w3c_simple inherited_semantic_suite_is_packaged_for_execution -- --nocapture
 ```
 
-The same tests and original licensed fixtures ship in the crate. CI runs source
-and extracted-package tests. A typed baseline comparison records changes to the
-measured matrix; updating that baseline requires qualifying the changed decisions.
+The published crate has the tests with their licenses. If a result changes, the test fails until somebody has checked
+the new result and updated the stored one.

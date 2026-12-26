@@ -22,8 +22,8 @@ It is one command, for files and pipes, on macOS, Linux and Windows. It is also 
 
 ## Current status
 
-The command computes the finite [RDFS closure](docs/adr/0009-rdfs-closure.md) and runs all 78
-rules of [OWL 2 RL](docs/owl2-rl.md). It combines [equal terms](docs/equal-terms.md)
+The command finds [what follows under RDFS](docs/cli.md#the-rdfs-closure) and runs all 78 rules of
+[OWL 2 RL](docs/owl2-rl.md). It combines [equal terms](docs/equal-terms.md)
 (`owl:sameAs`) and reports contradictions. It also runs [your own
 rules](docs/sparql-rl.md), written in SPARQL 1.2 RL, and [checks data against
 shapes](docs/cli.md#check-data-against-shapes) with the most common parts of SHACL. It runs
@@ -33,11 +33,11 @@ shapes](docs/cli.md#check-data-against-shapes) with the most common parts of SHA
 
 - [Command line](docs/cli.md) — every option, format and limit.
 - [Current capabilities](docs/alpha-scope.md) — what works today and what does not.
-- [Rule sets](docs/rdfs-subclass.md) — exactly what each set of rules runs.
-- [OWL 2 RL](docs/owl2-rl.md) — its 78 rules, what is claimed and the W3C test results.
+- [Rule sets](docs/rdfs-subclass.md) — what is in each set of rules.
+- [OWL 2 RL](docs/owl2-rl.md) — its 78 rules, what they do and do not find, and the W3C test results.
 - [Rules of your own](docs/sparql-rl.md) — write them in SPARQL 1.2 RL, with conditions, calculations, groups and defaults.
-- [Conformance and testing](docs/conformance.md) — the test results and their limits.
-- [Rust library](docs/library.md) — storage adapters and the lower-level interfaces.
+- [Conformance and testing](docs/conformance.md) — what is tested, and the results.
+- [Rust library](docs/library.md) — use the engine in your own application.
 - [Publication](docs/publication.md) — how releases are made.
 
 ## Contributing
