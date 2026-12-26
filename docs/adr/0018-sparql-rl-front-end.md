@@ -107,8 +107,9 @@ draft decides it:
    mention the patterns of a `GROUP`, but the algorithm for the layers includes them. They are
    included here: a group has to wait for all its solutions.
 2. **Literals as subjects.** The grammar allows a literal as the subject of a pattern and of a
-   head triple. Rules accept it, and such a triple can be a premise. RDF does not allow it in a
-   graph, so the command leaves it out of the output and counts it on stderr.
+   head triple. Rules accept it, but no fact matches such a pattern or follows from such a head, as
+   the draft evaluates rules over an RDF graph and RDF does not allow it. The same holds if a
+   variable has a literal as its value, and for facts that `rdfs` or `owl2-rl` have about a literal.
 3. **`COUNT(DISTINCT *)`.** It is not said whether variables that stand for blank nodes and for
    steps of a path count. They do here: solutions that differ only in such a variable are two.
 4. **Annotations on a path.** An annotation is about a triple, and a path other than a single

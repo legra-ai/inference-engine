@@ -63,9 +63,7 @@ enum Target {
     Node(String),
 }
 impl Rule {
-    /// If types are entailed, a rule also sees that a literal has one, which no statement can
-    /// say. So the queries only ask for other subjects then.
-    fn new(choice: &mut Choice, is_entailed: bool) -> Self {
+    fn new(choice: &mut Choice) -> Self {
         let targets = (choice.below(3) > 0).then(|| {
             let targets = (0..=choice.below(2)).map(|_| match choice.below(4) {
                 0 | 1 => Target::Class(choice.class()),
@@ -79,11 +77,6 @@ impl Rule {
         });
         let once = choice.below(5) == 0;
         let [a, b, c, d] = [(); 4].map(|()| choice.property());
-        let c = if is_entailed && c == "a" {
-            "<urn:p>"
-        } else {
-            c
-        };
         // Without a focus node, the first variable is one like all others.
         let this = if targets.is_some() { "$this" } else { "?x" };
         let (node, class) = (choice.node(), choice.class());
@@ -91,7 +84,7 @@ impl Rule {
         let query = match choice.below(if once { 14 } else { 12 }) {
             0 => format!("{{ {this} {a} ?y }} WHERE {{ {this} {b} ?y }}"),
             1 => format!("{{ {this} {a} ?z }} WHERE {{ {this} {b} ?y . ?y {c} ?z }}"),
-            2 => format!("{{ ?y {a} {this} }} WHERE {{ {this} {b} ?y FILTER (isIRI(?y)) }}"),
+            2 => format!("{{ ?y {a} {this} }} WHERE {{ {this} {b} ?y }}"),
             3 => format!("{{ {this} a {class} }} WHERE {{ {this} {b} ?y }}"),
             4 | 5 => format!(
                 "{{ {this} {a} ?y }} WHERE {{ {this} {b} ?y FILTER NOT EXISTS {{ {this} {c} ?z }} }}"
@@ -121,11 +114,7 @@ impl Rule {
             // A new node for each solution.
             _ => format!("{{ {this} {a} _:new . _:new {c} ?y }} WHERE {{ {this} {b} ?y }}"),
         };
-        let mut query = format!("CONSTRUCT {query}");
-        if is_entailed {
-            let first = format!("WHERE {{ {this} {b} ?y");
-            query = query.replace(&first, &format!("{first} FILTER (!isLiteral({this}))"));
-        }
+        let query = format!("CONSTRUCT {query}");
         Self {
             layer: choice.below(2),
             order: choice.below(3),
@@ -417,7 +406,7 @@ async fn compare(sets: &[&str], count: u64) {
         let stated: BTreeSet<_> = data.lines().collect();
         let data: String = stated.iter().map(|line| format!("{line}\n")).collect();
         let rules: Vec<_> = (0..2 + choice.below(4))
-            .map(|_| Rule::new(choice, !sets.is_empty()))
+            .map(|_| Rule::new(choice))
             .collect();
         let reference = Reference::new(&data, (!sets.is_empty()).then(|| engine(sets)));
         if !reference.run(&rules).await {

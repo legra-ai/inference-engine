@@ -54,6 +54,7 @@ impl Constants {
             negations: Vec::new(),
             creations: Vec::new(),
             grouping: None,
+            only_rdf: false,
             variables: 0,
         }))
     }
@@ -197,6 +198,7 @@ impl<'a> Compiler<'a> {
                 negations: negations.clone(),
                 creations,
                 grouping: grouping.clone(),
+                only_rdf: self.signature.is_translation,
                 variables: self.variables.len(),
             };
             if !rule.calculations.is_empty() {

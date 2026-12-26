@@ -46,6 +46,8 @@ pub(super) struct Step {
     /// Fields that have to equal another one of the same row.
     // bounded: two of the three fields.
     equal: Vec<[usize; 2]>,
+    /// Whether a row that is not RDF does not match.
+    only_rdf: bool,
     /// Matches to leave out after this step.
     // bounded: the premises of one finite rule.
     pub restated: Vec<Restatement>,
@@ -53,7 +55,8 @@ pub(super) struct Step {
     pub within: Option<Within>,
 }
 impl Step {
-    fn new(premise: usize, atom: &Atom<Id>, known: &mut [bool]) -> Self {
+    fn new(rule: &Rule<Id>, premise: usize, known: &mut [bool]) -> Self {
+        let atom = &rule.premises[premise];
         let slots = *atom.fields();
         let mut equal = Vec::new();
         for (field, slot) in slots.iter().enumerate() {
@@ -69,6 +72,7 @@ impl Step {
             slots,
             bound,
             equal,
+            only_rdf: rule.only_rdf && atom.relation == Relation::Triple,
             restated: Vec::new(),
             within: None,
         }
@@ -100,7 +104,7 @@ impl Step {
     }
     /// Whether a row with the right bound terms matches.
     pub fn admits(&self, row: &[Id; 3]) -> bool {
-        self.equal.iter().all(|[a, b]| row[*a] == row[*b])
+        self.equal.iter().all(|[a, b]| row[*a] == row[*b]) && (!self.only_rdf || Id::are_rdf(row))
     }
     /// Add a match with the values of a row that matches for `bindings`, unless it can
     /// only derive one of its own premises.
@@ -170,7 +174,7 @@ impl Rule<Id> {
         let mut known = vec![false; self.variables];
         let mut steps: Vec<_> = order
             .iter()
-            .map(|premise| Step::new(*premise, &self.premises[*premise], &mut known))
+            .map(|premise| Step::new(self, *premise, &mut known))
             .collect();
         Restatement::assign(self, &mut steps);
         steps

@@ -699,3 +699,59 @@ fn a_step_sees_what_names_that_became_equal_match() {
         }
     }
 }
+
+#[test]
+fn a_literal_is_the_subject_of_no_fact() {
+    let rules = [
+        // `:a :p 5` has nothing to turn around.
+        rule("Turn", "", "{ ?y :q ?x . ?x :r :b } { ?x :p ?y }"),
+        rule("Wrong", "", "{ ?x :wrong :b } { ?y :q ?x }"),
+        rule("Verb", "", "{ :a ?y :b } { :a :p ?y }"),
+        rule(
+            "Any",
+            "",
+            "{ :a :verb :b } { :a ?p :b FILTER (!isIRI(?p)) }",
+        ),
+    ];
+    assert_infers(
+        ":a :p 5 . :c :p :d .",
+        &rules,
+        &["a r b", "c r b", "d q c", "c wrong b"],
+    );
+}
+
+#[test]
+fn a_rule_does_not_see_the_types_of_literals() {
+    let rules = [
+        rule(
+            "Member",
+            "",
+            "{ :c :member ?t } { ?x a ?t . :a :p ?x FILTER (?t = :C) }",
+        ),
+        rule("Target", "", "{ :c :target :b } { :a :p ?v }"),
+        rule(
+            "Not",
+            "; sh:order 1",
+            "{ ?x :not :C } { ?x :p ?y FILTER NOT EXISTS { ?y a :C } }",
+        ),
+        rule(
+            "All",
+            "; sh:order 1",
+            "{ ?x :all :C } { ?x :p ?y FILTER NOT EXISTS { ?y a ?c } }",
+        ),
+        ":S sh:targetClass :C ; sh:rule [ a sh:SPARQLRule ;
+            sh:construct \"CONSTRUCT { :c :focus :b } WHERE { }\" ] . "
+            .to_owned(),
+    ];
+    let rules = [NAMES.to_owned(), rules.concat()].concat();
+    let folder = folder(&[
+        // The range gives the literal a type, which RDF cannot say.
+        ("data.ttl", ":a :p 5 . :p rdfs:range :C ."),
+        ("rules.ttl", &rules),
+    ]);
+    for sets in ["none", "rdfs-core", "rdfs", "owl2-rl"] {
+        let args = format!("data.ttl --shapes rules.ttl --rules {sets}");
+        let found = inferred(folder.path(), &args);
+        assert_eq!(found, set(&["a all C", "a not C", "c target b"]), "{args}");
+    }
+}

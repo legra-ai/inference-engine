@@ -57,6 +57,8 @@ impl Atom<Id> {
 /// What a match must not have.
 struct Absence {
     atom: Atom<Id>,
+    /// Whether a row that is not RDF does not count.
+    only_rdf: bool,
     /// Where such a row would be.
     // bounded: the runs of a relation.
     runs: Vec<Keys>,
@@ -89,6 +91,7 @@ impl Gathered {
         }
         let absences = rule.negations.iter().map(|negation| Absence {
             atom: negation.atom.clone(),
+            only_rdf: rule.only_rdf,
             runs: runs.excluding(negation.atom.relation),
             watched: negation
                 .watched
@@ -314,7 +317,9 @@ impl Worker {
         if absence.atom.relation.has_facts() {
             for (key, place) in &sought {
                 // No rule reads a fact that the caller has refuted.
-                excluded[*place as usize] &= !round.hides(&key.triple(Order::Pos));
+                let fact = key.triple(Order::Pos);
+                excluded[*place as usize] &=
+                    !round.hides(&fact) && (!absence.only_rdf || Id::are_rdf(&fact));
             }
         }
         let mut left = Table::new(group.width());
