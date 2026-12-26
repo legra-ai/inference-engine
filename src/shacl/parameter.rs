@@ -41,7 +41,15 @@ const CARDINALITIES: [(&str, OfCount); 2] = [
     ("http://www.w3.org/ns/shacl#minCount", Component::MinCount),
     ("http://www.w3.org/ns/shacl#maxCount", Component::MaxCount),
 ];
-const LENGTHS: [(&str, OfCount); 2] = [
+const LENGTHS: [(&str, OfCount); 4] = [
+    (
+        "http://www.w3.org/ns/shacl#minListLength",
+        Component::MinListLength,
+    ),
+    (
+        "http://www.w3.org/ns/shacl#maxListLength",
+        Component::MaxListLength,
+    ),
     ("http://www.w3.org/ns/shacl#minLength", Component::MinLength),
     ("http://www.w3.org/ns/shacl#maxLength", Component::MaxLength),
 ];

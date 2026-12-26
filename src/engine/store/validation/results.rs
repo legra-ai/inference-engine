@@ -224,6 +224,10 @@ impl ShapeResult {
             Component::SingleLine(_) => component!("SingleLine"),
             Component::SubsetOf(_) => component!("SubsetOf"),
             Component::SomeValue(_) => component!("SomeValue"),
+            Component::MinListLength(_) => component!("MinListLength"),
+            Component::MaxListLength(_) => component!("MaxListLength"),
+            Component::UniqueMembers(_) => component!("UniqueMembers"),
+            Component::MemberShape(_) => component!("MemberShape"),
             Component::RootClass(_) => component!("RootClass"),
             other => unreachable!("the reader refuses {other:?}"),
         }

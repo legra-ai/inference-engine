@@ -47,6 +47,10 @@ impl Values<'_> {
         if self.flag(v::SINGLE_LINE)? {
             found.push(Component::SingleLine(true));
         }
+        if self.all(v::UNIQUE_MEMBERS).next().is_some() {
+            // Even with `false` the value has to be a list.
+            found.push(Component::UniqueMembers(self.flag(v::UNIQUE_MEMBERS)?));
+        }
         if self.flag(v::UNIQUE_LANG)? {
             found.push(Component::UniqueLang(true));
         }

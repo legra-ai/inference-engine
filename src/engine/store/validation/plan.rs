@@ -1,6 +1,7 @@
 //! The shapes with the identifiers of their terms.
 use super::{
     TermTest,
+    lists::ListTerms,
     paths::Path,
     terms::{Terms, link},
 };
@@ -83,6 +84,17 @@ pub(super) enum Check {
     // bounded: by the statements of the shapes graph.
     Closed(HashSet<u64>),
     Members(Members),
+    List(ListTest),
+}
+/// What a list has to be like.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum ListTest {
+    AtLeast(Count),
+    AtMost(Count),
+    /// Whether no member may be there twice.
+    Unique(bool),
+    /// `None` for a deactivated shape.
+    Members(Option<ShapeUse>),
 }
 /// Shapes that decide about a value.
 #[derive(Debug)]
@@ -155,6 +167,8 @@ pub(super) struct Plan {
     /// Whether shapes decide anything.
     pub decides: bool,
     pub classes: ClassSets,
+    /// If any shape is about lists.
+    pub lists: Option<ListTerms>,
     /// `sh:shape`, if the data has it.
     pub link: Option<Id>,
     /// The places of the shapes that the data can name.
@@ -182,7 +196,7 @@ impl Plan {
         classes: &Classes,
     ) -> io::Result<Self> {
         let mut terms = Terms::look_up(lexicon, shapes, Basis::Inferred).await?;
-        for term in terms.known.values_mut() {
+        for term in terms.ids() {
             *term = classes.representative(*term).await?;
         }
         Ok(Self::with(&terms, shapes))
@@ -200,7 +214,12 @@ impl Plan {
             by_layer[*layer].push(ShapeUse::from_number(number as u64));
         }
         let mut checks = planned.iter().flat_map(|shape| &shape.checks);
-        let decides = checks.any(|check| matches!(check, Check::Members(_)));
+        let decides = checks.any(|check| {
+            matches!(
+                check,
+                Check::Members(_) | Check::List(ListTest::Members(Some(_)))
+            )
+        });
         // bounded: by the statements of the shapes graph.
         let mut names: HashMap<_, Vec<_>> = HashMap::new();
         for (index, shape) in shapes.iter().enumerate() {
@@ -219,6 +238,7 @@ impl Plan {
             layers: by_layer,
             decides,
             classes,
+            lists: terms.lists,
             link: terms.known.get(&link()).copied(),
             names,
             hierarchy,
@@ -271,10 +291,11 @@ impl Planned {
     fn below(&self, own: ShapeUse) -> impl Iterator<Item = ShapeUse> {
         let properties = self.properties.iter();
         let members = self.checks.iter().filter_map(|check| match check {
-            Check::Members(members) => Some(members.shapes.iter().flatten().copied()),
+            Check::Members(members) => Some(members.shapes.as_slice()),
+            Check::List(ListTest::Members(shape)) => Some(std::slice::from_ref(shape)),
             _ => None,
         });
         let properties = properties.map(move |place| own.beside(*place));
-        properties.chain(members.flatten())
+        properties.chain(members.flatten().flatten().copied())
     }
 }

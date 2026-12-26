@@ -26,7 +26,8 @@ pub(super) type LanguageRow = [u64; 7];
 /// value that has them, and how often.
 pub(super) type RefusedRow = [u64; 7];
 /// A shape that decides, a value, the use of the shape that asks, the place of its constraint or
-/// [`Asked::PROPERTY`], the place among the members, the focus node, and how often.
+/// [`Asked::PROPERTY`], the place among the members or the list with the value, the focus node, and
+/// how often.
 pub(super) type NestedRow = [u64; 7];
 /// The use of the shape that asked, the place of its constraint, the focus node, the value or 0,
 /// the place among the members, whether the value conforms, and how often.
@@ -53,6 +54,8 @@ pub(super) struct Output {
     /// For the constraints about order. The value comes after the column that says whose it is.
     pub ordered: Shared<6>,
     pub languages: Shared<7>,
+    /// Values that have to be lists, in the order of [`TestRow`].
+    pub lists: Shared<5>,
     /// In the order of [`TestRow`].
     pub closed: Shared<5>,
     /// Properties that a closed property shape does not allow for its values.
@@ -85,6 +88,7 @@ impl Output {
             pairs: Mutex::new(env.sort_few()),
             ordered: Mutex::new(env.sort_few()),
             languages: Mutex::new(env.sort_few()),
+            lists: Mutex::new(env.sort_few()),
             closed: Mutex::new(env.sort_few()),
             refused: Mutex::new(env.sort_few()),
             nested: few(env, deciding),
@@ -135,6 +139,7 @@ pub(super) struct Found<'p> {
     pub pairs: Vec<PairRow>,
     pub ordered: Vec<PairRow>,
     pub languages: Vec<LanguageRow>,
+    pub lists: Vec<TestRow>,
     pub closed: Vec<TestRow>,
     pub refused: Vec<RefusedRow>,
     pub nested: Vec<(usize, NestedRow)>,
@@ -153,6 +158,7 @@ impl<'p> Found<'p> {
             pairs: Vec::new(),
             ordered: Vec::new(),
             languages: Vec::new(),
+            lists: Vec::new(),
             closed: Vec::new(),
             refused: Vec::new(),
             nested: Vec::new(),
@@ -181,6 +187,19 @@ impl<'p> Found<'p> {
         let row = [shape.number(), focus];
         self.failing.push((self.plan.layer(shape), row));
     }
+    /// Have a shape decide about a node.
+    pub fn ask(&mut self, shape: ShapeUse, asked: Asked, member: u64, node: u64) {
+        let row = [shape.number(), node, 0];
+        self.focus.push((self.plan.layer(shape), row));
+        self.nest(shape, asked, member, node);
+    }
+    /// Note who has to know whether a node conforms to a shape.
+    pub fn nest(&mut self, shape: ShapeUse, asked: Asked, member: u64, node: u64) {
+        let Applied { focus, times } = asked.node;
+        let by = asked.shape.number();
+        let row = [shape.number(), node, by, asked.place, member, focus, times];
+        self.nested.push((self.plan.layer(shape), row));
+    }
     /// Whether a value conforms to a member of a constraint, or to a property shape.
     pub fn decided(&mut self, asked: Asked, member: u64, value: u64, conforms: bool) {
         let Asked { shape, place, node } = asked;
@@ -190,8 +209,14 @@ impl<'p> Found<'p> {
             }
             return;
         }
-        let Check::Members(members) = &self.plan.shape(shape).checks[place as usize] else {
-            return;
+        let members = match &self.plan.shape(shape).checks[place as usize] {
+            Check::Members(members) => members,
+            Check::List(_) if !conforms => {
+                // The result is about the list, and not about its member.
+                self.violated(asked, member);
+                return;
+            }
+            _ => return,
         };
         let counts = match members.verdict {
             Verdict::All | Verdict::None => {
@@ -221,7 +246,7 @@ impl<'p> Found<'p> {
         let rows = self.focus.len() + self.tests.len() + self.classes.len() + self.pairs.len();
         let rows = rows + self.ordered.len() + self.languages.len() + self.closed.len();
         let rows = rows + self.nested.len() + self.outcomes.len() + self.failing.len();
-        if rows + self.refused.len() + self.results.len() < Output::TOGETHER {
+        if rows + self.lists.len() + self.refused.len() + self.results.len() < Output::TOGETHER {
             return Ok(());
         }
         self.finish(output).await
@@ -236,6 +261,7 @@ impl<'p> Found<'p> {
         Self::give(&mut self.pairs, &output.pairs).await?;
         Self::give(&mut self.ordered, &output.ordered).await?;
         Self::give(&mut self.languages, &output.languages).await?;
+        Self::give(&mut self.lists, &output.lists).await?;
         Self::give(&mut self.closed, &output.closed).await?;
         Self::give(&mut self.refused, &output.refused).await?;
         Self::give(&mut self.results, &output.results).await

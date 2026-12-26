@@ -61,6 +61,7 @@ impl Pass {
         for layer in 0..self.plan.layers.len() {
             let nodes = Output::take(&self.output.focus[layer]).await?;
             self.check(layer, &nodes).await?;
+            self.read_lists().await?;
             if self.only.is_some() {
                 first.get_or_insert(nodes);
             }

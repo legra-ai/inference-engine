@@ -1,8 +1,9 @@
 //! The identifiers of the terms that shapes name.
 use super::{
     Basis, Check, TermTest,
+    lists::ListTerms,
     paths::{Path, Route},
-    plan::{ClassSets, Members, Planned, Relation, ShapeUse, Target, Verdict},
+    plan::{ClassSets, ListTest, Members, Planned, Relation, ShapeUse, Target, Verdict},
 };
 use crate::{
     engine::{
@@ -10,7 +11,10 @@ use crate::{
         rdf::BlankLabels,
         store::{Batch, EncodedTerm, lexicon::Lexicon},
     },
-    shacl::{Borrowed as _, Constraint, Count, Nested, Shape, ShapeTarget, Shapes, ValueTest},
+    shacl::{
+        Borrowed as _, Constraint, Count, Nested, Shape, ShapeTarget, Shapes, ValueTest,
+        vocabulary as v,
+    },
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
@@ -35,6 +39,8 @@ fn named(iri: &Iri<String>) -> Term<&str> {
 pub(super) struct Terms<'s> {
     // bounded: by the statements of the shapes graph.
     pub known: HashMap<Term<&'s str>, Id>,
+    /// If any shape is about lists.
+    pub lists: Option<ListTerms>,
 }
 impl<'s> Terms<'s> {
     pub async fn look_up(lexicon: &Lexicon, shapes: &'s Shapes, basis: Basis) -> io::Result<Self> {
@@ -72,6 +78,16 @@ impl<'s> Terms<'s> {
                 }
             }
         }
+        let mut constraints = shapes.iter().flat_map(Shape::constraints);
+        let lists = if constraints.any(Self::is_about_lists) {
+            Some(ListTerms {
+                first: lexicon.resolve_iri(v::FIRST).await?,
+                rest: lexicon.resolve_iri(v::REST).await?,
+                nil: lexicon.resolve_iri(v::NIL).await?,
+            })
+        } else {
+            None
+        };
         if basis == Basis::Inferred {
             needed.extend(wanted.drain());
         }
@@ -82,7 +98,22 @@ impl<'s> Terms<'s> {
         let (batch, terms) = Self::batch(lexicon, needed)?;
         let ids = lexicon.resolve(&[batch.seal()]).await?.swap_remove(0);
         known.extend(terms.map(|(term, place)| (term, ids[place as usize])));
-        Ok(Self { known })
+        Ok(Self { known, lists })
+    }
+    const fn is_about_lists(constraint: &Constraint) -> bool {
+        matches!(
+            constraint,
+            Component::MemberShape(_)
+                | Component::MinListLength(_)
+                | Component::MaxListLength(_)
+                | Component::UniqueMembers(_)
+        )
+    }
+    /// All identifiers, to put others in their place.
+    pub fn ids(&mut self) -> impl Iterator<Item = &mut Id> {
+        let lists = self.lists.iter_mut();
+        let lists = lists.flat_map(|lists| [&mut lists.first, &mut lists.rest, &mut lists.nil]);
+        self.known.values_mut().chain(lists)
     }
     /// The terms and their places in a batch.
     fn batch(
@@ -191,6 +222,14 @@ impl<'s> Terms<'s> {
             Component::Not(_) => members(Verdict::None),
             Component::Or(_) => members(Verdict::Any),
             Component::Xone(_) => members(Verdict::One),
+            Component::MinListLength(count) => Check::List(ListTest::AtLeast(*count)),
+            Component::MaxListLength(count) => Check::List(ListTest::AtMost(*count)),
+            Component::UniqueMembers(is_on) => Check::List(ListTest::Unique(*is_on)),
+            Component::MemberShape(_) => {
+                let shape = nested.members()[0];
+                let shape = shape.map(|shape| ShapeUse::deciding(shape.place()));
+                Check::List(ListTest::Members(shape))
+            }
             Component::SomeValue(_) => members(Verdict::AtLeast(Count::ONE)),
             Component::QualifiedValueShape {
                 min_count,

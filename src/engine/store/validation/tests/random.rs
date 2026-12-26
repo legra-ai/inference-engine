@@ -74,7 +74,13 @@ const PATHS: [&str; 12] = [
     "[ sh:inversePath ( :p0 [ sh:zeroOrMorePath :p1 ] ) ]",
 ];
 /// Constraints about other shapes and other paths. The last six are for property shapes only.
-const OTHERS: [&str; 32] = [
+const OTHERS: [&str; 38] = [
+    "sh:minListLength 1",
+    "sh:maxListLength 2",
+    "sh:uniqueMembers true",
+    "sh:uniqueMembers false",
+    "sh:memberShape :T0",
+    "sh:memberShape :T3 ; sh:minListLength 2",
     "sh:singleLine true",
     "sh:subsetOf :p1",
     "sh:subsetOf [ sh:inversePath :p2 ]",
@@ -123,7 +129,31 @@ fn data(random: &mut Random, nodes: u64, count: u64) -> Vec<Triple> {
     let mut turtle = String::new();
     for _ in 0..count {
         let subject = random.below(nodes);
-        match random.below(10) {
+        match random.below(12) {
+            10 => {
+                let (property, value) = (random.below(3), random.one(&VALUES));
+                let [a, b] = [0; 2].map(|_| random.below(nodes));
+                let list = random.one(&["()", "( A )", "( A B )", "( A V A )", "( ( A ) V 1 )"]);
+                let list = list
+                    .replace('A', &format!(":n{a}"))
+                    .replace('B', &format!(":n{b}"));
+                writeln!(
+                    turtle,
+                    ":n{subject} :p{property} {} .",
+                    list.replace('V', value)
+                )
+            }
+            // Mostly no complete list, and sometimes one that comes back to itself.
+            11 => {
+                let [first, rest] = [0; 2].map(|_| random.below(nodes));
+                let rest = random
+                    .one(&["()", ":nR", ":nR"])
+                    .replace('R', &rest.to_string());
+                writeln!(
+                    turtle,
+                    ":n{subject} rdf:first :n{first} ; rdf:rest {rest} ."
+                )
+            }
             0 | 1 => writeln!(turtle, ":n{subject} a :C{} .", random.below(4)),
             2 if count < 1000 => {
                 let (below, above) = (random.below(4), random.below(4));
@@ -163,7 +193,7 @@ fn some_shapes(random: &mut Random, paths: &[&str]) -> Shapes {
         let constraint = CONSTRAINTS[4 + random.below(16) as usize];
         write!(turtle, "; {constraint} ").unwrap();
         if random.below(2) == 0 {
-            write!(turtle, "; {} ", random.one(&OTHERS[..26])).unwrap();
+            write!(turtle, "; {} ", random.one(&OTHERS[..32])).unwrap();
         }
         for property in 0..random.below(3) {
             let shape = 10 * shape + property;

@@ -76,6 +76,20 @@ impl ShapeResult {
                 format!("The value is no value of {}.", ReadablePath(path))
             }
             Component::SingleLine(_) => "The value has a line break.".to_owned(),
+            Component::MinListLength(count) => {
+                format!("The value is no list with at least {count} members.")
+            }
+            Component::MaxListLength(count) => {
+                format!("The value is no list with at most {count} members.")
+            }
+            Component::UniqueMembers(true) => {
+                "The value is no list, or has a member more than once.".to_owned()
+            }
+            Component::UniqueMembers(false) => "The value is no list.".to_owned(),
+            Component::MemberShape(shape) => format!(
+                "The value is no list, or has a member that does not conform to the shape {}.",
+                Self::name(shape)
+            ),
             Component::SomeValue(shape) => {
                 format!("No value conforms to the shape {}.", Self::name(shape))
             }

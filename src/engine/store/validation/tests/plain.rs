@@ -2,7 +2,7 @@
 use super::{Found, Triple, text};
 use crate::shacl::{
     Borrowed as _, Constraint, Nested, OrderedValue, ReadablePath, Shape, ShapeIndex, ShapeTarget,
-    Shapes, ValueTest,
+    Shapes, ValueTest, vocabulary as v,
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
@@ -82,6 +82,23 @@ impl<'a> Plain<'a> {
             next += 1;
         }
         false
+    }
+    fn list(&self, head: &'a Term) -> Option<Vec<&'a Term>> {
+        // bounded: the statements of a test.
+        let (mut cells, mut members) = (vec![head], Vec::new());
+        while text(cells[cells.len() - 1]) != format!("<{}>", v::NIL) {
+            let cell = cells[cells.len() - 1];
+            let [first, rest] = [v::FIRST, v::REST].map(|property| self.objects(cell, property));
+            let ([member], [next]) = (&first[..], &rest[..]) else {
+                return None;
+            };
+            if cells.contains(next) {
+                return None;
+            }
+            members.push(*member);
+            cells.push(next);
+        }
+        Some(members)
     }
     /// The values of a path, each once.
     fn reached(&self, path: &ShaclPath, from: &'a Term, inverse: bool) -> Vec<&'a Term> {
@@ -288,6 +305,22 @@ impl<'a> Plain<'a> {
                         .iter()
                         .any(|class| self.is_below(vec![value], class))
             }
+            Component::MinListLength(least) => {
+                let list = self.list(value);
+                list.is_some_and(|list| least.is_reached_by(list.len() as u64))
+            }
+            Component::MaxListLength(most) => {
+                let list = self.list(value);
+                list.is_some_and(|list| !most.is_exceeded_by(list.len() as u64))
+            }
+            Component::UniqueMembers(is_on) => self.list(value).is_some_and(|list| {
+                let distinct: HashSet<_> = list.iter().collect();
+                !is_on || distinct.len() == list.len()
+            }),
+            Component::MemberShape(_) => self.list(value).is_some_and(|list| {
+                let mut list = list.into_iter();
+                list.all(|member| self.conforms(members[0].as_ref(), member))
+            }),
             Component::Node(_) | Component::And(_) => count() == members.len(),
             Component::Not(_) => count() == 0,
             Component::Or(_) => count() > 0,

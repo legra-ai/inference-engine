@@ -168,7 +168,7 @@ fn deactivated_shapes_are_left_out() {
 fn what_is_not_supported_is_refused() {
     for shape in [
         ":S sh:targetNode :a ; sh:closed sh:ByTypes .",
-        ":S sh:targetNode :a ; sh:minListLength 1 .",
+        ":S sh:targetNode :a ; sh:expression [] .",
         ":S sh:targetNode :a ; sh:property [ sh:path :p ; sh:sparql [] ] .",
         ":S sh:targetNode [ sh:nodes :a ] .",
         ":S sh:targetNode :a ; sh:deactivated :expression .",

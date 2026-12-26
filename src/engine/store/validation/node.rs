@@ -92,6 +92,10 @@ impl<'p> Node<'p> {
                     let rows = literals.map(|value| [value, number, place, focus, times]);
                     found.tests.extend(rows);
                 }
+                Check::List(_) => {
+                    let rows = values.map(|value| [value, number, place, focus, times]);
+                    found.lists.extend(rows);
+                }
                 Check::Closed(_) => {
                     let rows = values.map(|value| [value, number, place, focus, times]);
                     found.closed.extend(rows);
@@ -105,7 +109,7 @@ impl<'p> Node<'p> {
                     found.ordered.extend(rows);
                 }
                 Check::Members(members) => {
-                    values.for_each(|value| self.ask(asked, members, value, found));
+                    values.for_each(|value| Self::ask(asked, members, value, found));
                 }
             }
         }
@@ -123,13 +127,13 @@ impl<'p> Node<'p> {
             if !reports {
                 let asked = self.asked(Asked::PROPERTY);
                 for value in values {
-                    Self::nest(plan, property, asked, 0, *value, found);
+                    found.nest(property, asked, 0, *value);
                 }
             }
         }
     }
     /// Have all members of a constraint decide about a value.
-    fn ask(&self, asked: Asked, members: &Members, value: u64, found: &mut Found<'_>) {
+    fn ask(asked: Asked, members: &Members, value: u64, found: &mut Found<'_>) {
         if members.shapes.is_empty() && matches!(members.verdict, Verdict::Any | Verdict::One) {
             found.violated(asked, value);
         }
@@ -138,26 +142,9 @@ impl<'p> Node<'p> {
             match shape {
                 // Every node conforms to a deactivated shape.
                 None => found.decided(asked, member, value, true),
-                Some(shape) => {
-                    let row = [shape.number(), value, 0];
-                    found.focus.push((self.plan.layer(*shape), row));
-                    Self::nest(self.plan, *shape, asked, member, value, found);
-                }
+                Some(shape) => found.ask(*shape, asked, member, value),
             }
         }
-    }
-    fn nest(
-        plan: &Plan,
-        shape: ShapeUse,
-        asked: Asked,
-        member: u64,
-        value: u64,
-        found: &mut Found<'_>,
-    ) {
-        let Applied { focus, times } = asked.node;
-        let by = asked.shape.number();
-        let row = [shape.number(), value, by, asked.place, member, focus, times];
-        found.nested.push((plan.layer(shape), row));
     }
     /// Values of the other path of a constraint.
     pub fn others(&self, place: u64, values: &[u64], found: &mut Found<'_>) {

@@ -1,5 +1,6 @@
 //! Validation of small graphs, and of random ones against a plain evaluation.
 mod inputs;
+mod lists;
 mod plain;
 mod random;
 mod w3c;

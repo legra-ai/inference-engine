@@ -7,7 +7,13 @@ use shacl_structural_model::Component;
 use std::collections::HashSet;
 
 /// Constraints whose value is a shape.
-const ONE: [&str; 4] = [v::NODE, v::NOT, v::QUALIFIED, v::SOME_VALUE];
+const ONE: [&str; 5] = [
+    v::NODE,
+    v::NOT,
+    v::QUALIFIED,
+    v::SOME_VALUE,
+    v::MEMBER_SHAPE,
+];
 /// Constraints whose value is a list of shapes.
 const SEVERAL: [&str; 3] = [v::AND, v::OR, v::XONE];
 
@@ -52,6 +58,9 @@ impl<'g> Values<'g> {
         for shape in self.all(v::NOT) {
             found.push(Component::Not(shape.clone()));
         }
+        for shape in self.all(v::MEMBER_SHAPE) {
+            found.push(Component::MemberShape(shape.clone()));
+        }
         for shape in self.all(v::SOME_VALUE) {
             found.push(Component::SomeValue(shape.clone()));
         }
@@ -92,12 +101,13 @@ impl Reader<'_> {
     pub(super) fn nested(&self, values: Values<'_>, constraint: &Constraint) -> Nested {
         let places = |shapes: &[Term]| shapes.iter().map(|shape| self.place(shape)).collect();
         match constraint {
-            Component::Node(shape) | Component::Not(shape) | Component::SomeValue(shape) => {
-                Nested {
-                    members: places(std::slice::from_ref(shape)),
-                    siblings: Vec::new(),
-                }
-            }
+            Component::Node(shape)
+            | Component::Not(shape)
+            | Component::SomeValue(shape)
+            | Component::MemberShape(shape) => Nested {
+                members: places(std::slice::from_ref(shape)),
+                siblings: Vec::new(),
+            },
             Component::And(shapes) | Component::Or(shapes) | Component::Xone(shapes) => Nested {
                 members: places(shapes),
                 siblings: Vec::new(),
