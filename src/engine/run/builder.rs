@@ -5,6 +5,7 @@ use super::{
     job::Job,
     nodes::Nodes,
     received::Encoder,
+    report::Report,
     traits::{ResultSink, StatementSource},
 };
 use crate::{
@@ -22,6 +23,7 @@ use crate::{
 };
 use iri_rfc3987::Iri;
 use rdf_reasoning::{NumericIdentityPolicy, RdfMappedDatatypeSet, RdfSelectedDatatype};
+use rdf_structural_model::GraphName;
 use std::{
     io,
     num::{NonZeroU32, NonZeroU64, NonZeroUsize},
@@ -73,6 +75,8 @@ pub struct Engine {
     same_as: SameAs,
     include_axioms: bool,
     emit: Emit,
+    /// The graph of the findings, if they are facts too.
+    report: Option<GraphName>,
     memory: Option<u64>,
     workers: Option<NonZeroUsize>,
     scratch: ScratchFiles,
@@ -93,6 +97,7 @@ impl Default for Engine {
             same_as: SameAs::Linked,
             include_axioms: false,
             emit: Emit::Inferred,
+            report: None,
             memory: None,
             workers: None,
             scratch: ScratchFiles::System,
@@ -166,6 +171,16 @@ impl Engine {
     /// are then an error.
     pub const fn findings_only(mut self) -> Self {
         self.emit = Emit::Nothing;
+        self
+    }
+    /// Give the findings to [`ResultSink::facts`] as well, as a SHACL validation report in this
+    /// graph. It is the report that the command writes, and it is also there if nothing was
+    /// found.
+    ///
+    /// The rules and shapes of this run do not see the report. A second run with the results
+    /// of this one does. The report of a run that ends at a limit has no `sh:conforms`.
+    pub fn report_in(mut self, graph: GraphName) -> Self {
+        self.report = Some(graph);
         self
     }
     /// The scope of the blank nodes that the engine makes, or that rules state.
@@ -258,7 +273,9 @@ impl Engine {
             NoJob::Constant(error) => EngineError::Evaluation(error.into()),
         })?;
         let drive = Drive::start(job).map_err(EngineError::Storage)?;
-        drive.run(source, sink).await
+        let report = self.report.clone();
+        let report = report.map(|graph| Report::new(graph, self.own_scope.clone()));
+        drive.run(source, sink, report).await
     }
     fn selection(&self) -> profile::Rules {
         let meaning = LiteralMeaning::new(self.numeric_identity, &self.ignored);

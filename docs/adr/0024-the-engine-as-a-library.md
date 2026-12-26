@@ -110,6 +110,13 @@ constraint component and the severity that the shape gives it; the details have 
 shape, all of its messages and how often SHACL counts the result. They come after the findings of
 the rules, as in the report of the command.
 
+**Findings as facts.** The command writes its findings into the output, as a validation report in a
+graph of its own. `Engine::report_in` has the same for the library: the statements of the report go
+to the sink with the facts, in the graph that the caller names, and the sink still gets each
+finding as a value. The rules of the run do not see them. A finding can depend on something being
+absent, and rules that build on findings could then take away what the finding is about. A second
+run over the results sees them.
+
 **Statements without effect** ([ADR 0020](0020-statements-without-effect.md)) are one finding for
 each term, reason and graph, with a count. The focus is the subject of the first such statement and
 the value is the term. There is no path and no statement, and all that are counted are in the input.

@@ -9,8 +9,12 @@ use inference_engine::{
     },
     shacl::ShapesGraph,
 };
-use rdf_structural_model::{Quad, Subject, Term};
-use std::{collections::HashSet, convert::Infallible, num::NonZeroUsize};
+use rdf_structural_model::{GraphName, Quad, Subject, Term};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashSet},
+    convert::Infallible,
+    num::NonZeroUsize,
+};
 
 type Ended = Result<RunEnd, EngineError<Infallible, Infallible>>;
 
@@ -232,4 +236,101 @@ async fn shapes_that_cannot_be_used() {
         panic!("{end:?}");
     };
     assert_eq!(error, refused);
+}
+
+/// What a report says, node by node, without the names of the nodes.
+fn said(report: &[Quad]) -> Vec<BTreeSet<String>> {
+    let mut nodes: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for quad in report {
+        let triple = quad.triple();
+        let predicate = triple.predicate().as_str();
+        let object = match predicate.ends_with("shacl#result") {
+            true => String::new(),
+            false => format!("{:?}", triple.object()),
+        };
+        let about = nodes.entry(format!("{:?}", triple.subject())).or_default();
+        about.insert(format!("{predicate} {object}"));
+    }
+    // The other nodes describe the run.
+    let mut all: Vec<_> = nodes
+        .into_values()
+        .filter(|about| {
+            about
+                .iter()
+                .any(|said| said.contains("/ns/shacl#Validation"))
+        })
+        .collect();
+    all.sort();
+    all
+}
+
+#[tokio::test]
+async fn findings_can_be_facts_too() {
+    let directory = tempfile::tempdir().unwrap();
+    let reader = Reader::new();
+    let bad = ":n :age \"abc\"^^xsd:integer :g\n";
+    let text = n_quads(&format!("{SHAPES}{DATA}{bad}"));
+    let clean = "<urn:a> <urn:p> <urn:b> .\n";
+    let name = GraphName::Iri(iri_rfc3987::Iri::parse("urn:report").unwrap().into());
+    for (text, conforms) in [(&text[..], false), (clean, true)] {
+        std::fs::write(directory.path().join("d.nq"), text).unwrap();
+        let output = command(
+            directory.path(),
+            &["--emit", "inferred", "--rules", "rdfs", "d.nq"],
+        );
+        let expected = reader.quads(&written(&output));
+        let quads = reader.quads(text);
+        let (_, plain) = run(&rdfs(), &quads).await;
+        for (engine, has_facts) in [(rdfs(), true), (rdfs().findings_only(), false)] {
+            let (end, results) = run(&engine.report_in(name.clone()), &quads).await;
+            assert_eq!(results.findings, plain.findings);
+            let (report, facts): (Vec<_>, Vec<_>) = results
+                .facts
+                .into_iter()
+                .partition(|quad| *quad.graph() == name);
+            assert_eq!(said(&report), said(&expected));
+            // The facts are the same, and their number is that of the facts.
+            let expected: HashSet<_> = match has_facts {
+                true => plain.facts.iter().cloned().collect(),
+                false => HashSet::new(),
+            };
+            assert_eq!(facts.iter().cloned().collect::<HashSet<_>>(), expected);
+            let end = end.unwrap();
+            assert_eq!(end.counts().facts, facts.len() as u64);
+            assert_eq!(end.is_clean(), conforms);
+            let whole = report.iter().any(|quad| {
+                let is_verdict = quad.triple().predicate().as_str().ends_with("#conforms");
+                let verdict = format!("\"{conforms}\"^^<http://www.w3.org/2001/XMLSchema#boolean>");
+                is_verdict && *quad.triple().object() == reader.term(&verdict)
+            });
+            assert!(whole, "{report:?}");
+        }
+    }
+}
+
+/// The results of a run are statements for the next one, so its rules can use the findings.
+#[tokio::test]
+async fn a_second_run_can_reason_over_findings() {
+    let reader = Reader::new();
+    let quads = reader.quads(&n_quads(&format!("{SHAPES}{DATA}")));
+    let (_, first) = run(&rdfs().report_in(GraphName::Default), &quads).await;
+    let result = reader.term("<http://www.w3.org/ns/shacl#ValidationResult>");
+    let mut found = first.facts;
+    let results = found
+        .iter()
+        .filter(|quad| *quad.triple().object() == result);
+    let results = results.count();
+    assert_eq!(results, first.findings.len());
+    let below = "sh:ValidationResult rdfs:subClassOf :Problem\n";
+    found.extend(reader.quads(&n_quads(below)));
+    let scope = iri_rfc3987::Iri::parse("urn:second").unwrap();
+    let (end, second) = run(&rdfs().own_scope(scope.into()), &found).await;
+    assert!(end.unwrap().is_clean());
+    let problem = reader.term("<urn:Problem>");
+    let problems = second
+        .facts
+        .iter()
+        .filter(|quad| *quad.triple().object() == problem);
+    // One more for the class, which is a subclass of itself.
+    assert!((results..=results + 2).contains(&problems.count()));
 }

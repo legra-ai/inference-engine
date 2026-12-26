@@ -7,6 +7,7 @@ mod finding;
 mod job;
 mod nodes;
 mod received;
+mod report;
 mod shapes;
 mod traits;
 pub use builder::Engine;

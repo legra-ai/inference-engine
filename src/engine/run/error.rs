@@ -41,7 +41,7 @@ impl RunEnd {
 pub struct RunCounts {
     /// Distinct statements that were read.
     pub statements: u64,
-    /// Facts that the sink got.
+    /// Inferred facts that the sink got, without the statements of a report.
     pub facts: u64,
     /// Findings that the data is wrong.
     pub violations: u64,
