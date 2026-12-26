@@ -23,6 +23,13 @@ pub enum ConstructError {
         /// The variable.
         variable: Variable,
     },
+    /// So many variables of a query can stay without a value that it would become too many rules.
+    TooManyCases {
+        /// The `BIND` for which there are too many.
+        position: Position,
+        /// The most rules that one query can become.
+        limit: usize,
+    },
     /// The query gives a value to a variable that has one before it starts.
     Prebound {
         /// Where it does that.
@@ -55,6 +62,7 @@ impl ConstructError {
             Self::Parse(error) => error.position(),
             Self::Unsupported { position, .. }
             | Self::CanBeUnbound { position, .. }
+            | Self::TooManyCases { position, .. }
             | Self::Prebound { position, .. }
             | Self::GroupKeys { position } => *position,
             Self::WellFormed(error) => error.position,
@@ -93,6 +101,11 @@ impl fmt::Display for ConstructError {
                 f,
                 "{position}: {variable} can stay without a value here, and the query goes on \
                  without it; add FILTER (BOUND({variable})) in the same group"
+            ),
+            Self::TooManyCases { position, limit } => write!(
+                f,
+                "{position}: too many variables of this query can stay without a value, so that it \
+                 would become more than {limit} rules; add FILTER (BOUND(...)) for some of them"
             ),
             Self::Prebound { position, variable } => write!(
                 f,

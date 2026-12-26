@@ -109,6 +109,13 @@ with the same checks and errors.
   something only if the expression fails for a focus node. The run then ends with an error that names the
   function and the node. In a layer that runs in steps, the check is made with the step of its rule.
 - **Paths with `*`, `+` and `?`** become [relations with recursive rules](#repeated-paths).
+- **A `BIND` that can fail** splits a query. In SPARQL the solution goes on without the value, and a triple of the template that
+  needs it is left out. A rule drops such a solution. So the query becomes one rule for the solutions with a value, and one
+  for those without it, which tests that the expression fails and has only the triples that do not need the value. In the second one, whatever reads
+  the variable is settled in advance: `BOUND` is false, `COALESCE` goes on to its next argument, an expression has an error, and a pattern
+  can give the variable a value. Each solution belongs to one of the rules, and both make the same new nodes for it as one rule
+  would. Nothing is split if every triple needs the value, if a `FILTER` drops the solution, or if the expression always has a value. Each further variable
+  can double the rules, and more than 16 are refused.
 - **Rule templates** are filled in before anything else and are then SPARQL rules.
 - **`GRAPH <urn:graph:base>`** is `GROUND` of SPARQL RL. The targets are still those of the whole
   graph.
@@ -207,7 +214,7 @@ This is what ADR 0025 has for shapes.
 
 ### Slices
 
-The W3C has 49 tests for this. With slices 1 to 4, the paths, and slice 2 of [ADR 0025](0025-shacl-validation.md), 46 of them pass.
+The W3C has 49 tests for this. With slices 1 to 4, the paths, values that can fail, and slice 2 of [ADR 0025](0025-shacl-validation.md), 48 of them pass.
 The file `later.txt` beside those tests has the slice and the missing part for each of the others.
 
 | Slice | What it adds |
@@ -216,7 +223,7 @@ The file `later.txt` beside those tests has the slice and the missing part for e
 | 2 | The second way to run a layer: `sh:order`, `sh:runOnce`, `NOT`, aggregates and new terms |
 | 3 | Triple rules, and `sh:condition` with the constraints that the validation has |
 | 4 | Expected derived triples and temporary triples |
-| 5 | The other node expressions, and the rest of SPARQL, such as `OPTIONAL`, `UNION` and `ORDER BY`, with the evaluator of ADR 0025, slice 4. Paths with `*`, `+` and `?` are done. |
+| 5 | The other node expressions, and the rest of SPARQL, such as `OPTIONAL`, `UNION` and `ORDER BY`, with the evaluator of ADR 0025, slice 4. Paths with `*`, `+` and `?`, and a `BIND` without a value, are done. |
 
 After slices 1 and 2 most published rules run. The documentation does not claim conformance before
 slice 5 is done, and says which parts are missing until then.

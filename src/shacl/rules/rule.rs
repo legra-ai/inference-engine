@@ -283,16 +283,19 @@ impl ShapeRule<'_> {
                     (Some(class), Some(below)) => {
                         for class in below(class) {
                             let target = Place::instances(TermPattern::Iri(class), None);
-                            let rule = query.clone().into_rule(self.name(), Some(target));
-                            rules.push((rule.map_err(refused)?, RuleFocus::Target));
+                            let name = self.name();
+                            let one = query.clone().into_rules(name.as_ref(), Some(&target));
+                            let one = one.map_err(refused)?.into_iter();
+                            rules.extend(one.map(|rule| (rule, RuleFocus::Target)));
                         }
                         continue;
                     }
                     _ => (Some(target.as_ref().clone()), RuleFocus::Target),
                 },
             };
-            let rule = query.into_rule(self.name(), target);
-            rules.push((rule.map_err(refused)?, focus));
+            let one = query.into_rules(self.name().as_ref(), target.as_ref());
+            let one = one.map_err(refused)?.into_iter();
+            rules.extend(one.map(|rule| (rule, focus.clone())));
         }
         // The language of these rules has no temporary facts, so its engines would keep them.
         for (rule, _) in rules.iter().filter(|_| below.is_some()) {

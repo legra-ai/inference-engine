@@ -83,7 +83,7 @@ impl Binding<'_> {
             PartKind::Absent(inner) | PartKind::Base(inner) | PartKind::Nested(inner) => {
                 self.pattern(inner)?;
             }
-            PartKind::Bind(assignment) => {
+            PartKind::Bind(assignment) | PartKind::Missing(assignment) => {
                 if assignment.variable == *self.variable {
                     let variable = assignment.variable.clone();
                     return Err(ConstructError::Prebound { position, variable });

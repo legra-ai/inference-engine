@@ -7,11 +7,17 @@
 
 #[cfg(feature = "engine")]
 mod binding;
+#[cfg(all(test, feature = "engine"))]
+mod case_tests;
+#[cfg(feature = "engine")]
+mod cases;
 #[cfg(feature = "engine")]
 mod compile;
 #[cfg(feature = "engine")]
 mod condition;
 mod error;
+#[cfg(feature = "engine")]
+mod order;
 #[cfg(all(test, feature = "engine"))]
 mod path_tests;
 #[cfg(feature = "engine")]
