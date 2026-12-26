@@ -282,3 +282,31 @@ async fn as_many_variables_as_fit_can_be_used_everywhere() {
         "{refused:?}"
     );
 }
+#[tokio::test]
+async fn a_value_that_the_query_dropped_is_only_in_the_patterns_of_an_exists() {
+    // The table takes the place of the empty pattern, so `$this` has no value there.
+    let dropped = "VALUES ?local { 1 } FILTER EXISTS";
+    for (pattern, expected) in [
+        ("{ FILTER(BOUND($this)) }", &[0, 1, 2][..]),
+        ("{ VALUES ?y { 2 } FILTER(BOUND($this)) }", &[]),
+        ("{ VALUES ?y { 2 } FILTER(!BOUND($this)) }", &[0, 1, 2]),
+        ("{ $this :p ?y FILTER(BOUND($this)) }", &[0]),
+    ] {
+        let query = format!("SELECT ?local {{ {dropped} {pattern} }}");
+        assert_eq!(people().places(&query).await, expected, "{pattern}");
+    }
+}
+#[tokio::test]
+async fn an_exists_can_give_values_to_variables_that_have_none_outside() {
+    let optional = "$this a :C OPTIONAL { $this :p ?x } FILTER EXISTS";
+    for (pattern, expected) in [
+        ("{ FILTER(BOUND(?x)) }", &[0][..]),
+        ("{ FILTER(!BOUND(?x)) }", &[1, 2]),
+        ("{ ?any :p ?x FILTER(BOUND(?x)) }", &[0, 1, 2]),
+        ("{ VALUES ?x { 7 } }", &[1, 2]),
+        ("{ OPTIONAL { :a :p ?x } FILTER(?x = :v) }", &[0, 1, 2]),
+    ] {
+        let query = format!("SELECT $this {{ {optional} {pattern} }}");
+        assert_eq!(people().places(&query).await, expected, "{pattern}");
+    }
+}

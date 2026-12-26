@@ -7,7 +7,7 @@ use super::{
     rows::{RowSession, Rows},
     slot::{Slot, Slots},
 };
-use std::io;
+use std::{io, sync::Arc};
 
 /// Which variables of a pattern the solutions around it have.
 struct Asked {
@@ -21,7 +21,7 @@ struct Asked {
 }
 impl Evaluation {
     /// Add a column with whether a pattern has a solution that fits.
-    pub async fn ask(&mut self, frame: &Frame, bag: Bag, exists: &Exists) -> io::Result<Bag> {
+    pub async fn ask(&self, frame: &Frame, bag: Bag, exists: &Exists) -> io::Result<Bag> {
         let mentioned = &exists.group.mentioned;
         let bag = frame.provide(&self.env, bag, mentioned).await?;
         // A variable that the query dropped still has its value for the patterns.
@@ -54,7 +54,7 @@ impl Evaluation {
             .await
     }
     /// The starts for which a pattern has a solution, once each.
-    pub async fn answered(&mut self, frame: &Frame, group: &Group) -> io::Result<Bag> {
+    pub async fn answered(&self, frame: &Arc<Frame>, group: &Arc<Group>) -> io::Result<Bag> {
         let found = self.group(frame, group, Slots::new()).await?;
         if found.has(Slot::Start) {
             return found.distinct(&self.env, vec![Slot::Start]).await;
@@ -116,7 +116,7 @@ impl Evaluation {
         asked: &Asked,
         outside: &[(Slot, Slot)],
         mask: Mask,
-    ) -> io::Result<Frame> {
+    ) -> io::Result<Arc<Frame>> {
         let lacks = |slot: &Slot| {
             let mut open = asked.open.iter().enumerate();
             open.any(|(bit, one)| one == slot && !mask.has(bit))
@@ -154,7 +154,7 @@ impl Evaluation {
         for (slot, given, fixed) in inner {
             frame.give(slot, given, fixed);
         }
-        Ok(frame)
+        Ok(Arc::new(frame))
     }
     /// Add the answers to rows that are sorted by what they ask.
     async fn answer(

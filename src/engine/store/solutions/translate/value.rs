@@ -17,7 +17,7 @@ use crate::{
 use datalog_structural_model::Term as SharedTerm;
 use iri_rfc3987::Iri;
 use rdf_structural_model::{Subject, Term, Triple};
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 impl Names {
     /// An expression for solutions with these variables.
@@ -51,7 +51,7 @@ impl Names {
             let group = self.group(part.position, group);
             self.outside = before;
             let answer = self.fresh();
-            let group = group?;
+            let group = Arc::new(group?);
             operands.insert(part.variable.name().to_owned(), Operand::Bound(answer));
             exists.push(Exists { answer, group });
         }

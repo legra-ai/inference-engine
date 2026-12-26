@@ -22,7 +22,7 @@ use crate::{
     },
 };
 use rdf_structural_model::Term;
-use std::{io, sync::Arc};
+use std::{collections::HashMap, io, sync::Arc};
 
 /// A query that can be evaluated.
 #[derive(Debug)]
@@ -123,7 +123,7 @@ impl Solutions {
         starts: Starts,
     ) -> io::Result<Self> {
         let PreparedQuery(plan) = query;
-        let (mut evaluation, frame) = Evaluation::start(plan, statements, starts).await?;
+        let (evaluation, frame) = Evaluation::start(plan, statements, starts).await?;
         let Bag { rows, .. } = evaluation.answered(&frame, &plan.group).await?;
         Ok(Self { rows, columns: 1 })
     }
@@ -157,7 +157,7 @@ impl Evaluation {
         plan: &Plan,
         statements: &Statements,
         starts: Starts,
-    ) -> io::Result<(Self, Frame)> {
+    ) -> io::Result<(Self, Arc<Frame>)> {
         let calculator = Calculator::new(&statements.calculating);
         let terms = calculator.enter(plan.terms.iter()).await?;
         let terms: Vec<_> = terms.into_iter().map(Id::number).collect();
@@ -174,10 +174,16 @@ impl Evaluation {
         let evaluation = Self {
             env: statements.calculating.env().clone(),
             runs: statements.runs.clone(),
-            terms,
-            properties: plan.properties.iter().cloned().zip(named).collect(),
+            terms: terms.into(),
+            properties: plan
+                .properties
+                .iter()
+                .cloned()
+                .zip(named)
+                .collect::<HashMap<_, _>>()
+                .into(),
             calculator,
         };
-        Ok((evaluation, frame))
+        Ok((evaluation, Arc::new(frame)))
     }
 }

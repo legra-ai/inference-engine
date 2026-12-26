@@ -8,6 +8,7 @@ use super::{
     names::{Names, Translated},
 };
 use crate::sparql_syntax::query::{Duplicates, Prebound, Projection, Query, QueryForm, Select};
+use std::sync::Arc;
 
 impl Plan {
     /// Refuse what cannot be evaluated yet.
@@ -71,7 +72,7 @@ impl Plan {
             });
         }
         Ok(Self {
-            group,
+            group: Arc::new(group),
             calculated,
             table,
             projection,

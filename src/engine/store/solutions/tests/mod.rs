@@ -1,8 +1,10 @@
 //! Queries of the specifications, and random ones against another SPARQL engine that runs once
 //! for each start.
+mod depth;
 mod drafts;
 mod equality;
 mod generator;
+mod large;
 mod measure;
 mod random;
 mod reference;

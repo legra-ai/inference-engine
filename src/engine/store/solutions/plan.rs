@@ -7,6 +7,7 @@ use crate::{
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
+use std::sync::Arc;
 
 /// The place of a term in [`Plan::terms`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -15,7 +16,7 @@ pub(super) struct Constant(pub usize);
 // bounded: as everything here, by the text of one query.
 #[derive(Debug, Default)]
 pub(super) struct Plan {
-    pub group: Group,
+    pub group: Arc<Group>,
     /// The expressions of `SELECT`, in order.
     pub calculated: Vec<(Calculation, Slot)>,
     /// `VALUES` after the pattern.
@@ -50,14 +51,14 @@ pub(super) enum Step {
     Links(Vec<Link>),
     Join(Pattern),
     /// `OPTIONAL`, with the filters of its group. They can read the solutions before it.
-    Optional(Group, Vec<Calculation>),
-    Minus(Group),
+    Optional(Arc<Group>, Vec<Calculation>),
+    Minus(Arc<Group>),
     Bind(Calculation, Slot),
 }
 #[derive(Clone, Debug)]
 pub(super) enum Pattern {
-    Group(Group),
-    Union(Vec<Group>),
+    Group(Arc<Group>),
+    Union(Vec<Arc<Group>>),
     Table(Table),
 }
 
@@ -146,7 +147,7 @@ pub(super) enum Operand {
 #[derive(Clone, Debug)]
 pub(super) struct Exists {
     pub answer: Slot,
-    pub group: Group,
+    pub group: Arc<Group>,
 }
 impl Calculation {
     /// The variables whose values the expression reads.

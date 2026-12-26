@@ -8,6 +8,7 @@ use super::{
     names::{Names, Translated},
 };
 use crate::sparql_syntax::{Position, query};
+use std::sync::Arc;
 
 impl query::ElementKind {
     /// Whether it is joined with what stands before it, and not something done to that.
@@ -83,9 +84,13 @@ impl Names {
         };
         Ok(match &element.kind {
             Kind::Triples(items) => Step::Links(self.links(items)),
-            Kind::Group(group) => Step::Join(Pattern::Group(self.group(position, group)?)),
+            Kind::Group(group) => {
+                Step::Join(Pattern::Group(Arc::new(self.group(position, group)?)))
+            }
             Kind::Union(parts) => {
-                let parts = parts.iter().map(|part| self.group(position, part));
+                let parts = parts
+                    .iter()
+                    .map(|part| self.group(position, part).map(Arc::new));
                 Step::Join(Pattern::Union(parts.collect::<Translated<_>>()?))
             }
             Kind::Optional(group) => {
@@ -96,12 +101,12 @@ impl Names {
                 self.outer = before;
                 let mut group = group?;
                 let filters = std::mem::take(&mut group.filters);
-                Step::Optional(group, filters)
+                Step::Optional(Arc::new(group), filters)
             }
             Kind::Minus(_) if !self.outside.is_empty() => {
                 return Err(refused("MINUS in an EXISTS"));
             }
-            Kind::Minus(group) => Step::Minus(self.group(position, group)?),
+            Kind::Minus(group) => Step::Minus(Arc::new(self.group(position, group)?)),
             Kind::Bind(value, variable) => {
                 let value = self.value(position, value, provided)?;
                 Step::Bind(value, self.assigned(position, variable)?)

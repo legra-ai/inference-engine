@@ -1,5 +1,5 @@
 use super::{
-    super::{Env, derive::Calculator, lexicon::Lexicon, run::Run},
+    super::{Env, derive::Calculator, lexicon::Lexicon, run::Run, tasks::Running},
     bag::Bag,
     frame::Frame,
     join::Join,
@@ -20,22 +20,37 @@ pub(super) struct Evaluation {
     pub runs: Vec<Arc<Run>>,
     /// The identifiers of the terms of the plan.
     // bounded: by the text of one query, as the properties.
-    pub terms: Vec<u64>,
-    pub properties: HashMap<Iri<String>, Id>,
+    pub terms: Arc<[u64]>,
+    pub properties: Arc<HashMap<Iri<String>, Id>>,
     pub calculator: Calculator,
 }
-type Evaluated<'f> = Pin<Box<dyn Future<Output = io::Result<Bag>> + Send + 'f>>;
+type Evaluating = Pin<Box<dyn Future<Output = io::Result<Bag>> + Send>>;
 
 impl Evaluation {
-    /// The solutions of a group, with those columns of `wanted` that can have a value. The
-    /// calls are nested as deep as the text, which has a limit.
-    pub fn group<'f>(
-        &'f mut self,
-        frame: &'f Frame,
-        group: &'f Group,
+    fn fork(&self) -> Self {
+        Self {
+            env: self.env.clone(),
+            runs: self.runs.clone(),
+            terms: self.terms.clone(),
+            properties: self.properties.clone(),
+            calculator: self.calculator.fork(),
+        }
+    }
+    /// The solutions of a group, with those columns of `wanted` that can have a value.
+    ///
+    /// It is a task of its own, so that groups in groups do not need more of one stack.
+    pub async fn group(
+        &self,
+        frame: &Arc<Frame>,
+        group: &Arc<Group>,
         wanted: Slots,
-    ) -> Evaluated<'f> {
+    ) -> io::Result<Bag> {
+        let solutions = self.fork().solutions(frame.clone(), group.clone(), wanted);
+        Running(tokio::spawn(solutions)).end().await
+    }
+    fn solutions(mut self, frame: Arc<Frame>, group: Arc<Group>, wanted: Slots) -> Evaluating {
         Box::pin(async move {
+            let frame = &frame;
             // What is needed after each step.
             // bounded: by the text of one query.
             let mut later = Vec::with_capacity(group.steps.len());
@@ -61,7 +76,7 @@ impl Evaluation {
     }
     async fn step(
         &mut self,
-        frame: &Frame,
+        frame: &Arc<Frame>,
         before: Bag,
         step: &Step,
         needed: &Slots,
@@ -126,8 +141,8 @@ impl Evaluation {
         }
     }
     async fn pattern(
-        &mut self,
-        frame: &Frame,
+        &self,
+        frame: &Arc<Frame>,
         pattern: &Pattern,
         wanted: Slots,
     ) -> io::Result<Bag> {

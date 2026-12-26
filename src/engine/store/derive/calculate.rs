@@ -93,6 +93,10 @@ impl Calculator {
             shared: shared.clone(),
         }
     }
+    /// Another one for the same graph.
+    pub fn fork(&self) -> Self {
+        Self::new(&self.shared)
+    }
     /// The matches that are left, with their calculated values.
     pub(super) async fn apply(&mut self, rule: &Rule<Id>, matches: &Table) -> io::Result<Table> {
         // bounded: the operands of one finite rule.
