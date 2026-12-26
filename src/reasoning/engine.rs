@@ -1,5 +1,5 @@
 use super::{
-    EqualityConflicts, EqualityVocabulary, ExecutionProfile, FirstConflict, LayeredProgram, Limit,
+    EqualityConflicts, EqualityVocabulary, ExecutionProfile, FirstConflict, Limit,
     OwlViolationSink, OwlViolations, ReasoningError, ReasoningStore, RuleBlock, RuleProgram,
     RuleSelection, RunLimits, RunReport, Staging,
     consistency::{Checks, FirstViolation},
@@ -115,15 +115,6 @@ impl Reasoner {
         }
         self.profile = None;
         self
-    }
-    /// An executor for each layer of a program, in their order. Each applies the rules of this
-    /// one too, and goes on with the store of the one before it.
-    pub(crate) fn with_layers(&self, program: &LayeredProgram) -> Vec<Self> {
-        let layers = program.layers().iter();
-        // bounded: the layers of one finite program.
-        layers
-            .map(|layer| self.clone().with_program(layer))
-            .collect()
     }
     /// The rules of a run in which the store kept representatives, or did not.
     pub(super) fn applied(&self, merged: bool) -> &RuleProgram {

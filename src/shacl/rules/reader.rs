@@ -6,12 +6,12 @@ use super::{
     selection::{Selection, Selector},
 };
 use crate::{
-    reasoning::RuleProgram,
+    reasoning::{Layer, RuleProgram},
     shacl::{
         IllFormed, OrderedValue, ShapeError, ShapeName, ShapeProblem, ShapesGraph,
         discovery::Kinds, error::Role, values::Values, vocabulary as v,
     },
-    sparql_rl::{ConstructError, Rule, RuleLimits, RuleSet},
+    sparql_rl::{ConstructError, Origin, Rule, RuleLimits, RuleSet},
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::{Literal, Term};
@@ -50,7 +50,7 @@ impl<'g> RulesReader<'g> {
                     .any(|rule| selection.ordered.contains(rule.values.id)) =>
             {
                 let (program, names) = self.in_order(set, &selection, &rules)?;
-                (vec![program], names)
+                (vec![Layer::Together(program)], names)
             }
             _ => (self.in_layers(&rules)?, Vec::new()),
         };
@@ -61,38 +61,80 @@ impl<'g> RulesReader<'g> {
             names,
         )))
     }
-    /// One program for each layer.
-    fn in_layers(&self, rules: &[ShapeRule<'g>]) -> Result<Vec<RuleProgram>, ShapeError> {
+    /// The program of each layer.
+    fn in_layers(&self, rules: &[ShapeRule<'g>]) -> Result<Vec<Layer<RuleProgram>>, ShapeError> {
         let limits = self.reader.limits;
+        let mut layers = Vec::new();
+        let mut index = 0;
+        for layer in Self::numbered(rules.iter(), |rule| rule.layer.as_ref()) {
+            // bounded: the rules of the shapes graph, as all lists here.
+            let mut compiled = Vec::with_capacity(layer.len());
+            let mut in_steps = false;
+            for rule in layer {
+                Self::refuse_more_than(limits.rules(), index + rule.width(|_| 1), rule)?;
+                in_steps |= rule.runs_once;
+                let owner = index;
+                let mut programs = Vec::new();
+                for (one, focus) in rule.rules(None)? {
+                    in_steps |= one.depends_on_order();
+                    let program = one.compile(index, &Origin { owner, focus }, limits);
+                    programs.push(program.map_err(|error| Self::query(rule, error))?);
+                    index += 1;
+                }
+                compiled.push((rule, programs));
+            }
+            layers.push(match in_steps {
+                true => {
+                    let (once, repeated) =
+                        compiled.into_iter().partition(|(rule, _)| rule.runs_once);
+                    Layer::InSteps {
+                        once: Self::steps(once),
+                        repeated: Self::steps(repeated),
+                    }
+                }
+                false => {
+                    let programs = compiled.iter().flat_map(|(_, programs)| programs);
+                    Layer::Together(programs.fold(RuleProgram::default(), |all, program| {
+                        all.extended_by(program)
+                    }))
+                }
+            });
+        }
+        Ok(layers)
+    }
+    /// One step for all rules with the same order.
+    fn steps(rules: Vec<(&ShapeRule<'g>, Vec<RuleProgram>)>) -> Vec<RuleProgram> {
+        let groups = Self::numbered(rules.into_iter(), |(rule, _)| rule.order.as_ref());
+        let steps = groups.into_iter().map(|group| {
+            let programs = group.into_iter().flat_map(|(_, programs)| programs);
+            RuleProgram::step(&programs.collect::<Vec<_>>())
+        });
+        steps.collect()
+    }
+    /// Put together what has the same number, in the order of the numbers. Without one it is 0.
+    fn numbered<T>(
+        items: impl Iterator<Item = T>,
+        number: impl Fn(&T) -> Option<&OrderedValue>,
+    ) -> Vec<Vec<T>> {
         let zero = v::XSD_INTEGER.parse().expect("the datatype is an IRI");
         let zero = Literal::typed("0", zero).expect("0 is an integer");
         let zero = OrderedValue::of(&zero.as_ref()).expect("0 is a number");
-        let number = |rule: &ShapeRule<'_>| rule.layer.clone().unwrap_or_else(|| zero.clone());
-        let mut numbered: Vec<_> = rules.iter().map(|rule| (number(rule), rule)).collect();
         // Two numbers always have an order.
-        let compare = |a: &OrderedValue, b: &OrderedValue| a.compare(b).unwrap_or(Ordering::Equal);
-        numbered.sort_by(|(a, _), (b, _)| compare(a, b));
-        let mut layers = Vec::new();
-        let mut index = 0;
-        for layer in numbered.chunk_by(|(a, _), (b, _)| compare(a, b).is_eq()) {
-            let mut program = RuleProgram::default();
-            for (_, rule) in layer {
-                if rule.runs_once {
-                    // It can miss what its layer infers later.
-                    let problem = ShapeProblem::Unsupported;
-                    return Err(rule.values.error(v::RUN_ONCE, problem));
-                }
-                Self::refuse_more_than(limits.rules(), index + rule.width(|_| 1), rule)?;
-                for one in rule.rules(None)? {
-                    let compiled = one.compile(index, limits);
-                    let compiled = compiled.map_err(|error| Self::query(rule, error))?;
-                    program = program.extended_by(&compiled);
-                    index += 1;
-                }
+        let compare = |a: &T, b: &T| {
+            let [a, b] = [a, b].map(|item| number(item).unwrap_or(&zero));
+            a.compare(b).unwrap_or(Ordering::Equal)
+        };
+        // bounded: the rules of the shapes graph.
+        let mut items: Vec<T> = items.collect();
+        items.sort_by(compare);
+        let mut groups: Vec<Vec<T>> = Vec::new();
+        for item in items {
+            match groups.last_mut() {
+                Some(group) if compare(&group[0], &item).is_eq() => group.push(item),
+                _ => groups.push(vec![item]),
             }
-            layers.push(program);
         }
-        Ok(layers)
+        groups
     }
     /// One program in the order that SPARQL RL gives the rules, and the name of each.
     fn in_order(
@@ -122,7 +164,7 @@ impl<'g> RulesReader<'g> {
             }
             let width = rule.width(|class| below(class).len());
             Self::refuse_more_than(limits.rules(), all.len() + width, rule)?;
-            all.extend(rule.rules(Some(&below))?);
+            all.extend(rule.rules(Some(&below))?.into_iter().map(|(rule, _)| rule));
             names.resize(all.len(), rule.values.name());
         }
         let checked = RuleSet::of(all).check(limits);

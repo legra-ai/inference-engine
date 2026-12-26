@@ -1,6 +1,6 @@
 //! From one rule of portable Datalog to rules over numbered variables and constants.
 use super::{
-    Atom, Calculation, Creation, Negation, OwnRelations, ProgramError, Relation, Rule,
+    Atom, Calculation, Creation, Focus, Negation, OwnRelations, ProgramError, Relation, Rule,
     RuleConstant, RuleReference, Slot,
     signature::{Head, Signature},
     unfolded::Unfolded,
@@ -66,6 +66,7 @@ pub(super) struct Compiler<'a> {
     constants: &'a mut Constants,
     unfolded: &'a Unfolded<'a>,
     relations: &'a OwnRelations,
+    focus: Option<&'a Focus>,
     /// A variable without a name stands for a triple term that the rule makes or takes
     /// apart.
     // bounded: the variables of one finite rule.
@@ -85,8 +86,12 @@ impl<'a> Compiler<'a> {
             constants,
             unfolded,
             relations,
+            focus: None,
             variables: Vec::new(),
         }
+    }
+    pub fn for_focus(self, focus: Option<&'a Focus>) -> Self {
+        Self { focus, ..self }
     }
     const fn unsupported(&self, feature: DatalogFeature) -> ProgramError {
         ProgramError::Unsupported {
@@ -146,7 +151,7 @@ impl<'a> Compiler<'a> {
                     if let RuleReference::Program(rule) = id {
                         // What the premises so far bind makes a solution here. A later one
                         // can give it several values, and they share the new term.
-                        let solution = self.bound_by(&premises);
+                        let solution = self.solution(&premises)?;
                         value.own_new_terms(rule.get(), &mut place, &solution);
                     }
                     calculations.push(Calculation::Set(self.variable(var), value));
@@ -201,16 +206,22 @@ impl<'a> Compiler<'a> {
         }
         Ok(rules)
     }
-    /// The variables to which some premises give a value.
-    fn bound_by(&self, premises: &[Atom<usize>]) -> Vec<Slot<usize>> {
+    /// The focus node, and the variables to which some premises give a value.
+    fn solution(&mut self, premises: &[Atom<usize>]) -> Result<Vec<Slot<usize>>, ProgramError> {
+        let focus = self.focus;
+        let node = focus.map(|focus| self.slot(&focus.node)).transpose()?;
         let mut bound = vec![false; self.variables.len()];
         premises
             .iter()
             .for_each(|premise| premise.learn(&mut bound));
-        let bound = bound.into_iter().zip(0..).filter(|(is_bound, _)| *is_bound);
-        bound
-            .map(|(_, variable)| Slot::Variable(variable))
-            .collect()
+        let is_own = |variable: usize| {
+            let is_way = focus.is_some_and(|f| self.variables[variable].as_ref() == Some(&f.way));
+            !is_way && node != Some(Slot::Variable(variable))
+        };
+        let bound = bound.into_iter().zip(0..);
+        let bound = bound.filter(|(is_bound, variable)| *is_bound && is_own(*variable));
+        let bound = bound.map(|(_, variable)| Slot::Variable(variable));
+        Ok(node.into_iter().chain(bound).collect())
     }
     fn negation(&mut self, atom: &datalog::Atom) -> Result<Negation<usize>, ProgramError> {
         if atom

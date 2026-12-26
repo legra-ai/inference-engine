@@ -1,4 +1,6 @@
-use super::{BoundValue, ConstructError, ConstructQuery, OrderMatters, UnsupportedSparql as Part};
+use super::{
+    BoundValue, ConstructError, ConstructQuery, Origin, RuleFocus, UnsupportedSparql as Part,
+};
 use crate::sparql_rl::{Element, ParseOptions, Rule, RuleLimits, RuleSet, Target};
 use crate::sparql_syntax::{PredicatePattern, TermPattern, TriplePattern, Variable};
 use iri_rfc3987::Iri;
@@ -277,8 +279,14 @@ fn a_target_node_takes_the_place_of_its_variable() {
 
     let text = "CONSTRUCT { $this :n ?n } WHERE {
         { SELECT $this (COUNT(*) AS ?n) WHERE { $this :p ?v } GROUP BY $this } }";
-    let rule = "RULE { :n :n ?n } WHERE { GROUP { :n :p ?v } [ ?n := COUNT(*) ] }";
-    assert_eq!(bound(text, &node), written(rule));
+    // Without a match a key has no group, and a rule without a key has one.
+    let rule = "RULE { :n :n ?n } WHERE {
+        GROUP { :n :p ?v } [ ?n := COUNT(*) , ?own := COUNT(*) ] FILTER (?own != 0) }";
+    let found = bound(text, &node);
+    let (_, own) = found.split_once("\"solutions at ").unwrap();
+    let (place, _) = own.split_once('"').unwrap();
+    let found = found.replace(&format!("solutions at {place}"), "own");
+    assert_eq!(found, written(rule));
 }
 #[test]
 fn a_literal_is_no_subject() {
@@ -322,7 +330,17 @@ fn a_target_comes_first() {
 #[test]
 fn rules_with_an_order_are_told_apart() {
     let limits = RuleLimits::standard();
-    let compile = |rule: Result<Rule, _>| rule.unwrap().compile(7, &limits);
+    let compile = |rule: Result<Rule, _>| {
+        let rule = rule.unwrap();
+        let origin = Origin {
+            owner: 7,
+            focus: RuleFocus::Graph,
+        };
+        (
+            rule.depends_on_order(),
+            rule.compile(7, &origin, &limits).unwrap(),
+        )
+    };
     let base = "GRAPH <urn:graph:base>";
     for text in [
         "CONSTRUCT { $this :r ?z } WHERE { $this :p ?y BIND (?y + 1 AS ?z) }".to_owned(),
@@ -333,45 +351,30 @@ fn rules_with_an_order_are_told_apart() {
         format!(
             "CONSTRUCT {{ $this :r 1 }} WHERE {{ {base} {{ $this :p 1 FILTER NOT EXISTS {{ $this :q ?z }} }} }}"
         ),
+        // Each solution has its own new terms, however often the rule runs.
+        "CONSTRUCT { $this :r [] } WHERE { $this :p 1 }".to_owned(),
+        "CONSTRUCT { $this :r ?z } WHERE { $this :p 1 BIND (IRI(CONCAT(STR($this), STRUUID())) AS ?z) }"
+            .to_owned(),
     ] {
-        compile(translated(&text)).unwrap();
-        let program = compile(for_instances(&text)).unwrap();
-        assert!(program.reads_groups());
+        assert!(!compile(translated(&text)).0, "{text}");
+        let (depends, program) = compile(for_instances(&text));
+        assert!(!depends && program.reads_groups(), "{text}");
         let classes: Vec<_> = program.subclasses().map(|(_, class)| class).collect();
         assert_eq!(classes, ["http://example.org/C"]);
     }
     let count = "{ SELECT ?x (COUNT(*) AS ?n) WHERE { ?x :p ?v } GROUP BY ?x }";
     let of_base = format!("CONSTRUCT {{ ?x :n ?n }} WHERE {{ {base} {{ {count} }} }}");
-    compile(translated(&of_base)).unwrap();
-    for (text, expected) in [
-        (
-            "CONSTRUCT { ?x :r 1 } { ?x :p 1 FILTER NOT EXISTS { ?x :q ?z } }".to_owned(),
-            OrderMatters::NotExists,
+    assert!(!compile(translated(&of_base)).0);
+    for text in [
+        "CONSTRUCT { ?x :r 1 } { ?x :p 1 FILTER NOT EXISTS { ?x :q ?z } }".to_owned(),
+        // The rule can infer what it asks for, and then has no order of its own.
+        "CONSTRUCT { ?x :q 1 } { ?x :p 1 FILTER NOT EXISTS { ?x :q ?z } }".to_owned(),
+        format!(
+            "CONSTRUCT {{ ?x :r 1 }} {{ ?x :p ?y FILTER NOT EXISTS {{ {base} {{ ?x :q ?z FILTER (?z > ?y) }} }} }}"
         ),
-        (
-            format!(
-                "CONSTRUCT {{ ?x :r 1 }} {{ ?x :p ?y FILTER NOT EXISTS {{ {base} {{ ?x :q ?z FILTER (?z > ?y) }} }} }}"
-            ),
-            OrderMatters::NotExists,
-        ),
-        (
-            format!("CONSTRUCT {{ ?x :n ?n }} WHERE {{ {count} }}"),
-            OrderMatters::Aggregate,
-        ),
-        (
-            "CONSTRUCT { ?x :r [] } WHERE { ?x :p 1 }".to_owned(),
-            OrderMatters::NewTerms,
-        ),
-        (
-            "CONSTRUCT { ?x :r ?z } WHERE { ?x :p 1 BIND (IRI(CONCAT(STR(?x), STRUUID())) AS ?z) }"
-                .to_owned(),
-            OrderMatters::NewTerms,
-        ),
+        format!("CONSTRUCT {{ ?x :n ?n }} WHERE {{ {count} }}"),
     ] {
-        match compile(translated(&text)) {
-            Err(ConstructError::OrderMatters { reason, .. }) => assert_eq!(reason, expected),
-            other => panic!("{text}: {other:?}"),
-        }
+        assert!(compile(translated(&text)).0, "{text}");
     }
 }
 #[test]

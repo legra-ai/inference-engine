@@ -1,5 +1,5 @@
 //! Relations that only a program knows.
-use super::Relation;
+use super::{Relation, relation::CONCLUDED_TRIPLE_RELATION};
 use datalog_structural_model::{Literal, Program, RuleHead};
 use rdf_reasoning::TRIPLE_RELATION;
 
@@ -38,7 +38,10 @@ impl OwnRelations {
         let mut own = Self::default();
         for rule in &program.rules {
             if let RuleHead::Atom(atom) = &rule.head
-                && atom.predicate.as_str() != TRIPLE_RELATION
+                && !matches!(
+                    atom.predicate.as_str(),
+                    TRIPLE_RELATION | CONCLUDED_TRIPLE_RELATION
+                )
             {
                 let name = atom.predicate.as_str();
                 let is_group = groups.contains(&name);
@@ -61,6 +64,10 @@ impl OwnRelations {
                 _ => {}
             }
         }
+    }
+    /// Whether the relation at this place has the groups of a `GROUP`.
+    pub fn is_group(&self, place: usize) -> bool {
+        matches!(self.names[place], OwnName::Group(_))
     }
     pub fn have_subclasses(&self) -> bool {
         let mut names = self.names.iter();

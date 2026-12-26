@@ -45,6 +45,17 @@ pub struct Target {
     pub class: Option<Iri<String>>,
 }
 
+impl Target {
+    /// The variable of the node that a rule is for.
+    pub(crate) fn node() -> Variable {
+        Variable::new("this".to_owned())
+    }
+    /// A variable for what makes a node a target. No query can name it.
+    pub(crate) fn way() -> Variable {
+        Variable::new("target of this".to_owned())
+    }
+}
+
 /// `NOT { ... }`
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Negation {

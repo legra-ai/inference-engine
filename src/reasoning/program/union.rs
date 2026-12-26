@@ -28,10 +28,11 @@ impl RuleProgram {
     }
     /// The same programs with one numbering of constants and relations, and a program with all
     /// of their constants and relations, and all of their rules one after the other.
-    pub(crate) fn numbered_together(programs: &[Self]) -> (Vec<Self>, Self) {
+    pub(crate) fn numbered_together<'a>(
+        programs: impl Iterator<Item = &'a Self>,
+    ) -> (Vec<Self>, Self) {
         let mut whole = Self::default();
         let parts: Vec<_> = programs
-            .iter()
             .map(|program| (whole.take_in(program), program.goes_on))
             .collect();
         let programs = parts.into_iter().map(|(parts, goes_on)| {
@@ -58,7 +59,7 @@ impl RuleProgram {
     }
     /// The same rules, with the positions that some constants and relations have here. New
     /// ones are added.
-    fn take_in(&mut self, other: &Self) -> Parts {
+    pub(super) fn take_in(&mut self, other: &Self) -> Parts {
         let mut constants = Constants::of(std::mem::take(&mut self.constants));
         // bounded: the constants of one finite program.
         let positions: Vec<_> = other
@@ -194,11 +195,11 @@ impl RuleProgram {
     }
 }
 /// Rules of one program in terms of another one.
-struct Parts {
+pub(super) struct Parts {
     // bounded: as those of the program.
-    facts: Vec<Rule<usize>>,
+    pub facts: Vec<Rule<usize>>,
     // bounded: as those of the program.
-    strata: Vec<Vec<Rule<usize>>>,
+    pub strata: Vec<Vec<Rule<usize>>>,
 }
 impl<T> Rule<T> {
     pub(crate) const fn has_negation(&self) -> bool {

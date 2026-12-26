@@ -1,8 +1,11 @@
 use super::rule::RuleLowering;
 use super::symbols::Atoms;
 use super::{LoweredLayer, LoweredRuleSet, LoweredRules, LoweringError, LoweringErrorReason};
-use crate::sparql_rl::{CheckedRuleSet, Rule, RuleLimits};
-use datalog_structural_model::{Literal, Program, ProgramValidationError, RuleIndex};
+use crate::reasoning::CONCLUDED_TRIPLE_RELATION;
+use crate::sparql_rl::{CheckedRuleSet, MatchedGraph, Rule, RuleLimits};
+use datalog_structural_model::{
+    Literal, PredicateSymbol, Program, ProgramValidationError, RuleIndex,
+};
 
 /// Translates a rule set.
 pub(in crate::sparql_rl) struct Lowering<'a> {
@@ -10,6 +13,7 @@ pub(in crate::sparql_rl) struct Lowering<'a> {
     /// The number of the first of them.
     first: usize,
     limits: &'a RuleLimits,
+    concludes: PredicateSymbol,
     // bounded: rules of one rule set.
     without_conclusion: Vec<RuleIndex>,
 }
@@ -34,6 +38,7 @@ impl<'a> Lowering<'a> {
             rules: checked.rule_set().rules(),
             first: 0,
             limits,
+            concludes: MatchedGraph::Everything.relation(),
             without_conclusion: Vec::new(),
         };
         let layers = checked.layers().iter().map(|layer| {
@@ -50,7 +55,8 @@ impl<'a> Lowering<'a> {
             without_conclusion: lowering.without_conclusion,
         })
     }
-    /// Translate one rule, which has this number among others.
+    /// Translate one rule, which has this number among others. What it concludes has a relation
+    /// of its own, so its order does not depend on whether it also reads that.
     pub fn alone(
         index: usize,
         rule: &'a Rule,
@@ -60,6 +66,7 @@ impl<'a> Lowering<'a> {
             rules: std::slice::from_ref(rule),
             first: index,
             limits,
+            concludes: PredicateSymbol::new(CONCLUDED_TRIPLE_RELATION),
             without_conclusion: Vec::new(),
         };
         lowering.program(&[RuleIndex::new(index)])
@@ -72,7 +79,8 @@ impl<'a> Lowering<'a> {
         let mut rules = Vec::new();
         let mut origins = Vec::new();
         for &member in members {
-            let lowered = RuleLowering::lower(member.get(), self.rule(member))?;
+            let lowered =
+                RuleLowering::lower(member.get(), self.rule(member), self.concludes.clone())?;
             if lowered.is_empty() {
                 self.without_conclusion.push(member);
             }

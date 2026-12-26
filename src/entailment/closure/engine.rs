@@ -10,8 +10,8 @@ use crate::{
         values::{Isolation, ValueCatalogue, ValueClassifier, ValueResources},
     },
     reasoning::{
-        ExecutionProfile, FirstConflict, LayeredProgram, LiteralRole, LiteralRuleSelection,
-        LiteralTermAccess, OwlViolation, OwlViolations, Rdf12ContainerAccess,
+        ExecutionProfile, FirstConflict, LayeredProgram, LayeredReasoner, LiteralRole,
+        LiteralRuleSelection, LiteralTermAccess, OwlViolation, OwlViolations, Rdf12ContainerAccess,
         Rdf12LiteralPreflight, Rdf12SourceDiagnostic, Rdf12SourceDiagnosticSink, Rdf12WitnessStore,
         Reasoner, ReasoningError, ReasoningStore, RuleBlock, RuleProgram, RuleSelection, Staging,
     },
@@ -50,10 +50,9 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct Rdfs12Closure {
     pub(super) config: Rdfs12ClosureConfig,
-    /// The blocks that each of the `reasoners` applies.
+    /// The blocks that the `reasoner` applies in each layer.
     pub(super) rules: RuleSelection,
-    // bounded: one for each layer of the program, and at least one.
-    pub(super) reasoners: Vec<Reasoner>,
+    pub(super) reasoner: LayeredReasoner,
     /// Further rules and facts, of the caller.
     pub(super) program: Option<LayeredProgram>,
     pub(super) selected: Option<Rdf12SelectedMap>,
@@ -66,7 +65,7 @@ impl Rdfs12Closure {
         Self {
             config,
             rules: ExecutionProfile::RdfsCore.selection(),
-            reasoners: vec![Reasoner::new(ExecutionProfile::RdfsCore, config.structural)],
+            reasoner: Reasoner::new(ExecutionProfile::RdfsCore, config.structural).into(),
             program: None,
             selected: None,
         }
@@ -105,19 +104,15 @@ impl Rdfs12Closure {
     /// Compile the rules that were chosen.
     fn select(mut self) -> Self {
         let reasoner = Reasoner::for_rules(&self.rules, self.config.structural);
-        self.reasoners = match &self.program {
-            Some(program) => reasoner.with_layers(program),
-            None => vec![reasoner],
+        self.reasoner = match &self.program {
+            Some(program) => LayeredReasoner::new(&reasoner, program),
+            None => reasoner.into(),
         };
         self
     }
     /// Everything that the program mentions.
     pub(super) fn whole(&self) -> Option<&RuleProgram> {
         self.program.as_ref().map(|program| &**program.whole())
-    }
-    pub(super) fn last_reasoner(&self) -> &Reasoner {
-        let last = self.reasoners.last();
-        last.expect("there is a reasoner for each layer, or one for no program")
     }
     /// State the facts of the program, as far as they are in its first layer. From here on
     /// they are facts of the graph.
@@ -127,7 +122,7 @@ impl Rdfs12Closure {
         report: &mut Rdfs12ClosureReport,
     ) -> Result<(), Rdfs12ClosureError<S::Term, S::Error>> {
         let mut staging = Staging::new(self.config.structural.inferred());
-        let first = &self.reasoners[0];
+        let first = self.reasoner.first();
         first.state_facts(store, &mut staging).await?;
         report.add(|r| &mut r.inferred, staging.inferred())
     }
@@ -263,12 +258,11 @@ impl Rdfs12Closure {
         // Every datatype typing of a literal so far follows from its value.
         let typed = store.snapshot().await.map_err(ReasoningError::Storage)?;
         let terms = MappedLiterals { access, map };
-        let mut closed = axioms;
-        let mut place = 0;
+        let mut course = self.reasoner.course(axioms);
         let (closure, mut finished) = loop {
             let mut conflicts = FirstConflict(None);
-            let run = self.reasoners[place].extend(store, closed.as_ref(), &mut conflicts);
-            let finished = match (run.await, conflicts.0) {
+            let run = course.close(store, &mut conflicts);
+            let mut finished = match (run.await, conflicts.0) {
                 (Err(ReasoningError::Inconsistent), Some(conflict)) => {
                     sink.record(Rdf12SourceDiagnostic::EqualityConflict(conflict))
                         .await
@@ -300,16 +294,13 @@ impl Rdfs12Closure {
                 return Ok(false);
             }
             if resources.inferred == 0 {
-                place += 1;
-                if place == self.reasoners.len() {
+                if let Some(closure) = course.advance(store, closure, &mut finished).await? {
                     break (closure, finished);
                 }
-                // The rules of the next layer have read nothing yet.
-                closed = None;
                 continue;
             }
             report.add(|r| &mut r.inferred, resources.inferred)?;
-            closed = Some(closure);
+            course.go_on_from(closure);
         };
         let survey = Survey {
             source,
@@ -330,7 +321,8 @@ impl Rdfs12Closure {
         }
         let examined = finished.report.matches;
         let mut violations = Violations { sink, found: false };
-        self.last_reasoner()
+        self.reasoner
+            .last()
             .check(store, &mut finished, &mut violations)
             .await?;
         let consistent = !violations.found;

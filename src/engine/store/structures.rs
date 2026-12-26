@@ -3,7 +3,7 @@ use super::{
     Env,
     equality::{Classes, Ranks},
     graph::Graph,
-    key::{Key, Order},
+    key::{Key, KeyRange, Order},
     lexicon::TermSession,
     named::Named,
     relation::Relation,
@@ -101,6 +101,15 @@ impl Column {
         Ok(values
             .map(|(place, value)| row(Some(place), *value))
             .collect())
+    }
+    /// All rows of a relation.
+    pub fn all(relation: usize) -> KeyRange {
+        let id = |place| Self { relation, place }.id().number();
+        let last = usize::try_from(Self::MOST - 2).expect("the number of columns is small");
+        KeyRange {
+            first: KeyRange::prefix(&[id(None)]).first,
+            last: KeyRange::prefix(&[id(Some(last))]).last,
+        }
     }
     /// The premises for these rows.
     fn premises(relation: usize, group: Slot<Id>, slots: &[Slot<Id>]) -> Vec<Atom<Id>> {

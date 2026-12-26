@@ -35,38 +35,10 @@ pub enum ConstructError {
         /// Where it starts.
         position: Position,
     },
-    /// The result can depend on when the rule runs, which this version cannot decide as SHACL
-    /// says.
-    OrderMatters {
-        /// Where the reason for that starts.
-        position: Position,
-        /// The reason.
-        reason: OrderMatters,
-    },
     /// A variable is used where it has no value.
     WellFormed(WellFormednessError),
     /// The engine cannot run the rule.
     Execution(ExecutionError),
-}
-/// What makes the result of a rule depend on when it runs.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-#[non_exhaustive]
-pub enum OrderMatters {
-    /// It asks for the absence of facts that another rule can infer.
-    NotExists,
-    /// It has an aggregate of such facts.
-    Aggregate,
-    /// It makes new blank nodes or UUIDs each time.
-    NewTerms,
-}
-impl fmt::Display for OrderMatters {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::NotExists => "FILTER NOT EXISTS about facts that rules can infer",
-            Self::Aggregate => "an aggregate of facts that rules can infer",
-            Self::NewTerms => "a rule that makes new blank nodes or UUIDs",
-        })
-    }
 }
 impl ConstructError {
     pub(in crate::sparql_rl) const fn unsupported(
@@ -83,8 +55,7 @@ impl ConstructError {
             Self::Unsupported { position, .. }
             | Self::CanBeUnbound { position, .. }
             | Self::Prebound { position, .. }
-            | Self::GroupKeys { position }
-            | Self::OrderMatters { position, .. } => *position,
+            | Self::GroupKeys { position } => *position,
             Self::WellFormed(error) => error.position,
             Self::Execution(error) => error.position().unwrap_or(Position::START),
         }
@@ -126,12 +97,6 @@ impl fmt::Display for ConstructError {
                 f,
                 "{position}: the query cannot give {variable} a value, since it has one already"
             ),
-            Self::OrderMatters { position, reason } => {
-                write!(
-                    f,
-                    "{position}: {reason} is not supported yet in rules of SHACL"
-                )
-            }
             Self::WellFormed(error) => error.fmt(f),
             Self::Execution(error) => error.fmt(f),
             Self::GroupKeys { position } => write!(

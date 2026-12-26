@@ -1,6 +1,6 @@
 use super::reader::RulesReader;
 use crate::{
-    reasoning::{LayeredProgram, RuleProgram},
+    reasoning::{Layer, LayeredProgram, RuleProgram},
     shacl::{ShapeError, ShapeName, ShapesGraph},
     sparql_rl::RuleLimits,
 };
@@ -47,7 +47,7 @@ impl InferenceRules {
     pub(super) fn new(
         graph: &ShapesGraph,
         rules: usize,
-        layers: &[RuleProgram],
+        layers: &[Layer<RuleProgram>],
         names: Vec<ShapeName>,
     ) -> Self {
         Self {

@@ -1,22 +1,15 @@
-SPARQLRule-focus-nodes-isolated 2 NOT EXISTS about what rules infer
 TripleRule-cross-product 3 sh:TripleRule
 TripleRule-example-childCount 3 sh:TripleRule
 TripleRule-example-squares 3 sh:TripleRule
 TripleRule-failure 3 sh:TripleRule
 TripleRule-global 3 sh:TripleRule
 TripleRule-skips-ill-formed 3 sh:TripleRule
-base-graph 2 sh:runOnce
 condition-shape-class-superclass 3 sh:condition
 expectedPredicate-also-inferred 4 sh:expectedPredicate
 expectedPredicate-example 4 sh:expectedPredicate
 expectedPredicate-layers 4 sh:expectedPredicate
-layers-decimal 2 NOT EXISTS about what rules infer
-layers-example 2 sh:runOnce
 rdfs/rectangle-condition 3 sh:condition
 rectangle-condition 3 sh:condition
-rule-order-visibility 2 NOT EXISTS about what rules infer
 run-once-blank-node-feed 5 a property path with *
 run-once-example 5 a property path with *
-run-once-shared-shapes 2 sh:runOnce
-same-order 2 NOT EXISTS about what rules infer
 temp-triples-example 5 a property path with *

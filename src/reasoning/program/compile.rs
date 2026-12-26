@@ -1,6 +1,6 @@
 //! From portable Datalog to rules over numbered variables and constants.
 use super::{
-    OwnRelations, ProgramError, Relation, Rule, RuleConstant, RuleReference,
+    Focus, OwnRelations, ProgramError, Relation, Rule, RuleConstant, RuleReference,
     compiler::{Compiler, Constants},
     signature::{Head, Signature},
     unfolded::Unfolded,
@@ -68,6 +68,15 @@ impl RuleProgram {
     ) -> Result<Self, ProgramError> {
         let name = |rule| RuleReference::Program(origin(rule));
         Self::compile(program, name, &Signature::TRANSLATION)
+    }
+    /// The same for the translation of one rule, `owner`, that runs for a node.
+    pub(crate) fn for_focus(
+        program: &Program,
+        owner: RuleIndex,
+        focus: Option<&Focus>,
+    ) -> Result<Self, ProgramError> {
+        let name = |_| RuleReference::Program(owner);
+        Self::compile_for(program, name, &Signature::TRANSLATION, focus)
     }
     /// Compile some definitions of the shared catalogue over other relations.
     pub(in crate::reasoning) fn native(
@@ -138,6 +147,14 @@ impl RuleProgram {
         name: impl Fn(RuleIndex) -> RuleReference,
         signature: &Signature<'_>,
     ) -> Result<Self, ProgramError> {
+        Self::compile_for(program, name, signature, None)
+    }
+    fn compile_for(
+        program: &Program,
+        name: impl Fn(RuleIndex) -> RuleReference,
+        signature: &Signature<'_>,
+        focus: Option<&Focus>,
+    ) -> Result<Self, ProgramError> {
         program.validate().map_err(ProgramError::Invalid)?;
         let mut constants = Constants::default();
         let (unfolded, relations) = match signature.is_translation {
@@ -155,6 +172,7 @@ impl RuleProgram {
         for (index, rule) in program.rules.iter().enumerate() {
             let id = unfolded.origin(index);
             let compiler = Compiler::new(id, signature, &mut constants, &unfolded, &relations);
+            let compiler = compiler.for_focus(focus);
             let rules = compiler.rules(name(id), rule)?;
             let is_fact = |rule: &Rule<usize>| rule.defines().is_none();
             if rule.body.is_empty() && rules.iter().all(is_fact) {

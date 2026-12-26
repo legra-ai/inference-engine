@@ -16,6 +16,7 @@ mod translate;
 mod unbound;
 
 pub(crate) use binding::BoundValue;
-pub use error::{ConstructError, OrderMatters, UnsupportedSparql};
+pub(crate) use compile::{Origin, RuleFocus};
+pub use error::{ConstructError, UnsupportedSparql};
 pub(crate) use query::{ConstructQuery, Projection};
 pub(in crate::sparql_rl) use query::{Part, PartKind, Pattern, SubSelect};

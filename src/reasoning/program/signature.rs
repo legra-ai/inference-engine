@@ -1,5 +1,5 @@
 //! Which relations the rules of a program can use.
-use super::Relation;
+use super::{Relation, relation::CONCLUDED_TRIPLE_RELATION};
 
 /// The relations that some rules may read, and the one that they conclude.
 pub(in crate::reasoning) struct Signature<'a> {
@@ -58,6 +58,7 @@ impl<'a> Signature<'a> {
         match self.head {
             Head::Diagnostic(relation) => (relation == name).then_some(Relation::Diagnostic),
             Head::Violation(relation) => (relation == name).then_some(Relation::Violation),
+            _ if self.is_translation && name == CONCLUDED_TRIPLE_RELATION => Some(Relation::Triple),
             _ => Relation::named(name).filter(|relation| *relation == Relation::Triple),
         }
     }

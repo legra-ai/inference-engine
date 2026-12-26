@@ -178,15 +178,13 @@ impl Rdfs12Closure {
             }
         }
         // No row that is false under the map alone is among the axioms.
-        let mut closed = given.axioms.map(|graph| SoundView {
+        let axioms = given.axioms.map(|graph| SoundView {
             graph,
             refuted: Arc::new([]),
         });
-        let mut place = 0;
+        let mut course = self.reasoner.course(axioms);
         let closure = loop {
-            let mut finished = self.reasoners[place]
-                .extend(&mut guard, closed.as_ref(), &mut Reported)
-                .await?;
+            let mut finished = course.close(&mut guard, &mut Reported).await?;
             let run = finished.report;
             report.closure.add(|r| &mut r.inferred, run.inferred)?;
             report
@@ -201,13 +199,12 @@ impl Rdfs12Closure {
             let included =
                 Self::include(&mut guard, &closure, &catalogue, &terms, limits.inferred()).await?;
             if included == 0 {
-                place += 1;
-                if place < self.reasoners.len() {
-                    // The rules of the next layer have read nothing yet.
-                    closed = None;
+                let advanced = course.advance(&mut guard, closure, &mut finished);
+                let Some(closure) = advanced.await? else {
                     continue;
-                }
-                self.last_reasoner()
+                };
+                self.reasoner
+                    .last()
                     .check(&mut guard, &mut finished, &mut Reported)
                     .await?;
                 let examined = finished.report.matches - run.matches;
@@ -217,7 +214,7 @@ impl Rdfs12Closure {
                 break closure;
             }
             report.closure.add(|r| &mut r.inferred, included)?;
-            closed = Some(closure);
+            course.go_on_from(closure);
         };
         let mut typed = TypedResources::new(&closure, &catalogue, &terms);
         while let Some(resource) = typed.next().await? {

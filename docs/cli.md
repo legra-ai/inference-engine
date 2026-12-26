@@ -255,15 +255,42 @@ against the statements of the input and what these rules infer.
 | --- | --- |
 | Rules | `sh:SPARQLRule`, alone or with `sh:rule`; rule templates; `sh:RuleSet`; `sh:deactivated` |
 | Targets | The same as for shapes. A node that a rule makes an instance of the class is a target too. |
-| Order | `sh:layer`: a layer starts when the ones before it have nothing new. `sh:order` is read, and changes nothing yet. |
-| Queries | Patterns, paths with `/` and `^`, `FILTER`, `BIND`, `GRAPH <urn:graph:base>` for the stated facts, and `FILTER NOT EXISTS` with such a `GRAPH` in it |
+| Order | `sh:layer`: a layer starts when the ones before it have nothing new. In a layer, `sh:order` and `sh:runOnce`, see [below](#the-order-of-rules-in-shacl). |
+| Queries | Patterns, paths with `/` and `^`, `FILTER`, `BIND`, `FILTER NOT EXISTS`, `SELECT` with `GROUP BY` and `COUNT` and the like, `GRAPH <urn:graph:base>` for the stated facts, new blank nodes |
 | Names | `sh:prefixes` and `sh:declare`, also from other shapes graphs of the run |
 
-A rule set with `sh:ruleProcessor "SRL"` runs in the order of [SPARQL 1.2 RL](sparql-rl.md), and can then have
-`FILTER NOT EXISTS` about facts that its rules infer.
+#### The order of rules in SHACL
+
+The rules of a layer run again and again, until none of them has something new. In each round, those with
+the lowest `sh:order` go first, and the next ones see what they inferred. Rules with the same `sh:order` do
+not see each other's facts before the next one. A rule with `sh:runOnce true` runs only in the first round,
+before all others of its layer.
+
+**A fact stays, also if its reason does not.** A rule with `FILTER NOT EXISTS` or `COUNT` looks at the facts
+of that moment. If a later rule adds the fact that was missing, or one more to count, the earlier result
+stays beside the new one. This is what the standard says. To count or to use `NOT` only when all facts are
+there, give the rule a higher `sh:layer`:
+
+```turtle
+:Known a sh:SPARQLRule ;
+    sh:construct "CONSTRUCT { ?x a :Known } WHERE { ?y :knows ?x }" .
+:Unknown a sh:SPARQLRule ;
+    sh:layer 1 ;
+    sh:construct "CONSTRUCT { ?x a :Unknown } WHERE { ?x a :Person FILTER NOT EXISTS { ?x a :Known } }" .
+```
+
+The rules of `--rules` have nothing new to add when the rules of an `sh:order` start.
+
+A rule set with `sh:ruleProcessor "SRL"` finds that order itself, as [SPARQL 1.2 RL](sparql-rl.md) does, and is
+refused if there is none.
+
+**A new blank node is made once** for a rule, a target node and a solution of its query, however often the
+rule runs. The draft makes another one each time, so that such a rule never ends without `sh:runOnce`.
+A rule that makes new target nodes for itself, or that counts its own results, still never ends;
+`--max-rounds` stops it.
 
 **All rules run or none.** If one of them needs something else, such as `sh:TripleRule`,
-`sh:condition`, `sh:runOnce` or `OPTIONAL`, no SHACL rule runs. A run with `--shapes`, or a `check`
+`sh:condition` or `OPTIONAL`, no SHACL rule runs. A run with `--shapes`, or a `check`
 that asks for the rules, ends with status 2. A normal run with such rules among its inputs writes its other
 facts, and its report has one warning that names the rule. SHACL rules and an `.srl` file
 do not run together, as nothing says which come first.
