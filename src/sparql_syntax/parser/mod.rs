@@ -11,6 +11,8 @@ mod declarations;
 mod expressions;
 mod literals;
 mod paths;
+#[cfg(feature = "engine")]
+mod query;
 mod terms;
 mod triples;
 

@@ -40,6 +40,10 @@ impl Parser<'_> {
         self.build(Expression::Function { name, arguments }, height)
     }
     pub(super) fn built_in(&mut self) -> Result<Built, SyntaxError> {
+        #[cfg(feature = "engine")]
+        if let Some(built) = self.computed()? {
+            return Ok(built);
+        }
         let position = self.position();
         let function = match &self.token {
             Token::Word(word) => {
@@ -101,6 +105,10 @@ impl Parser<'_> {
     pub(super) fn expression_triple(&mut self) -> Result<TriplePattern, SyntaxError> {
         self.nested(|parser| {
             parser.expect(Punctuation::OpenTripleTerm)?;
+            #[cfg(feature = "engine")]
+            if parser.reading.is_some() && parser.at_literal() {
+                return Err(parser.unexpected("a variable or an IRI"));
+            }
             let subject = parser.expression_term()?;
             let predicate: PredicatePattern = parser.predicate(TriplesForm::Pattern)?;
             let object = if parser.at(Punctuation::OpenTripleTerm) {

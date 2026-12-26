@@ -1,5 +1,7 @@
 use super::Parser;
 use crate::sparql_syntax::token::Punctuation;
+#[cfg(feature = "engine")]
+use crate::sparql_syntax::token::Token;
 use crate::sparql_syntax::{
     Path, PathPattern, Position, PredicatePattern, SyntaxError, SyntaxErrorReason, TermPattern,
     TriplePattern, TriplesForm, TriplesItem, TriplesStatement,
@@ -157,13 +159,34 @@ impl Parser<'_> {
         }
     }
     fn verb(&mut self, form: TriplesForm) -> Result<Verb, SyntaxError> {
-        if form != TriplesForm::Pattern || !self.at_path() {
-            return self.predicate(form).map(Verb::Predicate);
-        }
-        Ok(match self.path()? {
+        let path = match self.substitute(form)? {
+            Some(path) => path,
+            None if form != TriplesForm::Pattern || !self.at_path() => {
+                return self.predicate(form).map(Verb::Predicate);
+            }
+            None => self.path()?,
+        };
+        Ok(match path {
             Path::Predicate(iri) => Verb::Predicate(PredicatePattern::Iri(iri)),
             path => Verb::Path(path),
         })
+    }
+    /// The path for the variable `PATH`, if there is one.
+    #[cfg(feature = "engine")]
+    fn substitute(&mut self, form: TriplesForm) -> Result<Option<Path>, SyntaxError> {
+        let is_path = matches!(&self.token, Token::Variable(name) if name == "PATH");
+        let Some(path) = self.path.clone().filter(|_| is_path) else {
+            return Ok(None);
+        };
+        if form != TriplesForm::Pattern && !matches!(path, Path::Predicate(_)) {
+            return Err(self.unexpected("one predicate"));
+        }
+        self.take()?;
+        Ok(Some(path))
+    }
+    #[cfg(not(feature = "engine"))]
+    const fn substitute(&self, _: TriplesForm) -> Result<Option<Path>, SyntaxError> {
+        Ok(None)
     }
     fn object(
         &mut self,
