@@ -240,7 +240,7 @@ fn what_is_inference() {
 #[test]
 fn forward_and_backward() {
     let (_reader, commands, checks) = follow("guides/forward-and-backward.md");
-    assert_eq!((commands, checks), (1, 1));
+    assert_eq!((commands, checks), (2, 2));
 }
 
 #[test]
