@@ -259,8 +259,8 @@ to the last fact, of which 0.3 s is reading the file. The command takes 0.9 s. W
 - A run in a runtime with one thread, in which another task still makes progress.
 - Every limit gives its own `Limit`, after the problems that were found until then. One that is
   reached while reading gives no statements without effect.
-- With a `NOT` that a later fact makes wrong, the run ends with that error, and the sink got nothing
-  of the graph. With a limit in such a run, it got nothing of the graph that was not finished.
+- With a `NOT` that a later fact makes wrong, the sink gets a finding, and for that graph the facts and
+  findings of the named rules alone. With a limit in such a run, it got nothing of the graph that was not finished.
 - The future is dropped while reading, while deriving and while delivering: the threads end, the
   scratch files are gone.
 - An error of the source and one of the sink come back as such.

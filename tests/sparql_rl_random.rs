@@ -104,7 +104,7 @@ fn compare(seed: u64, rounds: usize, rules: impl Fn(&mut Choices) -> Vec<Vec<Rul
 }
 
 /// Rules with `NOT` together with a named rule that can make a `NOT` wrong. A run that ends
-/// well has a result that follows from itself, and another one says so.
+/// well has a result that follows from itself. Another one says so, and leaves the rules out.
 #[test]
 fn random_rules_with_not_and_named_rules_have_a_right_result_or_none() {
     let rounds = Choices::rounds(40);
@@ -151,6 +151,9 @@ fn random_rules_with_not_and_named_rules_have_a_right_result_or_none() {
                 message.contains("used a NOT that is no longer true"),
                 "{message}"
             );
+            // The graph has what follows without the rule file.
+            let named = scene.facts(&["--rules", "rdfs-core", "d.ttl"]);
+            assert_eq!(Scene::read(output.stdout), named, "round {round}: {text}");
             continue;
         }
         let plain = |facts: &Facts| -> Facts {

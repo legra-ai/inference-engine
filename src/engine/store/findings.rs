@@ -5,14 +5,29 @@ use crate::engine::{
     finding::{Finding, FindingCounts, FindingKind, FirstFindings},
     id::{GraphId, Id},
 };
-use sort_governor::{ColumnRow, ColumnRun};
-use std::io;
+use sort_governor::{ColumnRow, ColumnRun, ColumnSession};
+use std::{io, sync::Arc};
 
 /// One finding as numbers, in the order of a report: by graph, kind, statement,
 /// member and datatypes. No graph or statement comes before any.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) struct FindingRow([u64; Self::COLUMNS]);
 pub(super) type FindingRun = ColumnRun<FindingRow, { FindingRow::COLUMNS }, Env>;
+type FindingSession = ColumnSession<FindingRow, { FindingRow::COLUMNS }, Env>;
+/// The findings of a run until now.
+pub(super) struct FoundSoFar {
+    pub all: FindingSession,
+    /// Those of a graph that may be derived again.
+    pub of_attempt: Option<FindingSession>,
+}
+impl FoundSoFar {
+    pub fn new(env: &Arc<Env>) -> Self {
+        Self {
+            all: env.sort_few(),
+            of_attempt: None,
+        }
+    }
+}
 impl ColumnRow<{ FindingRow::COLUMNS }> for FindingRow {
     fn columns(&self) -> [u64; Self::COLUMNS] {
         self.0

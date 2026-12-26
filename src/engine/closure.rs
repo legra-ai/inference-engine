@@ -105,8 +105,8 @@ impl Closures {
 
     /// The closure under a map of the recognized datatypes among `mentioned`. What holds in
     /// every graph does not depend on the rule files.
-    fn under(&self, mentioned: Mentions, is_output: bool) -> Rdfs12Closure {
-        let programmed = self.programmed.as_ref().filter(|_| is_output);
+    fn under(&self, mentioned: Mentions, with_program: bool) -> Rdfs12Closure {
+        let programmed = self.programmed.as_ref().filter(|_| with_program);
         let map = Rdf12SelectedMap::new(
             mentioned.selected_among(self.recognized),
             self.values,
@@ -118,21 +118,24 @@ impl Closures {
     }
     /// The datatypes to interpret in one graph. Those without consequences for the
     /// terms of the graph are needed for the complete closure only.
-    fn relevant(&self, store: &Store) -> Mentions {
+    fn relevant(&self, store: &Store, with_program: bool) -> Mentions {
         if self.include_axioms {
             Mentions(RdfMappedDatatypeSet::with_defaults(
                 RdfSelectedDatatype::ALL,
             ))
         } else {
-            let mentions = store.graph.mentions.with(self.mentioned);
+            let mentions = match with_program {
+                true => store.graph.mentions.with(self.mentioned),
+                false => store.graph.mentions,
+            };
             mentions.consequential()
         }
     }
 
     /// Close one graph and record its findings. A strict run instead says why no
     /// interpretation satisfies the graph, and fails.
-    pub async fn run(&mut self, store: Store) -> Result<(), EvaluationError> {
-        let mentions = self.relevant(&store);
+    pub async fn run(&mut self, store: Store, with_program: bool) -> Result<(), EvaluationError> {
+        let mentions = self.relevant(&store, with_program);
         let empty = if self.include_axioms {
             None
         } else {
@@ -143,7 +146,7 @@ impl Closures {
             blanks: BTreeMap::new(),
             empty,
         };
-        let mut store = Box::pin(self.close(store, mentions)).await?;
+        let mut store = Box::pin(self.close(store, mentions, with_program)).await?;
         store.store.graph.complete().await?;
         Ok(())
     }
@@ -164,7 +167,8 @@ impl Closures {
             blanks: BTreeMap::new(),
             empty: None,
         };
-        let ClosureStore { store, blanks, .. } = Box::pin(self.close(empty, mentions)).await?;
+        let ClosureStore { store, blanks, .. } =
+            Box::pin(self.close(empty, mentions, false)).await?;
         let base = store.graph.into_base().await?;
         let closed = base.map(|base| Arc::new(ClosedEmpty { base, blanks }));
         if self.empty.len() == KNOWN {
@@ -177,6 +181,7 @@ impl Closures {
         &mut self,
         mut store: ClosureStore,
         mentions: Mentions,
+        with_program: bool,
     ) -> Result<ClosureStore, EvaluationError> {
         let storage = store.store.storage.clone();
         let graph = store.store.graph.name;
@@ -184,7 +189,7 @@ impl Closures {
             storage: storage.clone(),
             work: store.store.work.clone(),
         };
-        let closure = self.under(mentions, store.store.graph.is_output());
+        let closure = self.under(mentions, with_program && store.store.graph.is_output());
         let report = if let Some(announce) = self.strict {
             let mut conflicts = Contradictions::new(storage, graph, announce);
             let outcome = Box::pin(closure.run(&mut store, &terms, &mut conflicts)).await?;

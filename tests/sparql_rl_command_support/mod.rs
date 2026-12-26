@@ -42,7 +42,11 @@ impl Scene {
         let output = self.run(&[&["--no-metadata", "-q"], arguments].concat());
         let errors = String::from_utf8(output.stderr).unwrap();
         assert!(output.status.success(), "{arguments:?}: {errors}");
-        let facts = String::from_utf8(output.stdout).unwrap();
+        Self::read(output.stdout)
+    }
+    /// Facts in N-Quads, with short names.
+    pub fn read(output: Vec<u8>) -> BTreeSet<String> {
+        let facts = String::from_utf8(output).unwrap();
         facts.lines().map(Self::short).collect()
     }
     fn short(fact: &str) -> String {

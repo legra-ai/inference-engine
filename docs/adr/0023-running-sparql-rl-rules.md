@@ -75,10 +75,16 @@ rules avoids that, and refusing each `NOT` in a run with `rdfs` would refuse use
 - The rules of earlier layers stay in the fixpoint of the later ones, since a named rule can bring
   them new premises.
 - Within a layer, the rules without `NOT` finish before those with one start. So a `NOT` is
-  evaluated as late as possible, and fewer runs fail.
+  evaluated as late as possible, and fewer graphs have the problem.
 - When all layers are done, the run looks for solutions that it used and that a fact added
-  later would have excluded. If there is one, the run fails, and names the rule, its line and the
-  facts. A result that does not fail is one in which every `NOT` is true.
+  later would have excluded. If there is none, every `NOT` is true in the result.
+- If there is one, the graph is derived again from its statements, with the named rules alone. The
+  inferred facts of such a run are held back until their graph is finished, and the findings of
+  the first attempt are forgotten. A finding names the rule, its line and the facts. All rules of
+  the files are left out and not only this one, as others can have used its conclusion. The next
+  graph starts with all rules again. So one graph with a contradiction costs the others nothing.
+- The command ends with status 1, as the rules of the user were not applied everywhere. A
+  `--strict` run stops with an error.
 
 For the check, each round writes down for which values a rule used a `NOT`. These rows are sorted,
 kept once and spilled to disk like all others. At the end one pass looks up whether the `NOT` still
@@ -134,10 +140,10 @@ together.
 - SPARQL leaves the order of many terms open. `MIN` and `MAX` always take the same term: values that
   can be compared come by kind, and the text decides between the others.
 - Together with named rules, a later fact can change a group. At the end the run calculates
-  each such group again from all facts. If one is different, the run ends with an error, as for a `NOT`.
+  each such group again from all facts. If one is different, it is a finding, as for a `NOT`.
 - The layers compare the terms in rules as RDF does. If one rule states `01` and a group asks for `1`,
   the first need not come before the second. With equality the two are one, so the
-  run can end with this error. It is the same for `NOT`.
+  run can have this finding. It is the same for `NOT`.
 - The library's own executor refuses groups over a store of a caller, as it does calculations.
 
 **The base graph.** `GROUND` reads the facts of the input, without those of `DATA` blocks and
@@ -206,7 +212,7 @@ pass the arguments on and so accept the same values.
   constants that are no IRIs (`ReasoningStore::resolve_constant`). One that cannot ends the run
   with an error.
 - A run without rule files does what it did before.
-- Whoever combines `NOT` with named rules can get an error that depends on the data. The message
-  says which rule and which facts it is about, and what to do.
+- Whoever combines `NOT` with named rules can get a graph without the conclusions of the rule files,
+  depending on the data. The finding says which rule and which facts it is about, and what to do.
 - `Reasoner::run_with_representatives` refuses a `NOT`, since its stores do not say what a merge
   changes.

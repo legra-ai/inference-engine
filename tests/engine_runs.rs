@@ -4,8 +4,9 @@ mod engine_support;
 use engine_support::{Batches, Reader};
 use inference_engine::{
     engine::{
-        Collected, Engine, EngineError, Finding, Limit, RefusedStatement, ResultSink, RuleSet,
-        RunEnd, SameAs, ScratchFiles, StatementSource, Statements,
+        Collected, Engine, EngineError, Finding, FindingDetails, FindingKind, Limit,
+        RefusedStatement, ResultSink, RuleSet, RunEnd, SameAs, ScratchFiles, Severity,
+        StatementSource, Statements,
     },
     sparql_rl::{self, ExecutableRuleSet, ParseOptions, RuleLimits},
 };
@@ -178,18 +179,35 @@ async fn a_rule_with_not_waits_for_the_last_check() {
             assert!(results.facts.contains(fact));
 
             let (end, results) = run(&engine, &format!("{good}{BAD}{bad}")).await;
-            let Err(EngineError::Overturned(error)) = end else {
-                panic!("{end:?}");
+            assert!(matches!(end, Ok(RunEnd::Complete(_))), "{end:?}");
+            let is_it = |finding: &&Finding| finding.kind == FindingKind::OverturnedRule;
+            let found: Vec<_> = results.findings.iter().filter(is_it).collect();
+            assert_eq!((found.len(), results.findings.len()), (1, 2));
+            let FindingDetails::OverturnedRule(details) = &found[0].details else {
+                panic!("{:?}", found[0]);
             };
-            assert_eq!(error.rule.unwrap().position.line(), 3);
-            assert_eq!(error.graph, Some(Reader::new().term("<urn:g>")));
+            assert_eq!(details.rule.as_ref().unwrap().position.line(), 3);
             let expected = ["<urn:y>", TYPE, "<urn:D>"].map(|text| Reader::new().term(text));
-            assert_eq!(error.facts, [expected]);
-            // The other graph was complete.
+            assert_eq!(details.facts, std::slice::from_ref(&expected));
+            assert_eq!(found[0].focus, expected[0]);
+            assert_eq!(found[0].value.as_ref(), Some(&expected[2]));
+            assert_eq!(found[0].kind.severity(), Severity::Violation);
+            // The other graph has the conclusions of the rule. This one has those of the named
+            // rules, as if there was no other rule.
             assert!(results.facts.contains(fact));
-            assert_eq!(results.findings.len(), 1);
-            let default = |quad: &Quad| *quad.graph() == rdf_structural_model::GraphName::Default;
-            assert!(results.facts.iter().all(default));
+            let named = Engine::new().rule_sets(sets.clone()).same_as(same_as);
+            let (_, without) = run(&named, &format!("{good}{BAD}{bad}")).await;
+            let of_graph = |results: &Collected| {
+                let name = found[0].graph.clone();
+                let facts = results
+                    .facts
+                    .iter()
+                    .filter(move |quad| *quad.graph() == name);
+                let mut facts: Vec<_> = facts.map(|quad| format!("{quad:?}")).collect();
+                facts.sort_unstable();
+                facts
+            };
+            assert_eq!(of_graph(&results), of_graph(&without));
 
             // A limit leaves nothing of a graph that is not checked.
             let engine = engine.max_inferred(NonZeroU64::new(100).unwrap());

@@ -20,9 +20,12 @@ pub(super) enum Purpose {
 /// How a run ended.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Outcome {
-    /// The run is complete. The data has a violation, or not.
+    /// The run is complete.
     Complete {
+        /// Whether the data has a violation.
         violations: bool,
+        /// Whether a graph has no conclusions of the rules that the user gave.
+        without_rules: bool,
     },
     Failed,
     /// The shapes files cannot be used, so that nothing ran.
@@ -79,10 +82,21 @@ run or finish. A warning, such as a literal too large to check, is no violation.
     /// The exit status of a run.
     pub const fn status(self, outcome: Outcome) -> u8 {
         match (self, outcome) {
-            (_, Outcome::Complete { violations: false })
-            | (Self::Infer, Outcome::Complete { .. }) => 0,
-            (Self::Check, Outcome::Complete { violations: true })
+            (
+                _,
+                Outcome::Complete {
+                    without_rules: true,
+                    ..
+                },
+            )
+            | (
+                Self::Check,
+                Outcome::Complete {
+                    violations: true, ..
+                },
+            )
             | (Self::Infer, Outcome::Failed) => 1,
+            (_, Outcome::Complete { .. }) => 0,
             (Self::Check, Outcome::Failed) | (_, Outcome::Refused) => 2,
         }
     }

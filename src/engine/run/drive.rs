@@ -131,7 +131,6 @@ impl Drive {
                         Err(Failure::Limit(limit)) => Ok(RunEnd::Limit(limit, counts)),
                         Err(Failure::Statement(error)) => Err(EngineError::Statement(error)),
                         Err(Failure::Shapes(error)) => Err(EngineError::Shapes(error)),
-                        Err(Failure::Overturned(error)) => Err(EngineError::Overturned(error)),
                         Err(Failure::Storage(error)) => Err(EngineError::Storage(error)),
                         Err(Failure::Evaluation(error)) => Err(EngineError::Evaluation(error)),
                     };

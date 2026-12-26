@@ -207,6 +207,7 @@ the output is then typed `dcat:Dataset` by the link itself. With
 | Member of `owl:Nothing` | the member | `rdf:type` | `owl:Nothing` | `ekg-data-quality:MemberOfNothing` |
 | Denied statement | its subject | its predicate | its object | `ekg-data-quality:DeniedStatementHolds` |
 | Value where the maximum is 0 | subject of the statement | its predicate | its object | `ekg-data-quality:ValueWhereNoneAllowed` |
+| Later facts made a `NOT` or `GROUP` of a rule wrong ([ADR 0023](0023-running-sparql-rl-rules.md)) | subject of the first fact that tells, or the report if there is none | its predicate | its object | `ekg-data-quality:RuleOverturnedByLaterFacts` |
 | Unchecked literal | subject of the triple | its predicate | the literal | `ekg-data-quality:UncheckedLiteral` |
 | Personal data in the run's metadata | subject of the statement | its predicate | none | `ekg-data-quality:UndeclaredPersonalData` |
 
