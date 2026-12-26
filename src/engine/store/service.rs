@@ -14,6 +14,7 @@ use super::{
     results::{FindingReader, Results},
     subclasses::KnownSubclasses,
     term::EncodedTerm,
+    validation::KnownConditions,
 };
 use crate::engine::{
     Delivery, Limit, Settings,
@@ -60,6 +61,8 @@ pub(super) struct Shared {
     pub named: OnceLock<Named>,
     /// The classes that rules find in every graph.
     pub subclasses: OnceLock<KnownSubclasses>,
+    /// What the nodes of some rules have to conform to.
+    pub conditions: OnceLock<KnownConditions>,
     pub loaded: Mutex<Loaded>,
     findings: Mutex<ColumnSession<FindingRow, { FindingRow::COLUMNS }, Env>>,
     /// How many names were made equal, and why.
@@ -242,6 +245,7 @@ impl Handle {
             spelled: StdMutex::default(),
             named: OnceLock::new(),
             subclasses: OnceLock::new(),
+            conditions: OnceLock::new(),
             loaded: Mutex::default(),
             findings: Mutex::new(env.sort_few()),
             combined: Mutex::new(CombinedCounts::new(&env)),

@@ -183,7 +183,8 @@ pub enum ShapeProblem {
     ProcessorOfSparql,
     /// A node expression that a rule needs always fails.
     Failure(EvaluationFailure),
-    /// A node expression is a blank node without a statement that this version knows.
+    /// A node expression is a blank node without a statement that this version knows, or a
+    /// condition is a node without any.
     NothingKnown,
     /// It is nested too deep, or too large, or contains itself.
     TooLarge,
@@ -261,7 +262,7 @@ impl fmt::Display for ShapeError {
             }
             ShapeProblem::Failure(failure) => write!(f, " fails: {failure}"),
             ShapeProblem::NothingKnown => {
-                f.write_str(" has a blank node about which nothing is known, such as []")
+                f.write_str(" has a node about which nothing is known, such as []")
             }
             ShapeProblem::TooLarge => f.write_str(
                 " is nested deeper or larger than this version allows, or contains itself",

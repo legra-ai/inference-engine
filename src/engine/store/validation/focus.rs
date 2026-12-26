@@ -17,6 +17,9 @@ impl Pass {
     pub async fn aim(&self, instances: &Instances) -> io::Result<()> {
         let mut found = Found::new(self.graph);
         for (index, shape) in self.plan.shapes.iter().enumerate() {
+            if !self.is_wanted(index) {
+                continue;
+            }
             for target in &shape.targets {
                 let row = |node| (shape.layer, [index as u64, node, 0]);
                 match *target {
@@ -46,6 +49,10 @@ impl Pass {
         self.follow_links(&mut found).await?;
         found.finish(&self.output).await
     }
+    fn is_wanted(&self, shape: usize) -> bool {
+        let only = self.only.as_ref();
+        only.is_none_or(|only| only.contains(&shape))
+    }
     /// Nodes of the data can name shapes themselves, with `sh:shape`.
     async fn follow_links(&self, found: &mut Found) -> io::Result<()> {
         let Some(link) = self.plan.link else {
@@ -56,9 +63,12 @@ impl Pass {
             let mut rows = run.keys.range(range);
             while let Some(keys) = rows.next().await? {
                 for [_, shape, node] in keys.iter().map(|key| key.fields()) {
-                    if let Some(index) = self.plan.names.get(&Id::from_number(shape)) {
-                        let layer = self.plan.shapes[*index].layer;
-                        found.focus.push((layer, [*index as u64, node, 0]));
+                    let named = self.plan.names.get(&Id::from_number(shape));
+                    for index in named.into_iter().flatten() {
+                        if self.is_wanted(*index) {
+                            let layer = self.plan.shapes[*index].layer;
+                            found.focus.push((layer, [*index as u64, node, 0]));
+                        }
                     }
                 }
                 found.hand_over(&self.output).await?;

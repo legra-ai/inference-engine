@@ -1,15 +1,16 @@
 //! One graph while it is validated.
 use super::{
-    Check, Output, Path, Plan,
+    Check, Hierarchy, Output, Path, Plan,
+    instances::Instances,
     joined::Joined,
     output::{Applied, FocusRow, Found},
 };
 use crate::engine::{
     id::Id,
-    store::{Env, key::Order, run::Run, tasks::Tasks},
+    store::{Env, key::Order, lexicon::Lexicon, run::Run, tasks::Tasks, texts::Texts},
 };
 use sort_governor::ColumnRun;
-use std::{io, ops::Bound, sync::Arc};
+use std::{collections::HashSet, io, ops::Bound, sync::Arc};
 
 pub(super) struct Pass {
     pub env: Arc<Env>,
@@ -19,6 +20,9 @@ pub(super) struct Pass {
     /// The statements.
     // bounded: the runs of a view.
     pub runs: Vec<Arc<Run>>,
+    /// The shapes whose targets count, if not all do.
+    // bounded: by the shapes.
+    pub only: Option<HashSet<usize>>,
     pub output: Output,
 }
 /// Some focus nodes of one shape.
@@ -28,11 +32,36 @@ struct Part {
     range: (Bound<FocusRow>, Bound<FocusRow>),
 }
 impl Pass {
+    /// `rdf:type` and `rdfs:subClassOf`.
+    pub async fn names(lexicon: &Lexicon) -> io::Result<[Id; 2]> {
+        const TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+        const SUBCLASS: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
+        Ok([
+            lexicon.resolve_iri(TYPE).await?,
+            lexicon.resolve_iri(SUBCLASS).await?,
+        ])
+    }
+    /// Find all results.
+    pub async fn run(
+        self: &Arc<Self>,
+        hierarchy: &Hierarchy,
+        names: [Id; 2],
+        texts: &Arc<Texts>,
+    ) -> io::Result<()> {
+        let instances =
+            Instances::find(&self.env, &self.runs, hierarchy, &self.plan, names).await?;
+        self.aim(&instances).await?;
+        for layer in 0..self.plan.layers.len() {
+            self.check(layer).await?;
+        }
+        self.test_classes(&instances).await?;
+        self.test_values(texts).await
+    }
     /// Focus nodes that are worth a task of their own.
     const PART: u64 = 64 * 1024;
 
     /// Check the shapes of one layer, and give those below their focus nodes.
-    pub async fn check(self: &Arc<Self>, layer: usize) -> io::Result<()> {
+    async fn check(self: &Arc<Self>, layer: usize) -> io::Result<()> {
         let nodes = {
             let mut session = self.output.focus[layer].lock().await;
             let empty = session.fork();
@@ -117,7 +146,12 @@ impl<'p> PartCheck<'p> {
             return Ok(());
         }
         self.node.start(applied);
-        if let Some(joined) = &mut self.joined {
+        if Id::from_number(applied.focus).class().is_literal() {
+            // Inferred tuples can have a literal as subject, and facts of RDF cannot.
+            if matches!(self.path, Path::Itself) {
+                self.node.values(&[applied.focus], &mut self.found);
+            }
+        } else if let Some(joined) = &mut self.joined {
             joined.find(applied.focus);
             while joined.next(&mut self.values).await? {
                 self.node.values(&self.values, &mut self.found);
@@ -205,6 +239,11 @@ impl<'p> Node<'p> {
                 .iter()
                 .map(|value| (layer, [*property as u64, *value, times]));
             found.focus.extend(rows);
+            if plan.traces {
+                let traces = values.iter();
+                let traces = traces.map(|value| [*property as u64, *value, number, focus]);
+                found.traces.extend(traces);
+            }
         }
     }
     /// What only all values together tell.

@@ -2,7 +2,10 @@
 use super::{
     Program, RuleNames,
     datatypes::Mentions,
-    store::{Handle, KnownSubclasses, validation::Hierarchy},
+    store::{
+        Handle, KnownSubclasses,
+        validation::{Hierarchy, KnownConditions},
+    },
     unvalued::Unvalued,
     validation::{ShapesFailure, ShapesRefusal},
 };
@@ -68,6 +71,9 @@ impl ShaclRules {
             hierarchy: self.hierarchy,
             stated,
         })?;
+        if let Some(conditions) = self.rules.conditions {
+            storage.know_conditions(KnownConditions::new(storage, conditions).await?)?;
+        }
         storage.name_terms(whole).await?;
         Ok(Program {
             mentions: Mentions::of_program(whole)?,

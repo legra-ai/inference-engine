@@ -128,8 +128,7 @@ impl RuleProgram {
     }
     fn is_about_groups(&self, rule: &Rule<usize>) -> bool {
         let mut premises = rule.premises.iter();
-        let is_group =
-            |relation| matches!(relation, Relation::Group(place) if self.relations.is_group(place));
+        let is_group = |relation| matches!(relation, Relation::Group(place) if self.relations.is_replaced(place));
         rule.grouping.is_some() || premises.any(|premise| is_group(premise.relation))
     }
 }

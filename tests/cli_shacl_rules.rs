@@ -815,3 +815,98 @@ fn a_triple_rule_infers_like_a_query() {
     let message = "<http://www.w3.org/ns/shacl-node-expr#sum> is not supported yet";
     assert!(errors(&output).contains(message), "{}", errors(&output));
 }
+
+#[test]
+fn a_rule_runs_for_nodes_that_conform() {
+    let query = "sh:construct \"CONSTRUCT { $this :ok :yes } { }\"";
+    let rules = format!(
+        "{NAMES} :S sh:targetClass :C ; sh:rule [ a sh:SPARQLRule ; {query} ; sh:condition :Good, :Few ] .
+         :Good sh:property [ sh:path :p ; sh:minCount 1 ;
+             sh:property [ sh:path :q ; sh:minCount 1 ; sh:class :D ] ] .
+         :Few sh:property [ sh:path :p ; sh:maxCount 1 ], [ sh:path :r ; sh:minCount 1 ;
+             sh:severity sh:Info ] . "
+    );
+    let data = ":a a :C ; :p :a1 . :a1 :q :d . :d a :E . :E rdfs:subClassOf :D .
+        :b a :C ; :p :b1 . :b1 :q :x .
+        :c a :C ; :p :a1, :b1 .
+        :e a :C . :f :p :a1 ; sh:shape :S .
+        :g a :E ; :p :a1 . ";
+    let both = format!("{data} {rules}");
+    let folder = folder(&[
+        ("data.ttl", data),
+        ("rules.ttl", &rules),
+        ("rules.trig", &format!(":rules {{ {rules} }}")),
+        ("all.ttl", &both),
+        // Then `:c` has one value, `:h` is a node that conforms, and `:a` has two values.
+        (
+            "same.ttl",
+            &format!("{data} :a1 owl:sameAs :b1 . :b owl:sameAs :h . :a :p :z . :x a :D ."),
+        ),
+    ]);
+    for files in [
+        "all.ttl",
+        "data.ttl rules.ttl",
+        "data.ttl rules.trig",
+        "data.ttl --shapes rules.ttl",
+    ] {
+        for options in [
+            "--rules none",
+            "--rules none --max-memory 1 --workers 1",
+            "--rules rdfs",
+            "",
+        ] {
+            let args = format!("{files} {options}");
+            let found = inferred(folder.path(), &args);
+            let found: BTreeSet<_> = found
+                .into_iter()
+                .filter(|fact| fact.contains(" ok "))
+                .collect();
+            assert_eq!(found, set(&["a ok yes", "f ok yes"]), "{args}");
+        }
+    }
+    let found = inferred(folder.path(), "same.ttl --shapes rules.ttl --rules owl2-rl");
+    let found: BTreeSet<_> = found
+        .into_iter()
+        .filter(|fact| fact.contains(" ok "))
+        .collect();
+    // A fact about `:b` is one about `:h`, and written once.
+    assert_eq!(found, set(&["b ok yes", "c ok yes", "f ok yes"]));
+}
+
+#[test]
+fn a_condition_sees_what_was_inferred_so_far() {
+    let rules = [
+        NAMES,
+        ":S sh:targetClass :C ; sh:rule :Name, :Unnamed, :Later . ",
+        ":Named sh:property [ sh:path :name ; sh:minCount 1 ] . ",
+        ":None sh:property [ sh:path :name ; sh:maxCount 0 ] . ",
+        &rule(
+            "Unnamed",
+            "; sh:condition :None",
+            "{ $this :was :unnamed } { }",
+        ),
+        &rule(
+            "Later",
+            "; sh:order 2 ; sh:condition :Named",
+            "{ $this :was :named } { }",
+        ),
+        &rule("Name", "; sh:order 1", "{ $this :name :n } { }"),
+        &rule(
+            "End",
+            "; sh:layer 1",
+            "{ :end :of ?x } { ?x :was :unnamed }",
+        ),
+        ":T sh:targetClass :C ; sh:rule :Last . ",
+        &rule(
+            "Last",
+            "; sh:layer 1 ; sh:condition :None",
+            "{ $this :was :last } { }",
+        ),
+    ]
+    .concat();
+    assert_infers(
+        ":a a :C .",
+        &[rules],
+        &["a was unnamed", "a name n", "a was named", "end of a"],
+    );
+}

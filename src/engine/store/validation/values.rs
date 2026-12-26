@@ -18,7 +18,7 @@ impl Pass {
     /// Rows that are worth a task of their own.
     const TESTS: u64 = 64 * 1024;
 
-    async fn take<const N: usize>(
+    pub async fn take<const N: usize>(
         session: &Mutex<ColumnSession<[u64; N], N, Env>>,
     ) -> io::Result<ColumnRun<[u64; N], N, Env>>
     where

@@ -26,6 +26,11 @@ impl RuleProgram {
     pub(crate) fn subclasses(&self) -> impl Iterator<Item = (usize, &str)> {
         self.relations.subclasses()
     }
+    /// The relations with the nodes that conform to a condition, and the number of each.
+    #[cfg(feature = "engine")]
+    pub(crate) fn conforming(&self) -> impl Iterator<Item = (usize, usize)> {
+        self.relations.conforming()
+    }
     /// The same programs with one numbering of constants and relations, and a program with all
     /// of their constants and relations, and all of their rules one after the other.
     pub(crate) fn numbered_together<'a>(

@@ -4,7 +4,7 @@ use crate::{
     engine::{
         id::Id,
         rdf::BlankLabels,
-        store::{Batch, EncodedTerm, lexicon::Lexicon},
+        store::{Batch, EncodedTerm, equality::Classes, lexicon::Lexicon},
     },
     shacl::{Borrowed as _, Count, Shape, ShapeTarget, Shapes, ValueTest},
 };
@@ -87,9 +87,11 @@ pub(super) struct Plan {
     /// `sh:shape`, if the data has it.
     pub link: Option<Id>,
     /// The places of the shapes that the data can name.
-    pub names: HashMap<Id, usize>,
+    pub names: HashMap<Id, Vec<usize>>,
     /// Subclasses and their superclasses that the shapes graph has, by superclass.
     pub hierarchy: Vec<[Id; 2]>,
+    /// Whether to keep which node the values of a nested shape come from.
+    pub traces: bool,
 }
 /// Which statements of a graph shapes are checked against.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -102,6 +104,21 @@ pub(crate) enum Basis {
 impl Plan {
     pub async fn new(lexicon: &Lexicon, shapes: &Shapes, basis: Basis) -> io::Result<Self> {
         let terms = Terms::look_up(lexicon, shapes, basis).await?;
+        Ok(Self::with(&terms, shapes))
+    }
+    /// The same after some terms got others as representatives, which the statements have.
+    pub async fn represented(
+        lexicon: &Lexicon,
+        shapes: &Shapes,
+        classes: &Classes,
+    ) -> io::Result<Self> {
+        let mut terms = Terms::look_up(lexicon, shapes, Basis::Inferred).await?;
+        for term in terms.known.values_mut() {
+            *term = classes.representative(*term).await?;
+        }
+        Ok(Self::with(&terms, shapes))
+    }
+    fn with(terms: &Terms<'_>, shapes: &Shapes) -> Self {
         let mut classes = ClassSets::default();
         let layers = Self::layers(shapes);
         let planned = shapes.iter().zip(&layers);
@@ -113,21 +130,27 @@ impl Plan {
         for (index, layer) in layers.into_iter().enumerate() {
             by_layer[layer].push(index);
         }
-        let names = shapes.iter().enumerate();
-        let names = names.filter_map(|(index, shape)| Some((terms.term(shape.id())?, index)));
+        // bounded: by the statements of the shapes graph.
+        let mut names: HashMap<_, Vec<_>> = HashMap::new();
+        for (index, shape) in shapes.iter().enumerate() {
+            if let Some(name) = terms.term(shape.id()) {
+                names.entry(name).or_default().push(index);
+            }
+        }
         let hierarchy = shapes.hierarchy().iter();
         let hierarchy =
             hierarchy.map(|[below, above]| Some([terms.iri(below)?, terms.iri(above)?]));
         let mut hierarchy: Vec<_> = hierarchy.flatten().collect();
         hierarchy.sort_unstable_by_key(|[below, above]| [*above, *below]);
-        Ok(Self {
+        Self {
             shapes: planned,
             layers: by_layer,
             classes,
             link: terms.known.get(&link()).copied(),
-            names: names.collect(),
+            names,
             hierarchy,
-        })
+            traces: false,
+        }
     }
     /// The longest way to each shape from one that nothing refers to. There are no cycles.
     fn layers(shapes: &Shapes) -> Vec<usize> {

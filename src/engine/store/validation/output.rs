@@ -14,6 +14,9 @@ pub(super) type FocusRow = [u64; 3];
 pub(super) type TestRow = [u64; 5];
 /// A set of classes, a value that has to be an instance of one, and the rest as before.
 pub(super) type ClassRow = [u64; 6];
+/// A nested shape, a value that is checked with it, the shape that refers to it, and the node
+/// whose value it is.
+pub(super) type TraceRow = [u64; 4];
 /// The shape, the place of the constraint, the graph or 0, the focus node, the value or 0, and
 /// how often the shape is applied to the node. The rest is there once.
 pub(super) type ResultRow = [u64; 6];
@@ -27,6 +30,7 @@ pub(super) struct Output {
     pub tests: Mutex<ColumnSession<TestRow, 5, Env>>,
     pub classes: Mutex<ColumnSession<ClassRow, 6, Env>>,
     pub results: Arc<Mutex<ResultSession>>,
+    pub traces: Mutex<ColumnSession<TraceRow, 4, Env>>,
 }
 impl Output {
     /// Rows that a worker collects before it hands them over.
@@ -39,6 +43,7 @@ impl Output {
             tests: Mutex::new(env.sort_few()),
             classes: Mutex::new(env.sort_few()),
             results: results.clone(),
+            traces: Mutex::new(env.sort_few()),
         }
     }
 }
@@ -59,6 +64,7 @@ pub(super) struct Found {
     pub tests: Vec<TestRow>,
     pub classes: Vec<ClassRow>,
     pub results: Vec<ResultRow>,
+    pub traces: Vec<TraceRow>,
 }
 impl Found {
     pub const fn new(graph: u64) -> Self {
@@ -68,6 +74,7 @@ impl Found {
             tests: Vec::new(),
             classes: Vec::new(),
             results: Vec::new(),
+            traces: Vec::new(),
         }
     }
     /// A constraint does not hold.
@@ -78,7 +85,8 @@ impl Found {
     }
     /// Hand the rows over if there are many.
     pub async fn hand_over(&mut self, output: &Output) -> io::Result<()> {
-        let rows = self.focus.len() + self.tests.len() + self.classes.len() + self.results.len();
+        let rows = self.focus.len() + self.tests.len() + self.classes.len();
+        let rows = rows + self.results.len() + self.traces.len();
         if rows < Output::TOGETHER {
             return Ok(());
         }
@@ -102,6 +110,10 @@ impl Found {
         if !self.results.is_empty() {
             output.results.lock().await.extend(&self.results).await?;
             self.results.clear();
+        }
+        if !self.traces.is_empty() {
+            output.traces.lock().await.extend(&self.traces).await?;
+            self.traces.clear();
         }
         Ok(())
     }

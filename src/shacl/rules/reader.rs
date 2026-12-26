@@ -9,7 +9,8 @@ use crate::{
     reasoning::{Layer, RuleProgram},
     shacl::{
         IllFormed, OrderedValue, ShapeError, ShapeName, ShapeProblem, ShapesGraph,
-        discovery::Kinds, error::Role, values::Values, vocabulary as v,
+        conditions::ConditionsReader, discovery::Kinds, error::Role, values::Values,
+        vocabulary as v,
     },
     sparql_rl::{ConstructError, Origin, Rule, RuleLimits, RuleSet},
 };
@@ -44,6 +45,11 @@ impl<'g> RulesReader<'g> {
         if rules.is_empty() {
             return Ok(None);
         }
+        let values = rules.iter().map(|rule: &ShapeRule<'_>| rule.values);
+        let mut conditions = ConditionsReader::new(graph, kinds, values)?;
+        for rule in &mut rules {
+            rule.condition = conditions.number(rule.values, &rule.owners)?;
+        }
         let (layers, names) = match selection.ordered_by {
             Some(set)
                 if rules
@@ -60,6 +66,7 @@ impl<'g> RulesReader<'g> {
             rules.len(),
             &layers,
             names,
+            conditions.finish(),
         )))
     }
     /// The program of each layer.
@@ -162,6 +169,9 @@ impl<'g> RulesReader<'g> {
             }
             if !rule.is_query() {
                 return Err(set.error(v::PROCESSOR, ShapeProblem::ProcessorOfSparql));
+            }
+            if rule.condition.is_some() {
+                return Err(rule.values.error(v::CONDITION, ShapeProblem::Unsupported));
             }
             for property in [v::LAYER, v::ORDER, v::RUN_ONCE] {
                 if rule.values.all(property).next().is_some() {

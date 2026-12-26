@@ -30,7 +30,8 @@ impl Graph {
         rows: Option<&GroupedRows>,
     ) -> io::Result<()> {
         let env = self.env().clone();
-        self.forget_groups(&rules).await?;
+        self.forget_rows(rules.iter().map(|rule| rule.relation))
+            .await?;
         let known = rules.clone();
         let mut folding = self.folding(rules, rows).await?;
         let mut keys: KeySession = env.sort();
@@ -59,16 +60,19 @@ impl Graph {
         structures.push(&env, keys).await?;
         self.used.push(&env, used.finish().await?).await
     }
-    /// Take away the groups that some rules made before, from fewer facts.
-    async fn forget_groups(&mut self, rules: &[GroupingRule]) -> io::Result<()> {
+    /// Take away what some relations have, which came from fewer facts.
+    pub(super) async fn forget_rows(
+        &mut self,
+        relations: impl Iterator<Item = usize> + Clone,
+    ) -> io::Result<()> {
         let env = self.env().clone();
         let Some(structures) = &mut self.structures else {
             return Ok(());
         };
         let mut old: KeySession = env.sort();
         for (_, keys) in structures.runs() {
-            for rule in rules {
-                let mut rows = keys.range(Column::all(rule.relation));
+            for relation in relations.clone() {
+                let mut rows = keys.range(Column::all(relation));
                 while let Some(rows) = rows.next().await? {
                     old.extend(rows).await?;
                 }

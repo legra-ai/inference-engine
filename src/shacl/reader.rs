@@ -4,7 +4,7 @@ use super::{
 };
 use rdf_structural_model::{Literal, Term};
 use shacl_structural_model::{Severity, ShaclPath};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Reads the shapes of one graph.
 pub(super) struct Reader<'g> {
@@ -16,7 +16,31 @@ pub(super) struct Reader<'g> {
     places: HashMap<&'g Term, ShapeIndex>,
 }
 impl<'g> Reader<'g> {
+    /// For all shapes of the graph.
     pub fn new(graph: &'g ShapesGraph) -> Result<Self, ShapeError> {
+        Self::of(graph, |kinds| kinds.shapes(graph))
+    }
+    /// For these shapes, and those that they refer to.
+    pub fn from(
+        graph: &'g ShapesGraph,
+        shapes: impl IntoIterator<Item = &'g Term>,
+    ) -> Result<Self, ShapeError> {
+        // bounded: by the statements of the shapes graph.
+        let mut found = Vec::new();
+        let mut seen = HashSet::new();
+        found.extend(shapes.into_iter().filter(|shape| seen.insert(*shape)));
+        let mut place = 0;
+        while let Some(shape) = found.get(place).copied() {
+            place += 1;
+            let nested = graph.objects(shape, v::PROPERTY);
+            found.extend(nested.filter(|shape| seen.insert(*shape)));
+        }
+        Self::of(graph, |_| found)
+    }
+    fn of(
+        graph: &'g ShapesGraph,
+        shapes: impl FnOnce(&Kinds<'g>) -> Vec<&'g Term>,
+    ) -> Result<Self, ShapeError> {
         let mut reader = Self {
             graph,
             kinds: Kinds::new(graph),
@@ -24,7 +48,7 @@ impl<'g> Reader<'g> {
             places: HashMap::new(),
         };
         reader.refuse_statements_about_the_graph()?;
-        for id in reader.kinds.shapes(graph) {
+        for id in shapes(&reader.kinds) {
             let values = reader.values(id);
             if !matches!(id, Term::Iri(_) | Term::BlankNode(_)) {
                 return Err(values.ill_formed(v::PROPERTY, IllFormed::NoShape));
@@ -69,7 +93,11 @@ impl<'g> Reader<'g> {
         }
         Ok(())
     }
-    pub fn read(self) -> Result<Shapes, ShapeError> {
+    /// The place of a shape. `None` if it is deactivated.
+    pub fn place(&self, id: &Term) -> Option<ShapeIndex> {
+        self.places.get(id).copied()
+    }
+    pub fn read(&self) -> Result<Shapes, ShapeError> {
         let shapes = self.active.iter().map(|id| self.shape(id));
         let shapes = shapes.collect::<Result<Vec<_>, _>>()?;
         if let Some(index) = Recursion::find(&shapes) {

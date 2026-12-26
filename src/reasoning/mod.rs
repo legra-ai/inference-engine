@@ -89,7 +89,9 @@ pub use occurrence::{
 pub use occurrence_typing::{OccurrenceTypingError, OccurrenceTypingReport, Rdf12OccurrenceTyper};
 pub use profile::{ExecutionProfile, ProfileError};
 pub use program::{BASE_TRIPLE_RELATION, ProgramError, RuleConstant, RuleProgram, RuleReference};
-pub(crate) use program::{CONCLUDED_TRIPLE_RELATION, Focus, Layer, LayeredProgram, SUBCLASSES};
+pub(crate) use program::{
+    CONCLUDED_TRIPLE_RELATION, CONFORMING, Focus, Layer, LayeredProgram, SUBCLASSES,
+};
 pub use proposition::{PropositionLimits, PropositionReport, Rdf12PropositionConstructor};
 pub use scan::{TripleCursor, TripleSource};
 pub use seeding::Rdf12AxiomSeeder;
@@ -266,6 +268,17 @@ pub trait ReasoningStore: Send {
     ) -> impl Future<Output = Result<bool, Self::Error>> + Send {
         let _ = program;
         async { Ok(false) }
+    }
+    /// Replace the nodes in each relation of `program` for a condition of SHACL rules by those that
+    /// conform with the facts of now. As with [`Self::find_subclasses`], only this crate has such
+    /// programs.
+    #[doc(hidden)]
+    fn find_conforming(
+        &mut self,
+        program: &RuleProgram,
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send {
+        let _ = program;
+        async { Ok(()) }
     }
     /// The next two different literals with the same value, if this store compares values.
     ///

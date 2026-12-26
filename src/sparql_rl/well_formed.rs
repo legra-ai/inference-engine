@@ -165,6 +165,8 @@ impl<'a> WellFormedness<'a> {
                     let mut define = |variable| scope.define(variable);
                     target.pattern.visit_variables(&mut define);
                 }
+                // Its variable is the one of the target.
+                Element::Conforming(_) => {}
                 Element::Filter(condition) => scope.check_values(position, condition)?,
                 Element::Set(set) => {
                     scope.check_values(position, &set.expression)?;

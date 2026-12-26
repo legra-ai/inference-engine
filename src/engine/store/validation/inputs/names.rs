@@ -106,7 +106,8 @@ impl Names {
         v::IMPORTS,
         v::VERSION,
     ];
-    pub(super) const OF_TEMPLATES: [&'static str; 3] = [v::RULE, v::PARAMETER, v::PATH];
+    pub(super) const ABOUT_RULES: [&'static str; 4] =
+        [v::RULE, v::PARAMETER, v::PATH, v::CONDITION];
     /// The parts of a triple rule, each an expression.
     const OF_TRIPLES: [&'static str; 3] = [v::SUBJECT, v::PREDICATE, v::OBJECT];
     /// The parameters of shapes that can have a list, apart from those that are not supported.
@@ -123,7 +124,7 @@ impl Names {
             &Self::KINDS,
             &Self::LISTS,
             &Self::FOR_RULES,
-            &Self::OF_TEMPLATES,
+            &Self::ABOUT_RULES,
             &Self::OF_TRIPLES,
             &v::DECLARING,
         ]

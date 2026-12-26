@@ -4,8 +4,8 @@ use super::expressions::Lowered;
 use super::plain::Plain;
 use super::rule::{RuleLowering, Step};
 use super::symbols::Atoms;
-use crate::reasoning::SUBCLASSES;
-use crate::sparql_rl::{Element, MatchedGraph, RuleElement, Target};
+use crate::reasoning::{CONFORMING, SUBCLASSES};
+use crate::sparql_rl::{Conforming, Element, MatchedGraph, RuleElement, Target};
 use crate::sparql_syntax::Expression;
 use datalog_structural_model::{
     Atom, BindExpr, BuiltinFilter, Literal, PredicateSymbol, Term, VariableSymbol,
@@ -39,6 +39,13 @@ impl RuleLowering {
                 }
                 Element::Group(group) => self.group(group, graph, body)?,
                 Element::Target(target) => self.target(target, body).map_err(here)?,
+                Element::Conforming(Conforming { node, condition }) => {
+                    let conforming = Atom {
+                        predicate: PredicateSymbol::new(format!("{CONFORMING}{condition}")),
+                        terms: vec![Atoms::pattern(graph).term(node, 0).map_err(here)?],
+                    };
+                    body.matches(conforming, || self.fresh());
+                }
             }
         }
         Ok(())
