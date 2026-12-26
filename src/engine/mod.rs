@@ -36,6 +36,7 @@ pub(crate) mod source;
 pub(crate) mod spelled;
 pub(crate) mod store;
 mod terms;
+pub(crate) mod thread;
 pub(crate) mod unused;
 pub(crate) mod unvalued;
 mod validation;

@@ -21,7 +21,7 @@ mod summary;
 mod writer;
 use crate::engine::{
     Evaluation, ShapesOutcome, Validation, choice, datatypes, finding, id, profile, source,
-    spelled, store, work,
+    spelled, store, thread, work,
 };
 use args::{Args, Emit};
 use check::{Outcome, Purpose};
@@ -37,11 +37,6 @@ use std::{ffi::OsString, io, sync::Arc};
 use store::Handle;
 use summary::Summary;
 use work::Work;
-
-/// The stack of the thread that runs the command, as large as that of a main thread on Linux
-/// and macOS. A build without optimizations needs most of the 2 MiB that Rust gives a new
-/// thread. Only pages that are used take memory.
-const STACK_SIZE: usize = 8 * 1024 * 1024;
 
 /// Run the command with arguments excluding its executable name and return an exit code.
 ///
@@ -65,10 +60,8 @@ pub fn run(args: Vec<OsString>) -> u8 {
             };
         }
     };
-    let worker = std::thread::Builder::new()
-        .name("inference-engine-cli".into())
-        .stack_size(STACK_SIZE)
-        .spawn(move || -> anyhow::Result<Outcome> {
+    let worker =
+        thread::for_run("inference-engine-cli").spawn(move || -> anyhow::Result<Outcome> {
             cli.validate()?;
             let args = Arc::new(cli);
             // Before any output exists, since most files that cannot run are found here.

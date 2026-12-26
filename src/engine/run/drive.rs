@@ -6,6 +6,7 @@ use super::{
     report::Report,
     traits::{ResultSink, StatementSource},
 };
+use crate::engine::thread;
 use rdf_structural_model::{Quad, Subject, Term};
 use std::io;
 use tokio::sync::{mpsc, oneshot};
@@ -30,9 +31,7 @@ impl Drive {
             outputs: results,
             left,
         };
-        std::thread::Builder::new()
-            .name("inference-engine".into())
-            .spawn(move || job.run(channels))?;
+        thread::for_run("inference-engine").spawn(move || job.run(channels))?;
         Ok(Self {
             statements,
             outputs,
