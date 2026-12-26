@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0026: SHACL Inference Rules
 
-Status: Proposed. Nothing of it is implemented.
+Status: Accepted. Nothing of it is implemented yet.
 
 ## Context
 
