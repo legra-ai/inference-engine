@@ -1,10 +1,10 @@
 use super::{
     ConstructError, ConstructQuery, Part, PartKind, Pattern, SubSelect,
-    UnsupportedSparql as Unsupported, repeated::Shown, unbound::UnboundCheck,
+    UnsupportedSparql as Unsupported, repeated::Shown,
 };
 use crate::sparql_rl::{
-    AggregateAssignment, Assignment, Element, Group, MatchedGraph, Negation, PathStart,
-    RepeatedPath, Rule, RuleElement, RuleLimits, Target, parser::RuleParser,
+    AggregateAssignment, Assignment, Element, Group, Negation, PathStart, RepeatedPath, Rule,
+    RuleElement, RuleLimits, Target, parser::RuleParser,
 };
 use crate::sparql_syntax::{
     AggregateArgument, AggregateCall, AggregateFunction, BinaryOperator, Expression, ParseOptions,
@@ -31,6 +31,8 @@ struct Translation {
     known: HashSet<Variable>,
     /// Those that have one before the query starts.
     given: HashSet<Variable>,
+    /// Those of a `BIND` that has no value in the solutions of this rule.
+    missing: HashSet<Variable>,
 }
 
 impl ConstructQuery {
@@ -66,12 +68,11 @@ impl ConstructQuery {
     ///
     /// # Errors
     /// A part of the query that a rule cannot say.
-    pub(crate) fn into_rule(
+    pub(super) fn into_rule(
         self,
         name: Option<Iri<String>>,
         target: Option<Target>,
     ) -> Translated<Rule> {
-        UnboundCheck::of(&self)?;
         let position = self.position;
         let (graph, pattern) = self.pattern.graph();
         let mut known = HashSet::new();
@@ -83,6 +84,7 @@ impl ConstructQuery {
         let mut translation = Translation {
             given: known.clone(),
             known,
+            missing: HashSet::new(),
         };
         let target = target.map(|target| RuleElement {
             position,
@@ -98,120 +100,6 @@ impl ConstructQuery {
             graph,
             body,
         })
-    }
-}
-impl Pattern {
-    /// The graph that it matches, and what it matches there.
-    fn graph(mut self) -> (MatchedGraph, Self) {
-        if let [
-            Part {
-                kind: PartKind::Base(inner),
-                ..
-            },
-        ] = &mut self.parts[..]
-        {
-            return (MatchedGraph::Base, std::mem::take(inner));
-        }
-        (MatchedGraph::Everything, self)
-    }
-    /// Every variable to which it gives a value.
-    fn visit_given<'a>(&'a self, visitor: &mut dyn FnMut(&'a Variable)) {
-        for part in &self.parts {
-            part.visit_given(visitor);
-        }
-    }
-}
-impl Part {
-    fn visit_given<'a>(&'a self, visitor: &mut dyn FnMut(&'a Variable)) {
-        match &self.kind {
-            PartKind::Triple(triple) => triple.visit_variables(&mut |variable| visitor(variable)),
-            PartKind::Path(path) => path.visit_variables(&mut |variable| visitor(variable)),
-            PartKind::Bind(bind) => visitor(&bind.variable),
-            PartKind::Base(inner) | PartKind::Nested(inner) => inner.visit_given(visitor),
-            PartKind::Select(select) => {
-                let aggregates = select.projection.aggregates.iter();
-                let results = aggregates.map(|aggregate| &aggregate.variable);
-                select
-                    .projection
-                    .variables
-                    .iter()
-                    .chain(results)
-                    .for_each(visitor);
-            }
-            PartKind::Filter(_) | PartKind::Absent(_) => {}
-        }
-    }
-    /// Whether it only tests solutions, and one of its variables is among these.
-    fn tests_any_of(&self, variables: &HashSet<&Variable>) -> bool {
-        let mut found = false;
-        let mut look = |variable: &Variable| found |= variables.contains(variable);
-        match &self.kind {
-            PartKind::Filter(condition) => condition.visit_variables(&mut look),
-            PartKind::Absent(pattern) => pattern.visit_all(&mut look),
-            _ => {}
-        }
-        found
-    }
-}
-impl Pattern {
-    /// Every variable that it names.
-    fn visit_all(&self, visitor: &mut dyn FnMut(&Variable)) {
-        for part in &self.parts {
-            part.visit_given(&mut |variable| visitor(variable));
-            match &part.kind {
-                PartKind::Filter(condition) => {
-                    condition.visit_variables(&mut |variable| visitor(variable));
-                }
-                PartKind::Bind(bind) => {
-                    bind.expression
-                        .visit_variables(&mut |variable| visitor(variable));
-                }
-                PartKind::Absent(inner) | PartKind::Base(inner) | PartKind::Nested(inner) => {
-                    inner.visit_all(visitor);
-                }
-                PartKind::Triple(_) | PartKind::Path(_) | PartKind::Select(_) => {}
-            }
-        }
-    }
-    /// The same parts, with each test after the parts that give its variables a value.
-    fn ordered(self, known: &HashSet<Variable>) -> Self {
-        let mut moved = vec![false; self.parts.len()];
-        // Variables that get their first value later on.
-        let mut later = HashSet::new();
-        for (index, part) in self.parts.iter().enumerate().rev() {
-            moved[index] = part.tests_any_of(&later);
-            part.visit_given(&mut |variable| {
-                later.insert(variable);
-            });
-        }
-        // The first value of a variable is what counts.
-        let mut seen: HashSet<&Variable> = known.iter().collect();
-        for (index, part) in self.parts.iter().enumerate() {
-            if moved[index] {
-                let mut waits = false;
-                let mut look = |variable: &Variable| {
-                    waits |= later.contains(variable) && !seen.contains(variable);
-                };
-                match &part.kind {
-                    PartKind::Filter(condition) => condition.visit_variables(&mut look),
-                    PartKind::Absent(pattern) => pattern.visit_all(&mut look),
-                    _ => {}
-                }
-                moved[index] = waits;
-            }
-            part.visit_given(&mut |variable| {
-                seen.insert(variable);
-            });
-        }
-        let parts = self.parts.into_iter().zip(moved);
-        let (last, first): (Vec<_>, Vec<_>) = parts.partition(|(_, is_moved)| *is_moved);
-        Self {
-            parts: first
-                .into_iter()
-                .chain(last)
-                .map(|(part, _)| part)
-                .collect(),
-        }
     }
 }
 impl Translation {
@@ -248,19 +136,24 @@ impl Translation {
                     Element::Path(RepeatedPath::new(path, PathStart::Node))
                 }
                 PartKind::Filter(condition) => {
-                    let condition = condition.settled(&|one| self.known.contains(one));
+                    let condition = self.settled(condition);
                     if condition.is_always_true() {
                         continue;
                     }
                     Element::Filter(condition)
                 }
                 PartKind::Bind(bind) if within != Within::Absent => {
-                    let expression = bind.expression.settled(&|one| self.known.contains(one));
+                    let expression = self.settled(bind.expression);
                     self.known.insert(bind.variable.clone());
                     Element::Set(Assignment {
                         variable: bind.variable,
                         expression,
                     })
+                }
+                PartKind::Missing(bind) if within == Within::Rule => {
+                    let expression = self.settled(bind.expression);
+                    self.missing.insert(bind.variable);
+                    Element::Filter(expression.has_none())
                 }
                 PartKind::Absent(inner) if within == Within::Rule => {
                     Element::Not(self.negation(inner)?)
@@ -293,11 +186,17 @@ impl Translation {
         }
         Ok(())
     }
+    /// An expression at this place, where only the known variables have a value.
+    fn settled(&self, expression: Expression) -> Expression {
+        let settled = expression.settled(&|one| self.known.contains(one));
+        settled.failing_for(&|one| self.missing.contains(one) && !self.known.contains(one))
+    }
     fn negation(&self, inner: Pattern) -> Translated<Negation> {
         let (graph, pattern) = inner.graph();
         let mut inside = Self {
             known: self.known.clone(),
             given: self.given.clone(),
+            missing: self.missing.clone(),
         };
         let mut body = Vec::new();
         inside.elements(pattern, Within::Absent, &mut body)?;
@@ -358,6 +257,7 @@ impl Translation {
         let mut inside = Self {
             known,
             given: HashSet::new(),
+            missing: HashSet::new(),
         };
         let mut elements = Vec::new();
         inside.elements(pattern, Within::Select, &mut elements)?;

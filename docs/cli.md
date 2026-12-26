@@ -372,6 +372,26 @@ of that node. If neither end has a value, as in `?a :child+ ?b`, the run finds a
 chain these are many. Each round leads one step further, so a chain of 10,000 nodes needs 10,000 rounds, and
 `--max-rounds` counts them. A tree needs only as many as it is deep.
 
+#### Values that cannot be calculated
+
+`BIND` can fail for some solutions, for example if it adds one to a text. As SPARQL says, the solution then goes on without the
+value, and only the triples that need it are left out:
+
+```turtle
+:ItemShape sh:targetClass :Item ;
+    sh:rule [
+        a sh:SPARQLRule ;
+        sh:construct """CONSTRUCT { $this a :Checked ; :total ?total }
+            WHERE { $this :price ?p ; :amount ?n BIND (?p * ?n AS ?total) }""" ;
+    ] .
+```
+
+An item with the price `"unknown"` is `:Checked`, and has no `:total`. With `FILTER (BOUND(?total))` in the query it would
+get neither. `BOUND` and `COALESCE` can also be used to give such an item something else.
+
+A query can have about four such variables. With more, it is refused if it stands for more than 16 rules.
+A value that can be missing inside a `SELECT`, such as the `SUM` of texts, is still refused, unless every triple needs it or a `FILTER` tests it.
+
 #### Rules for valid nodes only
 
 With `sh:condition`, a rule runs only for the target nodes that conform to a shape. Here a rectangle without

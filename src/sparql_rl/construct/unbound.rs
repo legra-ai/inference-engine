@@ -1,6 +1,7 @@
 //! Whether a solution without a value for some variable can be left out, as a rule does.
 use super::{ConstructError, ConstructQuery, PartKind, Pattern, condition::Unbound};
 use crate::sparql_syntax::{AggregateFunction, PathPattern, Position, TriplePattern, Variable};
+use std::collections::HashSet;
 
 /// A group, the place in it that is looked at, and the group around it.
 struct Place<'a, 'o> {
@@ -14,11 +15,21 @@ struct Place<'a, 'o> {
 pub(super) struct UnboundCheck<'a> {
     /// `None` inside a `SELECT`, whose solutions are counted.
     head: Option<&'a [TriplePattern]>,
+    /// The variables that have a value before the query starts.
+    given: &'a HashSet<Variable>,
+    /// Where a `BIND` is that counts only with a value.
+    valued: &'a [Position],
 }
 impl<'a> UnboundCheck<'a> {
-    pub fn of(query: &'a ConstructQuery) -> Result<(), ConstructError> {
+    pub fn of(
+        query: &'a ConstructQuery,
+        given: &'a HashSet<Variable>,
+        valued: &'a [Position],
+    ) -> Result<(), ConstructError> {
         let check = Self {
             head: Some(&query.head),
+            given,
+            valued,
         };
         check.pattern(&query.pattern, None)
     }
@@ -34,12 +45,19 @@ impl<'a> UnboundCheck<'a> {
                 around,
             };
             match &part.kind {
+                PartKind::Bind(bind)
+                    if self.valued.contains(&part.position)
+                        || bind.expression.always_has_value(&self.known(&place)) => {}
                 PartKind::Bind(bind) => self.variable(&bind.variable, part.position, &place)?,
                 PartKind::Base(inner) | PartKind::Nested(inner) => {
                     self.pattern(inner, Some(&place))?;
                 }
                 PartKind::Select(select) => {
-                    Self { head: None }.pattern(&select.pattern, None)?;
+                    Self {
+                        head: None,
+                        ..*self
+                    }
+                    .pattern(&select.pattern, None)?;
                     for aggregate in &select.projection.aggregates {
                         // Everything can be counted.
                         if aggregate.call.function != AggregateFunction::Count {
@@ -49,11 +67,29 @@ impl<'a> UnboundCheck<'a> {
                 }
                 PartKind::Triple(_)
                 | PartKind::Path(_)
+                | PartKind::Missing(_)
                 | PartKind::Filter(_)
                 | PartKind::Absent(_) => {}
             }
         }
         Ok(())
+    }
+    /// The variables that have a value at a place.
+    fn known<'p>(&self, place: &Place<'p, '_>) -> HashSet<&'p Variable>
+    where
+        'a: 'p,
+    {
+        let mut known: HashSet<&Variable> = self.given.iter().collect();
+        let mut next = Some(place);
+        while let Some(place) = next {
+            for part in &place.pattern.parts[..place.index] {
+                part.visit_given(&mut |variable| {
+                    known.insert(variable);
+                });
+            }
+            next = place.around;
+        }
+        known
     }
     fn variable(
         &self,

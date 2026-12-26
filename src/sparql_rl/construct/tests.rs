@@ -9,12 +9,18 @@ use rdf_structural_model::Literal;
 fn iri(text: &str) -> Iri<String> {
     Iri::parse_owned(text.to_owned()).unwrap()
 }
-fn query(text: &str) -> Result<ConstructQuery, ConstructError> {
+pub(super) fn query(text: &str) -> Result<ConstructQuery, ConstructError> {
     let namespace = iri("http://example.org/");
     ConstructQuery::parse(text, [("", &namespace)], &RuleLimits::standard())
 }
 pub(super) fn translated(text: &str) -> Result<Rule, ConstructError> {
-    query(text)?.into_rule(None, None)
+    only(query(text)?.into_rules(None, None)?)
+}
+fn only(rules: Vec<Rule>) -> Result<Rule, ConstructError> {
+    let [rule] = rules
+        .try_into()
+        .unwrap_or_else(|rules| panic!("{rules:#?}"));
+    Ok(rule)
 }
 /// What a rule says, without the places in its text.
 pub(super) fn shown(rule: &Rule) -> String {
@@ -46,7 +52,7 @@ fn refused(construct: &str, part: Part) {
     }
 }
 #[track_caller]
-fn unbound(construct: &str, name: &str) {
+pub(super) fn unbound(construct: &str, name: &str) {
     match translated(construct) {
         Err(ConstructError::CanBeUnbound { variable, .. }) => assert_eq!(variable.name(), name),
         other => panic!("{other:?}"),
@@ -128,19 +134,6 @@ fn a_solution_without_a_value_has_to_give_nothing() {
         "CONSTRUCT { ?x :r ?b } WHERE { ?x :p ?y BIND (?y + 1 AS ?a) BIND (?a * 2 AS ?b) }",
         "RULE { ?x :r ?b } WHERE { ?x :p ?y SET (?a := ?y + 1) SET (?b := ?a * 2) }",
     );
-    for text in [
-        // One triple does not need it.
-        "CONSTRUCT { ?x :r ?z ; a :Done } WHERE { ?x :p ?y BIND (?y + 1 AS ?z) }",
-        // The pattern gives it a value.
-        "CONSTRUCT { ?x :r ?z } WHERE { ?x :p ?y BIND (?y + 1 AS ?z) ?x :q ?z }",
-        "CONSTRUCT { ?x a :C } WHERE { ?x :p ?y BIND (?y + 1 AS ?z) FILTER (!BOUND(?z)) }",
-        "CONSTRUCT { ?x a :C } WHERE { ?x :p ?y BIND (?y + 1 AS ?z) FILTER (?y > 1 || ?z > 1) }",
-        "CONSTRUCT { ?x a :C } WHERE { ?x :p ?y BIND (?y + 1 AS ?z) FILTER (COALESCE(?z, 1) > 0) }",
-        "CONSTRUCT { ?x a :C } WHERE { ?x :p ?y BIND (?y + 1 AS ?z)
-            FILTER NOT EXISTS { ?x :q ?z } }",
-    ] {
-        unbound(text, "z");
-    }
 }
 #[test]
 fn a_select_becomes_a_group() {
@@ -266,7 +259,7 @@ fn rules_of_sparql_rl_do_not_get_the_functions_of_queries() {
 fn bound(text: &str, value: &BoundValue) -> String {
     let this = Variable::new("this".to_owned());
     let query = query(text).unwrap().bind(&this, value).unwrap();
-    shown(&query.into_rule(None, None).unwrap())
+    shown(&only(query.into_rules(None, None).unwrap()).unwrap())
 }
 #[test]
 fn a_target_node_takes_the_place_of_its_variable() {
@@ -307,7 +300,7 @@ fn for_instances(text: &str) -> Result<Rule, ConstructError> {
         object: variable("its class"),
     };
     let class = Some(iri("http://example.org/C"));
-    query(text)?.into_rule(None, Some(Target { pattern, class }))
+    only(query(text)?.into_rules(None, Some(&Target { pattern, class }))?)
 }
 #[test]
 fn a_target_comes_first() {
@@ -384,7 +377,11 @@ fn a_parameter_without_a_value_is_known_to_have_none() {
         "CONSTRUCT { ?x :label ?l ; :prefix $prefix } WHERE { ?x :name ?n
             BIND (CONCAT(COALESCE($prefix, \"\"), IF(BOUND($prefix), \"a\", ?n)) AS ?l) }",
     );
-    let rule = query.unwrap().without_values(&prefix).into_rule(None, None);
+    let rules = query
+        .unwrap()
+        .without_values(&prefix)
+        .into_rules(None, None);
+    let rule = rules.and_then(only);
     let expected = "RULE { ?x :label ?l } WHERE { ?x :name ?n SET (?l := CONCAT(\"\", ?n)) }";
     assert_eq!(shown(&rule.unwrap()), written(expected));
 }

@@ -8,6 +8,8 @@ mod condition;
 mod engine_support;
 #[path = "shacl_rules_reference/paths.rs"]
 mod paths;
+#[path = "shacl_rules_reference/values.rs"]
+mod values;
 use condition::Shape;
 use engine_support::{Batches, Choice, Reader};
 use inference_engine::{
@@ -63,6 +65,7 @@ enum Extra {
     Nothing,
     Conditions,
     Paths,
+    Values,
 }
 /// The classes that are shapes, too. The second one is below the first one.
 const CLASSES: [&str; 2] = ["urn:C", "urn:D"];
@@ -125,9 +128,10 @@ impl Rule {
             // A new node for each solution.
             _ => format!("{{ {this} {a} _:new . _:new {c} ?y }} WHERE {{ {this} {b} ?y }}"),
         };
-        let query = match extra == Extra::Paths && choice.below(3) > 0 {
-            true => paths::query(choice, this),
-            false => query,
+        let query = match extra {
+            Extra::Paths if choice.below(3) > 0 => paths::query(choice, this),
+            Extra::Values if choice.below(3) > 0 => values::query(choice, this, once),
+            _ => query,
         };
         let query = format!("CONSTRUCT {query}");
         let mut conditions = Vec::new();
@@ -547,4 +551,12 @@ async fn paths_lead_where_sparql_says() {
 #[tokio::test]
 async fn paths_follow_what_is_entailed() {
     compare(&["rdfs-core"], Extra::Paths, 120).await;
+}
+#[tokio::test]
+async fn solutions_go_on_without_a_value() {
+    compare(&[], Extra::Values, 4000).await;
+}
+#[tokio::test]
+async fn named_rules_see_what_has_no_value() {
+    compare(&["rdfs-core"], Extra::Values, 800).await;
 }

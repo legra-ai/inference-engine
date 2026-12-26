@@ -30,6 +30,8 @@ pub(in crate::sparql_rl) enum PartKind {
     /// `FILTER NOT EXISTS { ... }`
     Absent(Pattern),
     Bind(Assignment),
+    /// A `BIND` whose expression has no value, for the solutions of which that is true.
+    Missing(Assignment),
     /// `GRAPH <urn:graph:base> { ... }`
     Base(Pattern),
     /// A group in the group.
