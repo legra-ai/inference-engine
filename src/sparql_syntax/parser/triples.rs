@@ -4,6 +4,8 @@ use crate::sparql_syntax::{
     Path, PathPattern, Position, PredicatePattern, SyntaxError, SyntaxErrorReason, TermPattern,
     TriplePattern, TriplesForm, TriplesItem, TriplesStatement,
 };
+#[cfg(feature = "engine")]
+use crate::sparql_syntax::{Variable, query::PathVariable};
 
 // bounded: the triples of a text of limited length.
 pub(super) type Statements = Vec<TriplesStatement>;
@@ -12,6 +14,14 @@ pub(super) type Statements = Vec<TriplesStatement>;
 enum Verb {
     Predicate(PredicatePattern),
     Path(Path),
+}
+impl From<Path> for Verb {
+    fn from(path: Path) -> Self {
+        match path {
+            Path::Predicate(iri) => Self::Predicate(PredicatePattern::Iri(iri)),
+            path => Self::Path(path),
+        }
+    }
 }
 
 impl Parser<'_> {
@@ -157,13 +167,36 @@ impl Parser<'_> {
         }
     }
     fn verb(&mut self, form: TriplesForm) -> Result<Verb, SyntaxError> {
+        if let Some(verb) = self.substitute(form)? {
+            return Ok(verb);
+        }
         if form != TriplesForm::Pattern || !self.at_path() {
             return self.predicate(form).map(Verb::Predicate);
         }
-        Ok(match self.path()? {
-            Path::Predicate(iri) => Verb::Predicate(PredicatePattern::Iri(iri)),
-            path => Verb::Path(path),
-        })
+        self.path().map(Verb::from)
+    }
+    /// What the variable `PATH` stands for as a predicate, if it is a special one.
+    #[cfg(feature = "engine")]
+    fn substitute(&mut self, form: TriplesForm) -> Result<Option<Verb>, SyntaxError> {
+        if !self.at_path_variable() {
+            return Ok(None);
+        }
+        let verb = match self.path.clone() {
+            PathVariable::Ordinary => return Ok(None),
+            PathVariable::Predicate => {
+                Verb::Predicate(PredicatePattern::Variable(Variable::new("PATH".to_owned())))
+            }
+            PathVariable::Path(path) => path.into(),
+        };
+        if form != TriplesForm::Pattern && matches!(verb, Verb::Path(_)) {
+            return Err(self.unexpected("one predicate"));
+        }
+        self.take()?;
+        Ok(Some(verb))
+    }
+    #[cfg(not(feature = "engine"))]
+    const fn substitute(&self, _: TriplesForm) -> Result<Option<Verb>, SyntaxError> {
+        Ok(None)
     }
     fn object(
         &mut self,

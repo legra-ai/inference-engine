@@ -21,6 +21,12 @@ mod parser;
 mod path;
 mod position;
 mod prologue;
+#[cfg(feature = "engine")]
+#[cfg_attr(
+    not(test),
+    allow(dead_code, unused_imports, reason = "the evaluator is built on it")
+)]
+pub(crate) mod query;
 mod reason;
 mod term;
 mod token;

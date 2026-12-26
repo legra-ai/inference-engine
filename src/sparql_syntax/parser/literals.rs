@@ -101,6 +101,12 @@ impl Parser<'_> {
         })
     }
     pub fn variable(&mut self) -> Result<Variable, SyntaxError> {
+        #[cfg(feature = "engine")]
+        if self.at_path_variable()
+            && self.path != crate::sparql_syntax::query::PathVariable::Ordinary
+        {
+            return Err(self.error(SyntaxErrorReason::PathVariable));
+        }
         let Token::Variable(name) = &mut self.token else {
             return Err(self.unexpected("a variable"));
         };

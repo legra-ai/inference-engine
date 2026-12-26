@@ -18,6 +18,14 @@ pub(crate) struct Parser<'a> {
     anonymous: usize,
     /// Whether the text is a SPARQL query, which has some more functions and paths than rules.
     pub(super) reads_queries: bool,
+    /// Set inside an expression of a whole query.
+    #[cfg(feature = "engine")]
+    pub(super) reading: Option<super::query::Reading>,
+    #[cfg(feature = "engine")]
+    pub(in crate::sparql_syntax) path: crate::sparql_syntax::query::PathVariable,
+    /// How many parts of expressions a variable stands for.
+    #[cfg(feature = "engine")]
+    pub(super) stand_ins: usize,
 }
 impl<'a> Parser<'a> {
     pub fn new(text: &'a str, options: &ParseOptions) -> Result<Self, SyntaxError> {
@@ -40,6 +48,12 @@ impl<'a> Parser<'a> {
             most_levels: limits.nesting(),
             anonymous: 0,
             reads_queries: false,
+            #[cfg(feature = "engine")]
+            reading: None,
+            #[cfg(feature = "engine")]
+            path: crate::sparql_syntax::query::PathVariable::Ordinary,
+            #[cfg(feature = "engine")]
+            stand_ins: 0,
         })
     }
     /// Read a SPARQL query with these prefixes, which its text can replace.
@@ -74,6 +88,10 @@ impl<'a> Parser<'a> {
     }
     pub const fn at_variable(&self) -> bool {
         matches!(self.token, Token::Variable(_))
+    }
+    #[cfg(feature = "engine")]
+    pub(super) fn at_path_variable(&self) -> bool {
+        matches!(&self.token, Token::Variable(name) if name == "PATH")
     }
     /// Take the next token.
     pub(super) fn take(&mut self) -> Result<Token, SyntaxError> {

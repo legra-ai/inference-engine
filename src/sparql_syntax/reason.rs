@@ -57,6 +57,27 @@ pub enum SyntaxErrorReason {
         /// How many arguments it has here.
         found: usize,
     },
+    /// An aggregate function where there are no groups of solutions, or inside another one.
+    MisplacedAggregate,
+    /// A variable that gets a value where it can have one already.
+    AssignedTwice(String),
+    /// A variable that has no single value for a group of solutions.
+    Ungrouped(String),
+    /// `SELECT *` for groups of solutions.
+    StarWithGroups,
+    /// The label of a blank node in two basic graph patterns.
+    SharedBlankNode(String),
+    /// A row of `VALUES` that does not have one term for each variable.
+    RowLength {
+        /// How many variables there are.
+        expected: usize,
+        /// How many terms the row has.
+        found: usize,
+    },
+    /// The variable `PATH` of a constraint where it is no predicate.
+    PathVariable,
+    /// A part of SPARQL that this version does not have.
+    NotSupported(String),
     /// The text is longer than the limit.
     TextTooLong {
         /// Bytes of the text.
@@ -131,6 +152,34 @@ impl fmt::Display for SyntaxErrorReason {
             Self::AnnotatedPath => {
                 f.write_str("a reifier or annotation needs one predicate before it, not a path")
             }
+            Self::MisplacedAggregate => f.write_str(
+                "an aggregate function can stand only in SELECT, HAVING and ORDER BY, and not \
+                 inside another one",
+            ),
+            Self::AssignedTwice(variable) => write!(
+                f,
+                "{variable} can have a value here already, so it cannot get another one"
+            ),
+            Self::Ungrouped(variable) => write!(
+                f,
+                "{variable} can have several values in a group; add it to GROUP BY or use an \
+                 aggregate function"
+            ),
+            Self::StarWithGroups => f.write_str("SELECT * cannot have groups; name the variables"),
+            Self::SharedBlankNode(label) => write!(
+                f,
+                "{label} is used in another group of triples already; use a variable for a node \
+                 that both have"
+            ),
+            Self::RowLength { expected, found } => write!(
+                f,
+                "a row needs one term for each variable, which is {expected}, but has {found}"
+            ),
+            Self::PathVariable => f.write_str(
+                "the variable PATH stands for the path of the shape, so it can only be the \
+                 predicate of a triple pattern",
+            ),
+            Self::NotSupported(part) => write!(f, "{part} is not supported"),
             Self::UnknownFunction(name) => write!(
                 f,
                 "{name} is not a function here; functions of your own are called by IRI"
