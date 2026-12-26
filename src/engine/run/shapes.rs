@@ -29,6 +29,9 @@ pub(super) enum Unused {
     Rules(ShapesRefusal),
 }
 impl Task {
+    /// What a finding about a rule is about, if there is no better term.
+    pub(super) const RULE: &str = "http://www.w3.org/ns/shacl#Rule";
+
     /// Whether the run is only for findings.
     pub(super) fn is_check(&self) -> bool {
         self.wanted.purpose == Purpose::Validation
@@ -130,10 +133,9 @@ impl Task {
     /// That the input has shapes which nothing was checked against, or rules that did not run.
     pub(super) fn unused(&self, unused: Unused) -> io::Result<Finding> {
         const SHAPE: &str = "http://www.w3.org/ns/shacl#Shape";
-        const RULE: &str = "http://www.w3.org/ns/shacl#Rule";
         let (kind, all, what, refusal) = match unused {
             Unused::Shapes(refusal) => (FindingKind::UnusedShapes, SHAPE, "shape", refusal),
-            Unused::Rules(refusal) => (FindingKind::UnusedRules, RULE, "SHACL rule", refusal),
+            Unused::Rules(refusal) => (FindingKind::UnusedRules, Self::RULE, "SHACL rule", refusal),
         };
         let (focus, path) = match &refusal {
             ShapesRefusal::Shape(error) => {

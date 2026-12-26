@@ -54,8 +54,7 @@ pub struct RunCounts {
 
 /// Why a run has no result.
 ///
-/// The sink can have some facts and findings by then. They are true, but for those of a
-/// graph with a rule that [`Self::Overturned`] names, of which it has none.
+/// The sink can have some facts and findings by then. They are true.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum EngineError<S, K> {
@@ -72,9 +71,6 @@ pub enum EngineError<S, K> {
     ///
     /// [`FindingKind::UnusedShapes`]: super::FindingKind::UnusedShapes
     Shapes(ShapesRefusal),
-    /// A rule used that something is absent or a group is complete, and later facts say
-    /// something else.
-    Overturned(Box<OverturnedRule>),
     /// The scratch files or a thread failed.
     Storage(io::Error),
     /// The evaluation failed in a way that no input should cause.
@@ -87,7 +83,6 @@ impl<S: fmt::Display, K: fmt::Display> fmt::Display for EngineError<S, K> {
             Self::Sink(error) => write!(f, "the sink of the results failed: {error}"),
             Self::Statement(error) => error.fmt(f),
             Self::Rule(error) => error.fmt(f),
-            Self::Overturned(error) => error.fmt(f),
             Self::Shapes(error) => write!(f, "the shapes cannot be used: {error}"),
             Self::Storage(error) => write!(f, "the storage of the run failed: {error}"),
             Self::Evaluation(error) => error.fmt(f),
@@ -102,7 +97,7 @@ impl<S: Error + 'static, K: Error + 'static> Error for EngineError<S, K> {
             Self::Storage(error) => Some(error),
             Self::Shapes(error) => Some(error),
             Self::Evaluation(error) => error.source(),
-            Self::Statement(_) | Self::Rule(_) | Self::Overturned(_) => None,
+            Self::Statement(_) | Self::Rule(_) => None,
         }
     }
 }
@@ -158,34 +153,30 @@ impl fmt::Display for RefusedRule {
 impl Error for RefusedRule {}
 
 /// A rule with a `NOT` that a later fact made false, or a `GROUP` that it changed. A
-/// conclusion of the rule can be wrong.
-#[derive(Clone, Debug)]
+/// conclusion of the rule can be wrong, so the graph has none of the rules of the caller.
+#[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct OverturnedRule {
     /// The rule, with its place in the text.
     pub rule: Option<RuleLabel>,
     /// The rule, if it is one of a shapes graph.
     pub shape_rule: Option<ShapeName>,
-    /// The graph, if it has a name.
-    pub graph: Option<Term>,
     /// Which part of the rule it is.
     pub part: OverturnedPart,
-    /// The facts that match the `NOT`, or that belong to a group that changed. Rules can derive facts that are no RDF, such as one
-    /// with a literal as its subject.
+    /// The facts that match the `NOT`, or that belong to a group that changed. Rules can
+    /// derive facts that are no RDF, such as one with a literal as its subject.
     // bounded: the patterns of one `NOT` or `GROUP`.
     pub facts: Vec<[Term; 3]>,
 }
-impl fmt::Display for OverturnedRule {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match (&self.rule, &self.shape_rule) {
-            (Some(rule), _) => rule.fmt(f)?,
-            (None, Some(rule)) => rule.fmt(f)?,
-            (None, None) => f.write_str("a rule")?,
-        }
-        f.write_str(match self.part {
-            OverturnedPart::Not => " used a NOT that is no longer true, because of later facts",
-            OverturnedPart::Group => " used a GROUP that later facts changed",
-        })
+impl OverturnedRule {
+    /// What happened, for the message of the finding.
+    pub(super) fn sentence(&self) -> String {
+        let rule = match (&self.rule, &self.shape_rule) {
+            (Some(rule), _) => rule.to_string(),
+            (None, Some(rule)) => rule.to_string(),
+            (None, None) => "a rule".to_owned(),
+        };
+        self.part
+            .sentence(&rule, self.shape_rule.is_some(), self.facts.len())
     }
 }
-impl Error for OverturnedRule {}

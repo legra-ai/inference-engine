@@ -44,7 +44,9 @@ if !end.is_clean() {
 - **Shapes.** The engine checks your data against the [SHACL shapes](cli.md#check-data-against-shapes)
   it finds in the data, or against others that you give with `Engine::shapes`.
 - **Your own rules.** `Engine::rules` adds rules written in [SPARQL 1.2 RL](sparql-rl.md).
-  [Rules in SHACL](cli.md#rules-in-shacl) run from where the shapes are, as with the command.
+  [Rules in SHACL](cli.md#rules-in-shacl) run from where the shapes are, as with the command. If later
+  facts make a `NOT` wrong, the finding `FindingKind::OverturnedRule` says so, and the graph has the
+  conclusions of the other rule sets alone.
 - **Limits.** You can limit memory, threads, scratch files, facts and work. A run that reaches a
   limit ends with `RunEnd::Limit`, and what it gave until then is true.
 - **Cancelling.** Drop the future. The engine has threads of its own and never blocks yours.

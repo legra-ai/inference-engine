@@ -3,6 +3,7 @@ use super::{
     args::Args,
     metadata::Metadata,
     output::{Output, Style},
+    overturned::RuleOrigin,
     store::{Handle, Results},
     writer::{Writer, WriterThread},
 };
@@ -61,11 +62,14 @@ impl Outputs {
         metadata: Option<&Metadata>,
         results: &Results,
         shacl: &ShaclOutcome,
+        origin: &RuleOrigin,
     ) -> io::Result<u64> {
         let mut statements = 0;
         if let Some(metadata) = metadata {
             let FormattedFile { style, writer } = self.metadata.as_ref().unwrap_or(&self.facts);
-            statements = metadata.write(results, shacl, *style, writer).await?;
+            statements = metadata
+                .write(results, shacl, origin, *style, writer)
+                .await?;
         }
         if let Some(file) = &self.metadata {
             file.writer.finish().await?;

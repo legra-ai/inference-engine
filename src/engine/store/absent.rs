@@ -11,7 +11,6 @@ use super::{
     key::{Key, Order},
     relation::{Relation, View},
     run::Keys,
-    service::Handle,
     tuples::TupleNames,
 };
 use crate::{
@@ -254,15 +253,5 @@ impl Graph {
             ..Reading::of(&rules, check.view.as_view(), None)
         };
         Derivation::first(self.env(), reading, check.hidden.clone()).await
-    }
-}
-impl Handle {
-    /// Keep what ends the run, for its message.
-    pub fn keep_overturned(&self, negation: OverturnedNegation<Id>) {
-        // The run ends at the first one.
-        let _ = self.0.overturned.set(negation);
-    }
-    pub fn overturned(&self) -> Option<&OverturnedNegation<Id>> {
-        self.0.overturned.get()
     }
 }

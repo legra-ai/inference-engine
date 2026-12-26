@@ -344,6 +344,13 @@ impl Graph {
     /// The same statements in a graph of its own, before anything is derived. Nothing that it
     /// infers is written or counted, and equal terms have no representatives.
     pub async fn copy(&self) -> io::Result<Self> {
+        self.copy_for(Purpose::Copy).await
+    }
+    /// The same statements once more, before anything is derived, to derive something else.
+    pub async fn again(&self) -> io::Result<Self> {
+        self.copy_for(self.purpose).await
+    }
+    async fn copy_for(&self, purpose: Purpose) -> io::Result<Self> {
         let env = self.env().clone();
         // Runs do not change, so these are the same ones and take no space.
         let mut relation = Relation::default();
@@ -351,7 +358,7 @@ impl Graph {
             relation.push(&env, keys.clone()).await?;
         }
         let (name, mentions) = (self.name, self.mentions);
-        Ok(self.handle.graph(name, mentions, relation, Purpose::Copy))
+        Ok(self.handle.graph(name, mentions, relation, purpose))
     }
     /// The rows of the input, before anything is derived.
     pub fn stated_view(&mut self) -> View {

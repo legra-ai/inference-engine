@@ -6,10 +6,11 @@ use super::{
     disk::Disk,
     emit::{Emission, Emitted, Statement},
     equality::{CombinedCounts, Identity, Ranks, Spelled},
-    findings::{FindingRow, FindingRun},
+    findings::{FindingRow, FindingRun, FoundSoFar},
     lexicon::Lexicon,
     load::Loaded,
     named::Named,
+    overturned::OverturnedSession,
     owl_uses::OwlUseSession,
     results::{FindingReader, Results},
     subclasses::KnownSubclasses,
@@ -26,7 +27,7 @@ use crate::engine::{
     unused::OwlReading,
 };
 use crate::reasoning::{OverturnedNegation, Roots, RuleSelection};
-use sort_governor::{ColumnRow, ColumnRun, ColumnSession};
+use sort_governor::{ColumnRow, ColumnRun};
 use std::{
     hash::{BuildHasher as _, RandomState},
     io,
@@ -64,7 +65,7 @@ pub(super) struct Shared {
     /// What the nodes of some rules have to conform to.
     pub conditions: OnceLock<KnownConditions>,
     pub loaded: Mutex<Loaded>,
-    findings: Mutex<ColumnSession<FindingRow, { FindingRow::COLUMNS }, Env>>,
+    pub findings: Mutex<FoundSoFar>,
     /// How many names were made equal, and why.
     pub combined: Mutex<CombinedCounts>,
     /// The rules of a run that reports problems.
@@ -75,8 +76,10 @@ pub(super) struct Shared {
     pub owl_uses: Mutex<OwlUseSession>,
     /// Whether a malformed list ends the run.
     pub strict: bool,
-    /// The `NOT` that ended the run.
-    pub overturned: OnceLock<OverturnedNegation<Id>>,
+    /// The `NOT` that is wrong in the graph that was derived last.
+    pub overturned: StdMutex<Option<OverturnedNegation<Id>>>,
+    /// The graphs that have no conclusions of the rule files for such a reason.
+    pub overturned_rules: Mutex<OverturnedSession>,
 }
 /// Rows of all graphs together.
 #[derive(Default)]
@@ -247,13 +250,14 @@ impl Handle {
             subclasses: OnceLock::new(),
             conditions: OnceLock::new(),
             loaded: Mutex::default(),
-            findings: Mutex::new(env.sort_few()),
+            findings: Mutex::new(FoundSoFar::new(&env)),
             combined: Mutex::new(CombinedCounts::new(&env)),
             checked: settings.checked,
             reading: OnceLock::new(),
             owl_uses: Mutex::new(env.sort_few()),
             strict: settings.strict,
-            overturned: OnceLock::new(),
+            overturned: StdMutex::default(),
+            overturned_rules: Mutex::new(env.sort_few()),
             env,
         };
         Ok(Self(Arc::new(shared)))
@@ -329,9 +333,10 @@ impl Handle {
     }
     /// Keep one finding, unless it is known.
     pub async fn report(&self, finding: &Finding) -> io::Result<()> {
-        let mut findings = self.0.findings.lock().await;
-        findings.extend(&[FindingRow::from(finding)]).await?;
-        Ok(())
+        let mut found = self.0.findings.lock().await;
+        let found = &mut *found;
+        let session = found.of_attempt.as_mut().unwrap_or(&mut found.all);
+        Ok(session.extend(&[FindingRow::from(finding)]).await?)
     }
     #[cfg(test)]
     pub fn lose_scratch(&self) {
@@ -348,7 +353,7 @@ impl Handle {
     }
     async fn take_findings(&self) -> io::Result<FindingRun> {
         let mut findings = self.0.findings.lock().await;
-        let findings = std::mem::replace(&mut *findings, self.0.env.sort_few());
+        let findings = std::mem::replace(&mut findings.all, self.0.env.sort_few());
         Ok(findings.finish().await?)
     }
     /// What the run found. Everything is reasoned over.
@@ -356,9 +361,12 @@ impl Handle {
         let shared = &self.0;
         let mut unused = shared.owl_uses.lock().await;
         let unused = std::mem::replace(&mut *unused, shared.env.sort_few());
+        let mut overturned = shared.overturned_rules.lock().await;
+        let overturned = std::mem::replace(&mut *overturned, shared.env.sort_few());
         Ok(Results {
             findings: self.take_findings().await?,
             unused: unused.finish().await?,
+            overturned: overturned.finish().await?,
             storage: self.clone(),
         })
     }
