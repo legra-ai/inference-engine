@@ -1,0 +1,259 @@
+---
+title: Shapes to copy
+description: Complete examples of SHACL shapes that check data, each with its data and the problems found.
+permalink: /guides/shape-examples/
+parent: Guides
+nav_order: 14
+grapharch:
+  subject: urn:inference-engine:docs:guide-shape-examples
+---
+# Shapes to copy
+
+A *shape* says what your data has to look like, in the W3C language SHACL. Each example here is
+complete: some data, the shapes, the command and the problems that it finds. Copy the one that is
+closest to your question, and change the names. [Check your data](check-data.md) explains the command
+and the report.
+
+| You want to | Example |
+| --- | --- |
+| Require a value, and only one | [Exactly one name](#exactly-one-name) |
+| Allow only some values | [A status from a list](#a-status-from-a-list) |
+| Limit numbers, and check how a text is written | [A price above zero and a valid code](#a-price-above-zero-and-a-valid-code) |
+| Check what a link leads to | [A customer who is a customer](#a-customer-who-is-a-customer) |
+| Advise, without failing | [A warning for a missing description](#a-warning-for-a-missing-description) |
+| Check results and not only data | [Check what rules found](#check-what-rules-found) |
+
+All of them have the same two parts. A shape with `sh:targetClass` says which things to check. A shape
+with `sh:path` says which property to look at, and what its values must be.
+
+## Exactly one name
+
+Save this as `people.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+ex:Ann a ex:Person ; ex:name "Ann Lee" .
+ex:Bob a ex:Person ; ex:name "Bob", "Robert" .
+ex:Eve a ex:Person .
+```
+
+Each person has to have one name, and it has to be text. Save this as `name-shapes.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+ex:PersonShape sh:targetClass ex:Person ; sh:property ex:NameShape .
+ex:NameShape sh:path ex:name ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+  sh:message "A person has exactly one name." .
+```
+
+```sh
+inference-engine check people.ttl name-shapes.ttl -o report.nq
+```
+
+Eve has no name, and Bob has two:
+
+```text
+- Violation of a shape: <https://example.org/Eve> <https://example.org/name>: A person has exactly one name.
+- Violation of a shape: <https://example.org/Bob> <https://example.org/name>: A person has exactly one name.
+```
+
+The message is your `sh:message`. The command ends with status 1, so a CI job fails. For a value that can be
+missing, leave out `sh:minCount`.
+
+## A status from a list
+
+Save this as `tickets.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+ex:ticket1 a ex:Ticket ; ex:status "open" .
+ex:ticket2 a ex:Ticket ; ex:status "opened" .
+```
+
+`sh:in` has the allowed values. Save this as `status-shapes.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+ex:TicketShape sh:targetClass ex:Ticket ; sh:property ex:StatusShape .
+ex:StatusShape sh:path ex:status ; sh:minCount 1 ; sh:in ("open" "closed") .
+```
+
+```sh
+inference-engine check tickets.ttl status-shapes.ttl -o report.nq
+```
+
+```text
+- Violation of a shape: <https://example.org/ticket2> <https://example.org/status> "opened": The value is not in the list of allowed values.
+```
+
+A shape without a message gets one from the engine. The values can also be IRIs: `sh:in (ex:Open ex:Closed)`.
+
+## A price above zero and a valid code
+
+Save this as `products.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+ex:pump a ex:Product ; ex:price 250 ; ex:code "PU-1001" .
+ex:valve a ex:Product ; ex:price -5 ; ex:code "valve 7" .
+```
+
+One shape can have several properties. Save this as `product-shapes.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+ex:ProductShape sh:targetClass ex:Product ; sh:property ex:PriceShape, ex:CodeShape .
+ex:PriceShape sh:path ex:price ; sh:minExclusive 0 ; sh:message "A price is above zero." .
+ex:CodeShape sh:path ex:code ; sh:pattern "^[A-Z]{2}-[0-9]{4}$" ;
+  sh:message "A code has two capitals, a dash and four digits." .
+```
+
+```sh
+inference-engine check products.ttl product-shapes.ttl -o report.nq
+```
+
+```text
+- Violation of a shape: <https://example.org/valve> <https://example.org/price> "-5"^^<http://www.w3.org/2001/XMLSchema#integer>: A price is above zero.
+- Violation of a shape: <https://example.org/valve> <https://example.org/code> "valve 7": A code has two capitals, a dash and four digits.
+```
+
+A price from 1 to 1000 has `sh:minInclusive 1 ; sh:maxInclusive 1000`. `sh:minLength` and `sh:maxLength` limit
+the length of a text. A product without a price is fine here, as nothing requires one.
+
+## A customer who is a customer
+
+Save this as `orders.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+ex:order1 ex:customer ex:Ann .
+ex:order2 ex:customer ex:pump .
+ex:order3 ex:customer "Ann" .
+ex:Ann a ex:PrivateCustomer .
+ex:pump a ex:Product .
+```
+
+The customer of an order has to be an IRI, and not a text, and a member of `ex:Customer`. This shape checks
+everything that has a customer, as the orders have no class. Save this as `customer-shapes.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+ex:PrivateCustomer rdfs:subClassOf ex:Customer .
+
+ex:OrderShape sh:targetSubjectsOf ex:customer ; sh:property ex:CustomerShape .
+ex:CustomerShape sh:path ex:customer ; sh:nodeKind sh:IRI ; sh:class ex:Customer .
+```
+
+```sh
+inference-engine check orders.ttl customer-shapes.ttl -o report.nq
+```
+
+A pump is no customer, and a text is neither an IRI nor a customer:
+
+```text
+- Violation of a shape: <https://example.org/order2> <https://example.org/customer> <https://example.org/pump>: The value is no instance of <https://example.org/Customer>.
+- Violation of a shape: <https://example.org/order3> <https://example.org/customer> "Ann": The value is no instance of <https://example.org/Customer>.
+- Violation of a shape: <https://example.org/order3> <https://example.org/customer> "Ann": The value is not of the kind sh:IRI.
+```
+
+Ann is fine: a private customer is a customer, by `rdfs:subClassOf`.
+
+## A warning for a missing description
+
+Save this as `datasets.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+ex:sales a ex:Dataset ; ex:title "Sales" .
+```
+
+`sh:severity` says how bad it is. Save this as `advice-shapes.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+ex:DatasetShape sh:targetClass ex:Dataset ; sh:property ex:DescriptionShape .
+ex:DescriptionShape sh:path ex:description ; sh:minCount 1 ; sh:severity sh:Warning ;
+  sh:message "A description helps people to find the dataset." .
+```
+
+```sh
+inference-engine datasets.ttl advice-shapes.ttl -o datasets.nq
+```
+
+```text
+- Warning of a shape: <https://example.org/sales> <https://example.org/description>: A description helps people to find the dataset.
+```
+
+This command has no `check`: shapes also work in a run that writes facts. With `check`, a warning is in the
+report, but the status stays 0, so a CI job goes on.
+
+## Check what rules found
+
+Shapes look at the statements of the input, and not at what rules add in the same run. To check results, run
+the rules first, write the result to a file, and check that file.
+
+Save this as `order.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+ex:order1 ex:line ex:line1, ex:line2 .
+ex:line1 ex:amount 700 .
+ex:line2 ex:amount 450 .
+```
+
+This rule adds up the lines of an order. Save it as `total.srl`:
+
+```sparql
+PREFIX ex: <https://example.org/>
+
+RULE { ?order ex:total ?total } WHERE {
+  GROUP BY ?order { ?order ex:line ?line . ?line ex:amount ?amount } [ ?total := SUM(?amount) ]
+}
+```
+
+And this shape limits the result. Save it as `limit-shapes.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+ex:LimitShape sh:targetSubjectsOf ex:total ; sh:property ex:TotalShape .
+ex:TotalShape sh:path ex:total ; sh:maxInclusive 1000 ;
+  sh:message "Orders above 1000 need approval." .
+```
+
+```sh
+inference-engine --rules total.srl --no-metadata order.ttl -o with-total.ttl
+inference-engine check with-total.ttl limit-shapes.ttl -o report.nq
+```
+
+```text
+- Violation of a shape: <https://example.org/order1> <https://example.org/total> "1150"^^<http://www.w3.org/2001/XMLSchema#integer>: Orders above 1000 need approval.
+```
+
+## When it does not work
+
+- **The shapes are part of the output.** A shapes file that you give as an input is data too. Give it with
+  `--shapes name-shapes.ttl` instead to keep it out.
+- **`the shapes cannot be used`.** The command knows the
+  [most common parts of SHACL](../cli.md#check-data-against-shapes). If a shape needs another part, such as
+  `sh:or` or a path of several steps, the command names it and checks with none of the shapes.
+- **Nothing is found.** Look for the line with the number of shapes. A shape without a target checks
+  nothing, and `sh:targetClass` only finds things that have the class in your data.
+
+## Next
+
+- [Rules to copy](rule-examples.md) — derive new facts from your data.
+- [Check data against shapes](../cli.md#check-data-against-shapes) — every supported part of SHACL.

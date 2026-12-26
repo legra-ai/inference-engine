@@ -7,8 +7,8 @@ grapharch:
 ---
 # What the engine can do
 
-The engine already runs selected RDF/RDFS inference rules in Rust. It is also the
-starting point for a more complete reasoner. This page separates the features you
+The engine computes the finite RDFS closure, and runs OWL 2 RL and rules of your own. It also
+checks data. This page separates the features you
 can use today from the work planned next.
 
 This guide follows the repository's merged `main`. Packaged releases can lag
@@ -95,9 +95,10 @@ contracts matter when integrating a database adapter.
 All three packages provide the same native [command-line tool](cli.md) for
 file-to-RDF inference. The library interfaces below remain separate.
 
-Rust provides execution and profile inspection. Python and Node.js currently
+Rust provides [the complete engine](library.md#run-the-complete-engine), the storage-adapter APIs and
+profile inspection. Python and Node.js currently
 provide profile inspection: they can show the rules and exclusions in a named
-profile, but do not yet expose the storage-adapter execution APIs. All three use
+profile, but have no functions of their own that reason. All three use
 the same native Rust implementation and shared semantic dependencies.
 
 For example, inspect the `rdfs-core` profile:
@@ -129,28 +130,30 @@ artifacts target Linux glibc x64/arm64, macOS arm64 and Windows x64. Python Linu
 wheels require manylinux 2.28; npm Linux addons use the Ubuntu 24.04 glibc baseline.
 Intel macOS and musl Linux are not currently release targets.
 
-## SHACL work already available
+## Checking data against shapes
 
-A separate Rust-only [SHACL 1.2 scheduling controller](shacl12.md) executes parts
-of a caller-supplied rule schedule. It keeps rules at the same order separate and
-repeats layers until they stop adding facts. One original W3C same-order SPARQL
-fixture runs in a test adapter.
+The command [checks data against SHACL shapes](cli.md#check-data-against-shapes), with `check` and in a
+normal run. It has the most common parts of SHACL Core: targets, one property as path, classes,
+datatypes, counts, ranges, lengths, patterns and lists of allowed values. If a shape needs another
+part, the command says which one, and uses none of the shapes. The library does not have this yet.
 
-This is partial support. A complete SHACL compiler, production backend integration
-and Python/Node execution APIs remain to be built. Existing SHACL-AF compatibility
-in consumers is a separate mode.
+Rules in SHACL do not run in the command. The library has a separate
+[SHACL 1.2 scheduling controller](shacl12.md), which executes parts of a rule schedule that the caller
+supplies. It keeps rules at the same order separate and repeats layers until they stop adding facts.
+One original W3C same-order SPARQL fixture runs in a test adapter.
 
 ## Rules of your own
 
 `--rules my-rules.srl` runs rules in the W3C language
 [SPARQL 1.2 RL](sparql-rl.md), alone or together with RDFS and OWL 2 RL. This is experimental.
 Rules with patterns, `NOT`, `FILTER`, `SET`, `GROUP` and `GROUND` run, and they can make new blank nodes and
-triple terms. `IMPORTS` is refused.
+triple terms. `IMPORTS` and [a few functions](sparql-rl.md#version-of-the-language) are refused.
 
 ## What comes next
 
-RDFS 1.2 and OWL 2 RL are there. The next step is **SHACL 1.2
-reasoning**. Completing RDFS includes broader consistency checking, sufficient
+The rules of RDFS and OWL 2 RL and those of your own run. The next steps are **the rest of SHACL Core**,
+then SPARQL in shapes and **rules in SHACL 1.2**. [ADR 0025](adr/0025-shacl-validation.md#slices) has the
+order. Completing RDFS includes broader consistency checking, sufficient
 construction of terms needed by a query, and an integrated procedure for deciding
 entailment beyond the current source fragment.
 

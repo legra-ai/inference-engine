@@ -294,6 +294,18 @@ fn check_data() {
 }
 
 #[test]
+fn rule_examples() {
+    let (_, commands, checks) = follow("guides/rule-examples.md");
+    assert_eq!((commands, checks), (8, 8));
+}
+
+#[test]
+fn shape_examples() {
+    let (_, commands, checks) = follow("guides/shape-examples.md");
+    assert_eq!((commands, checks), (6, 6));
+}
+
+#[test]
 fn share_output() {
     let (reader, commands, checks) = follow("guides/share-output.md");
     assert_eq!((commands, checks), (4, 1));

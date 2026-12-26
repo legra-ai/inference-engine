@@ -94,6 +94,9 @@ inference-engine pets.ttl --rules owl-relational,owl-equality --no-metadata
 Put the name of a file with [SPARQL 1.2 RL rules](../sparql-rl.md) among the others:
 `--rules owl2-rl,my-rules.srl`.
 
+They can test and calculate values, count, and make new nodes. [Rules to copy](rule-examples.md) has
+examples.
+
 ## Not there yet
 
-SHACL comes later, and so do parts of the language for rules of your own. [Current capabilities](../alpha-scope.md) has the details.
+SHACL shapes [check data](check-data.md), but rules in SHACL do not run yet. [Current capabilities](../alpha-scope.md) has the details.
