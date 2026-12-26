@@ -55,6 +55,7 @@ impl Constants {
             creations: Vec::new(),
             grouping: None,
             only_rdf: false,
+            restates: false,
             variables: 0,
         }))
     }
@@ -199,6 +200,7 @@ impl<'a> Compiler<'a> {
                 creations,
                 grouping: grouping.clone(),
                 only_rdf: self.signature.is_translation,
+                restates: false,
                 variables: self.variables.len(),
             };
             if !rule.calculations.is_empty() {

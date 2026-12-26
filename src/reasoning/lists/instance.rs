@@ -99,6 +99,7 @@ impl<T: Clone + Eq> Rule<T> {
             calculations: Vec::new(),
             grouping: None,
             only_rdf: self.only_rdf,
+            restates: self.restates,
             negations: Vec::new(),
             creations: Vec::new(),
             variables: self.variables - listed - 1,

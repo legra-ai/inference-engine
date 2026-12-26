@@ -5,8 +5,8 @@ use crate::{
         numeric::values::Recognition, rdf::SelectedReads,
     },
     reasoning::{
-        Cardinality, EqualityConflict, EqualityConflicts, EqualityRound, Evidence, Inference,
-        ListRound, LiteralError, LiteralRuleSelection, LiteralTermAccess, MalformedList,
+        Cardinality, Conclusions, EqualityConflict, EqualityConflicts, EqualityRound, Evidence,
+        Inference, ListRound, LiteralError, LiteralRuleSelection, LiteralTermAccess, MalformedList,
         NegationCheck, OverturnedNegation, OwlViolation, OwlViolations, PairRound,
         Rdf12LiteralValidator, ReasoningError, ReasoningStore, RoundStep, RuleConstant,
         RuleProgram, RuleRound,
@@ -201,6 +201,7 @@ where
         if self.admits(&inference).await? {
             self.store.stage(inference).await
         } else {
+            self.store.refuse_conclusion(&inference.triple).await?;
             Ok(0)
         }
     }
@@ -253,6 +254,12 @@ where
     }
     async fn find_conforming(&mut self, program: &RuleProgram) -> Result<(), S::Error> {
         self.store.find_conforming(program).await
+    }
+    fn record_conclusions(&mut self, conclusions: Option<Conclusions>) {
+        self.store.record_conclusions(conclusions);
+    }
+    async fn refuse_conclusion(&mut self, triple: &[S::Term; 3]) -> Result<(), S::Error> {
+        self.store.refuse_conclusion(triple).await
     }
     async fn begin_lists(
         &mut self,

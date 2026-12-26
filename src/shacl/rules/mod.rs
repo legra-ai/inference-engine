@@ -5,7 +5,12 @@
 //! rules of a layer then run together until nothing is new. If the result of one can depend on
 //! when it runs, the layer runs in steps, in the order that its author gave the rules.
 
+mod checks;
+mod choice;
+mod derived;
 mod evaluation;
+mod functions;
+mod paths;
 mod place;
 mod prefixes;
 mod program;
@@ -13,8 +18,11 @@ mod reader;
 mod rule;
 mod selection;
 mod template;
+mod temporary;
 #[cfg(test)]
 mod tests;
+mod translation;
 mod triple;
 
+pub(crate) use checks::KnownCheck;
 pub(crate) use program::{InferenceRules, Purpose};

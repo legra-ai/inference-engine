@@ -3,14 +3,14 @@ use super::{
     Program, RuleNames,
     datatypes::Mentions,
     store::{
-        Handle, KnownSubclasses,
+        Handle, KnownChecks, KnownSubclasses,
         validation::{Hierarchy, KnownConditions},
     },
     unvalued::Unvalued,
     validation::{ShapesFailure, ShapesRefusal},
 };
 use crate::{
-    shacl::{InferenceRules, Purpose, ShapesGraph},
+    shacl::{InferenceRules, KnownCheck, Purpose, ShapesGraph, vocabulary as v},
     sparql_rl::RuleLimits,
 };
 use std::io;
@@ -75,9 +75,29 @@ impl ShaclRules {
             storage.know_conditions(KnownConditions::new(storage, conditions).await?)?;
         }
         storage.name_terms(whole).await?;
+        let checks = self.rules.checks;
+        if !checks.is_empty() {
+            // bounded: the rules of the shapes graph.
+            let mut subjects = Vec::with_capacity(checks.len());
+            for number in 0..checks.len() {
+                let subject = KnownCheck::subject(number);
+                subjects.push(storage.resolve_iri(subject.as_str()).await?);
+            }
+            let predicate = storage.resolve_iri(KnownCheck::FAILS).await?;
+            storage.know_checks(KnownChecks {
+                predicate,
+                subjects,
+            })?;
+        }
+        let mentions = Mentions::of_program(whole)?;
+        let rules = match self.rules.if_temporary {
+            Some(rules) if storage.has_iri(v::TEMPORARY).await? => rules,
+            _ => self.rules.program,
+        };
         Ok(Program {
-            mentions: Mentions::of_program(whole)?,
-            rules: self.rules.program,
+            mentions,
+            rules,
+            checks: checks.into(),
             names: RuleNames::new(self.rules.names),
         })
     }

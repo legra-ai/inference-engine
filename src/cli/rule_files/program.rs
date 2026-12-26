@@ -93,6 +93,7 @@ impl RuleFiles {
             rules: self.program.clone().into(),
             mentions: self.mentions,
             names: RuleNames::default(),
+            checks: Arc::default(),
         }
     }
     /// How many rules there are, in words.

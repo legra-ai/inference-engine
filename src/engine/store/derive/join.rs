@@ -105,10 +105,7 @@ impl Join {
     pub fn new(rule: &Rule<Id>, steps: Vec<Step>, runs: &Runs, added: usize) -> Self {
         let gathered = Gathered::new(rule, runs);
         let last = steps.last().filter(|_| gathered.is_none());
-        let restated = rule
-            .premises
-            .iter()
-            .filter(|atom| atom.is_restated_by(&rule.head));
+        let restated = rule.premises.iter().filter(|atom| rule.can_restate(atom));
         let source = |step: &Step| {
             let relation = rule.premises[step.premise].relation;
             runs.of(relation, step.premise, added).clone()

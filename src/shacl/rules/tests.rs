@@ -222,8 +222,11 @@ fn what_cannot_run_is_refused() {
             ShapeProblem::Unsupported,
         ),
         (
-            format!(":A {COPY} ; sh:expectedPredicate :p ."),
-            ShapeProblem::Unsupported,
+            format!(
+                ":X a sh:RuleSet ; sh:ruleProcessor \"SRL\" ; sh:hasRule :A .
+                 :A {COPY} ; sh:expectedPredicate :p ."
+            ),
+            ShapeProblem::IllFormed(IllFormed::UpToProcessor),
         ),
         (
             format!(":S sh:targetWhere [] ; sh:rule [ {COPY} ] ."),
@@ -257,7 +260,8 @@ fn what_cannot_run_is_refused() {
     let declared = "[] a sh:DataGraph ; sh:declare [ sh:prefix \"sh\" ;
         sh:namespace \"http://www.w3.org/ns/shacl#\" ] .";
     let found = error(&format!(
-        "{declared} :A a sh:SPARQLRule ; sh:construct \"{temporary}\" ."
+        "{declared} :X a sh:RuleSet ; sh:ruleProcessor \"SRL\" ; sh:hasRule :A .
+         :A a sh:SPARQLRule ; sh:construct \"{temporary}\" ."
     ));
     assert!(
         found
@@ -270,7 +274,7 @@ fn what_cannot_run_is_refused() {
 fn steps(rules: &InferenceRules) -> Vec<[Vec<usize>; 2]> {
     let layers = rules.program.layers().iter();
     let layers = layers.map(|layer| {
-        let Layer::InSteps { once, repeated } = layer else {
+        let Layer::InSteps { once, repeated, .. } = layer else {
             panic!("the order of these rules matters");
         };
         [once, repeated].map(|steps| steps.iter().map(|step| step.rules()).collect())
@@ -362,7 +366,7 @@ fn expressions_that_cannot_be_used_are_refused() {
             "limit",
             Unsupported,
         ),
-        ("[ sparql:abs -1 ]", "abs", Unsupported),
+        ("[ sparql:rand () ]", "rand", Unsupported),
         ("[ shnex:sum (1 2) ]", "sum", Unsupported),
         (
             "[ shnex:count [ shnex:concat ( [ shnex:pathValues :p ] 1 ) ] ]",
@@ -450,9 +454,23 @@ fn expressions_that_cannot_be_used_are_refused() {
     let ordered = ":X a sh:RuleSet ; sh:ruleProcessor \"SRL\" ; sh:hasRule :A .
         :A a sh:TripleRule ; sh:subject :a ; sh:predicate :p ; sh:object :b .";
     assert_eq!(*error(ordered).problem(), ShapeProblem::ProcessorOfSparql);
-    let temporary = ":A a sh:TripleRule ; sh:subject :a ; sh:predicate sh:tempTriple ;
-        sh:object true .";
-    assert_eq!(*error(temporary).problem(), Unsupported);
+}
+#[test]
+fn a_rule_set_with_facts_that_are_no_result_runs_in_steps() {
+    let shape = ":S sh:targetClass :C ; sh:property [ sh:path :r ; sh:values 1 ] .";
+    let rules = read(&format!(
+        "{shape} :A {COPY} ; sh:expectedPredicate :r . :B {COPY} ; sh:layer 1 ."
+    ));
+    let [Layer::InSteps { expected, .. }, _] = rules.program.layers() else {
+        panic!("the expected facts have a step of their own");
+    };
+    assert!(expected.is_some());
+    assert!(!rules.program.drafts().is_empty());
+    let temporary =
+        read(":A a sh:TripleRule ; sh:subject :a ; sh:predicate sh:tempTriple ; sh:object true .");
+    assert!(!temporary.program.drafts().is_empty());
+    // Nothing is taken back here, so the graph itself is enough.
+    assert!(read(&format!(":A {COPY} .")).program.drafts().is_empty());
 }
 #[test]
 fn equal_conditions_have_one_number() {

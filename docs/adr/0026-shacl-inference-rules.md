@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0026: SHACL Inference Rules
 
-Status: Accepted. [Slices 1 to 3](#slices) are implemented.
+Status: Accepted. [Slices 1 to 4](#slices) are implemented.
 
 ## Context
 
@@ -101,14 +101,58 @@ with the same checks and errors.
   patterns of the queries only.
 - **Triple rules** become patterns, one rule for each way in which their expressions give a triple. An
   expression gives a list, and what counts here is which nodes are in it. `shnex:count` counts the list,
-  so it is only for expressions that give each node once. An expression whose failure depends on the
-  data is refused, such as a function of SPARQL with a path as argument: a rule has no way to fail for
-  one node. One that always fails is refused before the run.
+  so it is only for expressions that give each node once. A path that starts from the nodes of another path
+  is refused. An expression that always fails is refused before the run.
+- **Functions of SPARQL** in expressions are those of the rules, so nothing is calculated in a second way. An
+  argument with several nodes and a function without a result are failures in the draft, and the data
+  decides whether that happens. So such an expression brings a check with it: a rule that concludes
+  something only if the expression fails for a focus node. The run then ends with an error that names the
+  function and the node. In a layer that runs in steps, the check is made with the step of its rule.
 - **Rule templates** are filled in before anything else and are then SPARQL rules.
 - **`GRAPH <urn:graph:base>`** is `GROUND` of SPARQL RL. The targets are still those of the whole
   graph.
 - **Temporary triples and expected derived triples** take part in the run, and are left out of what
-  it writes.
+  it writes. [The next section](#facts-that-are-no-result) says how.
+
+### Facts that are no result
+
+Values of properties with `sh:expectedPredicate` are gone after their layer, and triples with a reifier that has
+`sh:tempTriple true` are gone after the last one. The engine never takes a row out of a graph, as every
+index and every count relies on that. A program with such facts runs on **drafts** instead:
+
+1. A draft is a copy of the graph. It shares the rows of the input, and nothing in it is written or counted.
+   The rules run there with the named rules, and the draft keeps the conclusions of the SHACL rules apart.
+2. A layer with expected facts ends its draft. The next draft starts with the input and with what
+   the SHACL rules concluded until then, so no trace of the expected facts is left.
+3. After the last draft, the temporary triples are removed from these conclusions. The graph itself then starts with
+   the rest, and only the named rules still run on it.
+
+All of this is done by sorting rows and reading them side by side, in scratch storage. A program without
+such facts has no draft and runs as before.
+
+The draft says nothing about named rules, so these are decisions of this engine:
+
+- **A conclusion of a named rule stays only if it follows from facts that stay.** If a temporary fact has a
+  property with an `rdfs:range`, the type that follows from it is there for the SHACL rules, and is gone at the end.
+- **A conclusion of a SHACL rule stays**, whatever it was concluded from, as the standard says.
+- **A finding about a temporary or expected fact is no finding.** The named rules find contradictions in the graph
+  as it is at the end. A conclusion that no graph can have, such as a wrong datatype, is reported if it is not
+  temporary.
+- **Equal terms need a reason that stays.** If two terms are equal only because of a fact that is taken back, the
+  conclusions under their common name cannot be told apart again. The run ends with an error that says so.
+- **Only a SHACL rule makes a triple temporary**, and only a triple that a SHACL rule concluded. A mark in the input
+  changes nothing, and a statement of the input always stays.
+- **With a temporary triple goes all that rules concluded about its reifier**, also if this
+  reifies another triple as well. That is what the draft says when it removes the annotations.
+
+A rule can also have a variable as predicate, and `sh:tempTriple` can be its value. Such a program uses drafts if
+the input has the term `sh:tempTriple`, or if a rule can make new IRIs or take terms out of a triple term.
+A rule set with `sh:ruleProcessor "SRL"` can have neither kind of fact: the appendix of the draft leaves both
+out of that language.
+
+The focus nodes for expected facts are the targets of a shape, and what its `sh:property`, `sh:node`, `sh:not`,
+`sh:and`, `sh:or`, `sh:xone` and `sh:qualifiedValueShape` pass on. Other ways to a shape are refused. So are
+values that need the values of another such property, as the draft gives no order for them.
 
 ### All of the rules or none
 
@@ -125,7 +169,7 @@ This is what ADR 0025 has for shapes.
 
 ### Slices
 
-The W3C has 49 tests for this. With slices 1 to 3, and slice 2 of [ADR 0025](0025-shacl-validation.md), 43 of them pass.
+The W3C has 49 tests for this. With slices 1 to 4, and slice 2 of [ADR 0025](0025-shacl-validation.md), 46 of them pass.
 The file `later.txt` beside those tests has the slice and the missing part for each of the others.
 
 | Slice | What it adds |

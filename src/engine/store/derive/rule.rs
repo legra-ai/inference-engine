@@ -159,6 +159,10 @@ impl Projection {
 }
 
 impl Rule<Id> {
+    /// Whether a match is useless if its conclusion is this premise, and can be such a match.
+    pub(super) fn can_restate(&self, premise: &Atom<Id>) -> bool {
+        !self.restates && premise.is_restated_by(&self.head)
+    }
     /// The premises in the order in which they are read, from the driving one.
     /// Next comes the premise with the most bound terms; of equals, the smallest. One that
     /// has nothing to do with those before it waits, as each match would read all its rows.

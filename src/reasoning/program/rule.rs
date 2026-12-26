@@ -70,6 +70,8 @@ pub(crate) struct Rule<T> {
     /// Whether it only knows facts that RDF allows, as a rule of SPARQL does. A literal can be
     /// the subject of a fact that another rule needs, and such a fact is none for this one.
     pub only_rdf: bool,
+    /// Whether a match counts that can only conclude one of its own premises.
+    pub restates: bool,
     /// How many variables there are.
     pub variables: usize,
 }

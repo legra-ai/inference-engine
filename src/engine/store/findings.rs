@@ -19,12 +19,15 @@ pub(super) struct FoundSoFar {
     pub all: FindingSession,
     /// Those of a graph that may be derived again.
     pub of_attempt: Option<FindingSession>,
+    /// Those about conclusions of rules on a draft. Such a conclusion can be a temporary fact.
+    pub of_drafts: Option<FindingSession>,
 }
 impl FoundSoFar {
     pub fn new(env: &Arc<Env>) -> Self {
         Self {
             all: env.sort_few(),
             of_attempt: None,
+            of_drafts: None,
         }
     }
 }

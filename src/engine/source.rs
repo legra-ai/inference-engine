@@ -8,9 +8,9 @@ use super::{
     work::Work,
 };
 use crate::reasoning::{
-    Cardinality, EqualityRound, Inference, ListRound, LiteralTyping, MalformedList, NegationCheck,
-    OverturnedNegation, PairRound, ReasoningStore, Roots, RoundStep, RuleConstant, RuleProgram,
-    RuleRound, TripleCursor, TripleSource,
+    Cardinality, Conclusions, EqualityRound, Inference, ListRound, LiteralTyping, MalformedList,
+    NegationCheck, OverturnedNegation, PairRound, ReasoningStore, Roots, RoundStep, RuleConstant,
+    RuleProgram, RuleRound, TripleCursor, TripleSource,
 };
 use std::{
     hash::{BuildHasher, BuildHasherDefault, DefaultHasher},
@@ -194,7 +194,8 @@ impl ReasoningStore for Store {
         Ok(new)
     }
     async fn stage(&mut self, inference: Inference<Id>) -> io::Result<u64> {
-        if !self.stored.contains(&inference.triple) {
+        // A draft also keeps conclusions that the graph has already.
+        if self.graph.keeps_all() || !self.stored.contains(&inference.triple) {
             self.work.step()?;
             self.novel += self.graph.offer(inference.triple).await?;
             self.stored.add(inference.triple);
@@ -247,6 +248,16 @@ impl ReasoningStore for Store {
         self.novel += self.graph.settle().await?;
         Box::pin(self.graph.find_conforming(program)).await
     }
+    fn record_conclusions(&mut self, conclusions: Option<Conclusions>) {
+        self.graph.record(conclusions);
+        if self.graph.is_draft() {
+            self.storage
+                .find_in_draft(conclusions == Some(Conclusions::Lasting));
+        }
+    }
+    async fn refuse_conclusion(&mut self, triple: &[Id; 3]) -> io::Result<()> {
+        self.graph.refuse(*triple).await
+    }
     async fn cardinality(&mut self, literal: &Id) -> io::Result<Cardinality> {
         self.work.step()?;
         self.storage.cardinality(*literal).await
@@ -256,8 +267,7 @@ impl ReasoningStore for Store {
         statement: [Id; 3],
         reason: MalformedList,
     ) -> io::Result<()> {
-        let graph = self.graph.name;
-        self.storage.leave_out_list(graph, statement, reason).await
+        self.graph.leave_out_list(statement, reason).await
     }
     async fn find_overturned(
         &mut self,

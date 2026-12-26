@@ -2,7 +2,7 @@
 use super::{
     contradictions::{Announce, Contradictions},
     datatypes::Mentions,
-    evaluation::Rules,
+    evaluation::{Rules, Share},
     failure::EvaluationError,
     findings::Findings,
     id::Id,
@@ -17,10 +17,10 @@ use crate::{
         Rdfs12ClosureConfig, Rdfs12ClosureOutcome, ValueModelLimits,
     },
     reasoning::{
-        Cardinality, EqualityRound, Inference, ListRound, LiteralTyping, LiteralTypingLimits,
-        MalformedList, NegationCheck, OccurrenceLimits, OverturnedNegation, PairRound,
-        Rdf12WitnessStore, ReasoningStore, RoundStep, RuleConstant, RuleProgram, RuleRound,
-        RuleSelection, RunLimits, SourceLiteralLimits,
+        Cardinality, Conclusions, EqualityRound, Inference, ListRound, LiteralTyping,
+        LiteralTypingLimits, MalformedList, NegationCheck, OccurrenceLimits, OverturnedNegation,
+        PairRound, Rdf12WitnessStore, ReasoningStore, RoundStep, RuleConstant, RuleProgram,
+        RuleRound, RuleSelection, RunLimits, SourceLiteralLimits,
     },
 };
 use rdf_reasoning::{Rdf12ExistentialAxiomId, RdfMappedDatatypeSet, RdfSelectedDatatype};
@@ -46,6 +46,9 @@ pub(super) struct Closures {
     closure: Rdfs12Closure,
     /// The same with the rules of the rule files, for the graphs of the input.
     programmed: Option<Rdfs12Closure>,
+    /// The same for each part of a program that runs on drafts.
+    // bounded: the layers of one finite program.
+    parts: Vec<Rdfs12Closure>,
     /// The datatypes that the rule files mention.
     mentioned: Mentions,
     /// The datatypes whose literals have a value, and the limits of reading them.
@@ -81,6 +84,12 @@ impl Closures {
         let longest = limits.term_bytes.get();
         Self {
             programmed: program.map(|p| closure.clone().with_layers(p.rules.clone())),
+            parts: program
+                .map(|p| p.rules.drafts())
+                .into_iter()
+                .flatten()
+                .map(|part| closure.clone().with_layers(part))
+                .collect(),
             closure,
             mentioned: program.map(|p| p.mentions).unwrap_or_default(),
             recognized: rules.datatypes,
@@ -106,8 +115,12 @@ impl Closures {
 
     /// The closure under a map of the recognized datatypes among `mentioned`. What holds in
     /// every graph does not depend on the rule files.
-    fn under(&self, mentioned: Mentions, with_program: bool) -> Rdfs12Closure {
-        let programmed = self.programmed.as_ref().filter(|_| with_program);
+    fn under(&self, mentioned: Mentions, share: Share) -> Rdfs12Closure {
+        let programmed = match share {
+            Share::All => self.programmed.as_ref(),
+            Share::Part(part) => self.parts.get(part),
+            Share::Nothing => None,
+        };
         let map = Rdf12SelectedMap::new(
             mentioned.selected_among(self.recognized),
             self.values,
@@ -119,15 +132,15 @@ impl Closures {
     }
     /// The datatypes to interpret in one graph. Those without consequences for the
     /// terms of the graph are needed for the complete closure only.
-    fn relevant(&self, store: &Store, with_program: bool) -> Mentions {
+    fn relevant(&self, store: &Store, share: Share) -> Mentions {
         if self.include_axioms {
             Mentions(RdfMappedDatatypeSet::with_defaults(
                 RdfSelectedDatatype::ALL,
             ))
         } else {
-            let mentions = match with_program {
-                true => store.graph.mentions.with(self.mentioned),
-                false => store.graph.mentions,
+            let mentions = match share {
+                Share::All | Share::Part(_) => store.graph.mentions.with(self.mentioned),
+                Share::Nothing => store.graph.mentions,
             };
             mentions.consequential()
         }
@@ -138,10 +151,19 @@ impl Closures {
     pub async fn run(
         &mut self,
         store: Store,
-        with_program: bool,
+        share: Share,
         validation: Option<&mut Validation>,
     ) -> Result<(), EvaluationError> {
-        let mentions = self.relevant(&store, with_program);
+        let mut store = Box::pin(self.derive(store, share)).await?;
+        if let Some(validation) = validation {
+            validation.check_closed(&mut store.graph).await?;
+        }
+        store.graph.complete().await?;
+        Ok(())
+    }
+    /// The same, without the end: nothing that waits is written.
+    pub async fn derive(&mut self, store: Store, share: Share) -> Result<Store, EvaluationError> {
+        let mentions = self.relevant(&store, share);
         let empty = if self.include_axioms {
             None
         } else {
@@ -152,12 +174,7 @@ impl Closures {
             blanks: BTreeMap::new(),
             empty,
         };
-        let mut store = Box::pin(self.close(store, mentions, with_program)).await?;
-        if let Some(validation) = validation {
-            validation.check_closed(&mut store.store.graph).await?;
-        }
-        store.store.graph.complete().await?;
-        Ok(())
+        Ok(Box::pin(self.close(store, mentions, share)).await?.store)
     }
     /// The closure of the empty graph under a map, which every other one has.
     async fn empty(
@@ -177,7 +194,7 @@ impl Closures {
             empty: None,
         };
         let ClosureStore { store, blanks, .. } =
-            Box::pin(self.close(empty, mentions, false)).await?;
+            Box::pin(self.close(empty, mentions, Share::Nothing)).await?;
         let base = store.graph.into_base().await?;
         let closed = base.map(|base| Arc::new(ClosedEmpty { base, blanks }));
         if self.empty.len() == KNOWN {
@@ -190,7 +207,7 @@ impl Closures {
         &mut self,
         mut store: ClosureStore,
         mentions: Mentions,
-        with_program: bool,
+        share: Share,
     ) -> Result<ClosureStore, EvaluationError> {
         let storage = store.store.storage.clone();
         let graph = store.store.graph.name;
@@ -198,8 +215,14 @@ impl Closures {
             storage: storage.clone(),
             work: store.store.work.clone(),
         };
-        let closure = self.under(mentions, with_program && store.store.graph.is_output());
-        let report = if let Some(announce) = self.strict {
+        let share = match store.store.graph.is_output() {
+            true => share,
+            false => Share::Nothing,
+        };
+        let closure = self.under(mentions, share);
+        // A contradiction in a draft can be gone in the end.
+        let is_draft = store.store.graph.is_draft();
+        let report = if let Some(announce) = self.strict.filter(|_| !is_draft) {
             let mut conflicts = Contradictions::new(storage, graph, announce);
             let outcome = Box::pin(closure.run(&mut store, &terms, &mut conflicts)).await?;
             let Rdfs12ClosureOutcome::Closed(report) = outcome else {
@@ -214,6 +237,9 @@ impl Closures {
             let closed = Box::pin(closure.run_tolerant(&mut store, &terms, &mut findings));
             closed.await?.closure
         };
+        if is_draft {
+            return Ok(store);
+        }
         self.notes.confined = self.notes.confined.saturating_add(report.confined);
         self.notes.partial_propositions |= report.propositions == PropositionTypings::Partial;
         Ok(store)
@@ -300,6 +326,12 @@ impl ReasoningStore for ClosureStore {
     }
     async fn find_conforming(&mut self, program: &RuleProgram) -> io::Result<()> {
         self.store.find_conforming(program).await
+    }
+    fn record_conclusions(&mut self, conclusions: Option<Conclusions>) {
+        self.store.record_conclusions(conclusions);
+    }
+    async fn refuse_conclusion(&mut self, triple: &[Id; 3]) -> io::Result<()> {
+        self.store.refuse_conclusion(triple).await
     }
     async fn cardinality(&mut self, literal: &Id) -> io::Result<Cardinality> {
         self.store.cardinality(literal).await

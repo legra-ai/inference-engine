@@ -108,6 +108,7 @@ impl Rule<usize> {
                 .collect(),
             grouping: self.grouping.clone(),
             only_rdf: self.only_rdf,
+            restates: self.restates,
             variables: self.variables,
         }
     }

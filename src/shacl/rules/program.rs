@@ -1,6 +1,6 @@
-use super::reader::RulesReader;
+use super::{checks::KnownCheck, reader::RulesReader};
 use crate::{
-    reasoning::{Layer, LayeredProgram, RuleProgram},
+    reasoning::LayeredProgram,
     shacl::{Conditions, ShapeError, ShapeName, ShapesGraph},
     sparql_rl::RuleLimits,
 };
@@ -23,6 +23,12 @@ pub(crate) struct InferenceRules {
     pub rules: usize,
     /// The program of each layer, in order.
     pub program: LayeredProgram,
+    /// What runs in place of it if the data has the IRI `sh:tempTriple`. `None` if that makes no
+    /// difference.
+    pub if_temporary: Option<LayeredProgram>,
+    /// The checks of node expressions, by their numbers.
+    // bounded: `RuleLimits::rules`.
+    pub checks: Vec<KnownCheck>,
     /// The rule of the shapes graph for each rule of the program, if this has a `NOT` that can
     /// go wrong. Otherwise empty.
     // bounded: `RuleLimits::rules`.
@@ -46,19 +52,16 @@ impl InferenceRules {
     ) -> Result<Option<Self>, ShapeError> {
         RulesReader::new(graph, limits).read(purpose)
     }
-    pub(super) fn new(
-        graph: &ShapesGraph,
-        rules: usize,
-        layers: &[Layer<RuleProgram>],
-        names: Vec<ShapeName>,
-        conditions: Option<Conditions>,
-    ) -> Self {
+    /// Only the program, without what else belongs to it.
+    pub(super) const fn new(program: LayeredProgram, names: Vec<ShapeName>) -> Self {
         Self {
-            hierarchy: graph.hierarchy(),
-            rules,
+            rules: 0,
+            program,
+            if_temporary: None,
+            checks: Vec::new(),
             names,
-            conditions,
-            program: LayeredProgram::new(layers),
+            hierarchy: Vec::new(),
+            conditions: None,
         }
     }
 }

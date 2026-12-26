@@ -1,7 +1,8 @@
 //! One graph while it is reasoned over.
 use super::{
     derive::UsedRow,
-    equality::{Classes, Expansion},
+    drafts::Draft,
+    equality::{Classes, Pairs},
     key::{Key, Order},
     pattern::PatternCursor,
     relation::{Relation, View},
@@ -13,13 +14,13 @@ use super::{
 };
 use crate::engine::{
     datatypes::Mentions,
-    id::{GraphId, Id, TermClass},
+    id::{GraphId, Id},
 };
 use std::{io, sync::Arc};
 
 /// What the inferred rows of a graph are for.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Purpose {
+pub(super) enum Purpose {
     /// The output.
     Output,
     /// To know what holds in every graph: the graph is empty.
@@ -28,6 +29,11 @@ enum Purpose {
     Base,
     /// A graph of the input to look at, of which nothing is written.
     Copy,
+    /// To learn what the rules of a program conclude. Nothing is written or counted.
+    Draft {
+        /// Whether equal terms get representatives.
+        merges: bool,
+    },
 }
 
 /// The rows of one graph. Other graphs have nothing to do with it.
@@ -49,62 +55,26 @@ pub(crate) struct Graph {
     pub(super) own: Relation,
     /// What rules required to be absent, for a check at the end.
     pub(super) used: Tiers<UsedRow, 5>,
-    purpose: Purpose,
+    pub(super) purpose: Purpose,
     /// Inferred rows that are not written yet.
     waiting: u64,
     /// The representatives of equal terms, if equality is reasoned over.
-    classes: Option<Classes>,
+    pub(super) classes: Option<Classes>,
     /// The statements of the input, if inferred rows are held back until the graph is
     /// complete. Representatives hold them back anyway.
-    held_back_from: Option<Stated>,
+    pub(super) held_back_from: Option<Stated>,
+    /// What a draft has beside its rows.
+    pub(super) draft: Option<Draft>,
+    /// The names that terms had in the drafts of this graph.
+    // bounded: one for each draft.
+    pub(super) names_of_drafts: Vec<Pairs>,
 }
 /// The closure of the empty graph, of which no row belongs in the output.
 #[derive(Clone)]
 pub(crate) struct Base(Keys);
 
 impl Handle {
-    /// The next graph with statements of the input. It is handed out once.
-    pub async fn next_graph(&self, after: Option<GraphId>) -> io::Result<Option<Graph>> {
-        let env = &self.0.env;
-        let mut loaded = self.0.loaded.lock().await;
-        let mentions = loaded.default_mentions;
-        if after.is_none() && !loaded.default.is_empty() {
-            let relation = std::mem::take(&mut loaded.default);
-            let graph = self.graph(GraphId::DEFAULT, mentions, relation, Purpose::Output);
-            return Ok(Some(graph));
-        }
-        let Some(quads) = loaded.quads.single(env).await?.cloned() else {
-            return Ok(None);
-        };
-        let last = after.and_then(GraphId::name).map_or(0, Id::number);
-        let mut rows = quads.range([last + 1, 0, 0, 0]..);
-        let Some([name, ..]) = rows.fill().await?.map(|rows| rows[0]) else {
-            return Ok(None);
-        };
-        let datatypes = &loaded.datatypes;
-        let mut taken = Taken::default();
-        let mut session = env.sort();
-        rows.restart([name, 0, 0, 0]..[name + 1, 0, 0, 0]);
-        while let Some(rows) = rows.next().await? {
-            // bounded: one block of rows.
-            let mut keys = Vec::with_capacity(rows.len());
-            for [_, p, o, s] in rows {
-                taken.look(&self.0.lexicon, datatypes, [*p, *o, *s]).await?;
-                keys.push(Key::pack([*p, *o, *s]));
-            }
-            session.extend(&keys).await?;
-        }
-        let mut relation = Relation::default();
-        relation.push(env, session.finish().await?).await?;
-        let name = GraphId::named(Id::from_number(name));
-        Ok(Some(self.graph(
-            name,
-            taken.mentions,
-            relation,
-            Purpose::Output,
-        )))
-    }
-    fn graph(
+    pub(super) fn graph(
         &self,
         name: GraphId,
         mentions: Mentions,
@@ -113,13 +83,20 @@ impl Handle {
     ) -> Graph {
         let equality = self.0.equality();
         let holds_back = !equality && self.0.holds_back() && purpose == Purpose::Output;
-        let classes = (equality && purpose != Purpose::Copy).then(|| {
+        let merges = match purpose {
+            Purpose::Copy => false,
+            Purpose::Draft { merges } => merges,
+            Purpose::Output | Purpose::Axioms | Purpose::Base => true,
+        };
+        let classes = (equality && merges).then(|| {
             let asserted = relation.runs().map(|(_, keys)| keys);
             Classes::new(asserted.collect())
         });
         let mut graph = Graph {
             classes,
             held_back_from: None,
+            draft: None,
+            names_of_drafts: Vec::new(),
             structures: None,
             input: None,
             groups: 0,
@@ -135,11 +112,6 @@ impl Handle {
         };
         graph.held_back_from = holds_back.then(|| graph.stated());
         graph
-    }
-    /// Whether the input has no statement.
-    pub async fn is_empty(&self) -> bool {
-        let loaded = self.0.loaded.lock().await;
-        loaded.default.is_empty() && loaded.quads.runs().is_empty()
     }
     /// The empty default graph.
     pub fn empty_graph(&self) -> Graph {
@@ -160,37 +132,6 @@ impl Handle {
         self.graph(GraphId::EMPTY, mentions, Relation::default(), Purpose::Base)
     }
 }
-/// What the rows of a named graph mention.
-#[derive(Default)]
-struct Taken {
-    mentions: Mentions,
-    /// The terms of the last row, which are often those of the next one.
-    last: [u64; 3],
-}
-impl Taken {
-    async fn look(
-        &mut self,
-        lexicon: &super::lexicon::Lexicon,
-        datatypes: &std::collections::HashMap<Id, Mentions>,
-        row: [u64; 3],
-    ) -> io::Result<()> {
-        let last = std::mem::replace(&mut self.last, row);
-        for (number, _) in row.iter().zip(last).filter(|(new, old)| *new != old) {
-            let id = Id::from_number(*number);
-            let mentions = match id.class() {
-                TermClass::Triple => lexicon.mentions(id).await?,
-                TermClass::Iri => datatypes.get(&id).copied().unwrap_or_default(),
-                class => match class.datatype() {
-                    Some(datatype) => Mentions([datatype].into_iter().collect()),
-                    None => continue,
-                },
-            };
-            self.mentions = self.mentions.with(mentions);
-        }
-        Ok(())
-    }
-}
-
 impl Graph {
     pub(super) fn env(&self) -> &Arc<super::Env> {
         &self.handle.0.env
@@ -226,6 +167,11 @@ impl Graph {
                 }
                 shared.learn(axioms);
             }
+            // A program that never ends has to end here, too.
+            Purpose::Draft { .. } => {
+                self.waiting = self.waiting.saturating_add(rows);
+                shared.check_inferred(self.waiting)?;
+            }
             Purpose::Base | Purpose::Copy => {}
         }
         Ok(rows)
@@ -258,52 +204,27 @@ impl Graph {
     pub(super) const fn classes_mut(&mut self) -> Option<&mut Classes> {
         self.classes.as_mut()
     }
-    /// Write what was inferred, if that was not done yet: each row stands for the rows
-    /// with every combination of the terms that its terms represent.
-    pub async fn complete(&mut self) -> io::Result<()> {
-        self.settle().await?;
-        let Some(mut classes) = self.classes.take() else {
-            return self.release().await;
-        };
-        if self.purpose != Purpose::Output || !self.handle.0.writes_facts() {
-            return Ok(());
-        }
-        if let Some(names) = classes.take_caused().await? {
-            self.count_combined(&classes, &names).await?;
-        }
-        let view = self.relation.view();
-        let expansion = Expansion::new(self.handle.clone(), self.name, &classes).await?;
-        expansion.write(&view, &classes).await
-    }
-    /// Write the rows that were held back.
-    async fn release(&mut self) -> io::Result<()> {
-        let Some(stated) = self.held_back_from.take() else {
-            return Ok(());
-        };
-        let mut session = self.env().sort();
-        for keys in stated.runs.iter() {
-            session = session.without(keys.clone());
-        }
-        for run in self.relation.view().runs() {
-            session.push_run(run.keys.clone());
-        }
-        let inferred: Keys = session.finish().await?;
-        let shared = &self.handle.0;
-        shared.count_inferred(inferred.rows(), 0)?;
-        shared.emit_inferred(&inferred, self.name.name()).await
-    }
     /// Store the rows that wait, and return how many are new since the last time.
     pub async fn settle(&mut self) -> io::Result<u64> {
         let env = self.env().clone();
+        if let Some(draft) = &mut self.draft {
+            draft.settle(&env).await?;
+        }
         let Some((keys, reported)) = self.relation.gather(&env).await? else {
             return Ok(0);
         };
+        self.refuse_failures(&keys).await?;
+        if let Some(draft) = &mut self.draft {
+            draft.expect(&env, &keys).await?;
+        }
         Ok(self.infer(keys).await? - reported)
     }
     /// Add an inferred row without asking whether it is new. The result counts new
     /// rows, of this call or earlier ones.
     pub async fn offer(&mut self, triple: [Id; 3]) -> io::Result<u64> {
-        let waiting = self.relation.wait(Key::new(Order::Pos, triple));
+        let key = Key::new(Order::Pos, triple);
+        let kept = self.draft.as_mut().map_or(0, |draft| draft.wait(key));
+        let waiting = self.relation.wait(key).max(kept);
         if waiting < Relation::waiting_limit(self.env()) {
             return Ok(0);
         }
@@ -350,7 +271,7 @@ impl Graph {
     pub async fn again(&self) -> io::Result<Self> {
         self.copy_for(self.purpose).await
     }
-    async fn copy_for(&self, purpose: Purpose) -> io::Result<Self> {
+    pub(super) async fn copy_for(&self, purpose: Purpose) -> io::Result<Self> {
         let env = self.env().clone();
         // Runs do not change, so these are the same ones and take no space.
         let mut relation = Relation::default();
@@ -364,20 +285,11 @@ impl Graph {
     pub fn stated_view(&mut self) -> View {
         self.relation.view()
     }
-    /// Whether this is a graph of the input, and not the empty one that is closed to know
-    /// what holds in every graph.
+    /// Whether this is a graph of the input or a draft of one, and not the empty one that is
+    /// closed to know what holds in every graph.
     pub fn is_output(&self) -> bool {
-        self.purpose == Purpose::Output
+        matches!(self.purpose, Purpose::Output | Purpose::Draft { .. })
     }
-    /// Write all rows to the output, whatever their origin.
-    pub async fn publish(&mut self) -> io::Result<()> {
-        for run in self.view().await?.0.runs() {
-            let shared = &self.handle.0;
-            shared.publish(&run.keys, self.name.name()).await?;
-        }
-        Ok(())
-    }
-
     /// The rows of this graph to start others from. `None` if the output has to show
     /// some of them.
     pub async fn into_base(mut self) -> io::Result<Option<Base>> {

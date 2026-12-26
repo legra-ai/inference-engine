@@ -63,13 +63,15 @@ pub use crate::sparql_syntax::{
 #[cfg(feature = "engine")]
 pub(crate) use crate::sparql_syntax::{AggregateArgument, AggregateCall, AggregateFunction};
 #[cfg(feature = "engine")]
+pub(crate) use crate::sparql_syntax::{BinaryOperator, BuiltInCall, Expression, UnaryOperator};
+#[cfg(feature = "engine")]
 pub(crate) use crate::sparql_syntax::{PredicatePattern, TermPattern, TriplePattern};
 #[cfg(feature = "engine")]
 pub(crate) use construct::{BoundValue, ConstructQuery, Origin, RuleFocus};
 pub(crate) use element::{
-    AggregateAssignment, Conforming, Element, Group, MatchedGraph, Negation, RuleElement, Target,
+    AggregateAssignment, Assignment, Conforming, Element, Group, MatchedGraph, Negation,
+    RuleElement, Target,
 };
 pub(crate) use rule::Rule;
 
-use element::Assignment;
 use rule_set::DataBlock;
