@@ -60,7 +60,7 @@ class GraphArchPublicationTests(unittest.TestCase):
         self.assertIn("  schedule:", workflow)
         self.assertIn("    - cron:", workflow)
         self.assertIn("  workflow_dispatch:", workflow)
-        self.assertIn("grapharch build --offline --strict .", build)
+        self.assertIn("grapharch build --offline --strict . --output output/grapharch", build)
         self.assertRegex(
             build,
             r"(?m)^\s+- uses: EKGF/grapharch/\.github/actions/grapharch@latest(?:[ \t]+#[^\n]*)?$",
