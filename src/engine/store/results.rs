@@ -2,6 +2,7 @@
 use super::{
     Env, Handle,
     findings::{FindingRow, FindingRun},
+    overturned::OverturnedRun,
     owl_uses::{OwlUse, OwlUseRun, OwlUses},
     texts::TextReader,
 };
@@ -20,6 +21,7 @@ use std::{
 pub(crate) struct Results {
     pub(super) findings: FindingRun,
     pub(super) unused: OwlUseRun,
+    pub(super) overturned: OverturnedRun,
     pub(super) storage: Handle,
 }
 /// Final counts of one successful run.
@@ -43,7 +45,7 @@ pub(crate) struct Statistics {
 impl Results {
     /// Whether there is no problem. Statements without effect are none.
     pub fn has_no_findings(&self) -> bool {
-        self.findings.is_empty()
+        self.findings.is_empty() && self.overturned.is_empty()
     }
     /// The problems, in the order of a report.
     pub fn findings(&self) -> FindingReader {

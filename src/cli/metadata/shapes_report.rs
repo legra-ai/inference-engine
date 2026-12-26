@@ -7,10 +7,11 @@ use super::{
 use crate::{
     cli::{
         output::Output,
+        overturned::RuleOrigin,
         rdf::{Literal, NamedNode},
-        store::EncodedTerm,
+        store::{EncodedTerm, ReportedOverturned},
     },
-    engine::{ShapeResult, ShapesRefusal, Unfollowed},
+    engine::{FindingKind, ShapeResult, ShapesRefusal, Unfollowed},
 };
 use rdf_structural_model::Term;
 use std::io;
@@ -61,6 +62,35 @@ impl Report<'_> {
         out.state(&result, sh::SOURCE_CONSTRAINT_COMPONENT, kind)?;
         let message = format!("No {what} of the input was used: {refusal}.");
         out.state(&result, sh::RESULT_MESSAGE, Literal::string(message))
+    }
+    /// Add a graph that has no conclusions of the user's rules, as one of these can be wrong.
+    pub fn overturned(
+        &mut self,
+        output: &mut Output,
+        found: &ReportedOverturned,
+        origin: &RuleOrigin,
+    ) -> io::Result<()> {
+        let out = &mut Statements::new(self.run(), output);
+        let result = self.add(out)?;
+        if let Some([subject, property, object]) = found.facts.first() {
+            out.state_text(&result, sh::FOCUS_NODE, subject)?;
+            out.state_text(&result, sh::RESULT_PATH, property)?;
+            out.state_text(&result, sh::VALUE, object)?;
+        } else {
+            out.state(&result, sh::FOCUS_NODE, self.node().clone())?;
+        }
+        out.state(&result, sh::RESULT_SEVERITY, sh::VIOLATION)?;
+        let kind = NamedNode::known(FindingKind::OVERTURNED_RULE);
+        out.state(&result, sh::SOURCE_CONSTRAINT_COMPONENT, kind)?;
+        if let Some(rule) = origin.node(found.rule) {
+            out.state_text(&result, sh::SOURCE_CONSTRAINT, &EncodedTerm::text_of(rule)?)?;
+        }
+        let message = Literal::string(origin.message(found));
+        out.state(&result, sh::RESULT_MESSAGE, message)?;
+        if let Some(graph) = &found.graph {
+            out.state_text(&result, dcterms::SOURCE, graph)?;
+        }
+        Ok(())
     }
     /// Add links to shapes that were not loaded.
     pub fn unfollowed(&mut self, output: &mut Output, links: &Unfollowed) -> io::Result<()> {

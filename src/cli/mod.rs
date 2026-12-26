@@ -27,7 +27,7 @@ use args::{Args, Emit};
 use check::{Outcome, Purpose};
 use metadata::{DatasetMarking, EarlierRuns, Metadata, Run};
 use outputs::Outputs;
-use overturned::EndedRun;
+use overturned::RuleOrigin;
 use problems::Problems;
 use rule_files::RuleFiles;
 use shacl::Shacl;
@@ -35,6 +35,7 @@ use shape_files::ShapeFiles;
 use spelled::SpelledValues;
 use std::{ffi::OsString, io, sync::Arc};
 use store::Handle;
+use summary::Summary;
 use work::Work;
 
 /// The stack of the thread that runs the command, as large as that of a main thread on Linux
@@ -105,6 +106,23 @@ pub fn run(args: Vec<OsString>) -> u8 {
         Outcome::Failed
     }))
 }
+/// Reason over one graph. The result is 1 if it has no conclusions of the user's rules, as one
+/// of these can be wrong, and otherwise 0.
+async fn close(
+    evaluation: &mut Evaluation,
+    store: source::Store,
+    origin: &RuleOrigin,
+) -> anyhow::Result<u64> {
+    let (storage, graph) = (store.storage.clone(), store.graph.name);
+    match evaluation.close(store).await {
+        Ok(None) => Ok(0),
+        Ok(Some(negation)) => {
+            storage.report_overturned(graph, &negation).await?;
+            Ok(1)
+        }
+        Err(error) => Err(origin.error(error.into(), &storage, graph).await),
+    }
+}
 /// Load the input, reason over each graph and publish the result.
 ///
 /// Storage and input parsing have their own threads. This future only exchanges
@@ -152,12 +170,8 @@ async fn execute(
         anyhow::bail!(Args::NO_CHECKS);
     }
     let names = evaluation.names.clone();
-    let ended = |graph| EndedRun {
-        names: names.clone(),
-        storage: &storage,
-        files: files.as_ref(),
-        graph,
-    };
+    let origin = RuleOrigin::new(names, files.as_ref());
+    let mut without_rules = 0;
     let mut earlier = EarlierRuns::default();
     let mut marking = DatasetMarking::default();
     while let Some(mut store) = evaluation.next_graph().await? {
@@ -171,10 +185,7 @@ async fn execute(
             if let Some(validation) = &mut validation {
                 evaluation.validate(validation, &mut store).await?;
             }
-            let name = store.graph.name;
-            if let Err(error) = evaluation.close(store).await {
-                return Err(ended(name).explain(error.into()).await);
-            }
+            without_rules += close(&mut evaluation, store, &origin).await?;
         }
     }
     if let Some(mut validation) = validation {
@@ -182,13 +193,10 @@ async fn execute(
         outcome.shapes = ShapesOutcome::Checked(Box::new(validation.finish().await?));
     }
     if let Some(store) = evaluation.implied_graph() {
-        let name = store.graph.name;
-        if let Err(error) = evaluation.close(store).await {
-            return Err(ended(name).explain(error.into()).await);
-        }
+        without_rules += close(&mut evaluation, store, &origin).await?;
     }
     let summary = files.as_ref().map(RuleFiles::summary);
-    let has_shapes = outcome.is_reported();
+    let has_shapes = outcome.is_reported() || without_rules > 0;
     let metadata = args.metadata(has_shapes).then(|| {
         let mut plans = files.map(|files| files.described).unwrap_or_default();
         plans.extend(shape_files);
@@ -204,7 +212,7 @@ async fn execute(
     });
     let results = storage.finish().await?;
     let described = outputs
-        .finish(metadata.as_ref(), &results, &outcome)
+        .finish(metadata.as_ref(), &results, &outcome, &origin)
         .await?;
     let statistics = results.statistics().await?;
     if !args.quiet {
@@ -254,12 +262,16 @@ async fn execute(
         args: &args,
         statistics: &statistics,
         shacl: &outcome,
+        without_rules,
     };
-    problems.print(storage).await?;
+    let summary = Summary::new(storage);
+    origin.print(&results, &summary, without_rules).await?;
+    problems.print(&summary).await?;
     if !args.quiet {
         eprint!("{}", statistics.unused);
     }
     Ok(Outcome::Complete {
         violations: problems.violations(),
+        without_rules: without_rules > 0,
     })
 }

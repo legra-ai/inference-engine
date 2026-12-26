@@ -5,15 +5,15 @@ use super::{
     datatypes::Mentions,
     failure::EvaluationError,
     findings::Findings,
-    id::GraphId,
+    id::{GraphId, Id},
     source::Store,
     store::{Graph, Handle},
     validation::Validation,
     work::Work,
 };
 use crate::reasoning::{
-    EqualityConflicts, LayeredProgram, LayeredReasoner, OwlViolations, Reasoner, ReasoningStore,
-    RuleReference, RuleSelection, RunLimits,
+    EqualityConflicts, LayeredProgram, LayeredReasoner, OverturnedNegation, OwlViolations,
+    Reasoner, ReasoningStore, RuleReference, RuleSelection, RunLimits,
 };
 use crate::shacl::ShapeName;
 use rdf_reasoning::RdfMappedDatatypeSet;
@@ -90,6 +90,10 @@ pub(crate) struct Evaluation {
     storage: Handle,
     work: Arc<Work>,
     plan: Plan,
+    /// Whether later facts can make a conclusion of the program wrong.
+    is_revocable: bool,
+    /// The named rules alone, for a graph where that happens. The closure has its own.
+    without: Option<LayeredReasoner>,
     /// The program alone, if a validation sees what it infers.
     validated: Option<LayeredReasoner>,
     pub names: RuleNames,
@@ -107,10 +111,15 @@ impl Evaluation {
         work: Arc<Work>,
     ) -> Result<Self, EvaluationError> {
         storage.settle_equality(&rules.selection).await?;
+        if Plan::is_revocable(&rules) {
+            storage.hold_back();
+        }
         let names = rules.program.as_ref().map(|program| program.names.clone());
         let mut evaluation = Self {
             plan: Plan::new(&rules, &storage),
             validated: Plan::validated(&rules),
+            is_revocable: Plan::is_revocable(&rules),
+            without: Plan::without(&rules, &storage),
             names: names.unwrap_or_default(),
             strict: rules.strict,
             has_facts_of_its_own: rules.include_axioms || rules.program.is_some(),
@@ -127,7 +136,7 @@ impl Evaluation {
             let mentions = evaluation.storage.mentions().await;
             let empty = mentions.with(mentioned.unwrap_or_default());
             let store = evaluation.store(evaluation.storage.axioms(empty));
-            evaluation.run(store).await?;
+            evaluation.run(store, true).await?;
         }
         Ok(evaluation)
     }
@@ -143,10 +152,29 @@ impl Evaluation {
         }))
     }
     /// Derive everything that follows from a graph, and check it.
-    pub async fn close(&mut self, store: Store) -> Result<(), EvaluationError> {
-        self.run(store).await?;
+    ///
+    /// If a later fact makes a conclusion of the program wrong, the graph gets what follows
+    /// without the program, and the result says which rule it was. A strict run fails.
+    pub async fn close(
+        &mut self,
+        store: Store,
+    ) -> Result<Option<OverturnedNegation<Id>>, EvaluationError> {
         self.graphs += 1;
-        Ok(())
+        if !self.is_revocable || self.strict.is_some() {
+            Box::pin(self.run(store, true)).await?;
+            return Ok(None);
+        }
+        let again = Box::new(self.store(store.graph.again().await?));
+        self.storage.start_attempt().await;
+        let result = Box::pin(self.run(store, true)).await;
+        let overturned = self.storage.take_overturned();
+        self.storage.end_attempt(overturned.is_none()).await?;
+        if overturned.is_some() {
+            Box::pin(self.run(*again, false)).await?;
+        } else {
+            result?;
+        }
+        Ok(overturned)
     }
     /// An input without graphs is one empty default graph, with a nonempty closure, or with
     /// the facts that rules state. This is that graph, if it was so.
@@ -195,13 +223,17 @@ impl Evaluation {
     }
     /// One graph. The future of a whole run is large, and without a box each caller has
     /// room for it on its stack.
-    async fn run(&mut self, mut store: Store) -> Result<(), EvaluationError> {
+    async fn run(&mut self, mut store: Store, with_program: bool) -> Result<(), EvaluationError> {
         if store.graph.is_output() {
             store.graph.open_triple_terms().await?;
         }
         match &mut self.plan {
-            Plan::Rules(reasoner) => Box::pin(Self::apply(reasoner, self.strict, store)).await,
-            Plan::Closure(closures) => Box::pin(closures.run(store)).await,
+            Plan::Rules(reasoner) => {
+                let without = self.without.as_ref().filter(|_| !with_program);
+                let reasoner = without.unwrap_or(reasoner);
+                Box::pin(Self::apply(reasoner, self.strict, store)).await
+            }
+            Plan::Closure(closures) => Box::pin(closures.run(store, with_program)).await,
         }
     }
     async fn apply(
@@ -248,15 +280,36 @@ impl Evaluation {
     }
 }
 impl Plan {
+    /// Whether the program can draw a conclusion that is wrong in the end, as only the named
+    /// rules go on after it.
+    fn is_revocable(rules: &Rules) -> bool {
+        if !rules.closure && rules.selection == RuleSelection::default() {
+            return false;
+        }
+        let mut programs = rules.program.iter();
+        programs.any(|program| program.rules.whole().has_negation())
+    }
+    /// The rules that a graph gets without the program, if it can come to that.
+    fn without(rules: &Rules, storage: &Handle) -> Option<LayeredReasoner> {
+        if rules.closure || !Self::is_revocable(rules) {
+            return None;
+        }
+        let selection = Self::selection(rules, storage);
+        Some(Reasoner::for_rules(&selection, rules.limits.of_rules()).into())
+    }
+    /// The named rules that can do something with the input.
+    fn selection(rules: &Rules, storage: &Handle) -> RuleSelection {
+        let selection = &rules.selection;
+        let without = (!storage.has_equality()).then(|| selection.without_equality());
+        without.flatten().unwrap_or_else(|| selection.clone())
+    }
     fn validated(rules: &Rules) -> Option<LayeredReasoner> {
         let program = rules.program.as_ref().filter(|_| rules.validates_program)?;
         let none = Reasoner::for_rules(&RuleSelection::default(), rules.limits.of_rules());
         Some(LayeredReasoner::new(&none, &program.rules))
     }
     fn new(rules: &Rules, storage: &Handle) -> Self {
-        let selection = &rules.selection;
-        let without = (!storage.has_equality()).then(|| selection.without_equality());
-        let selection = without.flatten().unwrap_or_else(|| selection.clone());
+        let selection = Self::selection(rules, storage);
         if rules.closure {
             return Self::Closure(Box::new(Closures::new(rules, &selection)));
         }

@@ -95,7 +95,7 @@ impl Summary {
         Ok(self.shown(&self.storage.text(term).await?))
     }
     /// A term in N-Triples syntax as a log can have it.
-    fn shown(&self, term: &str) -> String {
+    pub fn shown(&self, term: &str) -> String {
         match self.personal.find_in_term(term) {
             Some(kind) => format!("(withheld: {})", kind.name()),
             None => Self::printable(term),

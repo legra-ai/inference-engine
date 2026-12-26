@@ -1,4 +1,5 @@
 //! What a caller gets to know about a problem.
+use super::error::OverturnedRule;
 use crate::engine::{ShapesRefusal, finding::FindingKind as ProblemKind, unused::UnusedReason};
 use rdf_reasoning::RdfMappedDatatypeSet;
 use rdf_structural_model::{GraphName, Literal, Term, Triple};
@@ -53,6 +54,10 @@ pub enum FindingKind {
     UnusedShapes,
     /// The input has SHACL rules, and none was applied, as one of them cannot be.
     UnusedRules,
+    /// A later fact made a `NOT` of a rule false, or changed a `GROUP`, so that no result with
+    /// the rule is right. The graph has what follows without the rules of the caller or of the
+    /// shapes graph.
+    OverturnedRule,
     /// Statements that change nothing: with a term of OWL that the selected rules do not use,
     /// or with a link to shapes that were not loaded.
     WithoutEffect,
@@ -71,12 +76,16 @@ impl ViolatedConstraint {
     }
 }
 impl FindingKind {
+    pub(crate) const OVERTURNED_RULE: &str =
+        "https://ekgf.org/ontology/data-quality#RuleOverturnedByLaterFacts";
+
     /// The IRI of the kind, in the EKGF Data Quality Ontology or in SHACL.
     #[must_use]
     pub const fn iri(self) -> &'static str {
         match self {
             Self::Problem(kind) => kind.iri(),
             Self::Shape(constraint) => constraint.component,
+            Self::OverturnedRule => Self::OVERTURNED_RULE,
             Self::UnusedShapes | Self::UnusedRules | Self::WithoutEffect => {
                 "https://ekgf.org/ontology/data-quality#StatementWithoutEffect"
             }
@@ -94,6 +103,7 @@ impl FindingKind {
             },
             Self::UnusedShapes => "Shapes not used",
             Self::UnusedRules => "Rules not used",
+            Self::OverturnedRule => "Rule overturned by later facts",
             Self::WithoutEffect => "Statement without effect",
         }
     }
@@ -103,6 +113,7 @@ impl FindingKind {
         match self {
             Self::Problem(kind) if kind.is_violation() => Severity::Violation,
             Self::Shape(constraint) => constraint.severity,
+            Self::OverturnedRule => Severity::Violation,
             Self::Problem(_) | Self::UnusedShapes | Self::UnusedRules => Severity::Warning,
             Self::WithoutEffect => Severity::Information,
         }
@@ -132,6 +143,8 @@ pub enum FindingDetails {
     Shape(Box<ShapeDetails>),
     /// Why no shape, or no SHACL rule, of the input was used.
     UnusedShapes(ShapesRefusal),
+    /// The rule that later facts overturned, and these facts.
+    OverturnedRule(Box<OverturnedRule>),
     /// Links to shapes that were not loaded, of which the finding has the first.
     NotLoaded {
         /// How many there are with this property.

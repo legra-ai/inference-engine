@@ -1,7 +1,7 @@
 //! The side of a run that is on a thread of the engine.
 use super::{
     delivered::{Decoder, Facts},
-    error::{OverturnedRule, RefusedStatement},
+    error::RefusedStatement,
     finding::{Finding, FindingDetails, FindingKind, FoundStatement},
     nodes::Nodes,
     received::Encoder,
@@ -12,7 +12,7 @@ use crate::{
         delivery::{Delivery, Record},
         failure::EvaluationError,
         finding::FindingPath,
-        id::GraphId,
+        id::Id,
         source::Store,
         store::{Batch, Handle, LoadError, ReportedFinding, ReportedUse, Stated, TermLimits},
         work::Work,
@@ -44,7 +44,6 @@ pub(super) enum Failure {
     Limit(Limit),
     Statement(RefusedStatement),
     Shapes(ShapesRefusal),
-    Overturned(Box<OverturnedRule>),
     Storage(io::Error),
     Evaluation(Box<dyn Error + Send + Sync>),
 }
@@ -179,7 +178,7 @@ impl Job {
 pub(super) struct Task {
     pub(super) storage: Handle,
     rules: Rules,
-    labels: Option<ExecutableRuleSet>,
+    pub(super) labels: Option<ExecutableRuleSet>,
     pub(super) decoder: Decoder,
     nodes: Arc<Nodes>,
     pub(super) wanted: RulesWanted,
@@ -217,10 +216,6 @@ impl Task {
         if let Some(program) = found.program {
             rules.program = Some(program);
             rules.validates_program = self.is_check();
-        }
-        let mut programs = rules.program.iter();
-        if programs.any(|program| program.rules.whole().has_negation()) {
-            self.storage.hold_back();
         }
         let storage = self.storage.clone();
         let mut evaluation = Evaluation::new(storage, rules, self.work.clone()).await?;
@@ -279,13 +274,9 @@ impl Task {
     async fn graph(&self, evaluation: &mut Evaluation, store: Store) -> Result<(), Failure> {
         let graph = store.graph.name;
         let stated = store.graph.stated();
-        let closed = evaluation.close(store).await;
-        let failure = match closed {
-            Ok(()) => None,
-            Err(error) => match self.overturned(evaluation, graph).await? {
-                Some(overturned) => return Err(Failure::Overturned(Box::new(overturned))),
-                None => Some(Failure::from(error)),
-            },
+        let (failure, overturned) = match Box::pin(evaluation.close(store)).await {
+            Ok(overturned) => (None, overturned),
+            Err(error) => (Some(Failure::from(error)), None),
         };
         let deliver = match &failure {
             None => true,
@@ -296,6 +287,10 @@ impl Task {
         if deliver && let Err(error) = self.findings(&stated).await {
             // The first failure is the cause.
             return Err(failure.unwrap_or_else(|| error.into()));
+        }
+        if let Some(negation) = overturned {
+            let finding = Box::pin(self.overturned(&evaluation.names, graph, &negation));
+            self.send(finding.await?).await?;
         }
         failure.map_or(Ok(()), Err)
     }
@@ -360,40 +355,7 @@ impl Task {
             },
         })
     }
-    /// The rule with a `NOT` that ended the run, if one did.
-    async fn overturned(
-        &self,
-        evaluation: &Evaluation,
-        graph: GraphId,
-    ) -> io::Result<Option<OverturnedRule>> {
-        let Some(negation) = self.storage.overturned() else {
-            return Ok(None);
-        };
-        // bounded: the patterns of one `NOT` or `GROUP`.
-        let mut facts = Vec::new();
-        for fact in negation.facts.iter() {
-            let [s, p, o] = *fact;
-            facts.push([
-                self.term(s).await?,
-                self.term(p).await?,
-                self.term(o).await?,
-            ]);
-        }
-        let shape_rule = evaluation.names.get(negation.rule).cloned();
-        let shape_rule = shape_rule.map(|rule| rule.renamed(|id| self.decoder.named(id)));
-        let labels = self.labels.as_ref();
-        Ok(Some(OverturnedRule {
-            rule: labels.and_then(|rules| rules.rule(negation.rule)).cloned(),
-            shape_rule: shape_rule.transpose()?,
-            graph: match graph.name() {
-                Some(name) => Some(self.term(name).await?),
-                None => None,
-            },
-            part: negation.part,
-            facts,
-        }))
-    }
-    async fn term(&self, id: crate::engine::id::Id) -> io::Result<Term> {
+    pub(super) async fn term(&self, id: Id) -> io::Result<Term> {
         self.decoder.term(&self.storage.text(id).await?)
     }
 }

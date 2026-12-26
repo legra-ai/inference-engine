@@ -11,7 +11,7 @@ use std::{path::Path, sync::Arc};
 pub(in crate::cli) struct RuleFiles {
     pub program: Arc<RuleProgram>,
     /// The same with the names of the rules.
-    executable: ExecutableRuleSet,
+    pub executable: ExecutableRuleSet,
     /// The datatypes that they mention.
     mentions: Mentions,
     /// What the metadata says about each file.
@@ -94,10 +94,6 @@ impl RuleFiles {
             mentions: self.mentions,
             names: RuleNames::default(),
         }
-    }
-    /// Which rule of the files this is, and where it stands.
-    pub fn place(&self, reference: RuleReference) -> String {
-        Self::place_in(&self.executable, reference)
     }
     /// How many rules there are, in words.
     pub fn summary(&self) -> String {
