@@ -106,7 +106,7 @@ normal run, and so does the [library](library.md). They have all of SHACL Core 1
 part, such as SPARQL, the run says which one, and uses none of the shapes.
 
 [Rules in SHACL](cli.md#rules-in-shacl) run too, as SPARQL queries and as [triple rules](cli.md#triple-rules), in the order that SHACL gives
-them. This is experimental, and 43 of the 49 W3C tests pass. The library also has a separate
+them. This is experimental, and 46 of the 49 W3C tests pass. The library also has a separate
 [controller for SHACL rules](shacl12.md), for developers who run them on their own database.
 
 ## Rules of your own

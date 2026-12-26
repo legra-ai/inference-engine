@@ -27,7 +27,7 @@ The command finds [what follows under RDFS](docs/cli.md#the-rdfs-closure) and ru
 (`owl:sameAs`) and reports contradictions. It also runs [your own
 rules](docs/sparql-rl.md), written in SPARQL 1.2 RL, and [checks data against
 shapes](docs/cli.md#check-data-against-shapes) in SHACL, with all of SHACL Core 1.0. It runs
-[rules in SHACL](docs/cli.md#rules-in-shacl) that are SPARQL queries. The rest of SHACL 1.2 follows.
+[rules in SHACL](docs/cli.md#rules-in-shacl), as queries or as triple rules. The rest of SHACL 1.2 follows.
 
 ## Reference
 

@@ -2,46 +2,32 @@
 //!
 //! An expression gives a list of nodes, and a triple rule only needs to know which ones. So
 //! each expression becomes some `Choice`s, and its nodes are those of all choices together.
+use super::{checks::Check, choice::Choice};
 use crate::shacl::{
     EvaluationFailure, ShapeError, ShapeProblem, expression::Expression, values::Values,
     vocabulary as v,
 };
 use crate::sparql_rl::{
     AggregateArgument, AggregateAssignment, AggregateCall, AggregateFunction, Element, Group,
-    MatchedGraph, Negation, Position, PredicatePattern, RuleElement, Target, TermPattern,
-    TriplePattern, Variable,
+    Position, PredicatePattern, RuleElement, TermPattern, TriplePattern, Variable,
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::{Literal, Subject, Term, Triple};
-use shacl_structural_model::{Aggregate, ExpressionForm, ShaclPath};
+use shacl_structural_model::{Aggregate, ExpressionForm};
 use std::collections::HashSet;
 
-type Evaluated<T> = Result<T, ShapeError>;
-type Form = ExpressionForm<Term>;
+pub(super) type Evaluated<T> = Result<T, ShapeError>;
+pub(super) type Form = ExpressionForm<Term>;
 
-/// Nodes that one pattern gives.
-#[derive(Clone, Debug)]
-pub(super) struct Choice {
-    // bounded: by the size of one expression.
-    pub elements: Vec<RuleElement>,
-    /// A constant, or a variable that the pattern gives a value.
-    pub node: TermPattern,
-}
 /// When a condition is true, and when it is not.
 struct Truth {
     /// One of these patterns has a match.
     // bounded: `Evaluation::most`.
     holds: Vec<Vec<RuleElement>>,
-    /// This one has a match. `None` if that cannot be.
-    fails: Option<Vec<RuleElement>>,
+    /// One of these has a match.
+    // bounded: `Evaluation::most`.
+    fails: Vec<Vec<RuleElement>>,
 }
-/// One property of a path, forwards or backwards.
-#[derive(Clone, Copy)]
-struct Step<'p> {
-    property: &'p Iri<String>,
-    is_inverse: bool,
-}
-
 /// Translates the expressions of one rule, for one focus node.
 pub(super) struct Evaluation<'g> {
     pub rule: Values<'g>,
@@ -51,6 +37,11 @@ pub(super) struct Evaluation<'g> {
     pub most: usize,
     /// How many variables have a name.
     pub names: usize,
+    /// When an expression fails.
+    // bounded: `Evaluation::most`.
+    pub checks: Vec<Check>,
+    /// Whether the checks of what is translated now are there already.
+    pub is_checked: bool,
 }
 impl Evaluation<'_> {
     pub fn nodes(&mut self, expression: &Expression) -> Evaluated<Vec<Choice>> {
@@ -74,6 +65,10 @@ impl Evaluation<'_> {
                 Ok(all)
             }
             Form::Aggregate { input, .. } => self.count(input),
+            Form::Sparql {
+                function,
+                arguments,
+            } => self.function(*function, arguments),
             Form::Exists(_) => {
                 let truth = self.truth(expression)?;
                 let holds = truth.holds.into_iter().map(|elements| (elements, true));
@@ -92,7 +87,7 @@ impl Evaluation<'_> {
                 let mut all = Vec::new();
                 let cases = [
                     (truth.holds, branches.then()),
-                    (truth.fails.into_iter().collect(), branches.otherwise()),
+                    (truth.fails, branches.otherwise()),
                 ];
                 for (conditions, branch) in cases {
                     let Some(branch) = branch else { continue };
@@ -100,7 +95,9 @@ impl Evaluation<'_> {
                     if conditions.is_empty() {
                         continue;
                     }
+                    let before = self.checks.len();
                     let nodes = self.nodes(branch)?;
+                    self.only_under(&conditions, before)?;
                     self.refuse_too_many(all.len() + conditions.len().saturating_mul(nodes.len()))?;
                     for condition in &conditions {
                         all.extend(nodes.iter().map(|choice| Choice {
@@ -115,7 +112,7 @@ impl Evaluation<'_> {
         }
     }
     /// The nodes, if they are the same for every graph and focus node.
-    fn constants(expression: &Expression) -> Option<Vec<&Term>> {
+    pub(super) fn constants(expression: &Expression) -> Option<Vec<&Term>> {
         match expression.form() {
             Form::Constant(term) => Some(vec![term]),
             Form::Empty => Some(Vec::new()),
@@ -136,7 +133,7 @@ impl Evaluation<'_> {
         }
     }
     /// How many nodes there are, if that is the same for every graph and focus node.
-    fn length(expression: &Expression) -> Option<usize> {
+    pub(super) fn length(expression: &Expression) -> Option<usize> {
         if let Some(constants) = Self::constants(expression) {
             return Some(constants.len());
         }
@@ -151,10 +148,10 @@ impl Evaluation<'_> {
             _ => None,
         }
     }
-    fn unsupported<T>(&self, property: &str) -> Evaluated<T> {
+    pub(super) fn unsupported<T>(&self, property: &str) -> Evaluated<T> {
         Err(self.rule.error(property, ShapeProblem::Unsupported))
     }
-    fn failure(&self, property: &str, failure: EvaluationFailure) -> ShapeError {
+    pub(super) fn failure(&self, property: &str, failure: EvaluationFailure) -> ShapeError {
         self.rule.error(property, ShapeProblem::Failure(failure))
     }
     pub fn refuse_too_many(&self, choices: usize) -> Evaluated<()> {
@@ -164,15 +161,15 @@ impl Evaluation<'_> {
         }
         Ok(())
     }
-    fn focus(&self) -> Evaluated<TermPattern> {
+    pub(super) fn focus(&self) -> Evaluated<TermPattern> {
         let failure = || self.failure(v::VAR, EvaluationFailure::NoFocusNode);
         self.focus.clone().ok_or_else(failure)
     }
-    fn fresh(&mut self) -> Variable {
+    pub(super) fn fresh(&mut self) -> Variable {
         self.names += 1;
         Variable::new(format!("node {}", self.names))
     }
-    fn boolean(value: bool) -> Literal {
+    pub(super) fn boolean(value: bool) -> Literal {
         Self::literal(value.to_string(), v::XSD_BOOLEAN)
     }
     fn literal(text: String, datatype: &'static str) -> Literal {
@@ -204,119 +201,6 @@ impl Evaluation<'_> {
             predicate: PredicatePattern::Iri(triple.predicate().clone()),
             object: Self::pattern(triple.object())?,
         })
-    }
-
-    /// The nodes at the end of a path.
-    fn path_values(
-        &mut self,
-        path: &ShaclPath,
-        start: Option<&Expression>,
-    ) -> Evaluated<Vec<Choice>> {
-        let starts = match start {
-            None => vec![Choice::of(self.focus()?)],
-            Some(start) => match Self::length(start) {
-                Some(0) => return Ok(Vec::new()),
-                // Each choice is for other cases.
-                Some(1) => self.nodes(start)?,
-                Some(_) => {
-                    let failure = EvaluationFailure::SeveralFocusNodes;
-                    return Err(self.failure(v::FOCUS_NODE, failure));
-                }
-                // Whether it fails depends on the data.
-                None => return self.unsupported(v::FOCUS_NODE),
-            },
-        };
-        let ways = self.ways(path, false)?;
-        self.refuse_too_many(starts.len().saturating_mul(ways.len()))?;
-        let mut all = Vec::new();
-        for start in &starts {
-            for way in &ways {
-                all.extend(self.walk(start.clone(), way));
-            }
-        }
-        Ok(all)
-    }
-    /// The sequences of properties that a path stands for.
-    fn ways<'p>(&self, path: &'p ShaclPath, is_inverse: bool) -> Evaluated<Vec<Vec<Step<'p>>>> {
-        Ok(match path {
-            ShaclPath::Predicate(property) => vec![vec![Step {
-                property,
-                is_inverse,
-            }]],
-            ShaclPath::Inverse(path) => self.ways(path, !is_inverse)?,
-            ShaclPath::Alternative(paths) => {
-                let mut all = Vec::new();
-                for path in paths {
-                    all.extend(self.ways(path, is_inverse)?);
-                    self.refuse_too_many(all.len())?;
-                }
-                all
-            }
-            ShaclPath::ZeroOrOne(path) => {
-                let mut all = self.ways(path, is_inverse)?;
-                all.push(Vec::new());
-                all
-            }
-            ShaclPath::Sequence(paths) => {
-                let mut all = vec![Vec::new()];
-                let mut parts: Vec<_> = paths.iter().collect();
-                if is_inverse {
-                    parts.reverse();
-                }
-                for part in parts {
-                    let ways = self.ways(part, is_inverse)?;
-                    self.refuse_too_many(all.len().saturating_mul(ways.len()))?;
-                    let longer = all
-                        .iter()
-                        .flat_map(|way| ways.iter().map(|next| [&way[..], next].concat()));
-                    all = longer.collect();
-                }
-                all
-            }
-            ShaclPath::ZeroOrMore(_) => return self.unsupported(v::ZERO_OR_MORE),
-            ShaclPath::OneOrMore(_) => return self.unsupported(v::ONE_OR_MORE),
-        })
-    }
-    /// `None` if no graph has such triples.
-    fn walk(&mut self, start: Choice, way: &[Step<'_>]) -> Option<Choice> {
-        let mut choice = start;
-        for step in way {
-            let next = TermPattern::Variable(self.fresh());
-            let here = std::mem::replace(&mut choice.node, next.clone());
-            let (subject, object) = match step.is_inverse {
-                true => (next, here),
-                false => (here, next),
-            };
-            if !matches!(subject, TermPattern::Variable(_) | TermPattern::Iri(_)) {
-                return None;
-            }
-            choice.elements.push(
-                Element::Triple(TriplePattern {
-                    subject,
-                    predicate: PredicatePattern::Iri(step.property.clone()),
-                    object,
-                })
-                .here(),
-            );
-        }
-        Some(choice)
-    }
-    fn instances(&mut self, classes: &Expression) -> Evaluated<Vec<Choice>> {
-        let Some(classes) = Self::constants(classes) else {
-            return self.unsupported(v::INSTANCES_OF);
-        };
-        let choices = classes.into_iter().map(|class| {
-            let Term::Iri(class) = class else {
-                return Err(self.failure(v::INSTANCES_OF, EvaluationFailure::NoClass));
-            };
-            let node = self.fresh();
-            let target = Target::instances(node.clone(), self.fresh(), class.clone());
-            Ok(Choice {
-                elements: vec![Element::Target(target).here()],
-                node: TermPattern::Variable(node),
-            })
-        });
-        choices.collect()
     }
 
     /// The number of nodes that an expression gives.
@@ -387,6 +271,14 @@ impl Evaluation<'_> {
         Ok(std::iter::once(some).chain(nothing).collect())
     }
 
+    /// When a condition is true, and when it is not.
+    pub(super) fn cases(
+        &mut self,
+        condition: &Expression,
+    ) -> Evaluated<[Vec<Vec<RuleElement>>; 2]> {
+        let truth = self.truth(condition)?;
+        Ok([truth.holds, truth.fails])
+    }
     /// When the nodes are exactly `true`.
     fn truth(&mut self, condition: &Expression) -> Evaluated<Truth> {
         if let Some(constants) = Self::constants(condition) {
@@ -396,6 +288,24 @@ impl Evaluation<'_> {
         let input = match condition.form() {
             Form::Distinct(inner) => return self.truth(inner),
             Form::Exists(input) => input,
+            Form::Sparql { .. } => {
+                let choices = self.nodes(condition)?;
+                let mut truth = Truth {
+                    holds: Vec::new(),
+                    // Without a node it is not true either.
+                    fails: vec![self.none_of(v::IF, &choices)?],
+                };
+                for choice in choices {
+                    let is_true = Self::same(choice.node, Self::boolean(true).into());
+                    let is_not = is_true.clone().negated();
+                    let cases = [(&mut truth.holds, is_true), (&mut truth.fails, is_not)];
+                    for (all, case) in cases {
+                        let case = Element::Filter(case).here();
+                        all.push([&choice.elements[..], &[case]].concat());
+                    }
+                }
+                return Ok(truth);
+            }
             _ => return self.unsupported(v::IF),
         };
         if let Some(length) = Self::length(input) {
@@ -404,67 +314,38 @@ impl Evaluation<'_> {
             return Ok(Truth::known(length > 0));
         }
         let choices = self.nodes(input)?;
-        let holds: Vec<_> = choices.into_iter().map(|choice| choice.elements).collect();
+        let fails = self.none_of(v::EXISTS, &choices)?;
+        let holds: Vec<_> = choices.iter().map(Choice::presence).collect();
         if holds.iter().any(Vec::is_empty) {
             return Ok(Truth::known(true));
         }
-        if !holds.iter().flatten().all(RuleElement::is_plain) {
-            return self.unsupported(v::EXISTS);
-        }
-        let absent = holds.iter().cloned().map(Element::absence);
         Ok(Truth {
-            fails: Some(absent.map(Element::here).collect()),
+            fails: vec![fails],
             holds,
         })
+    }
+    /// What matches if none of these choices gives a node. That cannot be if one always does.
+    pub(super) fn none_of(
+        &self,
+        property: &str,
+        choices: &[Choice],
+    ) -> Evaluated<Vec<RuleElement>> {
+        let mut absent = Vec::with_capacity(choices.len());
+        for choice in choices {
+            let presence = choice.presence();
+            if !presence.iter().all(RuleElement::is_plain) {
+                return self.unsupported(property);
+            }
+            absent.push(Element::absence(presence).here());
+        }
+        Ok(absent)
     }
 }
 impl Truth {
     fn known(holds: bool) -> Self {
         Self {
             holds: holds.then(Vec::new).into_iter().collect(),
-            fails: (!holds).then(Vec::new),
+            fails: (!holds).then(Vec::new).into_iter().collect(),
         }
-    }
-}
-impl Choice {
-    /// A node that is always there.
-    pub const fn of(node: TermPattern) -> Self {
-        Self {
-            elements: Vec::new(),
-            node,
-        }
-    }
-}
-impl Element {
-    /// In no text.
-    pub(super) const fn here(self) -> RuleElement {
-        RuleElement {
-            position: Position::START,
-            element: self,
-        }
-    }
-    const fn absence(body: Vec<RuleElement>) -> Self {
-        Self::Not(Negation {
-            graph: MatchedGraph::Everything,
-            body,
-        })
-    }
-}
-impl RuleElement {
-    /// Whether it can be inside a `NOT` or `GROUP`: the engine has no absence of an absence or
-    /// of a number.
-    const fn is_plain(&self) -> bool {
-        matches!(self.element, Element::Triple(_) | Element::Target(_))
-    }
-    /// Whether it is a pattern with this variable.
-    fn has(&self, wanted: &Variable) -> bool {
-        let mut has = false;
-        let mut look = |variable: &Variable| has |= variable == wanted;
-        match &self.element {
-            Element::Triple(pattern) => pattern.visit_variables(&mut look),
-            Element::Target(target) => target.pattern.visit_variables(&mut look),
-            _ => {}
-        }
-        has
     }
 }

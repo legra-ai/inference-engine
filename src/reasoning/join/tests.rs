@@ -27,6 +27,7 @@ fn rule(variables: usize, premises: &[[Slot<u64>; 3]]) -> Rule<u64> {
         calculations: Vec::new(),
         grouping: None,
         only_rdf: false,
+        restates: false,
         negations: Vec::new(),
         creations: Vec::new(),
         variables,

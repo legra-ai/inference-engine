@@ -1,0 +1,93 @@
+//! What a function of a node expression is in SPARQL.
+use crate::sparql_rl::{BinaryOperator, BuiltInCall, BuiltInFunction, Expression, UnaryOperator};
+use shacl_structural_model::SparqlFunction;
+
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Operation {
+    Call(BuiltInFunction),
+    Unary(UnaryOperator),
+    Binary(BinaryOperator),
+}
+impl Operation {
+    /// `None` if the engine does not have it, at least not with so many arguments.
+    pub fn of(function: SparqlFunction, arguments: usize) -> Option<Self> {
+        type F = SparqlFunction;
+        Some(match function {
+            F::Plus => Self::Binary(BinaryOperator::Add),
+            F::Subtract => Self::Binary(BinaryOperator::Subtract),
+            F::Multiply => Self::Binary(BinaryOperator::Multiply),
+            F::Divide => Self::Binary(BinaryOperator::Divide),
+            F::Equals => Self::Binary(BinaryOperator::Equal),
+            F::NotEquals => Self::Binary(BinaryOperator::NotEqual),
+            F::LessThan => Self::Binary(BinaryOperator::Less),
+            F::LessThanOrEqual => Self::Binary(BinaryOperator::LessOrEqual),
+            F::GreaterThan => Self::Binary(BinaryOperator::Greater),
+            F::GreaterThanOrEqual => Self::Binary(BinaryOperator::GreaterOrEqual),
+            F::UnaryMinus => Self::Unary(UnaryOperator::Minus),
+            F::UnaryPlus => Self::Unary(UnaryOperator::Plus),
+            F::LogicalNot => Self::Unary(UnaryOperator::Not),
+            // The first can have arguments without a value, and rules lack the others.
+            F::Bound
+            | F::Coalesce
+            | F::If
+            | F::LogicalAnd
+            | F::LogicalOr
+            | F::Now
+            | F::Langdir
+            | F::Strlangdir
+            | F::HasLang
+            | F::HasLangdir => return None,
+            F::Bnode if arguments == 1 => return None,
+            _ => Self::Call(Self::named(function.local_name())?),
+        })
+    }
+    /// The function of SPARQL that has the same name, but for the case and hyphens.
+    fn named(name: &str) -> Option<BuiltInFunction> {
+        let letters = |name: &'static str| name.bytes().filter(|byte| *byte != b'_');
+        let mut all = BuiltInFunction::ALL.iter().copied();
+        all.find(|function| {
+            let known = letters(function.keyword()).map(|byte| byte.to_ascii_lowercase());
+            let name = name.bytes().filter(|byte| *byte != b'-');
+            known.eq(name.map(|byte| byte.to_ascii_lowercase()))
+        })
+    }
+    pub fn takes(self, arguments: usize) -> bool {
+        match self {
+            Self::Unary(_) => arguments == 1,
+            Self::Binary(_) => arguments == 2,
+            Self::Call(function) => {
+                let most = function.most_arguments();
+                arguments >= function.least_arguments() && most.is_none_or(|most| arguments <= most)
+            }
+        }
+    }
+    /// The use of it with as many arguments as it takes.
+    pub fn call(self, arguments: Vec<Expression>) -> Expression {
+        let function = match self {
+            Self::Call(function) => function,
+            Self::Unary(operator) => {
+                let [operand] = Self::exactly(arguments);
+                return Expression::Unary { operator, operand };
+            }
+            Self::Binary(operator) => {
+                let [left, right] = Self::exactly(arguments);
+                return Expression::Binary {
+                    operator,
+                    left,
+                    right,
+                };
+            }
+        };
+        Expression::BuiltIn(BuiltInCall {
+            function,
+            arguments,
+            base: None,
+        })
+    }
+    fn exactly<const N: usize>(arguments: Vec<Expression>) -> [Box<Expression>; N] {
+        let arguments: Vec<_> = arguments.into_iter().map(Box::new).collect();
+        arguments
+            .try_into()
+            .unwrap_or_else(|_| unreachable!("the reader counted the arguments"))
+    }
+}

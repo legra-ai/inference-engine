@@ -4,6 +4,7 @@ use super::{
     axioms::Axioms,
     batch::Batch,
     disk::Disk,
+    drafts::{Failed, KnownChecks},
     emit::{Emission, Emitted, Statement},
     equality::{CombinedCounts, Identity, Ranks, Spelled},
     findings::{FindingRow, FindingRun, FoundSoFar},
@@ -64,8 +65,14 @@ pub(super) struct Shared {
     pub subclasses: OnceLock<KnownSubclasses>,
     /// What the nodes of some rules have to conform to.
     pub conditions: OnceLock<KnownConditions>,
+    /// How the checks of node expressions report a failure, if there are any.
+    pub checks: OnceLock<KnownChecks>,
+    /// The check that ended an evaluation.
+    pub failed: StdMutex<Option<Failed>>,
     pub loaded: Mutex<Loaded>,
     pub findings: Mutex<FoundSoFar>,
+    /// Whether what is found now is about a conclusion of a rule on a draft.
+    pub finds_in_draft: AtomicBool,
     /// How many names were made equal, and why.
     pub combined: Mutex<CombinedCounts>,
     /// The rules of a run that reports problems.
@@ -249,8 +256,11 @@ impl Handle {
             named: OnceLock::new(),
             subclasses: OnceLock::new(),
             conditions: OnceLock::new(),
+            checks: OnceLock::new(),
+            failed: StdMutex::default(),
             loaded: Mutex::default(),
             findings: Mutex::new(FoundSoFar::new(&env)),
+            finds_in_draft: AtomicBool::new(false),
             combined: Mutex::new(CombinedCounts::new(&env)),
             checked: settings.checked,
             reading: OnceLock::new(),
@@ -335,7 +345,10 @@ impl Handle {
     pub async fn report(&self, finding: &Finding) -> io::Result<()> {
         let mut found = self.0.findings.lock().await;
         let found = &mut *found;
-        let session = found.of_attempt.as_mut().unwrap_or(&mut found.all);
+        let session = match self.0.finds_in_draft.load(Ordering::Relaxed) {
+            true => (found.of_drafts).get_or_insert_with(|| self.0.env.sort_few()),
+            false => found.of_attempt.as_mut().unwrap_or(&mut found.all),
+        };
         Ok(session.extend(&[FindingRow::from(finding)]).await?)
     }
     #[cfg(test)]
@@ -346,6 +359,13 @@ impl Handle {
     /// Distinct statements that were read so far.
     pub fn asserted(&self) -> u64 {
         self.0.totals().asserted
+    }
+    /// Whether a statement of the input or a rule has this IRI.
+    pub async fn has_iri(&self, iri: &str) -> io::Result<bool> {
+        let lexicon = &self.0.lexicon;
+        let mut batch = lexicon.batch();
+        batch.encoded(&EncodedTerm::iri(iri)?)?;
+        Ok(lexicon.known(batch).await?.iter().any(Option::is_some))
     }
     /// The findings since the last time, which then are not among those of the run.
     pub async fn new_findings(&self) -> io::Result<FindingReader> {

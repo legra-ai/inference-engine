@@ -1,8 +1,12 @@
 //! Node expressions of the shapes graph, as far as rules can have them.
-use super::{IllFormed, ShapeError, ShapeProblem, values::Values, vocabulary as v};
+use super::{
+    IllFormed, ShapeError, ShapeProblem, operation::Operation, values::Values, vocabulary as v,
+};
+use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
 use shacl_structural_model::{
-    Aggregate, ConstantList, ExpressionForm, IfBranches, NodeExpression, ShaclPath, VariableName,
+    Aggregate, ConstantList, ExpressionForm, IfBranches, NodeExpression, ShaclPath, SparqlFunction,
+    VariableName,
 };
 use std::collections::HashSet;
 
@@ -82,6 +86,29 @@ impl<'g> ExpressionReader<'g, '_> {
             let first = members.remove(0);
             return Ok(Form::List(ConstantList::new(first, rest)));
         }
+        let function = |(name, node): &'g (Iri<String>, Term)| {
+            SparqlFunction::from_iri(name.as_str()).map(|function| (function, node))
+        };
+        if let Some((function, arguments)) = about.iter().find_map(function) {
+            let name = function.as_iri();
+            if let Some((other, _)) = about.iter().find(|(other, _)| other.as_str() != name) {
+                return Err(self.owner.ill_formed(other.as_str(), IllFormed::NoPart));
+            }
+            if about.len() > 1 {
+                return Err(self.owner.ill_formed(name, IllFormed::SeveralValues));
+            }
+            let arguments = part.arguments(name, arguments)?;
+            let Some(operation) = Operation::of(function, arguments.len()) else {
+                return Err(self.owner.error(name, ShapeProblem::Unsupported));
+            };
+            if !operation.takes(arguments.len()) {
+                return Err(self.owner.ill_formed(name, IllFormed::Arguments));
+            }
+            return Ok(Form::Sparql {
+                function,
+                arguments,
+            });
+        }
         let Some((key, others)) = Part::FORMS.iter().find(|(key, _)| has(key)) else {
             let unknown = about[0].0.as_str();
             return Err(self.owner.error(unknown, ShapeProblem::Unsupported));
@@ -155,8 +182,18 @@ impl<'g> Part<'g, '_> {
     fn required(&self, property: &str) -> Read<Inner> {
         self.child(property, self.key(property)?)
     }
+    /// What a function gets: the members of a list, or else one node.
+    fn arguments(&self, property: &str, node: &'g Term) -> Read<Vec<Inner>> {
+        let mut first = self.reader.owner.graph.objects(node, v::FIRST);
+        if v::is(node, v::NIL) || first.next().is_some() {
+            return self.listed(property, node);
+        }
+        Ok(vec![self.child(property, node)?])
+    }
     fn members(&self, property: &str) -> Read<Vec<Inner>> {
-        let list = self.key(property)?;
+        self.listed(property, self.key(property)?)
+    }
+    fn listed(&self, property: &str, list: &'g Term) -> Read<Vec<Inner>> {
         let members = self.reader.owner.list(property, list)?.into_iter();
         members.map(|member| self.child(property, member)).collect()
     }

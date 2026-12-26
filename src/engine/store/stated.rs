@@ -32,6 +32,10 @@ impl Stated {
 impl Graph {
     /// The statements that the graph has now. Ask before anything is derived.
     pub fn stated(&self) -> Stated {
+        if let Some(draft) = &self.draft {
+            // It starts with earlier conclusions.
+            return draft.stated.clone();
+        }
         Stated {
             runs: self.relation.runs().map(|(_, keys)| keys).collect(),
         }

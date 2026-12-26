@@ -5,8 +5,8 @@
 //! other rules are at their fixpoint, all rules of the step read the same facts, and what they
 //! conclude is there for the next step.
 use super::{
-    EqualityConflicts, LayeredProgram, Limit, Reasoner, ReasoningError, ReasoningStore,
-    RuleProgram, RunReport, Staging,
+    Conclusions, EqualityConflicts, LayeredProgram, Limit, Reasoner, ReasoningError,
+    ReasoningStore, RuleProgram, RunReport, Staging,
     engine::Closed,
     join::Matches,
     program::{Layer, ResolvedProgram},
@@ -27,6 +27,8 @@ pub(crate) struct LayeredReasoner {
 struct LayerReasoner {
     /// Its rules go on until nothing is new, before each step.
     reasoner: Reasoner,
+    /// The step before all others, whose conclusions are gone after the layer.
+    expected: Option<Arc<RuleProgram>>,
     /// The steps that are made one time.
     // bounded: the rules of one finite program, as `repeated`.
     once: Vec<Arc<RuleProgram>>,
@@ -44,6 +46,7 @@ impl LayerReasoner {
     const fn fixpoint(reasoner: Reasoner) -> Self {
         Self {
             reasoner,
+            expected: None,
             once: Vec::new(),
             repeated: Vec::new(),
         }
@@ -58,8 +61,13 @@ impl LayeredReasoner {
             Layer::Together(program) => {
                 LayerReasoner::fixpoint(reasoner.clone().with_program(program))
             }
-            Layer::InSteps { once, repeated } => LayerReasoner {
+            Layer::InSteps {
+                expected,
+                once,
+                repeated,
+            } => LayerReasoner {
                 reasoner: reasoner.clone(),
+                expected: expected.clone(),
                 once: once.clone(),
                 repeated: repeated.clone(),
             },
@@ -94,14 +102,21 @@ impl LayeredReasoner {
 }
 impl LayerReasoner {
     fn steps<S: ReasoningStore>(&self) -> impl Iterator<Item = Step<'_, S>> {
-        let programs = self.once.iter().chain(&self.repeated);
-        programs.map(|program| Step {
+        let expected = self.expected.iter().map(|one| (one, Conclusions::Expected));
+        let others = self.once.iter().chain(&self.repeated);
+        let others = others.map(|one| (one, Conclusions::Lasting));
+        expected.chain(others).map(|(program, conclusions)| Step {
             program,
+            conclusions,
             starts_over: program.starts_over().collect(),
             resolved: None,
             read: None,
             seen: None,
         })
+    }
+    /// How many steps are made one time.
+    fn once(&self) -> usize {
+        self.once.len() + usize::from(self.expected.is_some())
     }
 }
 
@@ -198,7 +213,7 @@ impl<S: ReasoningStore> Course<'_, S> {
     }
     /// The next step that can conclude something.
     fn due(&self) -> Option<usize> {
-        let once = self.all.layers.get(self.place)?.once.len();
+        let once = self.all.layers.get(self.place)?.once();
         if self.next < once {
             return Some(self.next);
         }
@@ -220,6 +235,7 @@ impl<S: ReasoningStore> Course<'_, S> {
 /// Some rules that run at the same time.
 struct Step<'a, S: ReasoningStore> {
     program: &'a RuleProgram,
+    conclusions: Conclusions,
     /// Which of its strata read everything each time.
     // bounded: the rules of one finite program.
     starts_over: Vec<bool>,
@@ -247,6 +263,7 @@ impl<S: ReasoningStore> Step<'_, S> {
         let resolved = self.resolved.insert(resolved);
         let mut staging = Staging::new(limits.inferred);
         let mut view = store.snapshot().await.map_err(ReasoningError::Storage)?;
+        store.record_conclusions(Some(self.conclusions));
         let mut has_defined = false;
         for (stage, starts_over) in resolved.stages.iter().zip(&self.starts_over) {
             if has_defined {
@@ -265,6 +282,7 @@ impl<S: ReasoningStore> Step<'_, S> {
             }
         }
         staging.settle(store).await?;
+        store.record_conclusions(None);
         report.inferred = staging.inferred();
         self.read = Some(view);
         Ok(())

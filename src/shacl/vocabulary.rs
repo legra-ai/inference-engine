@@ -17,6 +17,7 @@ macro_rules! sh {
         concat!("http://www.w3.org/ns/shacl#", $name)
     };
 }
+pub(super) const EXPRESSIONS: &str = "http://www.w3.org/ns/shacl-node-expr#";
 macro_rules! shnex {
     ($name:literal) => {
         concat!("http://www.w3.org/ns/shacl-node-expr#", $name)
@@ -82,8 +83,8 @@ pub(super) const LAYER: &str = sh!("layer");
 pub(super) const ORDER: &str = sh!("order");
 pub(super) const RUN_ONCE: &str = sh!("runOnce");
 pub(crate) const CONDITION: &str = sh!("condition");
-pub(super) const EXPECTED: &str = sh!("expectedPredicate");
-pub(super) const TEMPORARY: &str = sh!("tempTriple");
+pub(crate) const EXPECTED: &str = sh!("expectedPredicate");
+pub(crate) const TEMPORARY: &str = sh!("tempTriple");
 /// What a triple rule has.
 pub(crate) const SUBJECT: &str = sh!("subject");
 pub(crate) const PREDICATE: &str = sh!("predicate");

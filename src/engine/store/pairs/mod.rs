@@ -50,7 +50,7 @@ impl Lists {
             let mut members = match list.members {
                 Ok(members) => members,
                 Err(reason) => {
-                    handle.leave_out_list(graph.name, has_list, reason).await?;
+                    graph.leave_out_list(has_list, reason).await?;
                     continue;
                 }
             };
