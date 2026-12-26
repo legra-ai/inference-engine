@@ -278,6 +278,11 @@ fn a_not_that_becomes_wrong_ends_the_run() {
                 for fact in facts {
                     assert!(message.contains(fact), "{fact}: {message}");
                 }
+                assert_eq!(
+                    message.contains("and the run stopped"),
+                    more == ["--strict"],
+                    "{message}"
+                );
             }
         }
         // The first way out that the message gives.

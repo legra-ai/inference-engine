@@ -142,7 +142,7 @@ inference-engine check data.ttl --metadata-output report.ttl
 | Exit status | Meaning |
 | --- | --- |
 | 0 | The data has no violation. |
-| 1 | The data has at least one violation. |
+| 1 | The data has at least one violation, or later facts made a [`NOT`](sparql-rl.md#not-together-with-rdfs-and-owl-2-rl) of your rules wrong. |
 | 2 | The check could not run or finish: wrong usage, or an input, limit or output error. |
 
 A warning, such as a literal that is too large to check, does not change the status.
@@ -331,7 +331,9 @@ there, give the rule a higher `sh:layer`:
 The rules of `--rules` have nothing new to add when the rules of an `sh:order` start.
 
 A rule set with `sh:ruleProcessor "SRL"` finds that order itself, as [SPARQL 1.2 RL](sparql-rl.md) does, and is
-refused if there is none.
+refused if there is none. Facts that RDFS or OWL 2 RL infers later can make a `NOT EXISTS` of a
+SHACL rule wrong. That is a violation in the report, and the graph gets no conclusions of the SHACL rules,
+[as with a rule file](sparql-rl.md#not-together-with-rdfs-and-owl-2-rl).
 
 **A new blank node is made once** for a rule, a target node and a solution of its query, however often the
 rule runs. The draft makes another one each time, so that such a rule never ends without `sh:runOnce`.

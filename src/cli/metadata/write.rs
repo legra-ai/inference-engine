@@ -2,6 +2,7 @@
 use super::{describe::Metadata, report::Report};
 use crate::cli::{
     output::{Output, Style},
+    overturned::RuleOrigin,
     store::Results,
     writer::Writer,
 };
@@ -14,6 +15,7 @@ impl Metadata {
         &self,
         results: &Results,
         shacl: &ShaclOutcome,
+        origin: &RuleOrigin,
         style: Style,
         writer: &Writer,
     ) -> io::Result<u64> {
@@ -30,6 +32,11 @@ impl Metadata {
             let mut findings = results.findings();
             while let Some(finding) = findings.next().await? {
                 report.result(&mut output, &finding)?;
+                Self::pass_on(&mut output, writer).await?;
+            }
+            let mut overturned = results.overturned();
+            while let Some(found) = overturned.next().await? {
+                report.overturned(&mut output, &found, origin)?;
                 Self::pass_on(&mut output, writer).await?;
             }
             if let RulesOutcome::Refused(refusal) = &shacl.rules {

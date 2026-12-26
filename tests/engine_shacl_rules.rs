@@ -162,9 +162,14 @@ async fn an_overturned_not_has_the_name_of_its_rule() {
     let data = "<urn:a> <urn:p> <urn:b> .\n\
                 <urn:q> <http://www.w3.org/2000/01/rdf-schema#domain> <urn:K> .\n";
     let quads = reader.quads(&[&not, &set, data].concat());
-    let (end, _) = run(&engine(&["rdfs"]), &quads).await;
-    let Err(EngineError::Overturned(error)) = end else {
-        panic!("{end:?}");
+    let (end, results) = run(&engine(&["rdfs"]), &quads).await;
+    assert!(matches!(end, Ok(RunEnd::Complete(_))), "{end:?}");
+    let mut findings = results.findings.into_iter();
+    let found = findings.find(|finding| finding.kind == FindingKind::OverturnedRule);
+    let found = found.unwrap();
+    assert_eq!(found.contradicts, Some(reader.term("_:not")));
+    let FindingDetails::OverturnedRule(error) = found.details else {
+        panic!("{:?}", found.details);
     };
     assert_eq!(*error.shape_rule.unwrap().id(), reader.term("_:not"));
     let expected = ["<urn:a>", TYPE, "<urn:K>"].map(|text| reader.term(text));

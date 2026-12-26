@@ -1,5 +1,5 @@
 //! Says on stderr what is wrong with the data.
-use super::{args::Args, check::Purpose, store::Handle, summary::Summary};
+use super::{args::Args, check::Purpose, summary::Summary};
 use crate::engine::{RulesOutcome, ShaclOutcome, ShapesOutcome, store::Statistics};
 use std::io;
 
@@ -8,10 +8,12 @@ pub(super) struct Problems<'a> {
     pub args: &'a Args,
     pub statistics: &'a Statistics,
     pub shacl: &'a ShaclOutcome,
+    /// How many graphs have no conclusions of the user's rules.
+    pub without_rules: u64,
 }
 impl Problems<'_> {
     /// How many there are, by kind, and the first ones.
-    pub async fn print(&self, storage: Handle) -> io::Result<()> {
+    pub async fn print(&self, summary: &Summary) -> io::Result<()> {
         let findings = &self.statistics.findings;
         let is_check = self.args.purpose == Purpose::Check;
         let (counts, first) = match &self.shacl.shapes {
@@ -19,7 +21,7 @@ impl Problems<'_> {
             _ => Default::default(),
         };
         self.print_use();
-        let total = findings.total() + counts.total();
+        let total = findings.total() + counts.total() + self.without_rules;
         if total == 0 {
             if is_check && !self.args.quiet && self.shacl.conforms() {
                 eprintln!("no data quality findings");
@@ -38,6 +40,11 @@ impl Problems<'_> {
         for (kind, count) in findings.iter() {
             eprintln!("  {}", kind.counted(count));
         }
+        match self.without_rules {
+            0 => {}
+            1 => eprintln!("  1 graph where later facts overturned a rule"),
+            many => eprintln!("  {many} graphs where later facts overturned a rule"),
+        }
         for (count, one, many) in [
             (counts.violations, "violation", "violations"),
             (counts.warnings, "warning", "warnings"),
@@ -50,8 +57,9 @@ impl Problems<'_> {
             }
         }
         if !self.args.quiet {
-            let summary = Summary::new(storage);
             let findings = &self.statistics.first_findings;
+            // The first rule with a problem was explained already.
+            let total = total - self.without_rules.min(1);
             summary.print(findings, first, total).await?;
         }
         Ok(())
@@ -96,6 +104,6 @@ impl Problems<'_> {
         }
     }
     pub fn violations(&self) -> bool {
-        self.statistics.findings.violations() || self.shacl.violations()
+        self.without_rules > 0 || self.statistics.findings.violations() || self.shacl.violations()
     }
 }

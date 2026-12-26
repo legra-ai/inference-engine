@@ -140,15 +140,22 @@ its own conclusion. Such rules are an error.
 A `NOT` also sees what RDFS and OWL 2 RL conclude from your data. But these rules go on after your
 rule has run, and can then conclude what the `NOT` found to be absent. For example, a rule makes
 everything `ex:Safe` that is not `ex:Checked`, and the ontology says that everything safe is
-checked. No result is right then, so the run stops with an error. It names the rule, its line and the
-facts that match the `NOT` now. Do not use the output of such a run: as after any error, it is
-incomplete. There are two ways to solve this:
+checked. No result with the rule is right then.
+
+Such a contradiction is a violation in the [validation report](cli.md#metadata-about-the-run), with the rule,
+its line and the fact that matches the `NOT` now. The graph gets what RDFS or OWL 2 RL infers without your
+rule files, as other rules can have used the wrong conclusion. Other graphs keep the conclusions of your
+rules. The exit status is 1, and stderr explains the first such rule, also with `--no-quality` and
+`--quiet`. With `--strict` the run stops instead. There are two ways to solve this:
 
 - Run the named rules first and write the result to a file. Then run your rule file alone on that
   file.
 - Change the `NOT`, so that it asks for facts that only your own rules or your data have.
 
-If the run ends without this error, every `NOT` that a rule used is true in the result.
+If nothing is said about this, every `NOT` that a rule used is true in the result.
+
+To be able to leave them out, a run with a `NOT` or `GROUP` together with RDFS or OWL 2 RL writes the inferred
+facts of a graph only when that graph is finished.
 
 ## Test and calculate values
 
@@ -239,8 +246,8 @@ SELECT ?x ?n WHERE { ?x <https://example.org/problems> ?n }
 - `MIN` and `MAX` can compare all terms. Blank nodes come first, then IRIs, numbers, texts and other
   literals.
 - A group is complete before a rule uses it. So a rule with `GROUP` must not depend on its own
-  conclusions. Together with RDFS or OWL 2 RL, a later conclusion can still change a group. The run
-  then stops with an error, [as for `NOT`](#not-together-with-rdfs-and-owl-2-rl).
+  conclusions. Together with RDFS or OWL 2 RL, a later conclusion can still change a group. The graph
+  then gets no conclusions of your rules, [as for `NOT`](#not-together-with-rdfs-and-owl-2-rl).
 - With OWL 2 RL, equal terms are one, so they count once.
 
 ## Look only at your input
@@ -382,7 +389,8 @@ names the rule that it is about:
 A store resolves the constants of rules in `ReasoningStore::resolve_constant`, since they can be
 literals, blank nodes and triple terms. For rules that look into triple terms it also needs
 `TripleSource::triple_term`. When a `NOT` ends a run together with named rules, the error is
-`ReasoningError::NegationOverturned`, and `ReasoningStore::overturned` gets the facts.
+`ReasoningError::NegationOverturned`, and `ReasoningStore::overturned` gets the facts. The complete
+engine reports this as a finding instead.
 
 [The complete engine](library.md#run-the-complete-engine) runs all these programs: give them to
 `Engine::rules`. `Reasoner` over a store of your own runs patterns and `NOT`. It refuses a program with

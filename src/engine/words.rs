@@ -1,7 +1,37 @@
 //! The words for problems, which name no option of the command.
 use super::finding::FindingKind;
+use crate::reasoning::OverturnedPart;
 use rdf_reasoning::RdfMappedDatatypeSet;
 
+impl OverturnedPart {
+    /// Why a graph has no conclusions of the rules around the one with this part. The result
+    /// has the first of the facts that tell.
+    pub(crate) fn sentence(self, rule: &str, is_shacl: bool, facts: usize) -> String {
+        let (facts, several) = match facts {
+            0 => ("later facts".to_owned(), true),
+            1 => ("the fact of this result".to_owned(), false),
+            2 => ("the fact of this result and 1 other".to_owned(), true),
+            many => {
+                let others = many - 1;
+                (format!("the fact of this result and {others} others"), true)
+            }
+        };
+        let what = match self {
+            Self::Not => {
+                let match_it = if several { "match" } else { "matches" };
+                format!(
+                    "Nothing matched the NOT of {rule} when it ran, and now {facts} {match_it} it"
+                )
+            }
+            Self::Group => format!("A GROUP of {rule} changed after it ran, because of {facts}"),
+        };
+        let all = if is_shacl { "SHACL" } else { "SPARQL RL" };
+        format!(
+            "{what}. So a conclusion of the rule can be wrong, and none of the {all} \
+             rules was applied to this graph."
+        )
+    }
+}
 impl FindingKind {
     /// The IRI of the kind. SHACL defines the first, and the EKGF Data Quality Ontology the
     /// others.
