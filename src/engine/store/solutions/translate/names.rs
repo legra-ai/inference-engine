@@ -49,7 +49,7 @@ impl Names {
         let number = u16::try_from(self.slots.len()).unwrap_or(u16::MAX);
         self.slot(Name::Made(number))
     }
-    /// The name of a variable, unless it is something else.
+    /// The variables that the query has itself.
     pub fn variables(&self) -> impl Iterator<Item = (&Variable, Slot)> {
         self.slots.iter().filter_map(|(name, slot)| match name {
             Name::Variable(variable) => Some((variable, *slot)),

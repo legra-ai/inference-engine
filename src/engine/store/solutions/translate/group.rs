@@ -39,20 +39,40 @@ impl Names {
                 translated.filters.push(filter);
             }
         }
-        // Those from outside can have two columns, and a few are for the place of a row and
-        // for answers.
-        let answers = |filter: &Calculation| filter.exists.len();
-        let answers = translated.filters.iter().map(answers).max().unwrap_or(0);
-        let twice = translated.mentioned.intersection(&self.given).count();
-        if translated.provided.union(&self.given).count() + twice + answers + 2 > WIDEST
-            || !self.has_room()
-        {
-            return Err(UnsupportedQuery {
-                position,
-                construct: Construct::TooManyVariables { most: WIDEST - 2 },
-            });
-        }
+        let filters = translated.filters.iter();
+        let answers = translated.steps.iter().flat_map(Step::calculations);
+        let answers = answers.chain(filters).map(|one| one.exists.len());
+        self.check_width(
+            position,
+            &translated.provided,
+            &translated.mentioned,
+            answers.max().unwrap_or(0),
+        )?;
         Ok(translated)
+    }
+    /// Refuse solutions that have no room in a row. `answers` is for the most `EXISTS` that one
+    /// expression has.
+    pub fn check_width(
+        &self,
+        position: Position,
+        provided: &Slots,
+        mentioned: &Slots,
+        answers: usize,
+    ) -> Translated<()> {
+        // Those from around can have two columns, and two are for the places of a start and a row.
+        let around: Slots = self.given.union(&self.outside).copied().collect();
+        let around: Slots = around
+            .into_iter()
+            .filter(|slot| self.given.contains(slot) || mentioned.contains(slot))
+            .collect();
+        let twice = mentioned.intersection(&around).count();
+        if provided.union(&around).count() + twice + answers + 2 <= WIDEST && self.has_room() {
+            return Ok(());
+        }
+        Err(UnsupportedQuery {
+            position,
+            construct: Construct::TooManyVariables { most: WIDEST - 2 },
+        })
     }
     fn step(&mut self, element: &query::Element, provided: &Slots) -> Translated<Step> {
         use query::ElementKind as Kind;
@@ -122,6 +142,14 @@ impl Group {
     }
 }
 impl Step {
+    /// The expressions that are calculated for the solutions of the group itself.
+    fn calculations(&self) -> &[Calculation] {
+        match self {
+            Self::Bind(value, _) => std::slice::from_ref(value),
+            Self::Optional(_, filters) => filters,
+            _ => &[],
+        }
+    }
     /// Every variable that stands somewhere in it.
     pub(in super::super) fn mentioned(&self) -> Slots {
         self.slots().1

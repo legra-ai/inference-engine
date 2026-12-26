@@ -32,8 +32,8 @@ impl fmt::Display for UnsupportedQuery {
             ),
             Construct::TooManyVariables { most } => write!(
                 f,
-                "more than {most} variables together are not supported, counting blank nodes and \
-                 nested OPTIONAL and EXISTS"
+                "more than {most} variables together are not supported, where blank nodes count \
+                 too, and those that an EXISTS shares with the query twice"
             ),
         }
     }

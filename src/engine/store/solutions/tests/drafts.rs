@@ -227,3 +227,43 @@ fn a_select_of_everything_names_the_variables_of_its_pattern() {
     let names: Vec<_> = plan.variables().map(|variable| variable.name()).collect();
     assert_eq!(names, ["x", "this"]);
 }
+/// What has no room in the widest rows is refused, and never found out later.
+#[tokio::test]
+async fn as_many_variables_as_fit_can_be_used_everywhere() {
+    let asked = Asked {
+        data: ":a :p :b . :b :p :a .",
+        starts: &[":a", ":absent"],
+        constants: &[],
+    };
+    let mut refused = [0; 6];
+    for count in 5..34 {
+        let names: Vec<_> = (0..count).map(|number| format!("?v{number}")).collect();
+        let links: Vec<_> = names
+            .windows(2)
+            .map(|w| format!("{} :p {}", w[0], w[1]))
+            .collect();
+        let links = format!("$this :p {} . {}", names[0], links.join(" . "));
+        let (first, half) = (&names[0], names[count / 2..].join(" "));
+        let queries = [
+            format!("SELECT * {{ {links} }}"),
+            format!("SELECT {half} (EXISTS {{ {first} :p $this }} AS ?e) {{ {links} }}"),
+            format!("SELECT {half} {{ {links} BIND(EXISTS {{ {links} }} AS ?e) }}"),
+            format!("SELECT {half} {{ OPTIONAL {{ {links} FILTER EXISTS {{ {links} }} }} }}"),
+            format!(
+                "SELECT {half} {{ OPTIONAL {{ {links} }} FILTER(EXISTS {{ {links} FILTER NOT \
+                 EXISTS {{ {links} . $this :q ?z }} }} || !BOUND({first})) }}"
+            ),
+            format!("SELECT {half} {{ {{ {links} }} UNION {{ {links} }} }} VALUES ?z {{ 1 2 }}"),
+        ];
+        for (query, refused) in queries.iter().zip(&mut refused) {
+            match prepared(query, &asked.prebound()) {
+                Ok(_) => assert!(asked.places(query).await.contains(&0), "{query}"),
+                Err(_) => *refused += 1,
+            }
+        }
+    }
+    assert!(
+        refused.iter().all(|count| (4..=20).contains(count)),
+        "{refused:?}"
+    );
+}

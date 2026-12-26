@@ -1,6 +1,7 @@
 use super::{
     super::{
         plan::Plan,
+        rows::WIDEST,
         slot::Slot,
         unsupported::{Construct, UnsupportedQuery},
     },
@@ -55,6 +56,19 @@ impl Plan {
                     projection.push((one.variable.clone(), slot));
                 }
             }
+        }
+        let mut mentioned = provided.clone();
+        for (value, _) in &calculated {
+            mentioned.append(&mut value.mentioned());
+        }
+        let answers = calculated.iter().map(|(value, _)| value.exists.len());
+        let answers = answers.max().unwrap_or(0);
+        names.check_width(select.position, &provided, &mentioned, answers)?;
+        if projection.len() >= WIDEST {
+            return Err(UnsupportedQuery {
+                position: select.position,
+                construct: Construct::TooManyVariables { most: WIDEST - 2 },
+            });
         }
         Ok(Self {
             group,
