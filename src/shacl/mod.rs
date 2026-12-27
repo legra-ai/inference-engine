@@ -92,10 +92,9 @@ pub use evaluation_failure::EvaluationFailure;
 pub use graph::{GraphTooLarge, ShapesGraph};
 pub use ill_formed::IllFormed;
 pub(crate) use ordered_value::OrderedValue;
-pub use rules::Unmade;
 #[cfg(feature = "engine")]
 pub(crate) use rules::{
-    CalculatedNodes, InferenceRules, KnownCheck, Purpose, RuleQuery, Switched,
+    CalculatedNodes, InferenceRules, KnownCheck, Purpose, RuleQuery, Switched, Unmade,
 };
 pub use shape::{Constraint, Nested, Shape, ShapeIndex, ShapeTarget};
 pub use shapes::Shapes;

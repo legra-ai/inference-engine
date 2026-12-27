@@ -204,6 +204,7 @@ three rows are one rule that goes along a chain, one node in each round:
 | Chain of 10,000 nodes, the same rule with an `OPTIONAL` | 113 s | |
 | 20 rules that make 2 million facts, and one more ordinary rule | 1.2 s | 2.1 s |
 | The same 20 rules, and one with an `OPTIONAL` | 7.2 s | 8.7 s |
+| The same, with a higher `sh:order` for the `OPTIONAL` | 6.6 s | |
 | The same, with the `OPTIONAL` in a layer of its own | 1.7 s | 2.8 s |
 
 So the number of rounds decides. A layer of its own avoids most of the cost, if the rule feeds no other. The guide

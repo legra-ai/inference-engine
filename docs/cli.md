@@ -554,8 +554,13 @@ rounds. It is one in a rule that uses its own results step by step: along a chai
 The other rules of its layer still read only what is new, but they [wait for each other](#the-order-of-rules-in-shacl), as
 the order counts then.
 
-So give such a rule a higher `sh:layer` than the rules that it does not have to feed, or say the same without these parts: two rules
-in place of a `UNION`, or a second rule for what an `OPTIONAL` adds.
+What helps:
+
+- **Write a rule that uses its own results without these parts**: two rules in place of a `UNION`, or a second rule for
+  what an `OPTIONAL` adds.
+- **Give the slow rule a higher `sh:layer`** than the rules that it does not have to feed. Beside 20 ordinary rules, a rule with an
+  `OPTIONAL` made a run take 6.9 seconds instead of 1.1, and 1.7 in a layer of its own. `sh:order` does not help, as
+  the rules of a layer still wait for each other.
 
 `LIMIT` without a complete `ORDER BY` always leaves the same solutions for the same facts, and another engine can
 leave others. An inner `SELECT` has to name `$this` if the template uses it, as in
