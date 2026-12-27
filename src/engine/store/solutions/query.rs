@@ -26,12 +26,20 @@ use std::{collections::HashMap, io, ops::Range, sync::Arc};
 
 /// A query that can be evaluated.
 #[derive(Debug)]
-pub(crate) struct PreparedQuery(Plan);
+pub(crate) struct PreparedQuery(pub(super) Plan);
 impl PreparedQuery {
     /// Refuse what the evaluation does not have yet, before anything runs. `prebound` is what
     /// the query was read with.
     pub fn new(query: &Query, prebound: &Prebound) -> Result<Self, UnsupportedQuery> {
-        Plan::of(query, prebound).map(Self)
+        Self::of_rule(query, prebound, 0)
+    }
+    /// The query of a rule with this number, which its new blank nodes belong to.
+    pub fn of_rule(
+        query: &Query,
+        prebound: &Prebound,
+        rule: usize,
+    ) -> Result<Self, UnsupportedQuery> {
+        Plan::of(query, prebound, rule).map(Self)
     }
     /// The terms that its patterns name.
     pub(in crate::engine::store) fn terms(&self) -> &[Term] {
@@ -85,10 +93,10 @@ impl Statements {
 /// have others. Two runs over the same data have the same solutions there, except where they
 /// depend on blank nodes that rules made, as these get other labels in each run.
 pub(crate) struct Solutions {
-    rows: Rows,
-    columns: usize,
+    pub(super) rows: Rows,
+    pub(super) columns: usize,
     /// The columns before that of the start, which nobody gets to see.
-    before: usize,
+    pub(super) before: usize,
 }
 impl Solutions {
     /// The solutions of a `SELECT`.
@@ -162,7 +170,7 @@ impl SolutionReader {
     }
 }
 impl Evaluation {
-    async fn start(
+    pub(super) async fn start(
         plan: &Plan,
         statements: &Statements,
         starts: Starts,

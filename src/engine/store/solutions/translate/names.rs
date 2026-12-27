@@ -42,6 +42,11 @@ pub(super) struct Names {
     pub outer: Slots,
     /// Those that have a value from outside of the query.
     pub given: Slots,
+    /// The columns of the starts.
+    pub columns: Slots,
+    /// The rule that new terms belong to, and how many expressions for them there are.
+    pub rule: usize,
+    pub made: usize,
     /// What the aggregates of a query are put into, while its expressions are read.
     pub collected: Option<Collected>,
 }

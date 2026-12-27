@@ -1,8 +1,10 @@
 //! Queries of the specifications, and random ones against another SPARQL engine that runs once
 //! for each start.
+mod construct;
 mod depth;
 mod drafts;
 mod equality;
+mod generated_construct;
 mod generated_select;
 mod generator;
 mod groups;
@@ -90,6 +92,21 @@ impl Data {
         let found = self.texts(found.unwrap()).await;
         found.into_iter().map(|(place, _)| place).collect()
     }
+    /// The triples, each with its place in the template.
+    async fn construct(
+        &self,
+        query: &PreparedQuery,
+        columns: usize,
+        starts: &[Vec<Term>],
+    ) -> Vec<(usize, [String; 3])> {
+        let starts = self.starts(columns, starts).await;
+        let found = Solutions::constructed(query, &self.statements, starts).await;
+        let triples = self.texts(found.unwrap()).await.into_iter();
+        let whole = |terms: Vec<Option<String>>| terms.into_iter().flatten().collect::<Vec<_>>();
+        triples
+            .map(|(place, terms)| (place, whole(terms).try_into().unwrap()))
+            .collect()
+    }
     async fn texts(&self, solutions: Solutions) -> Vec<Solution> {
         let mut rows = solutions.read();
         let mut found = Vec::new();
@@ -114,6 +131,13 @@ impl Data {
     }
 }
 fn prepared(query: &str, prebound: &Prebound) -> Result<PreparedQuery, UnsupportedQuery> {
+    prepared_rule(query, prebound, 0)
+}
+fn prepared_rule(
+    query: &str,
+    prebound: &Prebound,
+    rule: usize,
+) -> Result<PreparedQuery, UnsupportedQuery> {
     let options = ParseOptions::default();
     let namespaces = [
         ("", "http://example.org/"),
@@ -126,7 +150,7 @@ fn prepared(query: &str, prebound: &Prebound) -> Result<PreparedQuery, Unsupport
     let prefixes = namespaces.iter().map(|(name, iri)| (*name, iri));
     let query = Query::read(query, &options, prefixes, prebound);
     let query = query.unwrap_or_else(|error| panic!("{error}"));
-    PreparedQuery::new(&query, prebound)
+    PreparedQuery::of_rule(&query, prebound, rule)
 }
 fn variables(names: &[&str]) -> Vec<Variable> {
     let names = names.iter();

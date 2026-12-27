@@ -6,14 +6,17 @@
 mod ask;
 mod bag;
 mod calculate;
+mod construct;
 mod evaluation;
 mod frame;
 mod grouping;
 mod join;
 mod links;
+mod naming;
 mod optional;
 mod order;
 mod plan;
+mod plan_construct;
 mod plan_grouping;
 mod query;
 mod ranks;

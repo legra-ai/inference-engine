@@ -31,7 +31,8 @@ impl Names {
             position,
             construct,
         };
-        if let Some(function) = value.expression.makes_new_terms() {
+        use BuiltInFunction as F;
+        if let Some(function) = value.expression.calls(&[F::Rand, F::Uuid, F::StrUuid]) {
             return Err(refused(Construct::Named(function.keyword())));
         }
         // What the names of the shared expression stand for.
@@ -86,7 +87,7 @@ impl Names {
             }
             SharedTerm::Skolem { .. } => Err(()),
         });
-        let expression = translator.value(&shared).map_err(|error| {
+        let mut expression = translator.value(&shared).map_err(|error| {
             refused(match error {
                 UnsupportedExpression::Feature(feature) => {
                     Construct::Expression(format!("{feature:?} is not supported in expressions"))
@@ -94,7 +95,16 @@ impl Names {
                 UnsupportedExpression::Operand(()) => Construct::Named("this term"),
             })
         })?;
-        Ok(Calculation { expression, exists })
+        let mut naming = None;
+        if value.expression.calls(&[F::BNode]).is_some() {
+            let own = naming.insert(self.naming(provided));
+            expression.own_new_terms(self.rule, &mut self.made, &own.solution());
+        }
+        Ok(Calculation {
+            expression,
+            exists,
+            naming,
+        })
     }
 }
 impl RuleConstant {
@@ -119,13 +129,12 @@ impl RuleConstant {
     }
 }
 impl Expression {
-    /// A function in it whose value differs each time.
-    fn makes_new_terms(&self) -> Option<BuiltInFunction> {
-        use BuiltInFunction as F;
+    /// The first one of these functions that is in it.
+    fn calls(&self, functions: &[BuiltInFunction]) -> Option<BuiltInFunction> {
         let mut found = None;
         self.visit(&mut |part| {
             if let Self::BuiltIn(BuiltInCall { function, .. }) = part
-                && matches!(function, F::BNode | F::Rand | F::Uuid | F::StrUuid)
+                && functions.contains(function)
             {
                 found = found.or(Some(*function));
             }

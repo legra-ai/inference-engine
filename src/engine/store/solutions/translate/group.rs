@@ -42,7 +42,7 @@ impl Names {
         }
         let filters = translated.filters.iter();
         let answers = translated.steps.iter().flat_map(Step::calculations);
-        let answers = answers.chain(filters).map(|one| one.exists.len());
+        let answers = answers.chain(filters).map(Calculation::added);
         self.check_width(
             position,
             &translated.provided,

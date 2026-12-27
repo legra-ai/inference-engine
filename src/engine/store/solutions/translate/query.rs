@@ -1,6 +1,7 @@
 use super::{
     super::{
         plan::{Calculation, Operand, Plan, Select, Slice, SortKey},
+        plan_construct::Template,
         rows::WIDEST,
         slot::{Slot, Slots},
         unsupported::{Construct, UnsupportedQuery},
@@ -14,14 +15,11 @@ use std::sync::Arc;
 
 impl Plan {
     /// Refuse what cannot be evaluated yet.
-    pub fn of(query: &Query, prebound: &Prebound) -> Translated<Self> {
-        if matches!(query.form, QueryForm::Construct(_)) {
-            return Err(UnsupportedQuery {
-                position: query.select.position,
-                construct: Construct::Named("CONSTRUCT"),
-            });
-        }
+    ///
+    /// New terms belong to a rule, which has a number.
+    pub fn of(query: &Query, prebound: &Prebound, rule: usize) -> Translated<Self> {
         let mut names = Names::default();
+        names.rule = rule;
         let columns: Vec<_> = prebound.columns.iter().map(|v| names.variable(v)).collect();
         let fixed = prebound.constants.iter().map(|(variable, term)| {
             let slot = names.variable(variable);
@@ -30,8 +28,16 @@ impl Plan {
         let fixed: Vec<_> = fixed.collect();
         names.given = columns.iter().copied().collect();
         names.given.extend(fixed.iter().map(|(slot, _)| *slot));
+        names.columns = columns.iter().copied().collect();
+        let (select, template) = match &query.form {
+            QueryForm::Construct(triples) => names.construct(&query.select, triples)?,
+            QueryForm::Ask | QueryForm::Select => {
+                (names.select(&query.select)?, Template::default())
+            }
+        };
         Ok(Self {
-            select: names.select(&query.select)?,
+            select,
+            template,
             terms: names.terms,
             properties: names.properties,
             columns,
@@ -129,7 +135,7 @@ impl Names {
         provided: &Slots,
     ) -> Translated<()> {
         let most = |values: &mut dyn Iterator<Item = &Calculation>| {
-            values.map(|value| value.exists.len()).max().unwrap_or(0)
+            values.map(Calculation::added).max().unwrap_or(0)
         };
         let calculated = select.calculated.iter().chain(&select.ordered_by);
         let calculated = calculated.map(|(value, _)| value).chain(&select.having);

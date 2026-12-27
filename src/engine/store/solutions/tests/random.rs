@@ -9,7 +9,7 @@ use super::{
 use crate::{engine::Settings, shacl::tests::PREFIXES, sparql_syntax::query::Prebound};
 use std::{collections::BTreeSet, fmt::Write as _};
 
-fn data(random: &mut Random) -> String {
+pub(super) fn data(random: &mut Random) -> String {
     let mut turtle = String::new();
     for _ in 0..3 + random.below(12) {
         let subject = random.one(&[":a", ":b", ":c", ":d", "_:n", ":p"]);
