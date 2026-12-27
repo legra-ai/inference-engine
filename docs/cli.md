@@ -516,6 +516,13 @@ value, and only the triples that need it are left out:
 An item with the price `"unknown"` is `:Checked`, and has no `:total`. With `FILTER (BOUND(?total))` in the query it would
 get neither. `BOUND` and `COALESCE` can also be used to give such an item something else.
 
+A variable of the template that nothing in the query can give a value is most often a spelling mistake. The rule runs
+without the triples that need it, and the command says which one it is:
+
+```text
+rule <https://example.org/NameRule>: ?nmae is in the template, but no pattern gives it a value, so its triple is never made
+```
+
 With more than about four such variables, or if a value can be missing inside a `SELECT`, such as the `SUM` of texts, the query
 [takes more time](#queries-that-take-more-time), unless every triple needs the value or a `FILTER` tests it.
 
