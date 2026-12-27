@@ -53,7 +53,7 @@ pub(crate) use focus::Focus;
 pub(crate) use grouping::Grouping;
 pub(crate) use layered::{Layer, LayeredProgram};
 pub(super) use own::OwnRelations;
-pub(crate) use own::{CONFORMING, SUBCLASSES};
+pub(crate) use own::{CONFORMING, CONSTRUCTED, SUBCLASSES};
 pub use relation::BASE_TRIPLE_RELATION;
 #[cfg(feature = "engine")]
 pub(crate) use relation::CONCLUDED_TRIPLE_RELATION;

@@ -34,12 +34,12 @@ pub(super) struct Made {
     pub any_datatype: bool,
 }
 impl Made {
-    fn of(program: &RuleProgram) -> io::Result<Self> {
+    fn of(program: &RuleProgram, queried: Mentions) -> io::Result<Self> {
         Ok(Self {
             terms: program.makes_terms(),
             triple_terms: program.makes_triple_terms(),
             datatypes: match program.makes_terms() {
-                true => Mentions::of_program(program)?.0,
+                true => Mentions::of_program(program)?.with(queried).0,
                 false => RdfMappedDatatypeSet::EMPTY,
             },
             any_datatype: program.makes_any_datatype(),
@@ -88,12 +88,13 @@ impl Handle {
             let term = NamedTerm::new(constant)?.encoded(lexicon.limits())?;
             terms.insert(constant.clone(), lexicon.resolve_one(&term).await?);
         }
+        let queried = self.0.queries.get().map(|known| known.mentions);
         let named = self.0.named.set(Named {
             terms,
             opens,
             groups: program.reads_groups(),
             input: program.reads_input(),
-            made: Made::of(program)?,
+            made: Made::of(program, queried.unwrap_or_default())?,
         });
         named.map_err(|_| io::Error::other("a run has one program"))
     }

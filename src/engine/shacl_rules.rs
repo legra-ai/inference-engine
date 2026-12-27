@@ -3,7 +3,7 @@ use super::{
     Program, RuleNames,
     datatypes::Mentions,
     store::{
-        Handle, KnownChecks, KnownSubclasses,
+        Handle, KnownChecks, KnownQueries, KnownSubclasses,
         validation::{Hierarchy, KnownConditions},
     },
     unvalued::Unvalued,
@@ -74,6 +74,9 @@ impl ShaclRules {
         if let Some(conditions) = self.rules.conditions {
             storage.know_conditions(KnownConditions::new(storage, conditions).await?)?;
         }
+        let queries = KnownQueries::new(&self.rules.queries)?;
+        let mentions = Mentions::of_program(whole)?.with(queries.mentions);
+        storage.know_queries(queries)?;
         storage.name_terms(whole).await?;
         let checks = self.rules.checks;
         if !checks.is_empty() {
@@ -89,7 +92,6 @@ impl ShaclRules {
                 subjects,
             })?;
         }
-        let mentions = Mentions::of_program(whole)?;
         let rules = match self.rules.if_temporary {
             Some(rules) if storage.has_iri(v::TEMPORARY).await? => rules,
             _ => self.rules.program,
@@ -111,3 +113,7 @@ pub(crate) enum RulesOutcome {
     /// So many were applied.
     Applied(usize),
 }
+
+#[cfg(test)]
+#[path = "shacl_rules_tests.rs"]
+mod tests;

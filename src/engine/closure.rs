@@ -327,8 +327,8 @@ impl ReasoningStore for ClosureStore {
     fn found_paths(&mut self) -> bool {
         self.store.found_paths()
     }
-    async fn find_conforming(&mut self, program: &RuleProgram) -> io::Result<()> {
-        self.store.find_conforming(program).await
+    async fn evaluate_queries(&mut self, program: &RuleProgram) -> io::Result<()> {
+        self.store.evaluate_queries(program).await
     }
     fn record_conclusions(&mut self, conclusions: Option<Conclusions>) {
         self.store.record_conclusions(conclusions);

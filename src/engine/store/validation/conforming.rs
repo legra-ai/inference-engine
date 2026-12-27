@@ -13,7 +13,7 @@ use crate::{
     },
     shacl::Conditions,
 };
-use sort_governor::ColumnSession;
+use sort_governor::{ColumnCursor, ColumnSession};
 use std::{io, sync::Arc};
 use tokio::sync::Mutex;
 
@@ -24,6 +24,15 @@ type Session = ColumnSession<[u64; 2], 2, Env>;
 pub(crate) struct KnownConditions {
     conditions: Conditions,
     plan: Arc<Plan>,
+}
+/// The nodes for which conditions hold, sorted by the number of the condition.
+pub(in crate::engine::store) struct ConformingNodes(Rows<2>);
+impl ConformingNodes {
+    /// Those of one condition, once each. A row has its number and a node.
+    pub fn of(&self, condition: usize) -> ColumnCursor<[u64; 2], 2, Env> {
+        let condition = condition as u64;
+        self.0.range([condition, 0]..[condition + 1, 0])
+    }
 }
 impl KnownConditions {
     /// Their terms get into the dictionary, before any graph is handed out.
@@ -40,8 +49,7 @@ impl KnownConditions {
     pub(in crate::engine::store) fn has_queries(&self) -> bool {
         self.plan.has_queries()
     }
-    /// The nodes in a view for which some conditions hold, each with the number of its
-    /// condition.
+    /// The nodes in a view for which some conditions hold.
     pub(in crate::engine::store) async fn conforming(
         &self,
         graph: &mut Graph,
@@ -49,7 +57,7 @@ impl KnownConditions {
         hierarchy: &Hierarchy,
         wanted: &[usize],
         queried: Option<Statements>,
-    ) -> io::Result<Rows<2>> {
+    ) -> io::Result<ConformingNodes> {
         let storage = &graph.handle.clone();
         let env = &storage.0.env;
         let lexicon = &storage.0.lexicon;
@@ -83,7 +91,7 @@ impl KnownConditions {
             Ok(failure) => io::Error::other(failure.error(&self.conditions.shapes)),
             Err(error) => error,
         })?;
-        self.others(env, decided).await
+        self.others(env, decided).await.map(ConformingNodes)
     }
     /// The nodes that were looked at and did not fail. Nothing refers to the shapes that stand for
     /// conditions, so all of them are in the first layer.

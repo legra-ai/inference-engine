@@ -215,6 +215,17 @@ impl ShapeError {
         let name = ShapeName::new(Role::Shape, shape.id().clone(), hint);
         Self::new(name, Iri::<String>::known(property), problem)
     }
+    /// Whether a query is good, and only becomes no rules.
+    #[cfg(feature = "engine")]
+    pub(super) fn is_about_translation(&self) -> bool {
+        let ShapeProblem::Query(error) = self.problem() else {
+            return false;
+        };
+        !matches!(
+            **error,
+            ConstructError::Parse(_) | ConstructError::Prebound { .. }
+        )
+    }
     /// Which shape it is.
     #[must_use]
     pub fn shape(&self) -> &ShapeName {

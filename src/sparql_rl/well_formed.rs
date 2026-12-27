@@ -183,6 +183,10 @@ impl<'a> WellFormedness<'a> {
                 }
                 // Its variable is the one of the target.
                 Element::Conforming(_) => {}
+                Element::Constructed(constructed) => {
+                    let variables = constructed.variables.iter().flatten();
+                    variables.for_each(|variable| scope.define(variable));
+                }
                 Element::Filter(condition) => scope.check_values(position, condition)?,
                 Element::Set(set) => {
                     scope.check_values(position, &set.expression)?;

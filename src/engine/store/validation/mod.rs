@@ -36,6 +36,7 @@ mod unique;
 mod validator;
 mod values;
 use super::paths;
+pub(super) use conforming::ConformingNodes;
 pub(crate) use conforming::KnownConditions;
 pub(crate) use inputs::{Hierarchy, InputShapes, InputShapesError};
 pub(super) use instances::Sets;

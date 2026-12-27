@@ -152,7 +152,9 @@ impl<'g> Translation<'g> {
                 }
                 Part::Target(target) => Self::instances(target),
                 Part::Group(counted) => self.counted(counted)?,
-                Part::Conforming(_) => unreachable!("only the condition of a rule has it"),
+                Part::Conforming(_) | Part::Constructed(_) => {
+                    unreachable!("only rules have it")
+                }
             };
             elements.push(Self::here(kind));
         }

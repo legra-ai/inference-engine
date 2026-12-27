@@ -16,10 +16,6 @@ impl Solutions {
     /// A triple is left out where a variable in it has no value, and where RDF does not allow
     /// one, as with a literal for a subject. A blank node of the template is another one for each
     /// solution, also if two are equal.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "rules of shapes do not use it yet")
-    )]
     pub async fn constructed(
         query: &PreparedQuery,
         statements: &Statements,

@@ -53,15 +53,16 @@ impl RuleProgram {
     pub(in crate::reasoning) fn found_paths<S: ReasoningStore>(&self, store: &mut S) -> bool {
         self.relations.have_paths() && store.found_paths()
     }
-    /// Let the store find the nodes that conform to the conditions that the rules have.
-    pub(in crate::reasoning) async fn find_conforming<S: ReasoningStore>(
+    /// Let the store find the nodes that conform to the conditions of the rules, and what their
+    /// queries make.
+    pub(in crate::reasoning) async fn evaluate_queries<S: ReasoningStore>(
         &self,
         store: &mut S,
     ) -> Result<(), ReasoningError<S::Error>> {
-        if !self.relations.have_conforming() {
+        if !self.relations.have_evaluated() {
             return Ok(());
         }
-        let found = store.find_conforming(self).await;
+        let found = store.evaluate_queries(self).await;
         found.map_err(ReasoningError::Storage)
     }
     /// Look up each constant once.

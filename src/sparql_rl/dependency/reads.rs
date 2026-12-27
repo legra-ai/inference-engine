@@ -47,6 +47,7 @@ impl<'a> Reads<'a> {
                 Element::Triple(pattern) => self.pattern(pattern, graph),
                 Element::Path(path) => paths.push(&path.pattern),
                 Element::Filter(_) | Element::Conforming(_) => {}
+                Element::Constructed(_) => self.any(None),
                 Element::Set(_) => self.paths(&mut paths, graph),
                 Element::Not(inner) => {
                     self.paths(&mut paths, graph);

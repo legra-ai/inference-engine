@@ -26,6 +26,10 @@ pub struct ShapesGraph {
     subjects: Vec<(Term, Vec<Statement>)>,
     /// Every statement, by the place of its subject.
     known: HashSet<(usize, Statement)>,
+    /// Whether the store evaluates every query of a rule that it can, also one that becomes
+    /// other rules. Both ways have to give the same facts.
+    #[cfg(test)]
+    pub(crate) evaluates_all: bool,
 }
 
 /// The shapes graph has more statements than a million.

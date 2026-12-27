@@ -5,6 +5,10 @@ use rdf_reasoning::{Exclusion, Preset, PresetParseError};
 use serde::Serialize;
 
 #[cfg(feature = "cli")]
+// Some tests share their cases with those in `tests`.
+#[cfg(all(test, feature = "engine"))]
+extern crate self as inference_engine;
+
 pub mod cli;
 mod cooperative;
 #[cfg(feature = "engine")]

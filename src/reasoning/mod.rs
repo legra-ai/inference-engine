@@ -91,7 +91,7 @@ pub use profile::{ExecutionProfile, ProfileError};
 pub use program::{BASE_TRIPLE_RELATION, ProgramError, RuleConstant, RuleProgram, RuleReference};
 #[cfg(feature = "engine")]
 pub(crate) use program::{CONCLUDED_TRIPLE_RELATION, Focus, Layer};
-pub(crate) use program::{CONFORMING, LayeredProgram, SUBCLASSES};
+pub(crate) use program::{CONFORMING, CONSTRUCTED, LayeredProgram, SUBCLASSES};
 pub use proposition::{PropositionLimits, PropositionReport, Rdf12PropositionConstructor};
 pub use scan::{TripleCursor, TripleSource};
 pub use seeding::Rdf12AxiomSeeder;
@@ -277,11 +277,11 @@ pub trait ReasoningStore: Send {
     fn found_paths(&mut self) -> bool {
         false
     }
-    /// Replace the nodes in each relation of `program` for a condition of SHACL rules by those that
-    /// conform with the facts of now. As with [`Self::find_subclasses`], only this crate has such
+    /// Replace the rows in each relation of `program` for a condition or a query of SHACL rules by
+    /// the nodes that conform and the triples that it makes, with the facts of now. As with [`Self::find_subclasses`], only this crate has such
     /// programs.
     #[doc(hidden)]
-    fn find_conforming(
+    fn evaluate_queries(
         &mut self,
         program: &RuleProgram,
     ) -> impl Future<Output = Result<(), Self::Error>> + Send {

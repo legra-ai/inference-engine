@@ -15,7 +15,8 @@ use super::{
     unsupported::UnsupportedQuery,
 };
 use crate::{
-    engine::id::Id,
+    engine::{datatypes::Mentions, id::Id},
+    shacl::Borrowed as _,
     sparql_syntax::{
         Variable,
         query::{Prebound, Query},
@@ -44,6 +45,15 @@ impl PreparedQuery {
     /// The terms that its patterns name.
     pub(in crate::engine::store) fn terms(&self) -> &[Term] {
         &self.0.terms
+    }
+    /// The datatypes that its terms mention, and that calculated values can have without that.
+    pub fn mentions(&self) -> Mentions {
+        let Self(plan) = self;
+        let named = plan.terms.iter().map(|term| Mentions::of(&term.borrowed()));
+        let calculated = plan.datatypes.iter().map(|name| Mentions::of_xsd(name));
+        named
+            .chain(calculated)
+            .fold(Mentions::default(), Mentions::with)
     }
     /// The variables of the solutions, in the order of their columns. None for `ASK`.
     pub fn variables(&self) -> impl Iterator<Item = &Variable> {

@@ -42,6 +42,9 @@ pub enum Element {
     Target(Target),
     /// The node of such a rule conforms to some shapes. No text has it either.
     Conforming(Conforming),
+    /// The triples that a query makes, for such a rule that no other elements can say. No text
+    /// has it either.
+    Constructed(Constructed),
 }
 
 /// A path that is no sequence of triple patterns.
@@ -83,6 +86,19 @@ pub struct Conforming {
     pub node: TermPattern,
     /// The number of the condition among those of the rules that run.
     pub condition: usize,
+}
+
+/// The triples that a `CONSTRUCT` makes from one triple of its template. The executor evaluates
+/// the query.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Constructed {
+    /// The number of the query among those of the rules that run.
+    pub query: usize,
+    /// The place of the triple in the template.
+    pub triple: usize,
+    /// The variables that get the subject, predicate and object. `None` for a term that the
+    /// template names itself.
+    pub variables: [Option<Variable>; 3],
 }
 
 impl Target {

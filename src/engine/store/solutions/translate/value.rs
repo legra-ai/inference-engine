@@ -95,6 +95,7 @@ impl Names {
                 UnsupportedExpression::Operand(()) => Construct::Named("this term"),
             })
         })?;
+        self.datatypes.extend(expression.datatypes());
         let mut naming = None;
         if value.expression.calls(&[F::BNode]).is_some() {
             let own = naming.insert(self.naming(provided));

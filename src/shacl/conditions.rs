@@ -23,9 +23,9 @@ pub(super) struct ConditionsReader<'g> {
     kinds: &'g Kinds<'g>,
     reader: Reader<'g>,
     shapes: Shapes,
-    /// The number of each set of shapes.
+    /// The number of each set of shapes, and of each with the shapes whose targets alone count.
     // bounded: by the statements of the shapes graph, as is the other one.
-    numbers: HashMap<Vec<ShapeIndex>, usize>,
+    numbers: HashMap<(Vec<ShapeIndex>, Vec<&'g Term>), usize>,
     roots: Vec<(ShapeIndex, usize)>,
 }
 impl<'g> ConditionsReader<'g> {
@@ -73,8 +73,30 @@ impl<'g> ConditionsReader<'g> {
         if shapes.is_empty() || owners.is_empty() {
             return Ok(None);
         }
+        self.add((shapes, Vec::new()), owners).map(Some)
+    }
+    /// The number of a condition for exactly the target nodes of these shapes, whether a rule has
+    /// `sh:condition` or not.
+    pub fn number_of_targets(
+        &mut self,
+        rule: Values<'g>,
+        owners: &[Values<'g>],
+    ) -> Result<usize, ShapeError> {
+        let shapes = self.reader.conditions(rule.all(v::CONDITION));
+        let named = (shapes, owners.iter().map(|owner| owner.id).collect());
+        match self.numbers.get(&named) {
+            Some(number) => Ok(*number),
+            None => self.add(named, owners),
+        }
+    }
+    fn add(
+        &mut self,
+        named: (Vec<ShapeIndex>, Vec<&'g Term>),
+        owners: &[Values<'g>],
+    ) -> Result<usize, ShapeError> {
+        let shapes = named.0.clone();
         let next = self.numbers.len();
-        let number = *self.numbers.entry(shapes.clone()).or_insert(next);
+        let number = *self.numbers.entry(named).or_insert(next);
         for owner in owners {
             self.roots.push((ShapeIndex(self.shapes.len()), number));
             self.shapes.shapes.push(Shape {
@@ -92,9 +114,9 @@ impl<'g> ConditionsReader<'g> {
                 messages: Vec::new(),
             });
         }
-        Ok(Some(number))
+        Ok(number)
     }
-    /// `None` if no rule has one.
+    /// `None` if no rule needs one.
     pub fn finish(self) -> Option<Conditions> {
         let Self { shapes, roots, .. } = self;
         (!roots.is_empty()).then_some(Conditions { shapes, roots })

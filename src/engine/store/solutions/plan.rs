@@ -28,6 +28,9 @@ pub(super) struct Plan {
     pub columns: Vec<Slot>,
     /// Those that always have the same value from outside.
     pub fixed: Vec<(Slot, Constant)>,
+    /// The datatypes that calculated values can have, unless a term here or in the data names
+    /// them.
+    pub datatypes: Vec<&'static str>,
     /// Of a `CONSTRUCT`.
     pub template: Template,
 }

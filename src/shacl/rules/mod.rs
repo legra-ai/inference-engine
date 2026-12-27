@@ -12,6 +12,7 @@ mod calculation;
 mod checks;
 mod choice;
 mod derived;
+mod evaluated;
 mod evaluation;
 mod functions;
 mod paths;
@@ -32,4 +33,5 @@ pub(crate) use calculated::{CalculatedValues, Switched};
 #[cfg(feature = "engine")]
 pub(crate) use calculation::CalculatedNodes;
 pub(crate) use checks::KnownCheck;
+pub(crate) use evaluated::RuleQuery;
 pub(crate) use program::{InferenceRules, Purpose};

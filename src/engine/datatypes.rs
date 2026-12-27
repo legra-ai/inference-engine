@@ -23,6 +23,10 @@ impl Mentions {
     pub fn of_iri(iri: &str) -> Self {
         Self(Self::datatype(iri).into_iter().collect())
     }
+    /// What the datatype of XSD with this name mentions.
+    pub fn of_xsd(name: &str) -> Self {
+        Self::of_iri(&format!("{XSD}{name}"))
+    }
     /// Whether literals of the datatype are written without or with other syntax.
     pub fn is_default(iri: &str) -> bool {
         [XSD_STRING, RDF_LANG_STRING, RDF_DIR_LANG_STRING].contains(&iri)

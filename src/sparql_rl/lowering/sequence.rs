@@ -4,8 +4,8 @@ use super::expressions::Lowered;
 use super::plain::Plain;
 use super::rule::{RuleLowering, Step};
 use super::symbols::Atoms;
-use crate::reasoning::{CONFORMING, SUBCLASSES};
-use crate::sparql_rl::{Conforming, Element, MatchedGraph, RuleElement, Target};
+use crate::reasoning::{CONFORMING, CONSTRUCTED, SUBCLASSES};
+use crate::sparql_rl::{Conforming, Constructed, Element, MatchedGraph, RuleElement, Target};
 use crate::sparql_syntax::Expression;
 use datalog_structural_model::{
     Atom, BindExpr, BuiltinFilter, Literal, PredicateSymbol, Term, VariableSymbol,
@@ -49,6 +49,21 @@ impl RuleLowering {
                         terms: vec![Atoms::pattern(graph).term(node, 0).map_err(here)?],
                     };
                     body.matches(conforming, || self.fresh());
+                }
+                Element::Constructed(constructed) => {
+                    let Constructed {
+                        query,
+                        triple,
+                        variables,
+                    } = constructed;
+                    let variables = variables.iter().flatten();
+                    let constructed = Atom {
+                        predicate: PredicateSymbol::new(format!("{CONSTRUCTED}{query}:{triple}")),
+                        terms: variables
+                            .map(|variable| Term::Variable(variable.into()))
+                            .collect(),
+                    };
+                    body.matches(constructed, || self.fresh());
                 }
             }
         }
