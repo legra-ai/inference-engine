@@ -310,8 +310,8 @@ Some things about queries can surprise:
 
 - `LIMIT` counts for each node that is checked. SPARQL does not say which solutions stay, so another run can keep others.
 - A path with `*` also reaches the node where it starts, but only if some statement has that node.
-- In a group that starts with `VALUES` or with a `SELECT` of its own, `$this` has no value yet. Put a pattern or
-  `FILTER` with `$this` outside of such a `SELECT`, or let the `SELECT` have a pattern with `$this`.
+- In a group that starts with `VALUES` or with a `SELECT` of its own, `$this` has no value for a `FILTER` or `BIND`
+  until a pattern of that group has it. A `FILTER` in braces of its own always has it: `{ FILTER ($this = ex:a) }`.
 
 This follows the [draft of 19 November 2026](https://www.w3.org/TR/2026/WD-shacl12-sparql-20261119/).
 

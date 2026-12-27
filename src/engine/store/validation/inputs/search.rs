@@ -81,6 +81,8 @@ impl Search<'_> {
         }
         let has_rules = self.has_rules().await?;
         if has_rules || self.has_queries().await? {
+            // A shape in `sh:or` can have nothing but the values of parameters.
+            self.lists(predicates).await?;
             self.declarations().await?;
         }
         if has_rules {
@@ -155,16 +157,20 @@ impl Search<'_> {
         let parameters: HashSet<_> = with(parameter).map(|[.., object]| *object).collect();
         let paths = with(path).filter(|[subject, ..]| parameters.contains(subject));
         let properties: BTreeSet<_> = paths.map(|[.., property]| *property).collect();
+        // Those that others refer to are shapes too.
+        let named = self.found.iter().map(|[.., object]| *object);
+        let known: HashSet<_> = self.shapes.iter().copied().chain(named).collect();
         for property in &properties {
-            let is_known = |search: &Self, subject| search.shapes.contains(&subject);
+            let is_known = |_: &Self, subject| known.contains(&subject);
             self.statements(*property, None, is_known).await?;
         }
-        self.arguments_in_named_graphs(&properties).await
+        self.arguments_in_named_graphs(&properties, &known).await
     }
-    /// Take what the named graphs say about shapes and rules with these properties.
+    /// Take what the named graphs say about `known` shapes and rules with these properties.
     async fn arguments_in_named_graphs(
         &mut self,
         properties: &BTreeSet<u64>,
+        known: &HashSet<u64>,
     ) -> Result<(), InputShapesError> {
         let Some(mut rows) = self.quads.as_ref().map(ColumnRun::cursor) else {
             return Ok(());
@@ -178,7 +184,7 @@ impl Search<'_> {
                 Some(_) => {
                     let same = |row: &&QuadRow| row[..2] == [graph, predicate];
                     for [_, p, o, s] in rows.iter().take_while(same) {
-                        if self.shapes.contains(s) {
+                        if known.contains(s) {
                             self.take([*s, *p, *o])?;
                         }
                         next = [graph, *p, *o, *s + 1];

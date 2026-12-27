@@ -44,6 +44,9 @@ impl Validator {
             storage,
         })
     }
+    pub fn has_queries(&self) -> bool {
+        !self.plan.queries.is_empty()
+    }
     /// Check the statements of one graph.
     pub async fn validate(&self, graph: &mut Graph, statements: &View) -> io::Result<()> {
         let queried = self.queried(graph, statements).await?;
@@ -64,7 +67,7 @@ impl Validator {
     }
     /// What the queries of the shapes need of a graph.
     async fn queried(&self, graph: &mut Graph, view: &View) -> io::Result<Option<Statements>> {
-        if self.plan.queries.is_empty() {
+        if !self.has_queries() {
             return Ok(None);
         }
         Statements::of(graph, view).await.map(Some)

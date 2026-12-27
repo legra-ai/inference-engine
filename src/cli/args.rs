@@ -11,7 +11,8 @@ use super::{
     rule_files::RuleChoice,
 };
 use crate::engine::{
-    self, Limits, Program, ScratchFiles, Settings, ShapesOn, ShapesView, unvalued::Unvalued,
+    self, Limits, Program, ScratchFiles, Settings, ShapesOn, ShapesView, ShownTo,
+    unvalued::Unvalued,
 };
 use crate::shacl;
 use clap::Parser;
@@ -263,7 +264,7 @@ impl Args {
             closure: rules.closure(),
             program,
             validates_program: false,
-            shown_to_shapes: false,
+            shown_to: ShownTo::default(),
             datatypes: self.recognized_datatypes(),
             include_axioms: self.include_axioms,
             strict: self.strict.then_some(&Stderr as _),

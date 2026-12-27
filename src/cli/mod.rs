@@ -153,7 +153,8 @@ async fn execute(
         rules.program = Some(program);
         rules.validates_program = args.purpose == Purpose::Check;
     }
-    rules.shown_to_shapes = shacl.validation.as_ref().is_some_and(Validation::sees_all);
+    let shown_to = shacl.validation.as_ref().map(Validation::shown_to);
+    rules.shown_to = shown_to.unwrap_or_default();
     let mut evaluation = Evaluation::new(storage.clone(), rules, work).await?;
     let Shacl {
         mut validation,

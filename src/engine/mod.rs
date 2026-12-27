@@ -44,6 +44,7 @@ mod words;
 pub(crate) mod work;
 pub use crate::reasoning::OverturnedPart;
 pub use choice::SameAs;
+pub(crate) use choice::ShownTo;
 pub(crate) use closure::ClosureNotes;
 pub(crate) use contradictions::Announce;
 pub(crate) use delivery::Delivery;

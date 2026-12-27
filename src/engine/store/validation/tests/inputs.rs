@@ -196,3 +196,21 @@ async fn queries_and_components_are_found_in_any_graph() {
     ];
     assert_eq!(found(&apart).await, expected);
 }
+#[tokio::test]
+async fn a_shape_can_have_nothing_but_a_parameter() {
+    const DECLARED: &str = ":Most a sh:ConstraintComponent ; sh:parameter [ sh:path :most ] ;
+            sh:validator [ sh:ask \"ASK { FILTER ($value <= $most) }\" ] . :Few :most 5 .";
+    const DATA: &str = ":a :p 1 . :b :p 8 .";
+    for shape in ["sh:node :Few", "sh:or ( :Few )", "sh:and ( :Few )"] {
+        let shape = format!(":S sh:targetObjectsOf :p ; {shape} .");
+        let expected = ["\"8\" \"8\""];
+        let all = [&shape, " ", DECLARED, " ", DATA].concat();
+        assert_eq!(found(&[(None, &all)]).await, expected, "{shape}");
+        let apart = [
+            (Some("urn:1"), &*shape),
+            (Some("urn:2"), DECLARED),
+            (None, DATA),
+        ];
+        assert_eq!(found(&apart).await, expected, "{shape}");
+    }
+}

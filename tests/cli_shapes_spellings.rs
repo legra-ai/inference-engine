@@ -96,7 +96,13 @@ fn run(folder: &Path, args: &str) -> Output {
         .stdin(Stdio::null())
         .output()
         .unwrap();
-    assert_ne!(output.status.code(), Some(2), "{args}: {}", errors(&output));
+    let status = output.status.code();
+    // A check that finds something ends with 1.
+    let is_good = status == Some(0) || (status == Some(1) && args.starts_with("check "));
+    let errors = errors(&output);
+    // Rules and shapes that cannot be used are only a warning for a normal run.
+    let has_all = !errors.contains("was used") && !errors.contains("were used");
+    assert!(is_good && has_all, "{args}: {status:?} {errors}");
     output
 }
 fn errors(output: &Output) -> &str {
@@ -188,6 +194,53 @@ fn a_value_can_stand_in_the_shapes_alone() {
         let of_b = |result: &String| result.contains("#focusNode> <http://e.org/b>");
         assert_eq!(results.len(), 2, "{form}: {results:#?}");
         assert!(results.iter().all(of_b), "{form}: {results:#?}");
+    }
+}
+
+/// Values that a query names, gets from a parameter or calculates.
+#[test]
+fn queries_find_other_spellings_of_their_values() {
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path();
+    std::fs::write(folder.join("other.srl"), "").unwrap();
+    write(folder, "data.ttl", ":a :k 05 . :b :k 6 .");
+    for (name, pattern) in [
+        ("named", "$this :k 5"),
+        ("a table", "VALUES ?n { 5 } $this :k ?n"),
+        ("calculated", "BIND(4 + 1 AS ?n) $this :k ?n"),
+        ("in EXISTS", "$this :k ?k FILTER EXISTS { $this :k 5 }"),
+        ("compared", "$this :k ?k FILTER (?k = 5)"),
+        ("from a parameter", "$this :k $five"),
+    ] {
+        let component = format!(
+            ": sh:declare [ sh:prefix \"\" ; sh:namespace \"http://e.org/\"^^xsd:anyURI ] .
+             :C a sh:ConstraintComponent ; sh:parameter [ sh:path :five ] ;
+               sh:nodeValidator [ sh:prefixes : ; sh:select \"SELECT $this {{ {pattern} }}\" ] .
+             :S :five 5 ."
+        );
+        write(
+            folder,
+            "shapes.ttl",
+            &format!("{component} :S sh:targetSubjectsOf :k ."),
+        );
+        for form in FORMS {
+            let args = format!("{form} --shapes shapes.ttl --shapes-on inferred");
+            let results = results(&run(folder, &args));
+            let of_a = |result: &String| result.contains("#focusNode> <http://e.org/a>");
+            assert_eq!(results.len(), 1, "{name}, {form}: {results:#?}");
+            assert!(results.iter().all(of_a), "{name}, {form}: {results:#?}");
+        }
+        // The same in a condition of a rule, which holds for the other node.
+        let rule = "sh:targetSubjectsOf :k ; sh:rule [ a sh:TripleRule ; sh:condition :S ;
+             sh:subject sh:this ; sh:predicate :is ; sh:object :other ]";
+        write(folder, "rules.ttl", &format!("{component} :R {rule} ."));
+        for form in ["linked", "compact", "expanded"] {
+            let args = format!("data.ttl rules.ttl --rules owl2-rl --no-metadata --same-as {form}");
+            let output = run(folder, &args);
+            let text = std::str::from_utf8(&output.stdout).unwrap();
+            let is_other = |node| text.contains(&format!("e.org/{node}> <http://e.org/is>"));
+            assert!(is_other("b") && !is_other("a"), "{name}, {form}\n{text}");
+        }
     }
 }
 

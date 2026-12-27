@@ -1,6 +1,6 @@
 //! Checks what is stated in each graph of a run against shapes (ADR 0025).
 use super::{
-    Seen, ShapesView,
+    Seen, ShapesView, ShownTo,
     shacl_rules::{RulesOutcome, RulesWanted, ShaclRules},
     store::{
         EncodedTerm, Graph, Handle, Stated,
@@ -267,6 +267,14 @@ impl Validation {
     /// Whether the shapes see everything that the run infers.
     pub fn sees_all(&self) -> bool {
         self.seen == Seen::Everything
+    }
+    /// What of the shapes sees everything that the run infers.
+    pub fn shown_to(&self) -> ShownTo {
+        match self.sees_all() {
+            true if self.validator.has_queries() => ShownTo::Queries,
+            true => ShownTo::Shapes,
+            false => ShownTo::Nobody,
+        }
     }
     /// Whether the caller gave the shapes. A run does not go on without these.
     pub const fn is_apart(&self) -> bool {
