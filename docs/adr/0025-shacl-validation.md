@@ -134,6 +134,23 @@ a run apply to it.
 
 `sh:pattern` uses an engine whose time grows linearly with the text.
 
+### Queries run once for all focus nodes
+
+A SPARQL constraint has one query, and SHACL defines its results by one evaluation for each focus node. The
+engine evaluates it once, for all focus nodes together. Each solution has the number of its focus node beside
+the values of its variables, and `OPTIONAL`, `UNION`, `EXISTS`, `MINUS` and paths are joins of sorted runs, as
+in the rest of the engine. So solutions go to disk like facts do.
+
+- **Values from outside go into every part.** As the draft of SHACL 1.2 SPARQL Extensions says, `$this` and the
+  other pre-bound variables have their value in each basic graph pattern and each path, also inside `EXISTS`.
+  This is not the same as one `VALUES` at the start of the query.
+- **Terms that a query makes** get an identifier, so that a report can show them. They are in no statement, and
+  no count and no output of facts has them.
+- **What the engine cannot evaluate yet is refused before the run**, with the construct and its line and column.
+  A query can use about 30 variables together.
+
+The tests compare random queries over random graphs with another SPARQL engine, which runs once for each node.
+
 ### Results
 
 A result has what SHACL requires: focus node, path, value, source shape, constraint component,

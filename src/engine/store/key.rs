@@ -16,7 +16,8 @@ pub(crate) enum Order {
     Osp,
 }
 impl Order {
-    const fn fields(self) -> [usize; 3] {
+    /// The positions of a triple in this order.
+    pub const fn fields(self) -> [usize; 3] {
         match self {
             Self::Pos => [1, 2, 0],
             Self::Pso => [1, 0, 2],

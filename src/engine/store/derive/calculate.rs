@@ -1,8 +1,8 @@
 //! `FILTER` and `SET`, for some matches at a time.
 use super::{
     super::{
-        batch::Batch, equality::Standing, graph::Graph, relation::View, service::Handle,
-        term::EncodedTerm, texts::TextReader,
+        Env, batch::Batch, equality::Standing, graph::Graph, lexicon::Lexicon, relation::View,
+        service::Handle, term::EncodedTerm, texts::TextReader,
     },
     table::Table,
 };
@@ -21,6 +21,11 @@ pub(in crate::engine::store) struct Calculating {
     handle: Handle,
     standing: Standing,
     scope: Arc<Scope>,
+}
+impl Calculating {
+    pub fn env(&self) -> &Arc<Env> {
+        &self.handle.0.env
+    }
 }
 impl Graph {
     /// `None` if the rules have nothing to calculate.
@@ -88,8 +93,12 @@ impl Calculator {
             shared: shared.clone(),
         }
     }
+    /// Another one for the same graph.
+    pub fn fork(&self) -> Self {
+        Self::new(&self.shared)
+    }
     /// The matches that are left, with their calculated values.
-    pub async fn apply(&mut self, rule: &Rule<Id>, matches: &Table) -> io::Result<Table> {
+    pub(super) async fn apply(&mut self, rule: &Rule<Id>, matches: &Table) -> io::Result<Table> {
         // bounded: the operands of one finite rule.
         let mut operands = Vec::new();
         for calculation in &rule.calculations {
@@ -156,6 +165,21 @@ impl Calculator {
         }
         Ok(matches)
     }
+    pub fn lexicon(&self) -> &Lexicon {
+        &self.shared.handle.0.lexicon
+    }
+    pub const fn evaluator(&mut self) -> &mut Evaluator {
+        &mut self.evaluator
+    }
+    /// What some triple terms consist of, in the terms that the graph has for that.
+    pub async fn parts_of(&self, terms: &[Id]) -> io::Result<Vec<[Id; 3]>> {
+        let mut parts = self.lexicon().components_of(terms).await?;
+        self.shared
+            .standing
+            .replace(parts.as_flattened_mut())
+            .await?;
+        Ok(parts)
+    }
     /// Some terms, each given once.
     pub async fn terms(&mut self, wanted: Vec<Id>) -> io::Result<Terms> {
         let mut terms = Terms::with_capacity(wanted.len());
@@ -197,7 +221,7 @@ impl Calculator {
             let is_true = *known.entry(values).or_insert_with(|| {
                 let truth = self
                     .evaluator
-                    .truth(condition, &|slot: &Slot<Id>| &terms[&slot.value(row)]);
+                    .truth(condition, &|slot: &Slot<Id>| Some(&terms[&slot.value(row)]));
                 truth == Some(true)
             });
             if is_true {
@@ -225,9 +249,9 @@ impl Calculator {
                 places.push(*place);
                 continue;
             }
-            let value = self
-                .evaluator
-                .value(expression, &|slot: &Slot<Id>| &terms[&slot.value(row)]);
+            let value = self.evaluator.value(expression, &|slot: &Slot<Id>| {
+                Some(&terms[&slot.value(row)])
+            });
             let place = match value {
                 Some(value) => {
                     let limits = lexicon.limits();

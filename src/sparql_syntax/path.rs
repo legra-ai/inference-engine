@@ -124,6 +124,20 @@ impl Path {
                 Self::Negated(set) => set.iris().map(|iri| NODE_BYTES + iri.as_str().len()).sum(),
             }
     }
+    /// Visit every property that it names.
+    #[cfg(feature = "engine")]
+    pub(crate) fn visit_properties<'a>(&'a self, visitor: &mut impl FnMut(&'a Iri<String>)) {
+        match self {
+            Self::Predicate(iri) => visitor(iri),
+            Self::Inverse(path) | Self::Repeated(path, _) => path.visit_properties(visitor),
+            Self::Sequence(parts) | Self::Alternative(parts) => {
+                for part in parts {
+                    part.visit_properties(visitor);
+                }
+            }
+            Self::Negated(set) => set.iris().for_each(visitor),
+        }
+    }
     /// From where it ends to where it starts. A repeated path stays one.
     #[cfg(feature = "engine")]
     pub(crate) fn inverse(self) -> Self {

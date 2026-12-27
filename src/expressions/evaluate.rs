@@ -26,14 +26,15 @@ impl Evaluator {
             ..Self::default()
         }
     }
-    /// The value of an expression, or `None` if it has none.
+    /// The value of an expression, or `None` if it has none. `operand` has nothing for a
+    /// variable without a value, which is an error like any other.
     pub fn value<'a, T>(
         &mut self,
         expression: &'a Expression<T>,
-        operand: &impl Fn(&T) -> &'a Term,
+        operand: &impl Fn(&T) -> Option<&'a Term>,
     ) -> Option<Value<'a>> {
         match expression {
-            Expression::Operand(value) => Some(Cow::Borrowed(operand(value))),
+            Expression::Operand(value) => operand(value).map(Cow::Borrowed),
             Expression::If(parts) => {
                 let [condition, yes, no] = parts.as_ref();
                 let chosen = if self.truth(condition, operand)? {
@@ -67,7 +68,7 @@ impl Evaluator {
     pub fn truth<'a, T>(
         &mut self,
         expression: &'a Expression<T>,
-        operand: &impl Fn(&T) -> &'a Term,
+        operand: &impl Fn(&T) -> Option<&'a Term>,
     ) -> Option<bool> {
         match expression {
             Expression::Truth(value) => Some(*value),

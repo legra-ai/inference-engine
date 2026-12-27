@@ -24,7 +24,11 @@ mod prologue;
 #[cfg(feature = "engine")]
 #[cfg_attr(
     not(test),
-    allow(dead_code, unused_imports, reason = "the evaluator is built on it")
+    allow(
+        dead_code,
+        unused_imports,
+        reason = "SPARQL constraints and rules of SHACL read their queries with it"
+    )
 )]
 pub(crate) mod query;
 mod reason;

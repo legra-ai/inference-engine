@@ -1,10 +1,9 @@
 //! The constraints about the lists that values are.
 use super::{
     Check, Output,
-    joined::Joined,
     output::{Applied, Asked, Found, Rows},
     pass::{Pass, Range},
-    paths::PairSession,
+    paths::{Joined, PairSession},
     plan::{ListTest, ShapeUse},
 };
 use crate::engine::{

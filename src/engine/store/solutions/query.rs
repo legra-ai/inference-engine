@@ -1,0 +1,190 @@
+use super::{
+    super::{
+        derive::{Calculating, Calculator},
+        graph::Graph,
+        relation::View,
+        run::Run,
+    },
+    bag::{Bag, Source},
+    evaluation::Evaluation,
+    frame::{Frame, Given},
+    plan::{Constant, Plan},
+    rows::{RowCursor, RowSession, Rows},
+    slot::{Slot, Slots},
+    starts::Starts,
+    unsupported::UnsupportedQuery,
+};
+use crate::{
+    engine::id::Id,
+    sparql_syntax::{
+        Variable,
+        query::{Prebound, Query},
+    },
+};
+use rdf_structural_model::Term;
+use std::{collections::HashMap, io, sync::Arc};
+
+/// A query that can be evaluated.
+#[derive(Debug)]
+pub(crate) struct PreparedQuery(Plan);
+impl PreparedQuery {
+    /// Refuse what the evaluation does not have yet, before anything runs. `prebound` is what
+    /// the query was read with.
+    pub fn new(query: &Query, prebound: &Prebound) -> Result<Self, UnsupportedQuery> {
+        Plan::of(query, prebound).map(Self)
+    }
+    /// The variables of the solutions, in the order of their columns. None for `ASK`.
+    pub fn variables(&self) -> impl Iterator<Item = &Variable> {
+        self.0.projection.iter().map(|(variable, _)| variable)
+    }
+}
+
+/// The statements that queries read: a graph as it was at one moment.
+///
+/// Where a run makes terms equal, a graph has one name for them. The terms of a query and those
+/// from outside stand for that name, so `:a` finds the statements of `:b` after `:a owl:sameAs
+/// :b`, and `5` those of `05`.
+pub(crate) struct Statements {
+    calculating: Calculating,
+    // bounded: the runs of a view.
+    runs: Vec<Arc<Run>>,
+}
+impl Statements {
+    pub async fn of(graph: &mut Graph, view: &View) -> io::Result<Self> {
+        Ok(Self {
+            calculating: graph.calculating_always(view).await?,
+            runs: view.runs(),
+        })
+    }
+    /// The identifiers of terms, such as the values of starts. No statement has to have them.
+    pub async fn identifiers(&self, terms: &[Term]) -> io::Result<Vec<Id>> {
+        Calculator::new(&self.calculating).enter(terms.iter()).await
+    }
+    pub fn starts(&self, columns: usize) -> Starts {
+        Starts::new(self.calculating.env(), columns)
+    }
+}
+
+/// The solutions of a query that ran once for each start (SHACL 1.2 SPARQL Extensions,
+/// "Pre-binding of Variables in SPARQL Queries"). All starts are evaluated together.
+///
+/// The texts of the store have every term of them, also one that the query made, for as long as
+/// the store lives. Such a term is in no statement, so no count or output of facts has it.
+pub(crate) struct Solutions {
+    rows: Rows,
+    columns: usize,
+}
+impl Solutions {
+    /// The solutions of a `SELECT`.
+    pub async fn of(
+        query: &PreparedQuery,
+        statements: &Statements,
+        starts: Starts,
+    ) -> io::Result<Self> {
+        let PreparedQuery(plan) = query;
+        let (mut evaluation, frame) = Evaluation::start(plan, statements, starts).await?;
+        let projected: Slots = plan.projection.iter().map(|(_, slot)| *slot).collect();
+        let mut wanted = projected.clone();
+        for (value, _) in &plan.calculated {
+            wanted.append(&mut value.mentioned());
+        }
+        let mut found = evaluation.whole(&frame, plan, wanted.clone()).await?;
+        for (value, slot) in &plan.calculated {
+            let bound = evaluation.bind(&frame, found, value, *slot, &wanted);
+            found = Box::pin(bound).await?;
+        }
+        let env = &evaluation.env;
+        let found = frame.provide(env, found, &projected).await?;
+        let found = frame.per_start(env, found).await?;
+        let slots = [Slot::Start].into_iter();
+        let slots = slots.chain(plan.projection.iter().map(|(_, slot)| *slot));
+        let sources: Vec<Source> = found.sources(&slots.collect::<Vec<_>>());
+        let mut session = RowSession::new(env, sources.len());
+        found.copy_to(&mut session, &sources, |_| true).await?;
+        Ok(Self {
+            rows: session.finish().await?,
+            columns: sources.len(),
+        })
+    }
+    /// The places of the starts for which an `ASK` is true, once each. A row has nothing else.
+    pub async fn answered(
+        query: &PreparedQuery,
+        statements: &Statements,
+        starts: Starts,
+    ) -> io::Result<Self> {
+        let PreparedQuery(plan) = query;
+        let (evaluation, frame) = Evaluation::start(plan, statements, starts).await?;
+        let found = evaluation.whole(&frame, plan, Slots::new()).await?;
+        let Bag { rows, .. } = evaluation.answers(&frame, &found).await?;
+        Ok(Self { rows, columns: 1 })
+    }
+    pub fn count(&self) -> u64 {
+        self.rows.count()
+    }
+    /// The rows in the order of the starts.
+    pub fn read(&self) -> SolutionReader {
+        SolutionReader {
+            rows: self.rows.cursor(),
+            columns: self.columns,
+        }
+    }
+}
+/// Reads solutions in blocks. A row has the place of the start, and then an identifier for each
+/// variable, or 0 for one without a value.
+pub(crate) struct SolutionReader {
+    rows: RowCursor,
+    columns: usize,
+}
+impl SolutionReader {
+    /// The next rows. `None` at the end.
+    pub async fn next(&mut self) -> io::Result<Option<impl Iterator<Item = &[u64]>>> {
+        let columns = self.columns;
+        let block = self.rows.next().await?;
+        Ok(block.map(|block| block.rows().map(move |row| &row[..columns])))
+    }
+}
+impl Evaluation {
+    /// The solutions of the pattern of a query, joined with the `VALUES` after it.
+    async fn whole(&self, frame: &Arc<Frame>, plan: &Plan, wanted: Slots) -> io::Result<Bag> {
+        let Some(table) = &plan.table else {
+            return self.group(frame, &plan.group, wanted).await;
+        };
+        let compared = &wanted | &table.columns.iter().copied().collect();
+        let found = self.group(frame, &plan.group, compared).await?;
+        let table = self.table(frame, table).await?;
+        self.join(frame, &found, &table, &wanted).inner().await
+    }
+    async fn start(
+        plan: &Plan,
+        statements: &Statements,
+        starts: Starts,
+    ) -> io::Result<(Self, Arc<Frame>)> {
+        let calculator = Calculator::new(&statements.calculating);
+        let terms = calculator.enter(plan.terms.iter()).await?;
+        let terms: Vec<_> = terms.into_iter().map(Id::number).collect();
+        // bounded: by the text of one query.
+        let named: Vec<_> = plan.properties.iter().cloned().map(Term::Iri).collect();
+        let named = calculator.enter(named.iter()).await?;
+        let mut frame = Frame::new(starts.finish(&plan.columns).await?);
+        for slot in &plan.columns {
+            frame.give(*slot, Given::Patterns, None);
+        }
+        for (slot, Constant(place)) in &plan.fixed {
+            frame.give(*slot, Given::Patterns, Some(terms[*place]));
+        }
+        let evaluation = Self {
+            env: statements.calculating.env().clone(),
+            runs: statements.runs.clone(),
+            terms: terms.into(),
+            properties: plan
+                .properties
+                .iter()
+                .cloned()
+                .zip(named)
+                .collect::<HashMap<_, _>>()
+                .into(),
+            calculator,
+        };
+        Ok((evaluation, Arc::new(frame)))
+    }
+}

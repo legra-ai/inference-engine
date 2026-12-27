@@ -1,9 +1,9 @@
 //! The constraints about the nodes that say something about statements.
 use super::{
     Check, Output,
-    joined::Joined,
     output::{Applied, Asked, Found, Rows},
     pass::{Pass, Range},
+    paths::Joined,
     plan::{Plan, ShapeUse},
 };
 use crate::engine::{

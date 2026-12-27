@@ -7,7 +7,7 @@ use std::{io, sync::Arc};
 
 /// Finds the rows of one predicate for one second field after the other, by one pass over
 /// each run. The fields have to come in order.
-pub(super) struct Joined {
+pub(in crate::engine::store) struct Joined {
     predicate: u64,
     // bounded: the runs of a view that have the predicate.
     cursors: Vec<KeyCursor>,

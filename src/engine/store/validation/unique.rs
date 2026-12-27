@@ -2,9 +2,9 @@
 use super::{
     Check, Output,
     focus::{Aim, Aims},
-    joined::Joined,
     output::Rows,
     pass::Pass,
+    paths::Joined,
 };
 use crate::engine::{
     id::Id,
