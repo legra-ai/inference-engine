@@ -84,6 +84,12 @@ fn a_negated_path_stays_one_where_solutions_are_counted() {
             "{ ?x :r ?n } { { SELECT ?x (COUNT(DISTINCT ?y) AS ?n) { ?x !:p ?y } GROUP BY ?x } }",
             0,
         ),
+        // The group after the keys is in braces of its own.
+        (
+            "{ ?x :r ?n } { ?x :p ?z { SELECT ?x (COUNT(?y) AS ?n) {
+                { SELECT DISTINCT ?x { ?x :p ?z } } { ?x !:p ?y } } GROUP BY ?x } }",
+            1,
+        ),
         // Outside of the `SELECT` nothing is counted.
         (
             "{ ?x :r ?n } { ?x !:q ?z { SELECT ?x (COUNT(?y) AS ?n) { ?x :p ?y } GROUP BY ?x } }",
