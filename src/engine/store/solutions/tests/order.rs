@@ -135,6 +135,38 @@ async fn order_and_distinct() {
         assert_eq!(found.join(" "), expected, "{query}");
     }
 }
+/// Several names can have the same start, which is longer than what one pass compares.
+#[tokio::test]
+async fn long_names_have_the_order_of_all_their_text() {
+    let long = |letter: &str, end: &str| format!(":{}{end}", letter.repeat(90));
+    let names = [
+        long("a", "1"),
+        long("a", "2"),
+        long("b", "1"),
+        long("b", "2"),
+        long("b", "3"),
+        ":c".to_owned(),
+        long("d", ""),
+        long("d", "1"),
+    ];
+    // `:s0` has the last one.
+    let mut data = String::new();
+    for (place, name) in names.iter().rev().enumerate() {
+        writeln!(data, ":s{place} :p {name} .").unwrap();
+    }
+    let asked = Asked {
+        data: &data,
+        starts: &[":x"],
+        constants: &[],
+    };
+    let found = asked.select("SELECT ?v { ?s :p ?v } ORDER BY ?v").await;
+    let found = found.iter().map(|(_, row)| row[0].as_deref().unwrap());
+    let found: Vec<_> = found
+        .map(|name| name.replace("http://example.org/", ":"))
+        .collect();
+    let expected = names.map(|name| format!("<{name}>"));
+    assert_eq!(found, expected);
+}
 /// What `LIMIT` leaves does not depend on how the engine ran, which decides the identifiers.
 #[tokio::test]
 async fn a_limit_leaves_the_same_solutions_in_each_run() {
