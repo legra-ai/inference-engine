@@ -71,6 +71,14 @@ pub(crate) const DECLARING: [&str; 4] = [
     sh!("RulesGraph"),
 ];
 pub(crate) const RULE: &str = sh!("rule");
+pub(crate) const SPARQL: &str = sh!("sparql");
+pub(super) const SPARQL_COMPONENT: &str = sh!("SPARQLConstraintComponent");
+pub(super) const SELECT: &str = sh!("select");
+pub(super) const ASK: &str = sh!("ask");
+pub(crate) const NODE_VALIDATOR: &str = sh!("nodeValidator");
+pub(crate) const PROPERTY_VALIDATOR: &str = sh!("propertyValidator");
+pub(crate) const VALIDATOR: &str = sh!("validator");
+pub(crate) const VALIDATORS: [&str; 3] = [NODE_VALIDATOR, PROPERTY_VALIDATOR, VALIDATOR];
 pub(super) const CONSTRUCT: &str = sh!("construct");
 pub(super) const PREFIXES: &str = sh!("prefixes");
 pub(crate) const DECLARE: &str = sh!("declare");
@@ -153,7 +161,8 @@ pub(super) const TARGET_WHERE: &str = sh!("targetWhere");
 pub(super) const OTHER_TARGETS: [&str; 2] = [TARGET_WHERE, sh!("target")];
 
 /// Predicates that make their subject a shape: targets and parameters that are supported.
-pub(crate) const SUPPORTED: [&str; 52] = [
+pub(crate) const SUPPORTED: [&str; 53] = [
+    "sparql",
     "targetClass",
     "targetNode",
     "targetObjectsOf",
@@ -208,23 +217,21 @@ pub(crate) const SUPPORTED: [&str; 52] = [
     "condition",
 ];
 /// The same, but not supported yet. A shape that has one is refused.
-pub(crate) const UNSUPPORTED: [&str; 15] = [
+pub(crate) const UNSUPPORTED: [&str; 11] = [
     "target",
     "values",
     "defaultValue",
     "nodeByExpression",
-    "sparql",
     "expression",
     "js",
     "parameter",
-    "prefixes",
     "labelTemplate",
     "filterShape",
     "nodes",
-    "select",
-    "ask",
     "construct",
 ];
+/// What a SPARQL constraint has. A shape can be its own constraint.
+pub(crate) const OF_QUERIES: [&str; 3] = ["select", "ask", "prefixes"];
 /// Those that say what a shape is for and what it calculates, and declare no constraint.
 pub(super) const NO_CONSTRAINTS: [&str; 8] = [
     "targetWhere",

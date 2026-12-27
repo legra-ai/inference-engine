@@ -1,7 +1,14 @@
 //! Queries over a graph in which terms are equal, and what they leave behind in a store.
 use super::{Data, Solutions, load, node, prepared, triples, variables};
 use crate::{
-    engine::{Settings, choice::SameAs, id::Id, source::Store, store::Handle, work::Work},
+    engine::{
+        Settings,
+        choice::{SameAs, ShownTo},
+        id::Id,
+        source::Store,
+        store::Handle,
+        work::Work,
+    },
     reasoning::{
         EqualityRound, EqualityVocabulary, LiteralTyping, ReasoningStore, RoundStep, RuleSelection,
     },
@@ -22,7 +29,10 @@ async fn open(turtle: &str) -> (Handle, Store) {
     };
     let storage = load(settings, &[(None, &triples(turtle))]).await;
     let rules = RuleSelection::default();
-    storage.settle_equality(&rules, false).await.unwrap();
+    storage
+        .settle_equality(&rules, ShownTo::Nobody)
+        .await
+        .unwrap();
     let graph = storage.next_graph(None).await.unwrap().unwrap();
     let work = Arc::new(Work::new(100_000));
     let store = Store::new(storage.clone(), graph, work);

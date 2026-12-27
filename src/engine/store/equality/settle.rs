@@ -1,7 +1,10 @@
 //! Decides, once the input is loaded, whether terms of it can be equal.
-use super::{super::service::Handle, Spellings};
+use super::{
+    super::{service::Handle, validation::KnownConditions},
+    Spellings,
+};
 use crate::{
-    engine::choice::SameAs,
+    engine::choice::{SameAs, ShownTo},
     reasoning::{Roots, RuleSelection},
 };
 use std::{
@@ -90,7 +93,7 @@ impl Handle {
     pub async fn settle_equality(
         &self,
         rules: &RuleSelection,
-        shown_to_shapes: bool,
+        shown_to: ShownTo,
     ) -> io::Result<()> {
         let shared = &self.0;
         let Some(same_as) = shared.same_as else {
@@ -106,7 +109,7 @@ impl Handle {
         // An expanded output has each fact with every spelling, whatever the rules do.
         if shared.expands()
             || shared.named.get().is_some()
-            || shown_to_shapes
+            || shown_to != ShownTo::Nobody
             || vocabulary.tells_values(rules).await?
         {
             let spelled = Spellings::new(self).find().await?;
@@ -116,7 +119,12 @@ impl Handle {
             let valued = self.spelled().is_some_and(|found| !found.is_empty());
             // A calculated literal can have the value of another one.
             let makes_terms = shared.named.get().is_some_and(|named| named.made.terms);
-            let needed = valued || makes_terms || vocabulary.has_any(&EQUALITY_NAMES).await?;
+            // So can one that only a query names or makes.
+            let conditions = shared.conditions.get();
+            let queried = shown_to == ShownTo::Queries
+                || conditions.is_some_and(KnownConditions::has_queries);
+            let needed =
+                valued || makes_terms || queried || vocabulary.has_any(&EQUALITY_NAMES).await?;
             shared.equality.store(needed, Ordering::Relaxed);
         }
         Ok(())

@@ -1,6 +1,6 @@
 //! Checks what is stated in each graph of a run against shapes (ADR 0025).
 use super::{
-    Seen, ShapesView,
+    Seen, ShapesView, ShownTo,
     shacl_rules::{RulesOutcome, RulesWanted, ShaclRules},
     store::{
         EncodedTerm, Graph, Handle, Stated,
@@ -10,7 +10,7 @@ use super::{
         },
     },
 };
-use crate::shacl::{Entailment, GraphTooLarge, ShapeError, Shapes};
+use crate::shacl::{Entailment, GraphTooLarge, Ignored, ShapeError, Shapes};
 use std::{error::Error, fmt, io, sync::Arc};
 
 /// Why shapes or their rules are not used. None of them is, as a report of the others could be
@@ -194,6 +194,11 @@ pub(crate) struct Validation {
     stated: Option<Stated>,
     links: Links,
     unfollowed: Vec<Unfollowed>,
+    /// Constraint components without an effect.
+    // bounded: by the shapes.
+    ignored: Vec<Ignored>,
+    /// Whether the caller gave the shapes, and not the input.
+    is_apart: bool,
     graphs: u64,
 }
 impl Validation {
@@ -211,7 +216,11 @@ impl Validation {
         let seen = seen.map_err(ShapesFailure::Refused)?;
         let links = Links::new(&storage, false).await?;
         let hierarchy = Hierarchy::default();
-        Ok(Self::new(storage, shapes, hierarchy, links, unfollowed, seen).await?)
+        let all = Self::new(storage, shapes, hierarchy, links, unfollowed, seen).await?;
+        Ok(all.map(|all| Self {
+            is_apart: true,
+            ..all
+        }))
     }
     /// Check with the shapes that the input has. `None` if it has none. Its imports are for the
     /// report of the shapes, unless the rules report them.
@@ -241,6 +250,8 @@ impl Validation {
         }
         Ok(Some(Self {
             shapes: shapes.len(),
+            ignored: shapes.ignored().to_vec(),
+            is_apart: false,
             validator: Validator::new(storage.clone(), shapes, hierarchy, seen.basis()).await?,
             seen,
             stated: None,
@@ -256,6 +267,18 @@ impl Validation {
     /// Whether the shapes see everything that the run infers.
     pub fn sees_all(&self) -> bool {
         self.seen == Seen::Everything
+    }
+    /// What of the shapes sees everything that the run infers.
+    pub fn shown_to(&self) -> ShownTo {
+        match self.sees_all() {
+            true if self.validator.has_queries() => ShownTo::Queries,
+            true => ShownTo::Shapes,
+            false => ShownTo::Nobody,
+        }
+    }
+    /// Whether the caller gave the shapes. A run does not go on without these.
+    pub const fn is_apart(&self) -> bool {
+        self.is_apart
     }
     /// Look at the statements of a graph that gets checked once it is closed.
     pub async fn look(&mut self, graph: &mut Graph) -> io::Result<()> {
@@ -274,16 +297,19 @@ impl Validation {
         self.graphs += 1;
         let statements = graph.stated_view();
         self.links.look(graph.name, &statements).await?;
-        self.validator.validate(graph.name, &statements).await
+        self.validator.validate(graph, &statements).await
     }
     /// What was found. Shapes can require a node that no graph has, so an input without
     /// graphs is one empty graph.
-    pub async fn finish(mut self) -> io::Result<Validated> {
+    ///
+    /// # Errors
+    /// The storage failed, or a query says that its constraint has no result.
+    pub async fn finish(mut self) -> Result<Validated, ShapesFailure> {
         if self.graphs == 0 {
             let mut empty = self.storage.empty_graph();
             self.check(&mut empty).await?;
         }
-        let results = self.validator.finish().await?;
+        let results = self.validator.finish().await??;
         let (counts, first) = results.overview().await?;
         let mut unfollowed = self.unfollowed;
         unfollowed.extend(self.links.finish(&self.storage).await?);
@@ -294,6 +320,7 @@ impl Validation {
             counts,
             first,
             unfollowed,
+            ignored: self.ignored,
         })
     }
 }
@@ -311,6 +338,9 @@ pub(crate) struct Validated {
     /// Links to other shapes.
     // bounded: one for each property and source.
     pub unfollowed: Vec<Unfollowed>,
+    /// Constraint components that some shapes seem to use, without an effect.
+    // bounded: by the shapes.
+    pub ignored: Vec<Ignored>,
 }
 /// What a run has to say about the shapes graph.
 pub(crate) struct ShaclOutcome {

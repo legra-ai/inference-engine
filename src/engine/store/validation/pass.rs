@@ -17,6 +17,7 @@ use crate::{
             equality::Classes,
             lexicon::Lexicon,
             run::Run,
+            solutions::Statements,
             tasks::{Running, Tasks},
             texts::Texts,
         },
@@ -41,6 +42,9 @@ pub(super) struct Pass {
     pub rdf_type: Id,
     pub texts: Arc<Texts>,
     pub output: Output,
+    /// `None` if no shape has a query.
+    pub statements: Option<Arc<Statements>>,
+    pub storage: Handle,
 }
 /// What to validate, and how.
 pub(super) struct Opening<'a> {
@@ -52,6 +56,8 @@ pub(super) struct Opening<'a> {
     /// If some terms have others as representatives in the statements.
     pub classes: Option<&'a Classes>,
     pub results: Arc<Mutex<ResultSession>>,
+    /// For the queries of the shapes, if they have some.
+    pub queried: Option<Statements>,
 }
 /// What a pass without results found out.
 pub(super) struct Decided {
@@ -81,6 +87,7 @@ impl Pass {
             hierarchy,
             classes,
             results,
+            queried,
         } = opening;
         let (env, lexicon) = (&storage.0.env, &storage.0.lexicon);
         let mut names = Self::names(lexicon).await?;
@@ -102,6 +109,8 @@ impl Pass {
             instances: Arc::new(instances),
             rdf_type: names[0],
             texts: lexicon.texts().clone(),
+            statements: queried.map(Arc::new),
+            storage: storage.clone(),
         }))
     }
     /// `rdf:type` and `rdfs:subClassOf`, which get into the dictionary before any graph is handed
@@ -177,6 +186,7 @@ impl Pass {
         self.compare_order().await?;
         self.count_languages().await?;
         self.compare_nodes().await?;
+        self.answer_queries().await?;
         self.test_closed().await?;
         Ok(first)
     }

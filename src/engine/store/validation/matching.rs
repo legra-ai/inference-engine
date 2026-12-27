@@ -57,6 +57,8 @@ impl Pass {
                 reifiers: self.reifiers.clone(),
                 rdf_type: self.rdf_type,
                 texts: self.texts.clone(),
+                statements: self.statements.clone(),
+                storage: self.storage.clone(),
             });
             let mut found = pass.found();
             let mut rows = asked.cursor();

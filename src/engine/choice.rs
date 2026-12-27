@@ -42,3 +42,14 @@ impl SameAs {
         }
     }
 }
+
+/// Who sees the inferred facts, besides the output.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum ShownTo {
+    #[default]
+    Nobody,
+    /// Shapes, whose literals are in the dictionary.
+    Shapes,
+    /// Shapes with queries, which can name and make other literals.
+    Queries,
+}

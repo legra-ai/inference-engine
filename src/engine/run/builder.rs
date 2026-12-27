@@ -11,7 +11,7 @@ use super::{
 use crate::{
     engine::{
         Limits, Program, RuleNames, Rules, RulesWanted, Settings, ShaclRules, ShapesApart,
-        ShapesFailure, ShapesOn, ShapesRefusal, ShapesView,
+        ShapesFailure, ShapesOn, ShapesRefusal, ShapesView, ShownTo,
         choice::{Emit, SameAs},
         datatypes::Mentions,
         profile::{self, IgnoredDatatype, LiteralMeaning, RuleSet},
@@ -336,7 +336,7 @@ impl Engine {
                 closure: rules.closure(),
                 program,
                 validates_program: false,
-                shown_to_shapes: false,
+                shown_to: ShownTo::default(),
                 datatypes,
                 include_axioms: self.include_axioms,
                 strict: None,

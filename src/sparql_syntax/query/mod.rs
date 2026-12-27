@@ -9,7 +9,8 @@ mod tests;
 mod value;
 
 pub(crate) use group::{Element, ElementKind, GraphName, Group, Table};
-pub(crate) use prebound::{PathVariable, Prebound, QueryError};
+pub use prebound::QueryError;
+pub(crate) use prebound::{PathVariable, Prebound};
 pub(crate) use select::{
     Duplicates, GroupKey, Projected, Projection, Query, QueryForm, Select, SortKey,
 };

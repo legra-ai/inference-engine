@@ -1,6 +1,7 @@
 //! What a caller gets to know about a problem.
 use super::error::OverturnedRule;
 use crate::engine::{ShapesRefusal, finding::FindingKind as ProblemKind, unused::UnusedReason};
+use iri_rfc3987::Iri;
 use rdf_reasoning::RdfMappedDatatypeSet;
 use rdf_structural_model::{GraphName, Literal, Term, Triple};
 use shacl_structural_model::{self as shacl, ShaclPath};
@@ -43,7 +44,7 @@ pub struct FoundStatement {
 }
 
 /// The kinds of finding.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum FindingKind {
     /// The data is wrong, or something could not be checked.
@@ -63,16 +64,17 @@ pub enum FindingKind {
     WithoutEffect,
 }
 /// Which part of a shape does not hold.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ViolatedConstraint {
-    pub(super) component: &'static str,
+    pub(super) component: String,
     pub(super) severity: Severity,
 }
 impl ViolatedConstraint {
-    /// The IRI of the constraint component, such as that of `sh:minCount`.
+    /// The IRI of the constraint component, such as that of `sh:minCount`, or one that the shapes
+    /// graph declares.
     #[must_use]
-    pub const fn component(self) -> &'static str {
-        self.component
+    pub fn component(&self) -> &str {
+        &self.component
     }
 }
 impl FindingKind {
@@ -81,10 +83,10 @@ impl FindingKind {
 
     /// The IRI of the kind, in the EKGF Data Quality Ontology or in SHACL.
     #[must_use]
-    pub const fn iri(self) -> &'static str {
+    pub fn iri(&self) -> &str {
         match self {
             Self::Problem(kind) => kind.iri(),
-            Self::Shape(constraint) => constraint.component,
+            Self::Shape(constraint) => &constraint.component,
             Self::OverturnedRule => Self::OVERTURNED_RULE,
             Self::UnusedShapes | Self::UnusedRules | Self::WithoutEffect => {
                 "https://ekgf.org/ontology/data-quality#StatementWithoutEffect"
@@ -93,7 +95,7 @@ impl FindingKind {
     }
     /// A short name for people.
     #[must_use]
-    pub const fn title(self) -> &'static str {
+    pub const fn title(&self) -> &'static str {
         match self {
             Self::Problem(kind) => kind.title(),
             Self::Shape(constraint) => match constraint.severity {
@@ -109,7 +111,7 @@ impl FindingKind {
     }
     /// How serious it is.
     #[must_use]
-    pub const fn severity(self) -> Severity {
+    pub const fn severity(&self) -> Severity {
         match self {
             Self::Problem(kind) if kind.is_violation() => Severity::Violation,
             Self::Shape(constraint) => constraint.severity,
@@ -149,6 +151,12 @@ pub enum FindingDetails {
     NotLoaded {
         /// How many there are with this property.
         statements: u64,
+    },
+    /// A constraint component that has no effect for a shape, as the shape has no value for a
+    /// parameter, or the component has no query for such shapes.
+    IgnoredComponent {
+        /// The component.
+        component: Iri<String>,
     },
     /// Statements that the selected rules do not use.
     WithoutEffect {

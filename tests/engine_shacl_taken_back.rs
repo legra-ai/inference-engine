@@ -101,7 +101,7 @@ async fn a_check_does_not_mention_them() {
     let quads = reader.quads(&format!("{data}<urn:Step>{kept}"));
     let (end, results) = run(&engine(&[RuleSet::Owl2Rl]).findings_only(), &quads).await;
     assert!(!end.unwrap().is_clean());
-    let mut kinds = results.findings.iter().map(|finding| finding.kind);
+    let mut kinds = results.findings.iter().map(|finding| &finding.kind);
     assert!(kinds.any(|kind| matches!(kind, FindingKind::Problem(_))));
 }
 

@@ -1,6 +1,10 @@
 use super::{
     Entailment, Shape, ShapeError, ShapeIndex, ShapesGraph, by_types::ByTypes, reader::Reader,
 };
+#[cfg(feature = "engine")]
+use super::{ShapeProblem, sparql::Ignored};
+#[cfg(feature = "engine")]
+use crate::engine::PreparedQuery;
 use iri_rfc3987::Iri;
 
 /// All shapes of a shapes graph that are not deactivated.
@@ -13,6 +17,10 @@ pub struct Shapes {
     /// Each once.
     // bounded: by the kinds of entailment.
     pub(super) entailments: Vec<Entailment>,
+    /// Constraint components that some shapes seem to use, without an effect.
+    // bounded: by the statements of the shapes graph.
+    #[cfg(feature = "engine")]
+    pub(super) ignored: Vec<Ignored>,
 }
 impl Shapes {
     /// Find the shapes of a graph, and check them.
@@ -21,7 +29,23 @@ impl Shapes {
     /// The first shape that is not well-formed, has a construct that is not supported yet,
     /// or refers to itself.
     pub fn read(graph: &ShapesGraph) -> Result<Self, ShapeError> {
-        Reader::new(graph)?.read()
+        let shapes = Reader::new(graph)?.read()?;
+        #[cfg(feature = "engine")]
+        shapes.check_queries()?;
+        Ok(shapes)
+    }
+    /// Whether all queries of the shapes can run.
+    #[cfg(feature = "engine")]
+    pub(super) fn check_queries(&self) -> Result<(), ShapeError> {
+        for shape in &self.shapes {
+            for query in shape.queries() {
+                if let Err(refused) = PreparedQuery::new(&query.query, &query.prebound) {
+                    let problem = ShapeProblem::UnsupportedQuery(refused.to_string());
+                    return Err(query.error(shape, problem));
+                }
+            }
+        }
+        Ok(())
     }
     /// What the shapes graph wants to be inferred before its shapes are used.
     #[must_use]
@@ -47,6 +71,11 @@ impl Shapes {
     #[must_use]
     pub fn hierarchy(&self) -> &[[Iri<String>; 2]] {
         &self.hierarchy
+    }
+    /// Constraint components that some shapes seem to use, without an effect.
+    #[cfg(feature = "engine")]
+    pub(crate) fn ignored(&self) -> &[Ignored] {
+        &self.ignored
     }
     /// What the types of a node allow, for the shapes that are closed by them.
     #[cfg(feature = "engine")]

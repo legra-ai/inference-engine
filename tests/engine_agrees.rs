@@ -36,7 +36,7 @@ async fn run(engine: &Engine, quads: &[Quad], size: usize) -> (RunEnd, Collected
 }
 
 /// Compare one input with the command, and return the kinds of the findings.
-async fn compare(directory: &Path, text: &str) -> BTreeSet<&'static str> {
+async fn compare(directory: &Path, text: &str) -> BTreeSet<String> {
     std::fs::write(directory.join("d.nq"), text).unwrap();
     let reader = Reader::new();
     let quads = reader.quads(text);
@@ -81,7 +81,7 @@ async fn compare(directory: &Path, text: &str) -> BTreeSet<&'static str> {
             assert_eq!(counts.information, count(Severity::Information));
 
             for finding in &results.findings {
-                kinds.insert(finding.kind.iri());
+                kinds.insert(finding.kind.iri().to_owned());
                 let Some(statement) = &finding.statement else {
                     continue;
                 };

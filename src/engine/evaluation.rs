@@ -4,7 +4,7 @@ mod explanation;
 
 use self::drafts::Drafts;
 use super::{
-    Seen,
+    Seen, ShownTo,
     closure::{ClosureNotes, Closures},
     contradictions::{Announce, Contradictions},
     datatypes::Mentions,
@@ -38,8 +38,8 @@ pub(crate) struct Rules {
     pub program: Option<Program>,
     /// Whether a validation sees what the program infers, without the other rules.
     pub validates_program: bool,
-    /// Whether shapes see all that is inferred, and so tell apart the literals that are not equal.
-    pub shown_to_shapes: bool,
+    /// What sees all that is inferred, and so tells apart the literals that are not equal.
+    pub shown_to: ShownTo,
     /// The datatypes whose literals have a value.
     pub datatypes: RdfMappedDatatypeSet,
     /// Whether the output has what holds in every graph.
@@ -131,7 +131,7 @@ impl Evaluation {
         work: Arc<Work>,
     ) -> Result<Self, EvaluationError> {
         storage
-            .settle_equality(&rules.selection, rules.shown_to_shapes)
+            .settle_equality(&rules.selection, rules.shown_to)
             .await?;
         if Plan::is_revocable(&rules) {
             storage.hold_back();

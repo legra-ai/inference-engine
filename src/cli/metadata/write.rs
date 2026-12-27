@@ -54,6 +54,10 @@ impl Metadata {
                     for links in &validated.unfollowed {
                         report.unfollowed(&mut output, links)?;
                     }
+                    for ignored in &validated.ignored {
+                        report.ignored(&mut output, ignored)?;
+                        Self::pass_on(&mut output, writer).await?;
+                    }
                 }
             }
             // What the rules do not use comes after all problems.

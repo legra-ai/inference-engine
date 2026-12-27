@@ -127,6 +127,18 @@ a class or a value for a property, only the nodes with one are looked at.
 **Nodes are compared by a hash of their values.** For `sh:uniqueValuesFor` all values of a node are sorted and
 hashed, and nodes with the same hash are found by one more sort. So a node can have any number of values.
 
+**A query runs once for all nodes that it is asked about.** The nodes, or the pairs of a node and a value, are the
+rows that the query starts with, and each solution has the place of its row. So a million nodes are one join, and
+not a million queries. An `ASK` query gives the rows that are good, and the others are results. Results with the same
+node, path, value and message are one, with the number of times.
+
+**A query can fail.** SHACL lets a solution say so with `?failure`. The run then has no validation report, as with
+shapes that cannot be used. In a condition of a rule it ends the run, since facts depend on the answer.
+
+**A constraint component without an effect is reported.** SHACL wants a component to be ignored if the shape has no
+value for a parameter that is required, or if the component has no query for that kind of shape. That is easily a
+spelling mistake, so the report has an `sh:Info` for it.
+
 Runs, workers, memory and spilling are those of
 [ADR 0015](0015-sorted-column-runs.md). No result, target set or shape answer is held in memory
 as a whole. The number of pairs of a `*` path can grow with the square of the graph; the limits of
@@ -187,7 +199,7 @@ not change: it ends on none of these results.
 | 1 | Shapes among the inputs, `--shapes`, reading and checking shapes, targets by node, class and property, one property as path; class, datatype, node kind, counts, ranges, lengths, pattern, `sh:in`, `sh:hasValue` |
 | 2 | The rest of SHACL 1.0 Core: all paths, languages, pairs of properties, `sh:closed`, logic, nested and qualified shapes, `--shapes-on inferred`, `sh:entailment` |
 | 3 | What SHACL 1.2 Core adds: `sh:targetWhere`, `sh:condition`, lists, `sh:singleLine`, `sh:subsetOf`, `sh:someValue`, reifiers, `sh:rootClass`, `sh:uniqueValuesFor`, closing by types, and annotations of single constraints |
-| 4 | SPARQL constraints and components. They need `FILTER`, `SET` and `GROUP` of [ADR 0023](0023-running-sparql-rl-rules.md), and an evaluator for `SELECT` on top |
+| 4 | SPARQL constraints and components, with an evaluator for `SELECT` and `ASK` on top of [ADR 0023](0023-running-sparql-rl-rules.md) |
 | 5 | Node expressions, with `sh:values` and `sh:defaultValue`. [ADR 0026](0026-shacl-inference-rules.md) has SHACL Inference Rules and their own slices |
 | 6 | pyshacl-turbo uses the engine |
 

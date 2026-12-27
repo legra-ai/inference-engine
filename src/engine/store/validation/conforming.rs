@@ -4,11 +4,12 @@ use super::{
     output::{ResultSession, Rows},
     pass::{Decided, Opening, Pass},
     plan::ShapeUse,
+    queries::QueryFailure,
 };
 use crate::{
     engine::{
         id::GraphId,
-        store::{Env, Graph, Handle, View},
+        store::{Env, Graph, Handle, View, solutions::Statements},
     },
     shacl::Conditions,
 };
@@ -35,6 +36,10 @@ impl KnownConditions {
             conditions,
         })
     }
+    /// Whether the conditions need the graph for queries.
+    pub(in crate::engine::store) fn has_queries(&self) -> bool {
+        !self.plan.queries.is_empty()
+    }
     /// The nodes in a view for which some conditions hold, each with the number of its
     /// condition.
     pub(in crate::engine::store) async fn conforming(
@@ -43,6 +48,7 @@ impl KnownConditions {
         view: &View,
         hierarchy: &Hierarchy,
         wanted: &[usize],
+        queried: Option<Statements>,
     ) -> io::Result<Rows<2>> {
         let storage = &graph.handle.clone();
         let env = &storage.0.env;
@@ -67,10 +73,15 @@ impl KnownConditions {
             hierarchy,
             classes,
             results,
+            queried,
         };
         let pass = Box::pin(Pass::open(opening)).await?;
         let roots = roots.map(|(shape, _)| shape.place());
-        let decided = pass.decide_targets(roots).await?;
+        let decided = pass.decide_targets(roots).await;
+        let decided = decided.map_err(|error| match error.downcast::<QueryFailure>() {
+            Ok(failure) => io::Error::other(failure.error(&self.conditions.shapes)),
+            Err(error) => error,
+        })?;
         self.others(env, decided).await
     }
     /// The nodes that were looked at and did not fail. Nothing refers to the shapes that stand for

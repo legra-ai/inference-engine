@@ -34,6 +34,8 @@ mod by_types;
 mod conditions;
 mod count;
 // The rest of these modules is for rules, which only the engine runs.
+#[cfg(feature = "engine")]
+mod declared_parameter;
 #[cfg_attr(not(feature = "engine"), allow(dead_code))]
 mod discovery;
 mod entailment;
@@ -50,6 +52,8 @@ mod parameter;
 #[cfg_attr(not(feature = "engine"), allow(dead_code))]
 mod path;
 pub mod pattern;
+#[cfg(feature = "engine")]
+mod prefixes;
 #[cfg_attr(not(feature = "engine"), allow(dead_code))]
 mod reader;
 mod recursion;
@@ -58,6 +62,8 @@ mod relation;
 mod rules;
 mod shape;
 mod shapes;
+#[cfg(feature = "engine")]
+mod sparql;
 mod target;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -69,6 +75,8 @@ pub(crate) mod vocabulary;
 #[cfg(feature = "engine")]
 mod written_path;
 
+#[cfg(feature = "engine")]
+pub use crate::sparql_syntax::query::QueryError;
 #[cfg(any(test, feature = "engine"))]
 pub(crate) use borrowed::Borrowed;
 #[cfg(feature = "engine")]
@@ -84,6 +92,8 @@ pub(crate) use ordered_value::OrderedValue;
 pub(crate) use rules::{InferenceRules, KnownCheck, Purpose};
 pub use shape::{Constraint, Nested, Shape, ShapeIndex, ShapeTarget};
 pub use shapes::Shapes;
+#[cfg(feature = "engine")]
+pub(crate) use sparql::{Ignored, QueryConstraint, QueryKind};
 pub use value_test::ValueTest;
 #[cfg(feature = "engine")]
 pub(crate) use written_path::{PathNode, PathStatements, ReadablePath};

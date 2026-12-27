@@ -1,5 +1,5 @@
 //! The prefixes that the queries of a shapes graph can use.
-use crate::shacl::{
+use super::{
     IllFormed, ShapeError, ShapeProblem, ShapesGraph, discovery::Kinds, error::Role,
     values::Values, vocabulary as v,
 };
@@ -35,7 +35,7 @@ impl<'g> Declarations<'g> {
             versions,
         }
     }
-    /// Those for the query of this rule or template.
+    /// Those for the query of this rule, template, constraint or validator.
     pub fn of(&self, owner: Values<'g>) -> Result<Prefixes<'g>, ShapeError> {
         let mut open: Vec<_> = owner.all(v::PREFIXES).collect();
         let names_some = !open.is_empty();

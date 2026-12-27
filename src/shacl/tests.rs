@@ -243,14 +243,26 @@ fn what_is_said_about_a_constraint_has_to_be_well_formed() {
     }
 }
 
+#[cfg(not(feature = "engine"))]
+#[test]
+fn only_the_engine_has_constraints_that_are_queries() {
+    for shape in [
+        ":S sh:targetNode :a ; sh:property [ sh:path :p ; sh:sparql [] ] .",
+        ":C a sh:ConstraintComponent . :S sh:targetNode :a .",
+    ] {
+        assert_eq!(
+            error(shape).problem(),
+            &ShapeProblem::Unsupported,
+            "{shape}"
+        );
+    }
+}
 #[test]
 fn what_is_not_supported_is_refused() {
     for shape in [
         ":S sh:targetNode :a ; sh:expression [] .",
-        ":S sh:targetNode :a ; sh:property [ sh:path :p ; sh:sparql [] ] .",
         ":S sh:targetNode [ sh:nodes :a ] .",
         ":S sh:targetNode :a ; sh:deactivated :expression .",
-        ":C a sh:ConstraintComponent . :S sh:targetNode :a .",
         ":S sh:targetNode :a ; sh:parameter [ sh:path :p ] .",
         ":G sh:entailment <http://www.w3.org/ns/entailment/OWL-Direct> .",
         ":S sh:targetClass :A {| sh:deactivated true |} ; sh:minLength 1 .",

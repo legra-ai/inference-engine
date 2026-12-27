@@ -6,7 +6,7 @@ use crate::{
         id::{GraphId, Id},
         store::{EncodedTerm, Env, Handle, texts::TextReader},
     },
-    shacl::{Constraint, Shape, Shapes},
+    shacl::{Constraint, QueryConstraint, Shape, Shapes},
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::Literal;
@@ -25,10 +25,21 @@ pub(crate) struct Violated {
     property: Option<Id>,
     /// `None` if the constraint is about all values together.
     pub value: Option<Id>,
+    message: Option<Id>,
     times: u64,
 }
 impl Violated {
-    fn new([shape, constraint, graph, focus, property, value, times]: ResultRow) -> Self {
+    fn new(row: ResultRow) -> Self {
+        let [
+            shape,
+            constraint,
+            graph,
+            focus,
+            property,
+            value,
+            message,
+            times,
+        ] = row;
         // No term has the number 0.
         let term = |number| (number != 0).then(|| Id::from_number(number));
         Self {
@@ -38,6 +49,7 @@ impl Violated {
             focus: Id::from_number(focus),
             property: term(property),
             value: term(value),
+            message: term(message),
             times,
         }
     }
@@ -46,6 +58,7 @@ impl Violated {
             Some(self.focus),
             self.property,
             self.value,
+            self.message,
             self.graph.name(),
         ]
         .into_iter()
@@ -56,13 +69,13 @@ impl Violated {
 pub(crate) struct ShapeResults {
     storage: Handle,
     shapes: Arc<Shapes>,
-    run: ColumnRun<ResultRow, 7, Env>,
+    run: ColumnRun<ResultRow, 8, Env>,
 }
 impl ShapeResults {
     pub(super) const fn new(
         storage: Handle,
         shapes: Arc<Shapes>,
-        run: ColumnRun<ResultRow, 7, Env>,
+        run: ColumnRun<ResultRow, 8, Env>,
     ) -> Self {
         Self {
             storage,
@@ -78,8 +91,9 @@ impl ShapeResults {
     pub fn read(&self) -> ShapeResultReader {
         self.reader(self.run.cursor())
     }
-    fn reader(&self, rows: ColumnCursor<ResultRow, 7, Env>) -> ShapeResultReader {
+    fn reader(&self, rows: ColumnCursor<ResultRow, 8, Env>) -> ShapeResultReader {
         ShapeResultReader {
+            storage: self.storage.clone(),
             shapes: self.shapes.clone(),
             rows,
             waiting: VecDeque::new(),
@@ -106,7 +120,7 @@ impl ShapeResults {
         }
         let mut first = first.concat();
         first.truncate(FirstFindings::COUNT);
-        let mut reader = self.reader(self.run.range([u64::MAX; 7]..));
+        let mut reader = self.reader(self.run.range([u64::MAX; 8]..));
         let mut results = Vec::with_capacity(first.len());
         reader.expect(first).await?;
         while let Some(result) = reader.next().await? {
@@ -114,6 +128,12 @@ impl ShapeResults {
         }
         Ok((counts, results))
     }
+}
+/// What does not hold.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Violation<'r> {
+    Core(&'r Constraint),
+    Query(&'r QueryConstraint),
 }
 /// How many different results there are.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -148,6 +168,8 @@ pub(crate) struct ShapeResult {
     pub focus: String,
     property: Option<Iri<String>>,
     pub value: Option<String>,
+    /// What only this result says.
+    message: Option<Literal>,
 }
 impl ShapeResult {
     pub fn shape(&self) -> &Shape {
@@ -156,8 +178,19 @@ impl ShapeResult {
             .nth(self.violated.shape)
             .expect("a result has a shape")
     }
-    pub fn constraint(&self) -> &Constraint {
-        &self.shape().constraints()[self.violated.constraint]
+    pub fn constraint(&self) -> Violation<'_> {
+        let (shape, place) = (self.shape(), self.violated.constraint);
+        match shape.query_at(place) {
+            Some(query) => Violation::Query(query),
+            None => Violation::Core(&shape.constraints()[place]),
+        }
+    }
+    /// The node of the shapes graph that has the query, in N-Triples syntax.
+    pub fn source_constraint(&self) -> io::Result<Option<String>> {
+        match self.constraint() {
+            Violation::Query(query) => query.source.as_ref().map(EncodedTerm::text_of).transpose(),
+            Violation::Core(_) => Ok(None),
+        }
     }
     /// How often the same result is found. It is more than once if a nested shape gets the
     /// node from several nodes above, and SHACL counts each.
@@ -181,19 +214,35 @@ impl ShapeResult {
     /// The messages of the constraint or the shape, or one that says why the constraint does not hold.
     // bounded: by the shape.
     pub fn messages(&self) -> Vec<Literal> {
-        match self.shape().messages_of(self.violated.constraint) {
-            [] => vec![Literal::string(self.reason())],
-            messages => messages.to_vec(),
+        let messages = match self.constraint() {
+            Violation::Core(_) => self.shape().messages_of(self.violated.constraint).to_vec(),
+            Violation::Query(query) => {
+                if let Some(message) = &self.message {
+                    return query.messages_from(message);
+                }
+                match &query.messages[..] {
+                    [] => self.shape().messages().to_vec(),
+                    messages => messages.iter().map(|m| m.literal.clone()).collect(),
+                }
+            }
+        };
+        match messages.is_empty() {
+            true => vec![Literal::string(self.reason())],
+            false => messages,
         }
     }
     /// The IRI of the kind of constraint.
-    pub fn component(&self) -> &'static str {
+    pub fn component(&self) -> &str {
         macro_rules! component {
             ($name:literal) => {
                 concat!("http://www.w3.org/ns/shacl#", $name, "ConstraintComponent")
             };
         }
-        match self.constraint() {
+        let constraint = match self.constraint() {
+            Violation::Core(constraint) => constraint,
+            Violation::Query(query) => return query.component.as_str(),
+        };
+        match constraint {
             Component::Class(_) => component!("Class"),
             Component::Datatype(_) => component!("Datatype"),
             Component::NodeKind(_) => component!("NodeKind"),
@@ -240,8 +289,9 @@ impl ShapeResult {
 }
 /// Reads results one by one. The texts of those that follow are fetched together.
 pub(crate) struct ShapeResultReader {
+    storage: Handle,
     shapes: Arc<Shapes>,
-    rows: ColumnCursor<ResultRow, 7, Env>,
+    rows: ColumnCursor<ResultRow, 8, Env>,
     // bounded: one block of rows.
     waiting: VecDeque<Violated>,
     texts: TextReader,
@@ -265,22 +315,24 @@ impl ShapeResultReader {
             return Ok(None);
         };
         let focus = self.texts.get(violated.focus).await?.to_owned();
-        let mut other = [None, None, None];
-        for (text, id) in
-            other
-                .iter_mut()
-                .zip([violated.graph.name(), violated.value, violated.property])
-        {
+        let mut other = [None, None, None, None];
+        for (text, id) in other.iter_mut().zip([
+            violated.graph.name(),
+            violated.value,
+            violated.property,
+            violated.message,
+        ]) {
             if let Some(id) = id {
                 *text = Some(self.texts.get(id).await?.to_owned());
             }
         }
-        let [graph, value, property] = other;
+        let [graph, value, property, message] = other;
         let property = property.map(|property| {
             let iri = property.trim_start_matches('<').trim_end_matches('>');
             let iri = Iri::parse_owned(iri.to_owned());
             iri.map_err(|(error, _)| io::Error::other(error))
         });
+        let message = message.map(|text| self.storage.syntax().owned_literal(&text));
         Ok(Some(ShapeResult {
             shapes: self.shapes.clone(),
             violated,
@@ -288,6 +340,7 @@ impl ShapeResultReader {
             focus,
             property: property.transpose()?,
             value,
+            message: message.transpose()?,
         }))
     }
 }

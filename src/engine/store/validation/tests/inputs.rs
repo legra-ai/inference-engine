@@ -170,3 +170,47 @@ async fn rules_are_found_with_what_they_need() {
     }
     assert_eq!(read(&[(None, SHAPES)], Purpose::Inference).await, 0);
 }
+
+#[tokio::test]
+async fn queries_and_components_are_found_in_any_graph() {
+    const QUERIES: &str = ":S sh:targetClass :C ; :most 3 ; sh:sparql [
+            sh:select \"SELECT $this ?value WHERE { $this e:p ?value FILTER (?value > 5) }\" ;
+            sh:prefixes <urn:o> ] ; sh:property [ sh:path :p ; :most 7 ] .
+        <urn:o> owl:imports <urn:i> .";
+    const DECLARED: &str = "<urn:i> sh:declare [
+            sh:prefix \"e\" ; sh:namespace \"http://example.org/\"^^xsd:anyURI ] .
+        :Most a sh:ConstraintComponent ; sh:parameter [ sh:path :most ] ;
+            sh:nodeValidator [ sh:prefixes <urn:o> ;
+                sh:select \"SELECT $this WHERE { $this e:p ?v FILTER (?v > $most) }\" ] ;
+            sh:validator [ sh:ask \"ASK { FILTER ($value <= $most) }\" ] .";
+    let data = ":a a :C ; :p 1 . :b a :C ; :p 4 . :c a :C ; :p 8 .";
+    let expected = ["<b> <b>", "<c> \"8\"", "<c> \"8\"", "<c> <c>"];
+    let owl = "@prefix owl: <http://www.w3.org/2002/07/owl#> . ";
+    let queries = &[owl, QUERIES].concat();
+    let all = [queries, " ", DECLARED, " ", data].concat();
+    assert_eq!(found(&[(None, &all)]).await, expected);
+    let apart = [
+        (Some("urn:1"), &**queries),
+        (Some("urn:2"), DECLARED),
+        (None, data),
+    ];
+    assert_eq!(found(&apart).await, expected);
+}
+#[tokio::test]
+async fn a_shape_can_have_nothing_but_a_parameter() {
+    const DECLARED: &str = ":Most a sh:ConstraintComponent ; sh:parameter [ sh:path :most ] ;
+            sh:validator [ sh:ask \"ASK { FILTER ($value <= $most) }\" ] . :Few :most 5 .";
+    const DATA: &str = ":a :p 1 . :b :p 8 .";
+    for shape in ["sh:node :Few", "sh:or ( :Few )", "sh:and ( :Few )"] {
+        let shape = format!(":S sh:targetObjectsOf :p ; {shape} .");
+        let expected = ["\"8\" \"8\""];
+        let all = [&shape, " ", DECLARED, " ", DATA].concat();
+        assert_eq!(found(&[(None, &all)]).await, expected, "{shape}");
+        let apart = [
+            (Some("urn:1"), &*shape),
+            (Some("urn:2"), DECLARED),
+            (None, DATA),
+        ];
+        assert_eq!(found(&apart).await, expected, "{shape}");
+    }
+}

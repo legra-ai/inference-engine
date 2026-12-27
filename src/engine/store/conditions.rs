@@ -1,6 +1,7 @@
 //! The relations with the nodes that conform to a condition.
 use super::{
-    graph::Graph, run::KeySession, service::Handle, structures::Column, validation::KnownConditions,
+    graph::Graph, run::KeySession, service::Handle, solutions::Statements, structures::Column,
+    validation::KnownConditions,
 };
 use crate::{engine::id::Id, reasoning::RuleProgram};
 use std::io;
@@ -27,7 +28,11 @@ impl Graph {
         let hierarchy = subclasses.map(|known| known.hierarchy.clone());
         let hierarchy = hierarchy.unwrap_or_default();
         let view = self.current();
-        let found = known.conforming(self, &view, &hierarchy, &wanted);
+        let queried = match known.has_queries() {
+            true => Some(Statements::of(self, &view).await?),
+            false => None,
+        };
+        let found = known.conforming(self, &view, &hierarchy, &wanted, queried);
         let mut rows = Box::pin(found).await?.cursor();
         let mut keys: KeySession = env.sort();
         while let Some(rows) = rows.next().await? {

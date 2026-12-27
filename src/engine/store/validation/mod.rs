@@ -2,6 +2,7 @@
 //!
 //! The work goes shape by shape and not node by node. Focus nodes, values and results are
 //! sorted rows, so no set of them is held in memory as a whole.
+mod answers;
 mod by_types;
 mod closed;
 mod compare;
@@ -18,6 +19,7 @@ mod node;
 mod output;
 mod pass;
 mod plan;
+mod queries;
 mod reifiers;
 mod results;
 mod term_test;

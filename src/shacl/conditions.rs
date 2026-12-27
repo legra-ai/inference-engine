@@ -52,6 +52,7 @@ impl<'g> ConditionsReader<'g> {
         }
         let reader = Reader::from(graph, wanted)?;
         let shapes = reader.read()?;
+        shapes.check_queries()?;
         Ok(Self {
             kinds,
             reader,
@@ -84,6 +85,7 @@ impl<'g> ConditionsReader<'g> {
                 nested: Vec::new(),
                 annotations: Vec::new(),
                 conditions: Vec::new(),
+                queries: Vec::new(),
                 properties: shapes.clone(),
                 severity: Severity::default(),
                 messages: Vec::new(),

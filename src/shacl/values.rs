@@ -31,7 +31,7 @@ impl<'g> Values<'g> {
                 };
                 shapes.find(has_it).and_then(iri)
             }
-            Role::RuleSet | Role::Template | Role::Prefixes => None,
+            _ => None,
         };
         ShapeName::new(self.role, self.id.clone(), hint)
     }

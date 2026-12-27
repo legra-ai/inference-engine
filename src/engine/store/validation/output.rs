@@ -26,6 +26,9 @@ pub(super) type ReifiedRow = [u64; 6];
 /// The number of a constraint, a node to compare with the target nodes of its shape, the use of the
 /// shape, the focus node, and how often.
 pub(super) type UniqueRow = [u64; 5];
+/// The use of the shape, the place of a query, the focus node, a value if the query is about one,
+/// and how often.
+pub(super) type QueriedRow = [u64; 5];
 /// The row of a pair with the two parts of the hash of a language before the value.
 pub(super) type LanguageRow = [u64; 7];
 /// The use of the shape, the place of the constraint, the focus node, a property, its object, the
@@ -42,10 +45,10 @@ pub(super) type OutcomeRow = [u64; 7];
 /// The use of a shape, and a node that does not conform to it.
 pub(super) type FailingRow = [u64; 2];
 /// The shape, the place of the constraint, the graph or 0, the focus node, a property that is not
-/// that of the shape or 0, the value or 0, and how often the shape is applied to the node. The
-/// rest is there once.
-pub(super) type ResultRow = [u64; 7];
-pub(super) type ResultSession = ColumnSession<ResultRow, 7, Env>;
+/// that of the shape or 0, the value or 0, a message or 0, and how often the shape is applied to the
+/// node. The rest is there once.
+pub(super) type ResultRow = [u64; 8];
+pub(super) type ResultSession = ColumnSession<ResultRow, 8, Env>;
 pub(super) type Rows<const N: usize> = ColumnRun<[u64; N], N, Env>;
 type Shared<const N: usize> = Mutex<ColumnSession<[u64; N], N, Env>>;
 
@@ -65,6 +68,7 @@ pub(super) struct Output {
     pub lists: Shared<5>,
     pub reified: Shared<6>,
     pub unique: Shared<5>,
+    pub queried: Shared<5>,
     /// The target nodes of shapes, by the number of the constraint that compares them.
     pub compared: Shared<2>,
     /// In the order of [`TestRow`].
@@ -102,6 +106,7 @@ impl Output {
             lists: Mutex::new(env.sort_few()),
             reified: Mutex::new(env.sort_few()),
             unique: Mutex::new(env.sort_few()),
+            queried: Mutex::new(env.sort_few()),
             compared: Mutex::new(env.sort_few()),
             closed: Mutex::new(env.sort_few()),
             refused: Mutex::new(env.sort_few()),
@@ -162,6 +167,7 @@ pub(super) struct Found<'p> {
     pub lists: Vec<TestRow>,
     pub reified: Vec<ReifiedRow>,
     pub unique: Vec<UniqueRow>,
+    pub queried: Vec<QueriedRow>,
     pub compared: Vec<[u64; 2]>,
     pub closed: Vec<TestRow>,
     pub refused: Vec<RefusedRow>,
@@ -184,6 +190,7 @@ impl<'p> Found<'p> {
             lists: Vec::new(),
             reified: Vec::new(),
             unique: Vec::new(),
+            queried: Vec::new(),
             compared: Vec::new(),
             closed: Vec::new(),
             refused: Vec::new(),
@@ -199,11 +206,17 @@ impl<'p> Found<'p> {
     }
     /// The same for a value of a property that is not the path of the shape.
     pub fn violated_at(&mut self, asked: Asked, property: u64, value: u64) {
+        self.violated_with(asked, [property, value, 0]);
+    }
+    /// The same with a message that belongs to this result alone.
+    pub fn violated_with(&mut self, asked: Asked, [property, value, message]: [u64; 3]) {
         let Asked { shape, place, node } = asked;
         let Applied { focus, times } = node;
         if shape.reports() {
             let shape = shape.place() as u64;
-            let row = [shape, place, self.graph, focus, property, value, times];
+            let row = [
+                shape, place, self.graph, focus, property, value, message, times,
+            ];
             self.results.push(row);
         } else if self.plan.shape(shape).matters[place as usize] {
             self.fails(shape, focus);
@@ -281,7 +294,11 @@ impl<'p> Found<'p> {
         let rows = self.focus.len() + self.tests.len() + self.classes.len() + self.pairs.len();
         let rows = rows + self.ordered.len() + self.languages.len() + self.closed.len();
         let rows = rows + self.nested.len() + self.outcomes.len() + self.failing.len();
-        let rows = rows + self.reified.len() + self.unique.len() + self.compared.len();
+        let rows = rows
+            + self.reified.len()
+            + self.unique.len()
+            + self.queried.len()
+            + self.compared.len();
         if rows + self.lists.len() + self.refused.len() + self.results.len() < Output::TOGETHER {
             return Ok(());
         }
@@ -300,6 +317,7 @@ impl<'p> Found<'p> {
         Self::give(&mut self.lists, &output.lists).await?;
         Self::give(&mut self.reified, &output.reified).await?;
         Self::give(&mut self.unique, &output.unique).await?;
+        Self::give(&mut self.queried, &output.queried).await?;
         Self::give(&mut self.compared, &output.compared).await?;
         Self::give(&mut self.closed, &output.closed).await?;
         Self::give(&mut self.refused, &output.refused).await?;

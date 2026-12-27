@@ -12,7 +12,6 @@ mod evaluation;
 mod functions;
 mod paths;
 mod place;
-mod prefixes;
 mod program;
 mod reader;
 mod rule;

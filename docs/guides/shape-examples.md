@@ -437,6 +437,42 @@ inference-engine datasets.ttl advice-shapes.ttl -o datasets.nq
 This command has no `check`: shapes also work in a run that writes facts. With `check`, a warning is in the
 report, but the status stays 0, so a CI job goes on.
 
+## Write your own check
+
+If no part of SHACL says what you need, write a query that finds what is wrong. Save this as `stays.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+ex:stay1 a ex:Stay ; ex:from "2026-05-01"^^xsd:date ; ex:until "2026-05-04"^^xsd:date .
+ex:stay2 a ex:Stay ; ex:from "2026-06-10"^^xsd:date ; ex:until "2026-06-01"^^xsd:date .
+```
+
+The shape has a query for each stay, which is `$this`. Save it as `stay-shapes.ttl`:
+
+```turtle
+@prefix ex: <https://example.org/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+ex: sh:declare [ sh:prefix "ex" ; sh:namespace "https://example.org/"^^xsd:anyURI ] .
+
+ex:StayShape sh:targetClass ex:Stay ; sh:sparql [
+  sh:prefixes ex: ;
+  sh:select "SELECT $this ?value WHERE { $this ex:from ?from ; ex:until ?value FILTER (?value < ?from) }" ;
+  sh:message "The stay ends on {?value}, before it starts." ] .
+```
+
+```sh
+inference-engine check stays.ttl stay-shapes.ttl -o report.nq
+```
+
+```text
+- Violation of a shape: <https://example.org/stay2> "2026-06-01"^^<http://www.w3.org/2001/XMLSchema#date>: The stay ends on 2026-06-01, before it starts.
+```
+
+[SPARQL in shapes](../cli.md#sparql-in-shapes) has what a query can say, and how to give it a name and parameters.
+
 ## Check what rules found
 
 Shapes look at the statements of the input, and not at what rules add. To check that too, use
@@ -485,8 +521,8 @@ inference-engine check order.ttl limit-shapes.ttl --rules total.srl --shapes-on 
 - **The shapes are part of the output.** A shapes file that you give as an input is data too. Give it with
   `--shapes name-shapes.ttl` instead to keep it out.
 - **`the shapes cannot be used`.** The command knows
-  [SHACL Core](../cli.md#check-data-against-shapes). If a shape needs something else, such as
-  `sh:sparql`, the command names it and checks with none of the shapes.
+  [most of SHACL](../cli.md#check-data-against-shapes). If a shape needs something else, such as
+  `sh:values`, the command names it and checks with none of the shapes.
 - **Nothing is found.** Look for the line with the number of shapes. A shape without a target checks
   nothing, and `sh:targetClass` only finds things that have the class in your data.
 

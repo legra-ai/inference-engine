@@ -499,3 +499,31 @@ fn equal_conditions_have_one_number() {
     assert!(without.conditions.is_none());
     assert!(matches!(without.program.layers(), [Layer::Together(_)]));
 }
+/// Shapes and conditions can have queries, and a query that cannot run is named before the run.
+#[test]
+fn queries_that_cannot_run_are_refused() {
+    for (query, is_good) in [
+        ("SELECT $this WHERE { $this :p ?y }", true),
+        ("SELECT $this WHERE { GRAPH ?g { $this :p ?y } }", false),
+    ] {
+        let query = format!("sh:sparql [ sh:select \"{query}\" ]");
+        let conditions = format!(
+            ":S sh:targetNode :a ; sh:rule :A .
+             :A {COPY} ; sh:condition [ sh:node [ {query} ] ] ."
+        );
+        let read = read_for(&conditions, Purpose::Inference);
+        let shapes = Shapes::read(&graph(&format!(
+            "{DECLARED} :S sh:targetNode :a ; {query} ."
+        )));
+        if is_good {
+            assert!(read.is_ok() && shapes.is_ok());
+            continue;
+        }
+        for error in [read.unwrap_err(), shapes.unwrap_err()] {
+            let ShapeProblem::UnsupportedQuery(reason) = error.problem() else {
+                panic!("{error}");
+            };
+            assert!(reason.contains("GRAPH"), "{reason}");
+        }
+    }
+}

@@ -3,7 +3,6 @@ use super::{
     InferenceRules, Purpose,
     checks::Checks,
     derived::DerivedReader,
-    prefixes::Declarations,
     rule::{RuleReader, ShapeRule},
     selection::{Selection, Selector},
     temporary::Temporary,
@@ -12,8 +11,8 @@ use crate::{
     reasoning::{Layer, LayeredProgram, RuleProgram},
     shacl::{
         IllFormed, OrderedValue, ShapeError, ShapeName, ShapeProblem, ShapesGraph,
-        conditions::ConditionsReader, discovery::Kinds, error::Role, values::Values,
-        vocabulary as v,
+        conditions::ConditionsReader, discovery::Kinds, error::Role, prefixes::Declarations,
+        values::Values, vocabulary as v,
     },
     sparql_rl::{ConstructError, Origin, Rule, RuleLimits, RuleSet},
 };

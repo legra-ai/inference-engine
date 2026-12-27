@@ -18,3 +18,6 @@ tests/fixtures/owl2-rl/** -text
 
 # Preserve the W3C suites for SHACL Core on Windows too.
 tests/fixtures/shacl-core/** -text
+
+# Preserve the W3C suites for SHACL SPARQL, which have different line ends.
+tests/fixtures/shacl-sparql/** -text
