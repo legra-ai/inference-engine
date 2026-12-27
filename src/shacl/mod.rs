@@ -45,6 +45,7 @@ mod evaluation_failure;
 #[cfg(feature = "engine")]
 mod expression;
 mod graph;
+mod ill_formed;
 mod nested;
 #[cfg(feature = "engine")]
 mod operation;
@@ -86,9 +87,10 @@ pub(crate) use by_types::ByTypes;
 pub(crate) use conditions::Conditions;
 pub use count::Count;
 pub use entailment::Entailment;
-pub use error::{IllFormed, ShapeError, ShapeName, ShapeProblem};
+pub use error::{ShapeError, ShapeName, ShapeProblem};
 pub use evaluation_failure::EvaluationFailure;
 pub use graph::{GraphTooLarge, ShapesGraph};
+pub use ill_formed::IllFormed;
 pub(crate) use ordered_value::OrderedValue;
 #[cfg(feature = "engine")]
 pub(crate) use rules::{CalculatedNodes, InferenceRules, KnownCheck, Purpose, Switched};

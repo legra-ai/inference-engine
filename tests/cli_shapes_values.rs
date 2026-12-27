@@ -117,7 +117,7 @@ fn queries_calculate_values() {
     let data = ":a :p 1 ; :q 2 , 3 . :b :q 4 . :c :p 7 .";
     let nodes = "sh:targetNode :a , :b , :c ; sh:path :p ;";
     let of_q = "sh:select \"SELECT ?q { $this <http://e.org/q> ?q }\"";
-    let cases: [(String, &[&str]); 8] = [
+    let cases: [(String, &[&str]); 7] = [
         (
             format!("sh:values [ {of_q} ] ; sh:in ( 1 2 7 )"),
             &["a 3", "b 4"],
@@ -152,13 +152,6 @@ fn queries_calculate_values() {
             "sh:values [ sh:sparqlExpr \"ex:x\" ; sh:prefixes :own ] ; sh:in ( 1 7 )".into(),
             &["a x", "b x", "c x"],
         ),
-        // They read the data, and not what shapes calculate.
-        (
-            "sh:values [ sh:sparqlExpr \"EXISTS { $this <http://e.org/p> 9 }\" ] ; sh:in ( 1 7 )
-                . :T sh:targetNode :a ; sh:path :p ; sh:values 9"
-                .into(),
-            &["a false", "b false", "c false"],
-        ),
     ];
     let prefixes = ":own sh:declare [ sh:prefix \"ex\" ;
         sh:namespace \"http://e.org/\"^^<http://www.w3.org/2001/XMLSchema#anyURI> ] .";
@@ -166,6 +159,44 @@ fn queries_calculate_values() {
         let found = check(&format!(":S {nodes} {shape} . {prefixes}"), data);
         assert_eq!(found, expected, "{shape}");
     }
+}
+/// The values that shapes calculate are not in the graph that a query reads.
+#[test]
+fn a_query_cannot_read_what_a_shape_calculates() {
+    let refused = |expression: &str| {
+        let shapes = format!(
+            ":T sh:path :len ; sh:values 1 .
+            :S sh:targetNode :a ; sh:path :p ; sh:values [ {expression} ] ; sh:maxCount 9 ."
+        );
+        let output = run(&shapes, ":a :p 1 .", "check data.ttl --shapes shapes.ttl");
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        let is_refused = errors.contains("cannot read <http://e.org/len> yet");
+        assert_eq!(
+            output.status.code(),
+            Some(if is_refused { 2 } else { 0 }),
+            "{errors}"
+        );
+        is_refused
+    };
+    let len = "<http://e.org/len>";
+    for pattern in [
+        format!("$this {len} ?x"),
+        format!("$this <http://e.org/q>/^{len}* ?x"),
+        format!("$this ?q ?x OPTIONAL {{ ?x {len} ?y }}"),
+        format!("{{ $this ?q ?x }} UNION {{ $this {len} ?x }}"),
+        format!("$this ?q ?x FILTER NOT EXISTS {{ $this {len} ?y }}"),
+        format!("{{ SELECT ?x {{ ?z {len} ?x }} }}"),
+        format!("BIND (EXISTS {{ $this {len} 1 }} AS ?x)"),
+    ] {
+        let query = format!("sh:select \"SELECT ?x {{ {pattern} }}\"");
+        assert!(refused(&query), "{pattern}");
+    }
+    assert!(refused(&format!(
+        "sh:sparqlExpr \"EXISTS {{ $this {len} ?x }}\""
+    )));
+    assert!(refused("shnex:pathValues :len"));
+    // As a term it is only a name.
+    assert!(!refused(&format!("sh:sparqlExpr \"STR({len})\"")));
 }
 #[test]
 fn shapes_inside_others_calculate_too() {
@@ -252,7 +283,7 @@ fn what_cannot_be_calculated_yet_is_refused() {
         (
             "sh:path :p ; sh:values [ shnex:pathValues :r ] .
              :T sh:targetNode :a ; sh:path :r ; sh:values 1",
-            "not supported yet",
+            "cannot read <http://e.org/r> yet",
         ),
     ];
     for (shape, reason) in cases {

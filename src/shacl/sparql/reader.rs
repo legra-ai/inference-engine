@@ -21,6 +21,7 @@ use crate::{
 use iri_rfc3987::Iri;
 use rdf_structural_model::{Literal, Term};
 use shacl_structural_model::ShaclPath;
+use std::collections::HashSet;
 
 /// Reads the constraints of shapes that are queries.
 pub(in crate::shacl) struct QueryReader<'g> {
@@ -73,6 +74,7 @@ impl<'g> QueryReader<'g> {
         owner: Values<'g>,
         node: &'g Term,
         prebound: &Prebound,
+        derived: &HashSet<&str>,
     ) -> Result<Option<Query>, ShapeError> {
         let expression = Values { id: node, ..owner };
         let kinds = [v::SELECT, v::SPARQL_EXPR];
@@ -108,6 +110,16 @@ impl<'g> QueryReader<'g> {
             let problem = ShapeProblem::Constraint(Box::new(error));
             owner.error(kind, problem)
         })?;
+        // The values that shapes calculate are not in the graph that it reads.
+        let mut calculated = None;
+        query.visit_properties(&mut |property| {
+            if calculated.is_none() && derived.contains(property.as_str()) {
+                calculated = Some(property.clone());
+            }
+        });
+        if let Some(property) = calculated {
+            return Err(owner.error(kind, ShapeProblem::ReadsCalculated(property)));
+        }
         match query.columns().map(Iterator::count) {
             Some(1) => Ok(Some(query)),
             _ => ill_formed(kind, IllFormed::OneVariable),

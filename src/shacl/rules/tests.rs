@@ -453,7 +453,11 @@ fn expressions_that_cannot_be_used_are_refused() {
     assert_eq!(*error(global).problem(), failure);
     // A shape says how to calculate the property, so its values are not only those of the data.
     let derived = with_object("[ shnex:pathValues :p ]") + " [ sh:path :p ; sh:values 1 ] .";
-    assert_eq!(*error(&derived).problem(), Unsupported);
+    let found = error(&derived);
+    let ShapeProblem::ReadsCalculated(property) = found.problem() else {
+        panic!("{found}");
+    };
+    assert!(property.as_str().ends_with("/p"), "{found}");
     let both = ":A a sh:TripleRule, sh:SPARQLRule ; sh:construct \"\" .";
     assert_eq!(*error(both).problem(), Unsupported);
     let ordered = ":X a sh:RuleSet ; sh:ruleProcessor \"SRL\" ; sh:hasRule :A .

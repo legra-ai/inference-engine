@@ -44,7 +44,7 @@ impl CalculatedNodes {
         derived: &HashSet<&'g str>,
         queries: &QueryReader<'g>,
     ) -> Result<Self, ShapeError> {
-        if let Some(query) = queries.expression(shape, node, &Self::prebound())? {
+        if let Some(query) = queries.expression(shape, node, &Self::prebound(), derived)? {
             return Ok(Self {
                 nodes: vec![query],
                 failures: Vec::new(),

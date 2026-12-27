@@ -223,7 +223,7 @@ impl<'g> Part<'g, '_> {
         if let ShaclPath::Predicate(iri) = &path
             && self.reader.derived.contains(iri.as_str())
         {
-            return Err(owner.error(v::DERIVED[0], ShapeProblem::Unsupported));
+            return Err(owner.error(v::PATH_VALUES, ShapeProblem::ReadsCalculated(iri.clone())));
         }
         Ok(path)
     }

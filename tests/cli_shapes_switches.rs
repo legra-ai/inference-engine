@@ -162,7 +162,11 @@ fn only_true_or_false_says_what_is_out_of_use() {
             errors.contains("true or false, and nothing else"),
             "{errors}"
         );
-        assert!(errors.contains(&node[1..]), "{errors}");
+        let message = format!(
+            "sh:deactivated fails for <http://e.org/{}>: the",
+            &node[1..]
+        );
+        assert!(errors.contains(&message), "{errors}");
     }
     // Nobody asks for a node that does not meet the condition of the shape, or for a constraint
     // of a shape that is out of use.

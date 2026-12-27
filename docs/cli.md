@@ -259,6 +259,8 @@ ex:StayShape sh:targetNode [ shnex:instancesOf ex:Stay ] ;
   can a value of `sh:sparql`.
 - The result has to be one `true` or `false`. If it is something else, there is no report: the message names the node,
   and `check` ends with status 2.
+- For a shape in `sh:targetWhere`, the expression has to say `true` or `false` for every node of the data, also for a
+  class. `shnex:exists` always does, while the value of a property is missing for most nodes.
 - A blank node about which nothing is stated is an expression that gives nothing. As a target it has no effect, and the
   report has an `sh:Info` that says so. More often than not, a part of the shapes is missing.
 - A rule, and a shape that has rules, cannot have such targets and exceptions. The run says so, and uses no SHACL rule.
@@ -349,7 +351,8 @@ ex:PageShape sh:targetClass ex:Page ; sh:property [ sh:path ex:nameLength ;
 ```
 
 They can stand where a shape has an expression, but not inside of another expression. They read the data, and not what
-shapes calculate. A SPARQL error, such as a division by zero, gives no value.
+shapes calculate: a query that names a property for which a shape calculates values is refused. If a query has a
+variable in the place of the property, it does not find the calculated values. A SPARQL error, such as a division by zero, gives no value.
 
 **A constraint component is a query with a name and parameters**, for use in many shapes. With this one, any shape can
 say `ex:mostWords 5`:
