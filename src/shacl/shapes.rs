@@ -48,7 +48,9 @@ impl Shapes {
                 let prebound = CalculatedNodes::prebound();
                 for query in nodes.queries() {
                     if let Err(refused) = PreparedQuery::new(query, &prebound) {
-                        let problem = ShapeProblem::UnsupportedQuery(refused.to_string());
+                        // An expression is no text, and has no lines.
+                        let reason = refused.construct.to_string();
+                        let problem = ShapeProblem::UnsupportedQuery(reason);
                         return Err(ShapeError::of_shape(shape, property, problem));
                     }
                 }

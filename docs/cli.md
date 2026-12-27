@@ -235,7 +235,8 @@ and tasks that need a person, where a task without a status is open:
 ```
 
 - The path has to be a single property. The values are not part of the output.
-- The expressions are those that [rules](#facts-that-are-not-in-the-result) can have.
+- The expressions are those that [rules](#facts-that-are-not-in-the-result) can have. A check refuses very large ones,
+  with more than 30 variables in their query, that a rule still takes.
 - An expression can fail, as when `:width` has two values. Then there is no report: the message names the node, and
   `check` ends with status 2. A default that no node needs cannot fail.
 - An expression cannot read a property for which a shape calculates values. The command refuses that.

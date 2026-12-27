@@ -139,11 +139,41 @@ fn calculated_values_count_with_those_of_the_data() {
         assert_eq!(found, expected, "{shape}");
     }
 }
+/// `sh:values` with a path has to give what the same `sh:path` gives, also for a node in no
+/// statement.
 #[test]
-fn a_node_without_a_statement_is_on_its_own_path() {
-    let shape = ":S sh:targetNode :alone ; sh:path :p ; sh:nodeKind sh:Literal ;
-        sh:values [ shnex:pathValues [ sh:zeroOrMorePath :none ] ] .";
-    assert_eq!(check(shape, ":a :p 1 ."), ["alone alone"]);
+fn a_path_gives_the_same_in_an_expression() {
+    let paths = [
+        ":p",
+        "[ sh:zeroOrMorePath :p ]",
+        "[ sh:oneOrMorePath :p ]",
+        "[ sh:zeroOrOnePath :p ]",
+        "[ sh:inversePath [ sh:zeroOrMorePath :p ] ]",
+        "[ sh:inversePath [ sh:zeroOrOnePath :p ] ]",
+        "( [ sh:zeroOrMorePath :p ] [ sh:zeroOrMorePath :q ] )",
+        "( [ sh:zeroOrMorePath :p ] [ sh:zeroOrOnePath :q ] )",
+        "( [ sh:zeroOrOnePath :p ] [ sh:zeroOrMorePath :q ] [ sh:zeroOrMorePath :p ] )",
+        "( [ sh:zeroOrMorePath :p ] :q [ sh:zeroOrMorePath :p ] )",
+        "[ sh:inversePath ( [ sh:zeroOrMorePath :p ] [ sh:zeroOrMorePath :q ] ) ]",
+        "[ sh:alternativePath ( [ sh:zeroOrMorePath :p ] :q ) ]",
+        "[ sh:zeroOrMorePath [ sh:zeroOrMorePath :p ] ]",
+        "[ sh:oneOrMorePath [ sh:zeroOrMorePath :p ] ]",
+        "[ sh:oneOrMorePath ( [ sh:zeroOrMorePath :p ] [ sh:zeroOrOnePath :q ] ) ]",
+    ];
+    let data = ":a :p :b . :b :p :c ; :q :d . :d :p :a ; :q :a .";
+    let nodes = "sh:targetNode :a , :b , :lonely ; sh:in ( )";
+    for path in paths {
+        let expected = check(&format!(":S {nodes} ; sh:path {path} ."), data);
+        let values = |rest: &str| {
+            format!(":S {nodes} ; sh:path :v ; sh:values [ shnex:pathValues {path} {rest} ] .")
+        };
+        assert_eq!(check(&values(""), data), expected, "{path}");
+        // From another node, which is the same for each focus node.
+        let alone = format!(":S sh:targetNode :other ; sh:in ( ) ; sh:path {path} .");
+        let alone = check(&alone, data).len();
+        let found = check(&values("; shnex:focusNode :other"), data);
+        assert_eq!(found.len(), 3 * alone, "{path} from another node");
+    }
 }
 #[test]
 fn shapes_inside_others_calculate_too() {
@@ -192,7 +222,14 @@ fn an_expression_that_fails_ends_the_check() {
 }
 #[test]
 fn what_cannot_be_calculated_yet_is_refused() {
+    let part = "[ sparql:str ( [ shnex:pathValues :q ] ) ] ";
+    let large = format!(
+        "sh:path :p ; sh:values [ sparql:concat ( {} ) ]",
+        part.repeat(14)
+    );
     let cases = [
+        // An expression has no lines.
+        (large.as_str(), "sh:values: more than"),
         (
             "sh:path [ sh:inversePath :p ] ; sh:values 1",
             "single property",

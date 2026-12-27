@@ -160,12 +160,13 @@ impl<'g> Translation<'g> {
     fn group(&mut self, parts: &[RuleElement]) -> Result<Group, ShapeError> {
         // bounded: by the size of one expression.
         let mut elements = Vec::with_capacity(parts.len());
-        for part in parts {
+        let mut parts = parts.iter().peekable();
+        while let Some(part) = parts.next() {
             let kind = match &part.element {
                 Part::Triple(pattern) => {
                     ElementKind::Triples(vec![TriplesItem::Triple(pattern.clone())])
                 }
-                Part::Path(path) => Self::path(&path.pattern),
+                Part::Path(path) => Self::path(Self::whole_path(&path.pattern, &mut parts)),
                 Part::Filter(expression) => ElementKind::Filter(Self::plain(expression.clone())),
                 Part::Not(negation) => self.absence(&negation.body)?,
                 Part::Set(set) => {
@@ -185,27 +186,50 @@ impl<'g> Translation<'g> {
             kind,
         }
     }
-    /// A path with `*` leads from a node to itself. In SPARQL that needs a statement with the
-    /// node, and a focus node can be in none. Any other start comes from a statement.
-    fn path(pattern: &PathPattern) -> ElementKind {
-        let steps = ElementKind::Triples(vec![TriplesItem::Path(pattern.clone())]);
-        let is_focus = pattern.subject == TermPattern::Variable(Target::node());
-        let (true, TermPattern::Variable(end)) = (is_focus, &pattern.object) else {
+    /// A path that can be empty leads from a node to itself. In SPARQL that needs a statement
+    /// with the node, and a focus node or a constant can be in none.
+    fn path(pattern: PathPattern) -> ElementKind {
+        let is_start = match &pattern.subject {
+            TermPattern::Variable(variable) => *variable == Target::node(),
+            _ => true,
+        };
+        let itself = match &pattern.object {
+            TermPattern::Variable(end) if is_start && pattern.path.can_be_empty() => {
+                let start = Self::plain(pattern.subject.clone().into());
+                Some(ElementKind::Bind(start, end.clone()))
+            }
+            _ => None,
+        };
+        let steps = ElementKind::Triples(vec![TriplesItem::Path(pattern)]);
+        let Some(itself) = itself else {
             return steps;
         };
-        let Some(more) = pattern.path.without_itself() else {
-            return steps;
-        };
-        let itself = Self::plain(Expression::Variable(Target::node()));
-        let itself = ElementKind::Bind(itself, end.clone());
-        let more = ElementKind::Triples(vec![TriplesItem::Path(PathPattern {
-            path: more,
-            ..pattern.clone()
-        })]);
-        let parts = [itself, more].map(|kind| Group {
+        let parts = [itself, steps].map(|kind| Group {
             elements: vec![Self::here(kind)],
         });
         ElementKind::Union(parts.into())
+    }
+    /// The path from here on, with the parts that go on where it ends. Nothing else has the
+    /// nodes in between.
+    fn whole_path<'p>(
+        first: &PathPattern,
+        rest: &mut std::iter::Peekable<impl Iterator<Item = &'p RuleElement>>,
+    ) -> PathPattern {
+        let mut whole = first.clone();
+        // bounded: by the size of one expression.
+        let mut steps = vec![whole.path];
+        while let Some(Part::Path(next)) = rest.peek().map(|part| &part.element)
+            && next.pattern.subject == whole.object
+        {
+            steps.push(next.pattern.path.clone());
+            whole.object = next.pattern.object.clone();
+            rest.next();
+        }
+        whole.path = match steps.len() {
+            1 => steps.remove(0),
+            _ => Path::Sequence(steps),
+        };
+        whole
     }
     fn instances(target: &Target) -> ElementKind {
         let mut items = vec![TriplesItem::Triple(target.pattern.clone())];
@@ -285,14 +309,16 @@ impl<'g> Translation<'g> {
     }
 }
 impl Path {
-    /// The same without the way from a node to itself, if it has that.
-    fn without_itself(&self) -> Option<Self> {
+    /// Whether it leads from every node to itself without a step.
+    fn can_be_empty(&self) -> bool {
         match self {
-            Self::Repeated(path, Repetition::ZeroOrMore) => {
-                Some(Self::Repeated(path.clone(), Repetition::OneOrMore))
+            Self::Repeated(_, Repetition::ZeroOrMore | Repetition::ZeroOrOne) => true,
+            Self::Repeated(path, Repetition::OneOrMore) | Self::Inverse(path) => {
+                path.can_be_empty()
             }
-            Self::Inverse(path) => Some(Self::Inverse(Box::new(path.without_itself()?))),
-            _ => None,
+            Self::Sequence(parts) => parts.iter().all(Self::can_be_empty),
+            Self::Alternative(parts) => parts.iter().any(Self::can_be_empty),
+            _ => false,
         }
     }
 }
