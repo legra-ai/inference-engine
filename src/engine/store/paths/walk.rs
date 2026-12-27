@@ -3,6 +3,7 @@ use super::{
     neighbours::Neighbours,
     route::Route,
 };
+use crate::engine::thread::boxed;
 use sort_governor::{ColumnRun, ColumnSession};
 use std::{io, pin::Pin, sync::Arc};
 
@@ -21,7 +22,7 @@ pub(in crate::engine::store) struct Walk<'a> {
 }
 impl<'a> Walk<'a> {
     /// The nodes that a route leads to from others, each with where it started.
-    // The calls are nested as deep as the path, which has a limit.
+    // The calls are nested as deep as the path, which has a limit. So what they wait for is boxed.
     pub fn follow<'f>(
         self,
         route: &'f Route,
@@ -32,17 +33,18 @@ impl<'a> Walk<'a> {
     {
         Box::pin(async move {
             match route {
-                Route::Step(None) => Ok(self.env.sort_few().finish().await?),
+                Route::Step(None) => Ok(boxed(|| self.env.sort_few().finish()).await?),
                 Route::Step(Some(step)) => {
-                    let next = Neighbours::through(*step, self.env, self.runs).await?;
-                    self.step(next, &from).await
+                    let next = boxed(|| Neighbours::through(*step, self.env, self.runs)).await?;
+                    boxed(|| self.step(next, &from)).await
                 }
                 Route::Others {
                     properties,
                     inverse,
                 } => {
-                    let next = Neighbours::others(properties, *inverse, self.env, self.runs);
-                    self.step(next.await?, &from).await
+                    let next = || Neighbours::others(properties, *inverse, self.env, self.runs);
+                    let next = boxed(next).await?;
+                    boxed(|| self.step(next, &from)).await
                 }
                 Route::Sequence(parts) => {
                     let mut reached = from;
@@ -56,15 +58,15 @@ impl<'a> Walk<'a> {
                     for part in parts {
                         all.push_run(self.follow(part, from.clone()).await?);
                     }
-                    Ok(all.finish().await?)
+                    Ok(boxed(|| all.finish()).await?)
                 }
                 Route::Optional(route) => {
                     let mut all: PairSession = self.env.sort_few();
                     all.push_run(from.clone());
                     all.push_run(self.follow(route, from).await?);
-                    Ok(all.finish().await?)
+                    Ok(boxed(|| all.finish()).await?)
                 }
-                Route::Repeated { route, once } => self.repeat(route, *once, from).await,
+                Route::Repeated { route, once } => boxed(|| self.repeat(route, *once, from)).await,
             }
         })
     }
@@ -76,17 +78,17 @@ impl<'a> Walk<'a> {
         };
         let mut known = Tiers::default();
         while !latest.is_empty() {
-            known.push(self.env, latest.clone()).await?;
+            boxed(|| known.push(self.env, latest.clone())).await?;
             let mut next: PairSession = self.env.sort_few();
             for run in known.runs() {
                 next = next.without(run.clone());
             }
             next.push_run(self.follow(route, latest).await?);
-            latest = next.finish().await?;
+            latest = boxed(|| next.finish()).await?;
         }
-        match known.single(self.env).await? {
+        match boxed(|| known.single(self.env)).await? {
             Some(all) => Ok(all.clone()),
-            None => Ok(self.env.sort_few().finish().await?),
+            None => Ok(boxed(|| self.env.sort_few().finish()).await?),
         }
     }
     async fn step(self, mut joined: Neighbours<'_>, from: &Pairs) -> io::Result<Pairs> {

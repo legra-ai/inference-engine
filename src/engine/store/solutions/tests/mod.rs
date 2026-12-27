@@ -31,7 +31,7 @@ use crate::{
     },
     sparql_syntax::{
         ParseOptions, Variable,
-        query::{Prebound, Query},
+        query::{Prebound, Query, QueryError},
     },
 };
 use iri_rfc3987::Iri;
@@ -138,6 +138,10 @@ fn prepared_rule(
     prebound: &Prebound,
     rule: usize,
 ) -> Result<PreparedQuery, UnsupportedQuery> {
+    let query = read(query, prebound).unwrap_or_else(|error| panic!("{error}"));
+    PreparedQuery::of_rule(&query, prebound, rule)
+}
+fn read(query: &str, prebound: &Prebound) -> Result<Query, QueryError> {
     let options = ParseOptions::default();
     let namespaces = [
         ("", "http://example.org/"),
@@ -148,9 +152,7 @@ fn prepared_rule(
     let namespaces =
         namespaces.map(|(name, iri)| (name, Iri::parse_owned(iri.to_owned()).unwrap()));
     let prefixes = namespaces.iter().map(|(name, iri)| (*name, iri));
-    let query = Query::read(query, &options, prefixes, prebound);
-    let query = query.unwrap_or_else(|error| panic!("{error}"));
-    PreparedQuery::of_rule(&query, prebound, rule)
+    Query::read(query, &options, prefixes, prebound)
 }
 fn variables(names: &[&str]) -> Vec<Variable> {
     let names = names.iter();
