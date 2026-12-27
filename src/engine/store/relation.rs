@@ -1,6 +1,7 @@
 //! The rows of one graph as sorted runs, newest last.
 use super::{
     Env,
+    compaction::RunSize,
     key::{Key, KeyRange},
     run::{KeySession, Keys, Run},
 };
@@ -19,8 +20,19 @@ struct Epoch(u64);
 #[derive(Clone)]
 struct Level {
     run: Arc<Run>,
+    /// See [`RunSize::rewritten`].
+    rewritten: u32,
     first: Epoch,
     last: Epoch,
+}
+
+impl Level {
+    fn size(&self) -> RunSize {
+        RunSize {
+            rows: self.run.keys.rows(),
+            rewritten: self.rewritten,
+        }
+    }
 }
 
 /// The rows that a graph had at one moment.
@@ -87,7 +99,7 @@ impl View {
 
 #[derive(Default)]
 pub(super) struct Relation {
-    // bounded: some for each power of four of the rows, and those between live views.
+    // bounded: see `RunSize::worth_merging`, for each part between live views.
     levels: Vec<Level>,
     next: Epoch,
     // bounded: one per live view; the engine holds a fixed number.
@@ -158,6 +170,7 @@ impl Relation {
         }
         self.levels.push(Level {
             run: Run::new(keys),
+            rewritten: 0,
             first: self.next,
             last: self.next,
         });
@@ -217,33 +230,26 @@ impl Relation {
         places.sort_unstable();
         let mut parts = places.windows(2).rev();
         parts.find_map(|part| {
-            let count = Self::mergeable_last(&self.levels[part[0]..part[1]])?;
-            Some(part[1] - count..part[1])
-        })
-    }
-    /// How many of the last of these runs to merge.
-    fn mergeable_last(levels: &[Level]) -> Option<usize> {
-        /// Runs of about one size that are merged together.
-        const MERGED: usize = 6;
-        const SMALLEST: u64 = 4096;
-        let tier = |level: &Level| (level.run.keys.rows() / SMALLEST).max(1).ilog(4);
-        // bounded: the runs of a relation.
-        let tiers: Vec<_> = levels.iter().map(tier).collect();
-        let largest = tiers.iter().max().copied().unwrap_or_default();
-        (0..=largest).find_map(|most| {
-            let small = tiers.iter().rev().take_while(|tier| **tier <= most);
-            let count = small.count();
-            (count >= MERGED).then_some(count)
+            // bounded: the runs of a relation.
+            let sizes: Vec<_> = self.levels[part[0]..part[1]]
+                .iter()
+                .map(Level::size)
+                .collect();
+            let merged = RunSize::worth_merging(&sizes)?;
+            Some(part[0] + merged.start..part[0] + merged.end)
         })
     }
     async fn compact(&mut self, env: &Arc<Env>) -> io::Result<()> {
         while let Some(part) = self.mergeable() {
             let mut session: KeySession = env.sort();
+            // bounded: the runs of a relation.
+            let sizes: Vec<_> = self.levels[part.clone()].iter().map(Level::size).collect();
             for level in &self.levels[part.clone()] {
                 session.push_run(level.run.keys.clone());
             }
             let merged = Level {
                 run: Run::new(session.finish().await?),
+                rewritten: RunSize::merged(&sizes).rewritten,
                 first: self.levels[part.start].first,
                 last: self.levels[part.end - 1].last,
             };

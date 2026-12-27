@@ -43,6 +43,14 @@ on which of them did what. [ADR 0011](0011-incremental-rounds.md) still determin
 which rows a round reads. A run in another order is made the first time that a
 rule needs it.
 
+Six runs that follow each other become one. A run that has more than four times the rows of all after it is
+written again for them twice, and then stays as it is until they are more. So a graph with few rounds has at most
+five runs, and one that grows a little in each of many rounds is not written again every few rounds: with 10,000 equal
+rounds, each row is written about 26 times. The number of runs grows with the logarithm of the rows, in whatever
+order they come: for a billion rows there are fewer than 50, and usually fewer than ten. No test with a sequence of
+rounds came near that limit, only a list that was made for it. Rows that were added since a
+round that is still going on are counted apart, since they are not merged with older ones.
+
 A block of 4096 rows can be searched and decoded in groups, so that one probe does
 not decode all of it.
 
