@@ -302,9 +302,16 @@ An `ASK` query gets each value as `$value`, and says whether it is good. `sh:nod
 `sh:propertyValidator` have a `SELECT` query instead, as `sh:sparql` does. If a shape has no value for a parameter
 that is not `sh:optional`, the component does nothing there, and the report has an `sh:Info` that says so.
 
-Queries have patterns, paths, `FILTER`, `BIND`, `OPTIONAL`, `UNION`, `VALUES` and `EXISTS`. Not there yet are a `SELECT`
-inside of a query, `DISTINCT`, `GROUP BY`, `ORDER BY`, `LIMIT` and `GRAPH`. SHACL does not allow `MINUS` and `SERVICE`. A shape
+Queries have patterns, paths, `FILTER`, `BIND`, `OPTIONAL`, `UNION`, `VALUES`, `EXISTS`, a `SELECT` inside of the query,
+`DISTINCT`, `LIMIT` and `OFFSET`. Not there yet are `GROUP BY`, `COUNT` and the like, `ORDER BY` and `GRAPH`. SHACL does not allow `MINUS` and `SERVICE`. A shape
 with such a query is [refused](#check-data-against-shapes) before the run, with the line and the column.
+
+Some things about queries can surprise:
+
+- `LIMIT` counts for each node that is checked. SPARQL does not say which solutions stay, so another run can keep others.
+- A path with `*` also reaches the node where it starts, but only if some statement has that node.
+- In a group that starts with `VALUES` or with a `SELECT` of its own, `$this` has no value yet. Put a pattern or
+  `FILTER` with `$this` outside of such a `SELECT`, or let the `SELECT` have a pattern with `$this`.
 
 This follows the [draft of 19 November 2026](https://www.w3.org/TR/2026/WD-shacl12-sparql-20261119/).
 
