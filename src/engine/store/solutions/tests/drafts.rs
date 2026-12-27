@@ -222,12 +222,7 @@ fn what_cannot_be_evaluated_is_refused_with_its_place() {
             (1, 32),
             "?x",
         ),
-        (
-            "ASK { { SELECT ?x { ?x :p ?y } HAVING(true) } }",
-            (1, 9),
-            "HAVING",
-        ),
-        ("SELECT ?x { ?x :p ?y } ORDER BY ?x", (1, 1), "ORDER BY"),
+        ("ASK { FILTER(RAND() > 0) }", (1, 7), "RAND"),
         ("SELECT ?x { ?x :p ?y } GROUP BY ?x", (1, 33), "GROUP BY"),
         ("ASK { ?x :p ?y FILTER(<urn:f>(?x)) }", (1, 16), "urn:f"),
     ] {

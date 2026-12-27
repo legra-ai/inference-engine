@@ -8,11 +8,14 @@ mod cast;
 mod compare;
 mod evaluate;
 mod expression;
+#[cfg(feature = "engine")]
+mod fold;
 mod function;
 mod moment;
 mod new_term;
 mod number;
 mod pattern_cache;
+mod term_order;
 mod term_value;
 #[cfg(test)]
 mod tests;
@@ -24,6 +27,10 @@ pub(crate) use aggregate::Aggregate;
 pub(crate) use aggregate::{Accumulator, Aggregated};
 pub(crate) use evaluate::Evaluator;
 pub(crate) use expression::{Comparison, Expression};
+#[cfg(feature = "engine")]
+pub(crate) use fold::Fold;
 pub(crate) use function::Function;
 pub(crate) use new_term::{BLANK_NODE_SCOPE, Scope};
+#[cfg(feature = "engine")]
+pub(crate) use term_order::TermOrder;
 pub(crate) use translate::{Translator, UnsupportedExpression};

@@ -39,6 +39,10 @@ impl Decimal {
             self.scale -= 1;
         }
     }
+    /// An integer, and how many of its last digits stand behind the point.
+    pub const fn parts(&self) -> (&BigInt, u32) {
+        (&self.coefficient, self.scale)
+    }
     /// From the lexical form of an `xsd:decimal`, which was checked before.
     pub fn parse(lexical: &str) -> Option<Self> {
         let (whole, fraction) = lexical.split_once('.').unwrap_or((lexical, ""));

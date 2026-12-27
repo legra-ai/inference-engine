@@ -22,7 +22,7 @@ use crate::{
     },
 };
 use rdf_structural_model::Term;
-use std::{collections::HashMap, io, sync::Arc};
+use std::{collections::HashMap, io, ops::Range, sync::Arc};
 
 /// A query that can be evaluated.
 #[derive(Debug)]
@@ -74,9 +74,17 @@ impl Statements {
 ///
 /// The texts of the store have every term of them, also one that the query made, for as long as
 /// the store lives. Such a term is in no statement, so no count or output of facts has it.
+///
+/// They are in the order of the starts, and within one start in that of `ORDER BY`. Where it
+/// does not decide, and for `LIMIT` and `OFFSET` without it, the [order of all
+/// terms](crate::expressions::TermOrder) does. SPARQL leaves this open, so other engines can
+/// have others. Two runs over the same data have the same solutions there, except where they
+/// depend on blank nodes that rules made, as these get other labels in each run.
 pub(crate) struct Solutions {
     rows: Rows,
     columns: usize,
+    /// The columns before that of the start, which nobody gets to see.
+    before: usize,
 }
 impl Solutions {
     /// The solutions of a `SELECT`.
@@ -88,11 +96,14 @@ impl Solutions {
         let PreparedQuery(plan) = query;
         let (mut evaluation, frame) = Evaluation::start(plan, statements, starts).await?;
         let projected = plan.select.projected();
-        let found = evaluation.select(&frame, &plan.select, &projected).await?;
+        let found = evaluation
+            .select(&frame, &plan.select, &projected, true)
+            .await?;
         let env = &evaluation.env;
         let found = frame.provide(env, found, &projected).await?;
         let found = frame.per_start(env, found).await?;
-        let slots = [Slot::Start].into_iter();
+        let before = found.has(Slot::Row).then_some(Slot::Row);
+        let slots = before.into_iter().chain([Slot::Start]);
         let slots = slots.chain(plan.select.projection.iter().map(|(_, slot)| *slot));
         let sources: Vec<Source> = found.sources(&slots.collect::<Vec<_>>());
         let mut session = RowSession::new(env, sources.len());
@@ -100,6 +111,7 @@ impl Solutions {
         Ok(Self {
             rows: session.finish().await?,
             columns: sources.len(),
+            before: usize::from(before.is_some()),
         })
     }
     /// The places of the starts for which an `ASK` is true, once each. A row has nothing else.
@@ -111,10 +123,14 @@ impl Solutions {
         let PreparedQuery(plan) = query;
         let (mut evaluation, frame) = Evaluation::start(plan, statements, starts).await?;
         let found = evaluation
-            .select(&frame, &plan.select, &Slots::new())
+            .select(&frame, &plan.select, &Slots::new(), false)
             .await?;
         let Bag { rows, .. } = evaluation.answers(&frame, &found).await?;
-        Ok(Self { rows, columns: 1 })
+        Ok(Self {
+            rows,
+            columns: 1,
+            before: 0,
+        })
     }
     pub fn count(&self) -> u64 {
         self.rows.count()
@@ -123,7 +139,7 @@ impl Solutions {
     pub fn read(&self) -> SolutionReader {
         SolutionReader {
             rows: self.rows.cursor(),
-            columns: self.columns,
+            columns: self.before..self.columns,
         }
     }
 }
@@ -131,14 +147,14 @@ impl Solutions {
 /// variable, or 0 for one without a value.
 pub(crate) struct SolutionReader {
     rows: RowCursor,
-    columns: usize,
+    columns: Range<usize>,
 }
 impl SolutionReader {
     /// The next rows. `None` at the end.
     pub async fn next(&mut self) -> io::Result<Option<impl Iterator<Item = &[u64]>>> {
-        let columns = self.columns;
+        let columns = self.columns.clone();
         let block = self.rows.next().await?;
-        Ok(block.map(|block| block.rows().map(move |row| &row[..columns])))
+        Ok(block.map(|block| block.rows().map(move |row| &row[columns.clone()])))
     }
 }
 impl Evaluation {

@@ -1,12 +1,13 @@
 use super::{
     Data,
-    generator::{Generator, Random, TERMS, Writer},
+    generated_select::Groups,
+    generator::{Element, Generator, Random, TERMS, Writer},
     node, prepared,
     reference::Reference,
     tight, triples, variables,
 };
 use crate::{engine::Settings, shacl::tests::PREFIXES, sparql_syntax::query::Prebound};
-use std::fmt::Write as _;
+use std::{collections::BTreeSet, fmt::Write as _};
 
 fn data(random: &mut Random) -> String {
     let mut turtle = String::new();
@@ -29,6 +30,60 @@ fn data(random: &mut Random) -> String {
         writeln!(turtle, "{subject} {property} {object} .").unwrap();
     }
     turtle
+}
+/// What a query says about its solutions.
+enum Decides {
+    Solutions,
+    Sequence,
+    Number,
+}
+/// What stands before and after the pattern.
+struct Shape {
+    head: String,
+    tail: String,
+    decides: Decides,
+}
+impl Shape {
+    fn new(random: &mut Random, pattern: &[Element]) -> Self {
+        let (mut head, mut tail) = (
+            "SELECT ?a ?b ?c ?this ?that ?n0 ?n1".to_owned(),
+            String::new(),
+        );
+        let mut decides = Decides::Solutions;
+        let distinct = random.one(&["", "DISTINCT "]);
+        match random.below(8) {
+            0 => head = "SELECT DISTINCT ?a ?b ?n0".to_owned(),
+            1 | 2 => {
+                let mut all = BTreeSet::from(["?a".to_owned()]);
+                pattern.iter().for_each(|element| element.visible(&mut all));
+                let all: Vec<_> = all.into_iter().collect();
+                let keys = all.iter().filter(|_| random.is_one_of(3)).take(2);
+                let keys = keys.cloned().collect();
+                let groups = Groups::new(random, keys, &all);
+                head = format!("SELECT {distinct}{}", groups.keys.join(" "));
+                for (place, value) in groups.values.iter().enumerate() {
+                    write!(head, " ({value} AS ?v{place})").unwrap();
+                }
+                tail = groups.tail;
+            }
+            3 | 4 => {
+                head = format!("SELECT {distinct}?a ?b");
+                tail = random.order(&["?a".to_owned(), "?b".to_owned()]);
+                decides = Decides::Sequence;
+            }
+            5 => {
+                head = format!("SELECT {distinct}?a ?c");
+                tail = format!("LIMIT {} OFFSET {}", random.below(4), random.below(3));
+                decides = Decides::Number;
+            }
+            _ => {}
+        }
+        Self {
+            head,
+            tail,
+            decides,
+        }
+    }
 }
 /// Whether values come from outside, and whether there are paths.
 async fn compare(seeds: std::ops::Range<u64>, has_values: bool, has_paths: bool) {
@@ -71,17 +126,15 @@ async fn compare(seeds: std::ops::Range<u64>, has_values: bool, has_paths: bool)
                 nodes: &nodes,
             };
             let pattern = generator.group(2);
-            let head = random.one(&[
-                "SELECT ?a ?b ?c ?this ?that ?n0 ?n1",
-                "SELECT ?a ?b ?c ?this ?that ?n0 ?n1",
-                "SELECT DISTINCT ?a ?b ?n0",
-            ]);
+            let shape = Shape::new(&mut random, &pattern);
+            let head = &shape.head;
             let mut query = format!("{head} ");
             let writer = Writer {
                 values: None,
                 has_alternatives: true,
             };
             writer.group(&pattern, &mut query);
+            query.push_str(&shape.tail);
             let prebound = Prebound {
                 columns: variables(&names.iter().map(|name| &name[1..]).collect::<Vec<_>>()),
                 ..Prebound::default()
@@ -92,10 +145,21 @@ async fn compare(seeds: std::ops::Range<u64>, has_values: bool, has_paths: bool)
                 .map(|start| start.iter().map(|value| node(value)).collect())
                 .collect();
             let mut found = loaded.select(&plan, count, &terms).await;
-            let mut expected = reference.select(head, &pattern, names, &starts);
+            let mut expected = reference.select((head, &shape.tail), &pattern, names, &starts);
             assert!(found.is_sorted_by_key(|(place, _)| *place));
-            found.sort();
-            expected.sort();
+            match shape.decides {
+                Decides::Sequence => {}
+                Decides::Solutions => {
+                    found.sort();
+                    expected.sort();
+                }
+                // Which ones are left is open.
+                Decides::Number => {
+                    for solution in found.iter_mut().chain(&mut expected) {
+                        solution.1.clear();
+                    }
+                }
+            }
             nonempty += usize::from(!expected.is_empty());
             assert!(
                 found == expected,

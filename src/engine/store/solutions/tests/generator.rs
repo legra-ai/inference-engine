@@ -1,4 +1,5 @@
 //! Random patterns. Each can be written as it is, and with values in it for another engine.
+use super::generated_select::Select;
 use super::steps::RandomPath;
 use std::{collections::BTreeSet, fmt::Write as _};
 
@@ -14,7 +15,7 @@ impl Random {
     pub fn one<T: Clone>(&mut self, all: &[T]) -> T {
         all[self.below(all.len())].clone()
     }
-    fn is_one_of(&mut self, count: usize) -> bool {
+    pub fn is_one_of(&mut self, count: usize) -> bool {
         self.below(count) == 0
     }
 }
@@ -46,17 +47,9 @@ pub(super) enum Element {
     Values(String),
     Select(Box<Select>),
 }
-#[derive(Clone, Debug)]
-pub(super) struct Select {
-    pub is_distinct: bool,
-    /// `None` for `*`.
-    pub variables: Option<Vec<String>>,
-    pub value: Option<(String, String)>,
-    pub group: Vec<Element>,
-}
 impl Element {
     /// The variables that stand in the text where a solution gets them.
-    fn visible(&self, found: &mut BTreeSet<String>) {
+    pub fn visible(&self, found: &mut BTreeSet<String>) {
         let mut read = |text: &str| {
             let words = text.split(|c: char| !c.is_alphanumeric() && c != '?');
             let variables = words.filter(|word| word.len() > 1 && word.starts_with('?'));
@@ -75,7 +68,10 @@ impl Element {
                 elements.by_ref().for_each(|element| element.visible(found));
             }
             Self::Select(select) => {
-                select.value.iter().for_each(|(_, variable)| read(variable));
+                select
+                    .values
+                    .iter()
+                    .for_each(|(_, variable)| read(variable));
                 match &select.variables {
                     Some(variables) => found.extend(variables.iter().cloned()),
                     None => select
@@ -170,11 +166,12 @@ impl Writer<'_> {
                     Some(variables) => variables.clone(),
                 };
                 out.push_str(&variables.join(" "));
-                if let Some((value, variable)) = &select.value {
+                for (value, variable) in &select.values {
                     write!(out, " ({value} AS {variable})").unwrap();
                 }
                 out.push(' ');
                 self.group(&select.group, out);
+                out.push_str(&select.tail);
                 out.push_str("} ");
             }
         }
@@ -256,7 +253,7 @@ impl Generator<'_> {
         }
         Element::Triples(text, alternatives)
     }
-    fn value(&mut self) -> String {
+    pub fn value(&mut self) -> String {
         let (a, b) = (self.variable(), self.variable());
         let term = self.random.one(&TERMS);
         match self.random.below(7) {
@@ -310,34 +307,6 @@ impl Generator<'_> {
         }
         self.variables.truncate(known);
         elements
-    }
-    fn select(&mut self, depth: usize) -> Element {
-        let group = self.group(depth - 1);
-        // "eval( D(G), Project(A, vars), μctx ) = Project( eval(D(G), A, μctx), vars )" (SPARQL
-        // 1.2, 18.6.2). So an `EXISTS` gives its values also to variables that are not projected.
-        // The other engine gives them to the others only.
-        let is_asked = self.is_asked;
-        let is_all = !is_asked && self.random.is_one_of(3);
-        let mut variables = Vec::new();
-        for variable in &self.variables {
-            if is_asked || self.random.is_one_of(2) {
-                variables.push(variable.clone());
-            }
-        }
-        let has_value = !is_all && (variables.is_empty() || self.random.is_one_of(2));
-        let value = has_value.then(|| {
-            let variable = format!("?n{}", self.bound);
-            self.bound += 1;
-            (self.value(), variable)
-        });
-        self.variables
-            .extend(value.iter().map(|(_, variable)| variable.clone()));
-        Element::Select(Box::new(Select {
-            is_distinct: self.random.is_one_of(2),
-            variables: (!is_all).then_some(variables),
-            value,
-            group,
-        }))
     }
     fn table(&mut self) -> Element {
         let names = self.variables.iter().filter(|name| !name.starts_with("?t"));

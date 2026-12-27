@@ -3,9 +3,12 @@
 mod depth;
 mod drafts;
 mod equality;
+mod generated_select;
 mod generator;
+mod groups;
 mod large;
 mod measure;
+mod order;
 mod random;
 mod reference;
 mod steps;
