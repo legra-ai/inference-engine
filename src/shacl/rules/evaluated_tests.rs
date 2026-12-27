@@ -187,3 +187,22 @@ fn a_variable_of_the_template_that_nothing_binds_is_told() {
     let read = read("", "{ $this :q ?y } { $this :p ?y } GROUP BY $this").unwrap();
     assert_eq!(read.unmade.len(), 1);
 }
+/// A parameter that a rule has no value for is no variable of the query.
+#[test]
+fn a_query_gives_a_missing_parameter_no_value() {
+    let read = |pattern: &str| {
+        let text = format!(
+            ": a sh:ShapesGraph ; sh:declare
+                 [ sh:prefix \"\" ; sh:namespace \"http://example.org/\"^^xsd:anyURI ] .
+             :T a sh:SPARQLRuleTemplate ; rdfs:subClassOf sh:Rule ;
+                 sh:parameter [ sh:path :label ; sh:optional true ] ;
+                 sh:construct \"CONSTRUCT {{ $this :q ?y ; :r ?label }} {{ {pattern} }}\" .
+             :S sh:targetClass :C ; sh:rule [ a :T ] ."
+        );
+        InferenceRules::read(&graph(&text), Purpose::Inference, &RuleLimits::standard())
+    };
+    let rules = read("$this :p ?y OPTIONAL { ?y :p ?z }").unwrap().unwrap();
+    assert!(rules.queries.len() == 1 && rules.unmade.is_empty());
+    let error = read("$this :p ?y OPTIONAL { BIND (1 AS ?label) }").unwrap_err();
+    assert!(error.to_string().contains("?label"), "{error}");
+}

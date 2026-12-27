@@ -27,6 +27,7 @@ impl Graph {
         let env = self.env().clone();
         self.settle().await?;
         let relations = conforming.iter().map(|(relation, _)| *relation);
+        // The new rows of a query repeat all that is still true.
         let relations = relations.chain(constructed.iter().map(|(relation, _)| *relation));
         self.forget_rows(relations).await?;
         let shared = self.handle.0.clone();
