@@ -218,3 +218,17 @@ fn many_variables_can_have_no_value() {
     let folder = self::folder(data, &rule("R", "", &query));
     assert_eq!(inferred(folder.path(), "--rules none").len(), 3);
 }
+/// The data has no integer, and only an integer shows that the range is wrong.
+#[test]
+fn the_datatype_of_a_new_value_is_interpreted() {
+    let data = ":a :p :b . :n <http://www.w3.org/2000/01/rdf-schema#range> \
+        <http://www.w3.org/2001/XMLSchema#boolean> .";
+    for more in ["", "OPTIONAL { ?y :q ?z }"] {
+        let query =
+            format!("{{ $this :n ?n }} {{ $this :p ?y {more} BIND (STRLEN(STR(?y)) AS ?n) }}");
+        let folder = folder(data, &shape("sh:targetNode :a", &query));
+        let output = run(folder.path(), "--rules rdfs --strict");
+        assert_eq!(output.status.code(), Some(1), "{more}");
+        assert!(errors(&output).contains("does not contain its value"));
+    }
+}

@@ -530,7 +530,8 @@ With more than about four such variables, or if a value can be missing inside a 
 
 A query with one of these parts works, and can make its `sh:layer` much slower:
 
-- `OPTIONAL`, `UNION`, `MINUS` and `VALUES`
+- `OPTIONAL`, `UNION` and `VALUES`
+- `MINUS`, in a rule without a shape
 - `ORDER BY`, `LIMIT`, `OFFSET` and `HAVING`
 - `FILTER EXISTS`, and a `FILTER NOT EXISTS` with more than patterns and `FILTER`
 - a `SELECT` inside of the query, unless it is `DISTINCT` or has a `COUNT` or the like, and the aggregates `AVG`, `SAMPLE` and `GROUP_CONCAT`
