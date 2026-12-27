@@ -294,19 +294,31 @@ fn a_node_expression_follows_a_path() {
     }
 }
 #[test]
-fn what_is_too_much_is_refused() {
+fn a_path_that_becomes_no_rules_is_evaluated() {
+    // The last one stands for more than 1,000 sequences of properties.
     let long = format!("({})+", ["(:p|:q)"; 10].join("/"));
+    let data = ":a :p :b . :b :q :a , :c . :c :r :d .";
     for (path, expected) in [
-        (":p|^:q", "a path with | or ! outside of"),
-        ("(:p/:q)|:r", "a path with | or ! outside of"),
-        (long.as_str(), "stands for more than 1000 sequences"),
+        (":p|^:q", &["a to b", "c to b"][..]),
+        ("(:p/:q)|:r", &["a to a", "a to c", "c to d"]),
+        (
+            "!(:to|^:to)",
+            &["a to b", "b to a", "b to c", "c to b", "c to d", "d to c"],
+        ),
+        (long.as_str(), &["a to a", "a to c", "b to b"]),
     ] {
         let rules = rule("R", "", &format!("{{ ?x :to ?y }} {{ ?x {path} ?y }}"));
-        let folder = folder(":a :p :b .", &rules);
-        let output = run(folder.path(), "--rules none");
-        assert_ne!(output.status.code(), Some(0), "{path}");
-        assert!(errors(&output).contains(expected), "{}", errors(&output));
+        let folder = folder(data, &rules);
+        for options in ["--rules none", "--rules none --max-memory 1"] {
+            let mut found = inferred(folder.path(), options);
+            // `!` also matches the declarations of the prefixes.
+            found.retain(|fact| !fact.contains("_:"));
+            assert!(found.iter().eq(expected), "{path}: {found:?}");
+        }
     }
+}
+#[test]
+fn a_path_ends_at_the_limit_of_rounds() {
     // Each round leads one step further.
     let chain: String = (0..30).map(|n| format!(":n{n} :p :n{} .", n + 1)).collect();
     let folder = folder(&chain, &rule("R", "", "{ :a :to ?y } { :n0 :p+ ?y }"));

@@ -198,22 +198,23 @@ fn a_solution_has_one_new_node_in_all_its_triples() {
     }
 }
 #[test]
-fn too_many_variables_without_a_value_are_an_error() {
+fn many_variables_can_have_no_value() {
+    // These would become more than 16 rules, so the query is evaluated.
     let binds: String = (0..5)
-        .map(|n| format!("BIND (IF(?y < {n}, :low, :high) AS ?v{n}) "))
+        .map(|n| format!("BIND (IF(?y + {n} < 3, :low, :high) AS ?v{n}) "))
         .collect();
     let head: String = (0..5).map(|n| format!("; :v ?v{n} ")).collect();
     let query = format!("{{ ?x :is :done {head} }} {{ ?x :p ?y {binds} }}");
-    let folder = folder(":a :p 1 .", &rule("R", "", &query));
-    let output = run(folder.path(), "--rules rdfs --strict");
-    assert_ne!(output.status.code(), Some(0));
-    let errors = errors(&output);
-    assert!(errors.contains("more than 16 rules"), "{errors}");
+    let data = ":a :p 1 . :b :p :c .";
+    let folder = folder(data, &rule("R", "", &query));
+    for options in ["--rules none", "--rules none --max-memory 1"] {
+        assert_eq!(inferred(folder.path(), options).len(), 4, "{options}");
+    }
     // With a filter, there is only one.
     let bound: String = (0..5).map(|n| format!("FILTER (BOUND(?v{n})) ")).collect();
     let query = query.replace(" }", &format!(" {bound} }}"));
     let query = query.replacen(&format!(" {bound} }}"), " }", 1);
     assert_eq!(query.matches("BOUND").count(), 5);
-    let folder = self::folder(":a :p 1 .", &rule("R", "", &query));
+    let folder = self::folder(data, &rule("R", "", &query));
     assert_eq!(inferred(folder.path(), "--rules none").len(), 3);
 }
