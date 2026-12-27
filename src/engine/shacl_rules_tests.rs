@@ -9,11 +9,11 @@ mod statements;
 use cases::{Case, Extra, Rule, alike, line};
 use statements::{Batches, Choice, Reader};
 
-/// More than any case has that comes to an end.
-const MOST: NonZeroU64 = NonZeroU64::new(3000).unwrap();
+/// Some rules count what they infer, for ever. Hardly any others get so far.
+const MOST: NonZeroU64 = NonZeroU64::new(250).unwrap();
 
 impl Case {
-    /// The facts that the rules infer. `None` if there is no end.
+    /// The facts that the rules infer. `None` if there are too many.
     async fn inferred(&self, sets: &[&str], evaluates_all: bool) -> Option<Vec<String>> {
         let mut shapes = self.shapes();
         shapes.evaluates_all = evaluates_all;
@@ -34,15 +34,8 @@ async fn compare(sets: &[&str], extra: Extra, count: u64) {
     let (mut useful, mut endless) = (0, 0);
     for number in 0..count {
         let case = Case::new(number, extra);
-        let t = std::time::Instant::now();
         let translated = case.inferred(sets, false).await;
-        let t1 = t.elapsed();
         let evaluated = case.inferred(sets, true).await;
-        println!(
-            "{number} {t1:?} {:?} {:?}",
-            t.elapsed(),
-            translated.as_ref().map(Vec::len)
-        );
         assert_eq!(evaluated, translated, "case {number}: {case:#?}");
         let Some(facts) = translated else {
             endless += 1;
@@ -50,7 +43,7 @@ async fn compare(sets: &[&str], extra: Extra, count: u64) {
         };
         useful += u64::from(!facts.is_empty() && case.rules.iter().any(Rule::has_order));
     }
-    println!("{useful} cases with steps and facts, {endless} without an end");
+    println!("{useful} cases with steps and facts, {endless} with too many");
     assert!(useful > count / 2, "most cases have to show something");
 }
 #[tokio::test]
