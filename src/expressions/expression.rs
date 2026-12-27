@@ -1,4 +1,4 @@
-use super::{Function, number::Operation};
+use super::{Function, NewTerm, number::Operation};
 use std::cmp::Ordering;
 
 /// How two values are compared.
@@ -67,6 +67,11 @@ impl<T> Expression<T> {
                 arguments.iter().map(|a| a.map(operand)).collect(),
             ),
         }
+    }
+    /// A term that a rule makes. [`Self::own_new_terms`] says what it belongs to.
+    pub const fn new_term(kind: NewTerm) -> Self {
+        let (rule, place) = (0, 0);
+        Self::Call(Function::New { kind, rule, place }, Vec::new())
     }
     /// Say to which solutions of which rule new terms belong. `place` counts them.
     pub fn own_new_terms(&mut self, rule: usize, place: &mut usize, solution: &[T])

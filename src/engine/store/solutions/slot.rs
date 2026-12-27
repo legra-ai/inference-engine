@@ -21,6 +21,15 @@ impl Slot {
             _ => None,
         }
     }
+    /// Whether rows keep the column also if nobody reads it later. `before` are those that they
+    /// had before a calculation, which can add some for itself.
+    pub fn is_left(self, before: &Slots) -> bool {
+        match self {
+            Self::Start | Self::Row => true,
+            Self::Outside(_) => before.contains(&self),
+            Self::Variable(_) => false,
+        }
+    }
 }
 // bounded: by the text of one query, as every list of slots.
 pub(super) type Slots = BTreeSet<Slot>;

@@ -22,7 +22,8 @@ pub(crate) struct Scope {
     pub run: u128,
 }
 impl Owner<'_> {
-    pub fn term(&self, kind: NewTerm, solution: &[Cow<'_, Term>]) -> Option<Term> {
+    /// The term for a solution. A variable without a value is a part of it like the others.
+    pub fn term(&self, kind: NewTerm, solution: &[Option<Cow<'_, Term>>]) -> Option<Term> {
         match kind {
             NewTerm::BlankNode => self.blank_node(solution),
             NewTerm::Uuid => {
@@ -33,7 +34,7 @@ impl Owner<'_> {
         }
     }
     /// A UUID of version 8, whose bits the maker chooses.
-    fn uuid(&self, solution: &[Cow<'_, Term>]) -> String {
+    fn uuid(&self, solution: &[Option<Cow<'_, Term>>]) -> String {
         const VERSION: u128 = 8 << 76;
         const VARIANT: u128 = 2 << 62;
         const FIXED: u128 = (0xf << 76) | (3 << 62);
@@ -48,11 +49,14 @@ impl Owner<'_> {
         let parts = [0..8, 8..12, 12..16, 16..20, 20..32].map(|part| &digits[part]);
         parts.join("-")
     }
-    fn name(&self, solution: &[Cow<'_, Term>]) -> Name {
+    fn name(&self, solution: &[Option<Cow<'_, Term>>]) -> Name {
         let mut name = Name::default();
         name.add("graph", &self.scope.graph);
         for value in solution {
-            name.add_term(value);
+            match value {
+                Some(value) => name.add_term(value),
+                None => name.add("nothing", ""),
+            }
         }
         name
     }
@@ -61,7 +65,7 @@ impl Owner<'_> {
     /// Its label is made from everything that it belongs to. So each triple of a head gets
     /// the same node, and a rule that runs again for the same solution makes no other one.
     /// No label of an input starts in this way.
-    fn blank_node(&self, solution: &[Cow<'_, Term>]) -> Option<Term> {
+    fn blank_node(&self, solution: &[Option<Cow<'_, Term>>]) -> Option<Term> {
         let hash = self.name(solution).0.finalize().to_hex();
         let label = format!("rule{}_{}_{}", self.rule, self.place, &hash[..32]);
         let scope = Iri::parse(BLANK_NODE_SCOPE).ok()?;

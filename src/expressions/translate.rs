@@ -119,9 +119,9 @@ impl<T, E, F: FnMut(&Term) -> Result<T, E>> Translator<F> {
                 return Ok(Expression::Coalesce(choices.collect::<Result<_, _>>()?));
             }
             // Which one it is, is known once the rule is complete.
-            B::FreshBNode => return Ok(Self::new_term(NewTerm::BlankNode)),
-            B::Uuid => return Ok(Self::new_term(NewTerm::Uuid)),
-            B::StrUuid => return Ok(Self::new_term(NewTerm::UuidText)),
+            B::FreshBNode => return Ok(Expression::new_term(NewTerm::BlankNode)),
+            B::Uuid => return Ok(Expression::new_term(NewTerm::Uuid)),
+            B::StrUuid => return Ok(Expression::new_term(NewTerm::UuidText)),
             B::Add(a, b) => return self.calculate(Operation::Add, a, b),
             B::Sub(a, b) => return self.calculate(Operation::Subtract, a, b),
             B::Mul(a, b) => return self.calculate(Operation::Multiply, a, b),
@@ -177,10 +177,6 @@ impl<T, E, F: FnMut(&Term) -> Result<T, E>> Translator<F> {
             function,
             arguments.collect::<Result<_, _>>()?,
         ))
-    }
-    const fn new_term(kind: NewTerm) -> Expression<T> {
-        let (rule, place) = (0, 0);
-        Expression::Call(Function::New { kind, rule, place }, Vec::new())
     }
     fn with_one_argument(expression: &BindExpr) -> Option<(Function, &BindExpr)> {
         use BindExpr as B;

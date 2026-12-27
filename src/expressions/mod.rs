@@ -31,7 +31,7 @@ pub(crate) use evaluate::Evaluator;
 pub(crate) use expression::{Comparison, Expression};
 #[cfg(feature = "engine")]
 pub(crate) use fold::Fold;
-pub(crate) use function::Function;
+pub(crate) use function::{Function, NewTerm};
 pub(crate) use new_term::{BLANK_NODE_SCOPE, Scope};
 #[cfg(feature = "engine")]
 pub(crate) use term_order::TermOrder;

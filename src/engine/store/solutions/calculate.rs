@@ -120,10 +120,11 @@ impl Evaluation {
         if conditions.is_empty() {
             return Ok(bag);
         }
+        let own = bag.slots();
         let bag = self.with_values(frame, bag, conditions).await?;
         // bounded: by the text of one query, as the columns.
         let readers: Vec<_> = conditions.iter().map(|c| Reader::new(c, &bag)).collect();
-        let is_wanted = |slot: Slot| !matches!(slot, Slot::Variable(_)) || wanted.contains(&slot);
+        let is_wanted = |slot: Slot| slot.is_left(&own) || wanted.contains(&slot);
         let columns = Bag::arranged(bag.columns.iter().copied(), is_wanted, &[]);
         let sources = bag.sources(&columns);
         let mut session = RowSession::new(&self.env, columns.len());
@@ -170,8 +171,9 @@ impl Evaluation {
         for exists in &value.exists {
             bag = Box::pin(self.ask(frame, bag, exists)).await?;
         }
+        let own = bag.slots();
         let bag = self.with_values(frame, bag, &[value]).await?;
-        let is_wanted = |slot: Slot| !matches!(slot, Slot::Variable(_)) || wanted.contains(&slot);
+        let is_wanted = |slot: Slot| slot.is_left(&own) || wanted.contains(&slot);
         let all = bag.columns.iter().copied().chain([slot]);
         let columns = Bag::arranged(all, is_wanted, &[]);
         let mut sources = bag.sources(&columns);
@@ -246,11 +248,12 @@ impl Evaluation {
         let wanted = wanted.into_iter().map(Id::from_number).collect();
         self.calculator.terms(wanted).await
     }
-    /// Columns for the values from outside that some expressions read.
+    /// Columns for the values from outside that some expressions read, and for what new terms
+    /// belong to.
     async fn with_values(
         &self,
         frame: &Frame,
-        bag: Bag,
+        mut bag: Bag,
         calculations: &[&Calculation],
     ) -> io::Result<Bag> {
         let mut read = Slots::new();
@@ -261,6 +264,10 @@ impl Evaluation {
                 }
             });
         }
-        frame.provide(&self.env, bag, &read).await
+        bag = frame.provide(&self.env, bag, &read).await?;
+        for naming in calculations.iter().filter_map(|one| one.naming.as_ref()) {
+            bag = Box::pin(self.with_naming(frame, bag, naming)).await?;
+        }
+        Ok(bag)
     }
 }

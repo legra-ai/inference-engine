@@ -1,6 +1,7 @@
 //! A query as its evaluation needs it: names are numbers, terms that it names have places in a
 //! list, and a group is a list of steps.
 use super::{
+    plan_construct::{Naming, Template},
     plan_grouping::Grouping,
     slot::{Slot, Slots},
 };
@@ -27,6 +28,8 @@ pub(super) struct Plan {
     pub columns: Vec<Slot>,
     /// Those that always have the same value from outside.
     pub fixed: Vec<(Slot, Constant)>,
+    /// Of a `CONSTRUCT`.
+    pub template: Template,
 }
 
 /// A `SELECT`, also one inside of a query, or what `ASK` has of one.
@@ -189,6 +192,8 @@ pub(super) struct Table {
 pub(super) struct Calculation {
     pub expression: Expression<Operand>,
     pub exists: Vec<Exists>,
+    /// If the expression makes new terms.
+    pub naming: Option<Naming>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Operand {
@@ -215,6 +220,10 @@ impl Calculation {
             Operand::Constant(_) => {}
         });
         slots
+    }
+    /// How many columns a row needs for it, beside those that it reads.
+    pub fn added(&self) -> usize {
+        self.exists.len() + self.naming.iter().map(Naming::added).sum::<usize>()
     }
     /// Those that stand somewhere in it.
     pub fn mentioned(&self) -> Slots {

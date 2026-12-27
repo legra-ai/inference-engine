@@ -53,6 +53,15 @@ impl Evaluator {
                 let right = self.value(&pair[1], operand)?.number()?;
                 Make::number(&operation.of(&left, &right)?).map(Cow::Owned)
             }
+            Expression::Call(Function::New { kind, rule, place }, solution) => {
+                let values = solution.iter().map(|value| self.value(value, operand));
+                // bounded: the variables of one rule.
+                let values: Vec<_> = values.collect();
+                let (scope, rule, place) = (&self.scope, *rule, *place);
+                Owner { scope, rule, place }
+                    .term(*kind, &values)
+                    .map(Cow::Owned)
+            }
             Expression::Call(function, arguments) => {
                 let values = arguments
                     .iter()
@@ -112,10 +121,6 @@ impl Evaluator {
         }
     }
     fn call(&mut self, function: Function, values: &[Value<'_>]) -> Option<Term> {
-        if let Function::New { kind, rule, place } = function {
-            let scope = &self.scope;
-            return Owner { scope, rule, place }.term(kind, values);
-        }
         if let Some(answer) = self.test(function, values) {
             return Make::truth(answer?);
         }

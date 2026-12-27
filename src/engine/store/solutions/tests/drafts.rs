@@ -14,7 +14,7 @@ pub(super) struct Asked<'q> {
     pub constants: &'q [(&'q str, &'q str)],
 }
 impl Asked<'_> {
-    fn prebound(&self) -> Prebound {
+    pub fn prebound(&self) -> Prebound {
         let constants = self.constants.iter();
         let constants = constants.map(|(name, value)| (variables(&[name]).remove(0), node(value)));
         Prebound {
@@ -23,7 +23,7 @@ impl Asked<'_> {
             ..Prebound::default()
         }
     }
-    fn values(&self) -> Vec<Vec<Term>> {
+    pub fn values(&self) -> Vec<Vec<Term>> {
         self.starts.iter().map(|start| vec![node(start)]).collect()
     }
     /// The same with much memory and with little.
@@ -223,7 +223,11 @@ fn what_cannot_be_evaluated_is_refused_with_its_place() {
             "?x",
         ),
         ("ASK { FILTER(RAND() > 0) }", (1, 7), "RAND"),
-        ("CONSTRUCT { ?x :q ?y } { ?x :p ?y }", (1, 1), "CONSTRUCT"),
+        (
+            "CONSTRUCT { ?x :q ?y } { ?x :p ?y FILTER(?y < NOW()) }",
+            (1, 35),
+            "NOW",
+        ),
         ("ASK { ?x :p ?y FILTER(<urn:f>(?x)) }", (1, 16), "urn:f"),
     ] {
         let error = prepared(query, &prebound).unwrap_err();
