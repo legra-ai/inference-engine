@@ -38,6 +38,8 @@ pub(crate) struct Rules {
     pub program: Option<Program>,
     /// Whether a validation sees what the program infers, without the other rules.
     pub validates_program: bool,
+    /// Whether shapes see all that is inferred, and so tell apart the literals that are not equal.
+    pub shown_to_shapes: bool,
     /// The datatypes whose literals have a value.
     pub datatypes: RdfMappedDatatypeSet,
     /// Whether the output has what holds in every graph.
@@ -128,7 +130,9 @@ impl Evaluation {
         rules: Rules,
         work: Arc<Work>,
     ) -> Result<Self, EvaluationError> {
-        storage.settle_equality(&rules.selection).await?;
+        storage
+            .settle_equality(&rules.selection, rules.shown_to_shapes)
+            .await?;
         if Plan::is_revocable(&rules) {
             storage.hold_back();
         }

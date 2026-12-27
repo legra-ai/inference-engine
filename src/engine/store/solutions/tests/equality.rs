@@ -22,7 +22,7 @@ async fn open(turtle: &str) -> (Handle, Store) {
     };
     let storage = load(settings, &[(None, &triples(turtle))]).await;
     let rules = RuleSelection::default();
-    storage.settle_equality(&rules).await.unwrap();
+    storage.settle_equality(&rules, false).await.unwrap();
     let graph = storage.next_graph(None).await.unwrap().unwrap();
     let work = Arc::new(Work::new(100_000));
     let store = Store::new(storage.clone(), graph, work);

@@ -314,8 +314,12 @@ statements of your own that differ only in the spelling both stay. Only the `exp
 has every fact with every spelling.
 
 A line on stderr tells how many values have several spellings. It is information and no
-error, and `--quiet` leaves it out. The line is only there if a selected rule or the output
-form can tell the spellings apart.
+error, and `--quiet` leaves it out. The line is only there if a selected rule, the output
+form, or shapes on inferred facts can tell the spellings apart.
+
+**Shapes with `--shapes-on inferred` see one value.** `sh:hasValue 5` then holds for `05` too, and `5` and `05` count as
+one for `sh:maxCount`. The report shows the spelling that inferred facts have, whatever the form of the output is.
+Shapes on stated facts, which is the default, compare the text: `5` and `05` are two values there.
 
 ```text
 1 value is written in several ways, as 1 and 01 are; the rules take each as one value
@@ -465,7 +469,7 @@ are equal to it, there is a link to the first in alphabetical order, or to each 
 ## Size and time
 
 If nothing in your data can make names equal, equality costs nothing. If a rule can tell
-two spellings of a value apart, the command sorts the values once. The `linked` and
+two spellings of a value apart, or shapes see inferred facts, the command sorts the values once. The `linked` and
 `compact` forms stay close to the size of the output without equality. The `expanded`
 form grows with the square of a group: `n` equal names have `n × n` links, and `n` copies
 of each other fact.

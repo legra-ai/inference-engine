@@ -1,8 +1,7 @@
 //! What a run takes from a shapes graph: that of `--shapes`, or of the inputs.
 use super::{args::Args, check::Purpose, metadata::Input, shape_files::ShapeFiles, store::Handle};
 use crate::engine::{
-    Program, RulesOutcome, Seen, ShaclOutcome, ShapesFailure, ShapesOfInput, ShapesOutcome,
-    Validation,
+    Program, RulesOutcome, ShaclOutcome, ShapesFailure, ShapesOfInput, ShapesOutcome, Validation,
 };
 use std::io;
 
@@ -76,10 +75,9 @@ impl Shacl {
                 }
             }
         };
-        let sees_all = |validation: &Validation| validation.seen() == Seen::Everything;
         if args.shapes_on.is_none()
             && !args.quiet
-            && found.validation.as_ref().is_some_and(sees_all)
+            && found.validation.as_ref().is_some_and(Validation::sees_all)
         {
             eprintln!("the shapes see inferred facts too, as sh:entailment asks for it");
         }

@@ -224,7 +224,7 @@ The only inference that always counts is the one SHACL asks for: an instance of 
 class, by the `rdfs:subClassOf` statements of the same graph and of the graphs with shapes.
 
 `--shapes-on inferred` checks the statements and all that the rules of the run infer from them. Use it for
-shapes that require something that only a rule derives. Equal terms (`owl:sameAs`) are then one node, and
+shapes that require something that only a rule derives. Equal terms (`owl:sameAs`, or `5` and `05`) are then one node, and
 results have the name that stands for all of them. What RDFS says about every graph, such as that `rdf:type` is a
 property, is left out, as in the output.
 

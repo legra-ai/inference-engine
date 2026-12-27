@@ -336,6 +336,7 @@ impl Engine {
                 closure: rules.closure(),
                 program,
                 validates_program: false,
+                shown_to_shapes: false,
                 datatypes,
                 include_axioms: self.include_axioms,
                 strict: None,

@@ -48,16 +48,11 @@ impl Validator {
     /// representative.
     pub async fn validate_closed(&self, graph: &mut Graph, stated: &Stated) -> io::Result<()> {
         let statements = graph.view_of_data(stated).await?;
-        let classes = graph
-            .classes()
-            .filter(|classes| classes.renames().is_some());
-        let Some(classes) = classes else {
-            return self.validate(graph.name, &statements).await;
-        };
         let lexicon = &self.storage.0.lexicon;
-        let plan = Plan::represented(lexicon, &self.shapes, classes).await?;
-        self.check(graph.name, &statements, Arc::new(plan), Some(classes))
-            .await
+        let plan = Plan::represented(lexicon, &self.shapes, graph, &statements).await?;
+        let plan = plan.map_or_else(|| self.plan.clone(), Arc::new);
+        let classes = graph.classes().filter(|all| all.renames().is_some());
+        self.check(graph.name, &statements, plan, classes).await
     }
     async fn check(
         &self,
