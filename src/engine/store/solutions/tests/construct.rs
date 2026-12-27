@@ -106,6 +106,17 @@ async fn each_solution_has_blank_nodes_of_its_own() {
             "CONSTRUCT { [] :v ?w } { { $this :p ?v } UNION { $this :p ?w } }",
             3,
         ),
+        // The same value for another variable.
+        (
+            "CONSTRUCT { [] :v 1 } { { $this :p ?v } UNION { $this :p ?w } }",
+            6,
+        ),
+        // Equal ones that something else in the query tells apart.
+        (
+            "CONSTRUCT { ?n :v 1 } { $this :p|:p ?v BIND(IF(false, BNODE(), 1) AS ?w) \
+             $this :p ?x BIND(BNODE() AS ?n) }",
+            10,
+        ),
         // Two in each.
         ("CONSTRUCT { [] :v 1 . [] :v 1 } { $this :p ?v }", 6),
         ("CONSTRUCT { _:x :v 1 . _:x :v 2 } { $this :p ?v }", 3),
