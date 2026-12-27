@@ -313,10 +313,14 @@ impl Generator<'_> {
     }
     fn select(&mut self, depth: usize) -> Element {
         let group = self.group(depth - 1);
-        let is_all = self.random.is_one_of(3);
+        // "eval( D(G), Project(A, vars), μctx ) = Project( eval(D(G), A, μctx), vars )" (SPARQL
+        // 1.2, 18.6.2). So an `EXISTS` gives its values also to variables that are not projected.
+        // The other engine gives them to the others only.
+        let is_asked = self.is_asked;
+        let is_all = !is_asked && self.random.is_one_of(3);
         let mut variables = Vec::new();
         for variable in &self.variables {
-            if self.random.is_one_of(2) {
+            if is_asked || self.random.is_one_of(2) {
                 variables.push(variable.clone());
             }
         }
