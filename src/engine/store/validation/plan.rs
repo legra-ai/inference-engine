@@ -9,7 +9,7 @@ use super::{
 use crate::{
     engine::{
         id::Id,
-        store::{equality::Classes, lexicon::Lexicon},
+        store::{Graph, View, lexicon::Lexicon},
     },
     shacl::{Count, Shapes},
 };
@@ -219,17 +219,25 @@ impl Plan {
         let terms = Terms::look_up(lexicon, shapes, basis).await?;
         Ok(Self::with(&terms, shapes))
     }
-    /// The same after some terms got others as representatives, which the statements have.
+    /// The same with the terms that a graph has for those of the shapes: representatives, and
+    /// other spellings of a value. `None` if it can have no others.
     pub async fn represented(
         lexicon: &Lexicon,
         shapes: &Shapes,
-        classes: &Classes,
-    ) -> io::Result<Self> {
-        let mut terms = Terms::look_up(lexicon, shapes, Basis::Inferred).await?;
-        for term in terms.ids() {
-            *term = classes.representative(*term).await?;
+        graph: &mut Graph,
+        view: &View,
+    ) -> io::Result<Option<Self>> {
+        if graph.classes().is_none() {
+            return Ok(None);
         }
-        Ok(Self::with(&terms, shapes))
+        let mut terms = Terms::look_up(lexicon, shapes, Basis::Inferred).await?;
+        // bounded: by the shapes.
+        let mut names: Vec<_> = terms.ids().map(|id| *id).collect();
+        graph.standing(view).await?.replace(&mut names).await?;
+        for (term, name) in terms.ids().zip(names) {
+            *term = name;
+        }
+        Ok(Some(Self::with(&terms, shapes)))
     }
     fn with(terms: &Terms<'_>, shapes: &Shapes) -> Self {
         let mut classes = ClassSets::default();

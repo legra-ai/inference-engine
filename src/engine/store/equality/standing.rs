@@ -3,7 +3,8 @@
 //! A rule can calculate `5` in a graph that has `05`. With equality these are one term, and
 //! already for the match that calculates it: a later pattern has to find the rows with `05`,
 //! and a `NOT` must not miss them. So a calculated literal is looked up by its value among
-//! the literals of the graph before anything reads it.
+//! the literals of the graph before anything reads it. Shapes that see what is inferred name
+//! literals too, which are looked up in the same way.
 use super::{
     super::{
         Env, derive::Bounds, graph::Graph, relation::View, run::Keys, service::Handle, tasks::Tasks,

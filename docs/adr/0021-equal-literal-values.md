@@ -96,6 +96,12 @@ occur in the input, nothing is sorted. Otherwise a run without two spellings of 
 pays for the sort and nothing else. The `expanded` output has every spelling, so for that
 form the literals are always sorted.
 
+**Shapes can tell too, if they see inferred facts** ([ADR 0025](0025-shacl-validation.md)): `sh:hasValue 5` asks for a
+value, and `sh:maxCount 1` counts them. So the literals are also sorted for a run with `--shapes-on inferred`, and
+a report does not depend on the form of the output or on other rules of the run. A value that only the
+shapes name is looked up among the literals of each graph. It does not become one of them, so the facts are the
+same with and without shapes. Shapes on stated facts compare terms, as SHACL says.
+
 ### 2. `dt-diff` is not written
 
 `n` literals with different values have `n²` facts `owl:differentFrom`. Every use of such a
@@ -156,6 +162,8 @@ and does not show the value.
   the links of `compact`, and `expanded` follows from each of them.
 - A table of pairs of numbers with the answer of each policy, in the shared crate. Legra and
   this engine both run it.
+- Random data and shapes with several spellings: the same report for every form of the output, for `check` and with a
+  rule file, and the same facts with and without shapes.
 - Pairs that must stay apart under every policy: two moments in different time zones,
   ill-typed literals, and unknown datatypes.
 - Two different values with the same hash stay apart, with a hash that is made to collide.

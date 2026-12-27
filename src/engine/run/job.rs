@@ -222,6 +222,7 @@ impl Task {
             rules.program = Some(program);
             rules.validates_program = self.is_check();
         }
+        rules.shown_to_shapes = found.validation.as_ref().is_some_and(Validation::sees_all);
         let storage = self.storage.clone();
         let mut evaluation = Evaluation::new(storage, rules, self.work.clone()).await?;
         let mut validation = found.validation;

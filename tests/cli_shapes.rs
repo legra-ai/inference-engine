@@ -382,3 +382,43 @@ fn a_shapes_file_is_not_overwritten_or_read_from_stdin() {
         assert!(errors(&output).contains(reason), "{}", errors(&output));
     }
 }
+
+/// Whether two literals are one node for the shapes depends on the facts that they see, and not on
+/// the output or on rules that have nothing to do with it.
+#[test]
+fn equal_values_are_one_node_whatever_the_output_is() {
+    let folder = folder(&[
+        ("data.ttl", ":a :p 5 . :b :p 05 . :c :p 6 ."),
+        (
+            "shapes.ttl",
+            ":S sh:targetSubjectsOf :p ; sh:property :P .
+             :P sh:path :p ; sh:hasValue 5 ; sh:message \"No five.\" .",
+        ),
+    ]);
+    let rule = "RULE { ?x <urn:q> ?y } WHERE { ?x <urn:nothing> ?y }";
+    std::fs::write(folder.path().join("other.srl"), rule).unwrap();
+    let missing = |nodes: &[&str]| -> BTreeSet<String> {
+        let result = |node| format!("<{node}> <p> - Violation HasValue <P> \"No five.\"");
+        nodes.iter().map(result).collect()
+    };
+    for (rules, args) in [
+        ("owl2-rl", "check"),
+        ("owl2-rl", "--same-as compact"),
+        ("owl2-rl", "--same-as expanded"),
+        ("owl2-rl,other.srl", "check"),
+        ("rdfs", "check"),
+        ("rdfs,other.srl", "check"),
+        ("rdfs", ""),
+        ("none", "check"),
+    ] {
+        for shapes_on in ["stated", "inferred"] {
+            let args = format!(
+                "{args} data.ttl --shapes shapes.ttl --rules {rules} --shapes-on {shapes_on}"
+            );
+            let is_equal = rules.starts_with("owl2-rl") && shapes_on == "inferred";
+            let expected = missing(if is_equal { &["c"] } else { &["b", "c"] });
+            let output = run(folder.path(), &args);
+            assert_eq!(report(&output).0, expected, "{args}: {}", errors(&output));
+        }
+    }
+}

@@ -8,7 +8,7 @@ use super::{
 use crate::{
     engine::{
         id::GraphId,
-        store::{Env, Handle, View, equality::Classes},
+        store::{Env, Graph, Handle, View},
     },
     shacl::Conditions,
 };
@@ -36,26 +36,26 @@ impl KnownConditions {
         })
     }
     /// The nodes in a view for which some conditions hold, each with the number of its
-    /// condition. `classes` have the representatives in the view.
+    /// condition.
     pub(in crate::engine::store) async fn conforming(
         &self,
-        storage: &Handle,
+        graph: &mut Graph,
         view: &View,
         hierarchy: &Hierarchy,
-        classes: Option<&Classes>,
         wanted: &[usize],
     ) -> io::Result<Rows<2>> {
+        let storage = &graph.handle.clone();
         let env = &storage.0.env;
         let lexicon = &storage.0.lexicon;
-        let plan = match classes {
+        let shapes = &self.conditions.shapes;
+        let plan = match Plan::represented(lexicon, shapes, graph, view).await? {
             None => self.plan.clone(),
-            Some(classes) => {
-                let shapes = &self.conditions.shapes;
-                let mut plan = Plan::represented(lexicon, shapes, classes).await?;
+            Some(mut plan) => {
                 plan.decides = true;
                 Arc::new(plan)
             }
         };
+        let classes = graph.classes().filter(|all| all.renames().is_some());
         let roots = self.conditions.roots.iter();
         let roots = roots.filter(|(_, condition)| wanted.contains(condition));
         let results: Arc<Mutex<ResultSession>> = Arc::new(Mutex::new(env.sort_few()));
