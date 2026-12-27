@@ -201,12 +201,14 @@ somebody who could switch your shapes off.
 | Shapes in shapes | `sh:property`, `sh:node`, `sh:not`, `sh:and`, `sh:or`, `sh:xone`, `sh:someValue`, `sh:qualifiedValueShape` with its counts and `sh:qualifiedValueShapesDisjoint` |
 | About a shape | `sh:condition`, `sh:deactivated`, `sh:severity`, `sh:message`. The last three also for [a single constraint](#say-something-about-one-constraint), and `sh:deactivated` also with [an expression](#targets-and-exceptions-that-a-shape-calculates) |
 | Queries | `sh:sparql`, and constraint components of your own. See [SPARQL in shapes](#sparql-in-shapes) |
+| Expressions | `sh:expression`. See [Expressions that have to be true](#expressions-that-have-to-be-true) |
 | Calculated values | `sh:values`, `sh:defaultValue`. See [Values that a shape calculates](#values-that-a-shape-calculates) |
 | Inference | `sh:entailment` for RDFS and OWL 2 RL |
 
 This is all of SHACL Core 1.0, and SHACL Core 1.2 as in the
-[draft of 17 December 2026](https://www.w3.org/TR/2026/WD-shacl12-core-20261217/). `sh:expression` and
-`sh:nodeByExpression` are not there yet. SHACL 1.2 is not final, so what it adds can still change.
+[draft of 17 December 2026](https://www.w3.org/TR/2026/WD-shacl12-core-20261217/). `sh:expression` is from the
+[draft about node expressions](https://www.w3.org/TR/2026/WD-shacl12-node-expr-20261116/), of which
+`sh:nodeByExpression` is not there yet. SHACL 1.2 is not final, so what it adds can still change.
 
 If a shape has something else, is not well-formed or refers to itself, no shape is used, as a report
 from some of them could be taken for all. `check` then ends with status 2, and so does every run with
@@ -240,7 +242,34 @@ and tasks that need a person, where a task without a status is open:
 - An expression can fail, as when `:width` has two values. Then there is no report: the message names the node, and
   `check` ends with status 2. A default that no node needs cannot fail.
 - An expression cannot read a property for which a shape calculates values. The command refuses that.
+- Only the property shape that has `sh:values` or `sh:defaultValue` sees the values. Another shape with the same path does not,
+  and neither does a query in `sh:sparql`, and nothing says so. Put the constraint into the same property shape. Or
+  let [a rule](#rules-in-shacl) infer the property: a `check` then needs `sh:entailment sh:RulesEntailment` in the
+  shapes, and a normal run needs `--shapes-on inferred`.
 - [A query](#queries-as-expressions) can take the place of an expression.
+
+#### Expressions that have to be true
+
+`sh:expression` has an expression that is calculated for each value, and has to give `true`. In it,
+`[ shnex:var "value" ]` is the value, and paths start from the node that is checked. This finds bank accounts whose
+number does not start with the code of their country:
+
+```turtle
+ex:AccountShape sh:targetClass ex:Account ;
+    sh:property [
+        sh:path ex:ibanNumber ;
+        sh:expression [ sparql:strstarts (
+            [ shnex:var "value" ]
+            [ sparql:ucase ( [ shnex:pathValues ( ex:country ex:code ) ] ) ] ) ] ;
+        sh:message "The number does not start with the code of the country." ;
+    ] .
+```
+
+- In a shape without a path, the value is the node itself.
+- The result has to be exactly one `true`. Everything else is a result in the report: `false`, no value, and also two values.
+- An expression can fail, as when the country has two codes. Then there is no report: the message names the node, and
+  `check` ends with status 2.
+- [A query](#queries-as-expressions) can take the place of the expression. It has the value as `$value`.
 
 #### Targets and exceptions that a shape calculates
 

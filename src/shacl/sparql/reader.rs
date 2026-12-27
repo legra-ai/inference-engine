@@ -1,6 +1,6 @@
 //! From a shapes graph to the queries of its shapes.
 use super::{
-    Ignored, IgnoredReason, MessageTemplate, QueryConstraint, QueryKind,
+    Ignored, IgnoredReason, MessageTemplate, QueryBody, QueryConstraint, QueryKind,
     component::{Components, CustomComponent},
 };
 use crate::{
@@ -162,8 +162,7 @@ impl<'g> QueryReader<'g> {
             component: Iri::parse_owned(v::SPARQL_COMPONENT.to_owned())
                 .expect("the vocabulary has only IRIs"),
             source: Some(id.clone()),
-            kind: QueryKind::Solutions,
-            query: self.query(values, QueryKind::Solutions, &prebound)?,
+            body: QueryBody::Solutions(self.query(values, QueryKind::Solutions, &prebound)?),
             prebound,
             severity: severity.transpose()?.or(annotation.severity),
             messages: Self::first_of([messages, annotation.messages]),
@@ -250,7 +249,7 @@ impl<'g> QueryReader<'g> {
     ) -> Result<QueryConstraint, ShapeError> {
         let names: &[&str] = match kind {
             QueryKind::Solutions => &["this"],
-            QueryKind::Values => &["this", "value"],
+            _ => &["this", "value"],
         };
         let columns = names.iter().map(|name| Variable::new((*name).to_owned()));
         let prebound = Prebound {
@@ -259,15 +258,18 @@ impl<'g> QueryReader<'g> {
             unbound: given.unbound,
             path: match kind {
                 QueryKind::Solutions => owner.path_variable(),
-                QueryKind::Values => PathVariable::Ordinary,
+                _ => PathVariable::Ordinary,
             },
         };
         let messages = |values: Values<'g>| values.messages(values.all(v::MESSAGE));
+        let query = self.query(validator, kind, &prebound)?;
         Ok(QueryConstraint {
             component: component.iri.clone(),
             source: None,
-            kind,
-            query: self.query(validator, kind, &prebound)?,
+            body: match kind {
+                QueryKind::Solutions => QueryBody::Solutions(query),
+                _ => QueryBody::Values(query),
+            },
             prebound,
             severity: given.annotation.severity,
             messages: Self::first_of([
@@ -292,7 +294,7 @@ impl<'g> QueryReader<'g> {
     ) -> Result<Query, ShapeError> {
         let property = match kind {
             QueryKind::Solutions => v::SELECT,
-            QueryKind::Values => v::ASK,
+            _ => v::ASK,
         };
         let text = values.string(property)?;
         let text = text.ok_or_else(|| values.ill_formed(property, IllFormed::Missing))?;

@@ -5,7 +5,7 @@ use super::{
 use crate::shacl::{
     ShapeError, ShapeProblem,
     error::Role,
-    expression::{Expression, ExpressionReader},
+    expression::{Expression, ExpressionReader, Scope},
     operation::Operation,
     values::Values,
     vocabulary as v,
@@ -92,6 +92,7 @@ impl<'g> DerivedReader<'_, 'g> {
         let reader = ExpressionReader {
             owner: shape,
             derived: &self.rules.derived,
+            scope: Scope::FocusNode,
         };
         let [values, default] = v::DERIVED.map(|property| reader.value(property));
         let (values, default) = (values?, default?);

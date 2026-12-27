@@ -5,7 +5,10 @@
 use super::{choice::Choice, evaluation::Evaluation};
 use crate::shacl::sparql::QueryReader;
 use crate::shacl::{
-    EvaluationFailure, ShapeError, expression::ExpressionReader, values::Values, vocabulary as v,
+    EvaluationFailure, ShapeError,
+    expression::{ExpressionReader, Scope},
+    values::Values,
+    vocabulary as v,
 };
 use crate::sparql_rl::{
     AggregateArgument, Element as Part, Expression, Group as Counted, Path, PathPattern, Position,
@@ -26,6 +29,17 @@ pub(crate) struct CalculatedNodes {
     // bounded: `RuleLimits::rules`, as the other ones.
     pub nodes: Vec<Query>,
     /// The expression fails for a node if one of these says yes. They come first.
+    pub failures: Vec<FailureQuery>,
+}
+/// The list of nodes that an expression gives for a focus node and a value node.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct CalculatedList {
+    /// Each `SELECT` gives nodes of the part with this number, and a part has a node once.
+    // bounded: `RuleLimits::rules`, as the other one.
+    pub parts: Vec<(usize, Query)>,
+    /// Whether the only query gives the list as it is, with a node as often as it finds it.
+    pub is_whole: bool,
+    /// The expression fails if one of these says yes. They come first.
     pub failures: Vec<FailureQuery>,
 }
 /// An `ASK` that finds out whether an expression fails.
@@ -53,11 +67,18 @@ impl CalculatedNodes {
         let reader = ExpressionReader {
             owner: shape,
             derived,
+            scope: Scope::FocusNode,
         };
         let expression = reader.expression(property, node)?;
         let mut translation = Translation::new(shape);
         let choices = translation.evaluation.nodes(&expression)?;
-        translation.nodes(&choices)
+        Ok(CalculatedNodes {
+            failures: translation.failures()?,
+            nodes: choices
+                .iter()
+                .map(|choice| translation.select(choice))
+                .collect::<Result<_, _>>()?,
+        })
     }
     /// What its queries start with.
     pub fn prebound() -> Prebound {
@@ -69,6 +90,51 @@ impl CalculatedNodes {
     pub fn queries(&self) -> impl Iterator<Item = &Query> {
         let failures = self.failures.iter().map(|failure| &failure.query);
         failures.chain(&self.nodes)
+    }
+}
+impl CalculatedList {
+    /// The list of a node that is the value of a property of a shape.
+    pub(in crate::shacl) fn read<'g>(
+        shape: Values<'g>,
+        (property, node): (&'static str, &'g Term),
+        derived: &HashSet<&'g str>,
+        queries: &QueryReader<'g>,
+    ) -> Result<Self, ShapeError> {
+        if let Some(query) = queries.expression(shape, node, &Self::prebound(), derived)? {
+            return Ok(Self {
+                parts: vec![(0, query)],
+                is_whole: true,
+                failures: Vec::new(),
+            });
+        }
+        let reader = ExpressionReader {
+            owner: shape,
+            derived,
+            scope: Scope::ValueNode,
+        };
+        let expression = reader.expression(property, node)?;
+        let mut translation = Translation::new(shape);
+        let parts = translation.evaluation.parts(&expression)?;
+        let failures = translation.failures()?;
+        let parts = parts.iter().enumerate();
+        let parts = parts.flat_map(|(part, choices)| choices.iter().map(move |one| (part, one)));
+        let parts = parts.map(|(part, choice)| Ok((part, translation.select(choice)?)));
+        Ok(Self {
+            parts: parts.collect::<Result<_, ShapeError>>()?,
+            is_whole: false,
+            failures,
+        })
+    }
+    /// What its queries start with.
+    pub fn prebound() -> Prebound {
+        Prebound {
+            columns: vec![Target::node(), Evaluation::value_node()],
+            ..Prebound::default()
+        }
+    }
+    pub fn queries(&self) -> impl Iterator<Item = &Query> {
+        let failures = self.failures.iter().map(|failure| &failure.query);
+        failures.chain(self.parts.iter().map(|(_, query)| query))
     }
 }
 
@@ -92,7 +158,8 @@ impl<'g> Translation<'g> {
             tests: 0,
         }
     }
-    fn nodes(mut self, choices: &[Choice]) -> Result<CalculatedNodes, ShapeError> {
+    /// How the expression can fail that was evaluated.
+    fn failures(&mut self) -> Result<Vec<FailureQuery>, ShapeError> {
         let checks = std::mem::take(&mut self.evaluation.checks);
         let failures = checks.iter().map(|check| {
             Ok(FailureQuery {
@@ -105,23 +172,19 @@ impl<'g> Translation<'g> {
                 failure: check.failure,
             })
         });
-        let failures = failures.collect::<Result<_, ShapeError>>()?;
-        let nodes = choices.iter().map(|choice| {
-            let projected = Projected {
-                position: Position::START,
-                variable: Variable::new("result".to_owned()),
-                value: Some(Self::plain(choice.node.clone().into())),
-            };
-            Ok(Self::query(
-                QueryForm::Select,
-                Projection::Some(vec![projected]),
-                self.group(&choice.elements)?,
-            ))
-        });
-        Ok(CalculatedNodes {
-            nodes: nodes.collect::<Result<_, ShapeError>>()?,
-            failures,
-        })
+        failures.collect()
+    }
+    fn select(&mut self, choice: &Choice) -> Result<Query, ShapeError> {
+        let projected = Projected {
+            position: Position::START,
+            variable: Variable::new("result".to_owned()),
+            value: Some(Self::plain(choice.node.clone().into())),
+        };
+        Ok(Self::query(
+            QueryForm::Select,
+            Projection::Some(vec![projected]),
+            self.group(&choice.elements)?,
+        ))
     }
     const fn query(form: QueryForm, projection: Projection, pattern: Group) -> Query {
         Query {
@@ -167,10 +230,12 @@ impl<'g> Translation<'g> {
         }
     }
     /// A path that can be empty leads from a node to itself. In SPARQL that needs a statement
-    /// with the node, and a focus node or a constant can be in none.
+    /// with the node, and a focus node, a value node or a constant can be in none.
     fn path(pattern: PathPattern) -> ElementKind {
         let is_start = match &pattern.subject {
-            TermPattern::Variable(variable) => *variable == Target::node(),
+            TermPattern::Variable(variable) => {
+                [Target::node(), Evaluation::value_node()].contains(variable)
+            }
             _ => true,
         };
         let itself = match &pattern.object {

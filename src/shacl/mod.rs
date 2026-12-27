@@ -94,12 +94,13 @@ pub use ill_formed::IllFormed;
 pub(crate) use ordered_value::OrderedValue;
 #[cfg(feature = "engine")]
 pub(crate) use rules::{
-    CalculatedNodes, InferenceRules, KnownCheck, Purpose, RuleQuery, Switched, Unmade,
+    CalculatedList, CalculatedNodes, FailureQuery, InferenceRules, KnownCheck, Purpose, RuleQuery,
+    Switched, Unmade,
 };
 pub use shape::{Constraint, Nested, Shape, ShapeIndex, ShapeTarget};
 pub use shapes::Shapes;
 #[cfg(feature = "engine")]
-pub(crate) use sparql::{Ignored, QueryConstraint, QueryKind};
+pub(crate) use sparql::{Ignored, QueryBody, QueryConstraint, QueryKind};
 pub use value_test::ValueTest;
 #[cfg(feature = "engine")]
 pub(crate) use written_path::{PathNode, PathStatements, ReadablePath};

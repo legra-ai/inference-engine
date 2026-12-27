@@ -3,8 +3,11 @@ use super::{
     Output,
     answers::{Answer, Answers},
     failure::Cause,
+    only_true::{OnlyTrue, PlannedList},
     output::{Applied, Asked, QueriedRow, Rows},
     pass::Pass,
+    places::Places,
+    prepared::Prepared,
     shape_use::ShapeUse,
 };
 use crate::{
@@ -12,15 +15,15 @@ use crate::{
         id::{Id, TermClass},
         store::{
             Env,
-            solutions::{PreparedQuery, SolutionReader, Solutions},
+            solutions::{SolutionReader, Solutions, Starts, Statements},
             tasks::Tasks,
         },
     },
-    shacl::{QueryConstraint, QueryKind, Shape},
+    shacl::{QueryConstraint, QueryKind, Shape, vocabulary as v},
     sparql_syntax::Variable,
 };
 use rdf_structural_model::{Literal, Term};
-use sort_governor::{ColumnCursor, ColumnRow};
+use sort_governor::ColumnCursor;
 use std::{io, sync::Arc};
 
 /// Where a variable of a message has its value.
@@ -39,7 +42,7 @@ pub(super) struct PlannedQuery {
     shape: usize,
     place: usize,
     pub constraint: QueryConstraint,
-    prepared: PreparedQuery,
+    prepared: Prepared,
     /// Whether the shape is about the values of a path.
     has_path: bool,
     /// The columns of the solutions with a meaning. The first one has the place of the start.
@@ -53,7 +56,7 @@ pub(super) struct PlannedQuery {
 }
 impl PlannedQuery {
     /// The terms that its patterns name.
-    pub fn terms(&self) -> &[Term] {
+    pub fn terms(&self) -> impl Iterator<Item = &Term> {
         self.prepared.terms()
     }
     /// Those of a shape at its place among others.
@@ -61,20 +64,17 @@ impl PlannedQuery {
         let first = shape.constraints().len();
         let queries = shape.queries().iter().enumerate();
         queries.map(move |(index, constraint)| {
-            let prepared = PreparedQuery::new(&constraint.query, &constraint.prebound);
-            let prepared = prepared.map_err(io::Error::other)?;
-            let column = |name: &str| {
-                let mut variables = prepared.variables();
-                let place = variables.position(|variable| variable.name() == name)?;
-                Some(place + 1)
-            };
+            let prepared = Prepared::new(constraint)?;
+            let column = |name: &str| prepared.column(name);
             let source = |variable: &Variable| {
                 let mut constants = constraint.prebound.constants.iter();
                 let constant = constants.find(|(name, _)| name == variable);
                 let source = match (constant, variable.name()) {
                     (Some((_, value)), _) => Source::Constant(value.clone()),
                     (None, "this") => Source::Focus,
-                    (None, "value") if constraint.kind == QueryKind::Values => Source::Value,
+                    (None, "value") if constraint.body.kind() != QueryKind::Solutions => {
+                        Source::Value
+                    }
                     (None, name) => Source::Column(column(name)?),
                 };
                 Some((variable.clone(), source))
@@ -109,41 +109,28 @@ impl Question {
         self.rows
             .range([shape, place, 0, 0, 0]..[shape, place + 1, 0, 0, 0])
     }
-}
-/// The rows of a question by their places, which only go up.
-pub(super) struct Places<const N: usize>
-where
-    [u64; N]: ColumnRow<N>,
-{
-    rows: ColumnCursor<[u64; N], N, Env>,
-    // bounded: one block of rows.
-    block: Vec<[u64; N]>,
-    /// The place of the first row of the block.
-    first: u64,
-}
-impl<const N: usize> Places<N>
-where
-    [u64; N]: ColumnRow<N>,
-{
-    pub const fn new(rows: ColumnCursor<[u64; N], N, Env>) -> Self {
-        Self {
-            rows,
-            block: Vec::new(),
-            first: 0,
-        }
-    }
-    pub async fn at(&mut self, place: u64) -> io::Result<Option<[u64; N]>> {
-        loop {
-            if let Some(row) = self.block.get((place - self.first) as usize) {
-                return Ok(Some(*row));
-            }
-            self.first += self.block.len() as u64;
-            self.block.clear();
-            match self.rows.next().await? {
-                Some(rows) => self.block.extend(rows),
-                None => return Ok(None),
+    /// The nodes that a query starts with: the focus node, and the value node if it has one.
+    /// `None` if nobody asks.
+    async fn starts(
+        &self,
+        query: &PlannedQuery,
+        statements: &Statements,
+    ) -> io::Result<Option<Starts>> {
+        let columns = match query.constraint.body.kind() {
+            QueryKind::Solutions => 1,
+            QueryKind::Values | QueryKind::Expression => 2,
+        };
+        let mut starts = statements.starts(columns);
+        let mut is_empty = true;
+        let mut rows = self.cursor(query);
+        while let Some(rows) = rows.next().await? {
+            for [_, _, focus, value, _] in rows {
+                is_empty = false;
+                let ids = [*focus, *value].map(Id::from_number);
+                starts.push(&ids[..columns]).await?;
             }
         }
+        Ok((!is_empty).then_some(starts))
     }
 }
 impl Pass {
@@ -174,34 +161,24 @@ impl Pass {
         let query = &self.plan.queries[question.query];
         let statements = self.statements.as_ref();
         let statements = statements.ok_or_else(|| io::Error::other("no query was expected"))?;
-        let columns = match query.constraint.kind {
-            QueryKind::Solutions => 1,
-            QueryKind::Values => 2,
-        };
-        let mut starts = statements.starts(columns);
-        let mut is_empty = true;
-        let mut rows = question.cursor(query);
-        while let Some(rows) = rows.next().await? {
-            for [_, _, focus, value, _] in rows {
-                is_empty = false;
-                let ids = [*focus, *value].map(Id::from_number);
-                starts.push(&ids[..columns]).await?;
-            }
-        }
-        if is_empty {
+        let Some(starts) = question.starts(query, statements).await? else {
             return Ok(());
-        }
+        };
         let places = Places::new(question.cursor(query));
         let mut answers = Answers::new(&self, statements, query);
-        match query.constraint.kind {
-            QueryKind::Solutions => {
-                let found = Solutions::of(&query.prepared, statements, starts).await?;
+        match (&query.prepared, query.constraint.body.kind()) {
+            (Prepared::Query(prepared), QueryKind::Solutions) => {
+                let found = Solutions::of(prepared, statements, starts).await?;
                 self.solutions(query, found.read(), places, &mut answers)
                     .await?;
             }
-            QueryKind::Values => {
-                let found = Solutions::answered(&query.prepared, statements, starts).await?;
-                Self::others(found.read(), places, &mut answers).await?;
+            (Prepared::Query(prepared), _) => {
+                let found = Solutions::answered(prepared, statements, starts).await?;
+                Self::others(Yes::Answers(Box::new(found.read())), places, &mut answers).await?;
+            }
+            (Prepared::Expression(list), _) => {
+                let yes = self.only_true(list, query, &question, statements).await?;
+                Self::others(Yes::Lists(Box::new(yes)), places, &mut answers).await?;
             }
         }
         let found = answers.finish().await?;
@@ -247,17 +224,52 @@ impl Pass {
         }
         Ok(())
     }
+    /// Run the queries of an expression, and find the values for which it gives one `true`.
+    async fn only_true(
+        &self,
+        list: &PlannedList,
+        query: &PlannedQuery,
+        question: &Question,
+        statements: &Statements,
+    ) -> io::Result<OnlyTrue<'_>> {
+        for failure in &list.failures {
+            let Some(starts) = question.starts(query, statements).await? else {
+                break;
+            };
+            if let Some(place) = failure.first(statements, starts).await? {
+                let row = Places::new(question.cursor(query)).at(place).await?;
+                let row = row.ok_or_else(|| io::Error::other("a failure belongs to no node"))?;
+                let cause = failure.cause(v::EXPRESSION);
+                return Err(self.failure(query.shape, cause, row[2]).await);
+            }
+        }
+        let mut found = list.session(&self.env);
+        for (part, prepared) in &list.parts {
+            let Some(starts) = question.starts(query, statements).await? else {
+                break;
+            };
+            let results = Solutions::of(prepared, statements, starts).await?;
+            let mut results = results.read();
+            while let Some(rows) = results.next().await? {
+                // No term has the number 0.
+                let rows = rows.filter(|row| row[1] != 0);
+                // bounded: one block of rows.
+                let rows: Vec<_> = rows.map(|row| [row[0], *part, row[1]]).collect();
+                found.extend(&rows).await?;
+            }
+        }
+        let found = found.finish().await?;
+        Ok(OnlyTrue::new(&found, &self.plan.truth))
+    }
     /// Each value for which the query does not say yes is a result.
     async fn others(
-        mut yes: SolutionReader,
+        mut yes: Yes<'_>,
         mut places: Places<5>,
         answers: &mut Answers<'_>,
     ) -> io::Result<()> {
         let mut place = 0;
         loop {
             let block = yes.next().await?;
-            // bounded: one block of rows, copied since others are read in between.
-            let block: Option<Vec<u64>> = block.map(|rows| rows.map(|row| row[0]).collect());
             let is_end = block.is_none();
             // After the last yes, all others are a no.
             for until in block.unwrap_or_else(|| vec![u64::MAX]) {
@@ -313,6 +325,23 @@ impl Pass {
                 return found.finish(&self.output).await;
             }
             found.hand_over(&self.output).await?;
+        }
+    }
+}
+/// The places of the nodes for which the answer is yes. They only go up.
+enum Yes<'p> {
+    Answers(Box<SolutionReader>),
+    Lists(Box<OnlyTrue<'p>>),
+}
+impl Yes<'_> {
+    // bounded: one block of rows, copied since others are read in between.
+    async fn next(&mut self) -> io::Result<Option<Vec<u64>>> {
+        match self {
+            Self::Answers(rows) => {
+                let rows = rows.next().await?;
+                Ok(rows.map(|rows| rows.map(|row| row[0]).collect()))
+            }
+            Self::Lists(rows) => rows.next().await,
         }
     }
 }

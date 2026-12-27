@@ -2,7 +2,11 @@ use super::{
     Entailment, Shape, ShapeError, ShapeIndex, ShapesGraph, by_types::ByTypes, reader::Reader,
 };
 #[cfg(feature = "engine")]
-use super::{ShapeProblem, rules::CalculatedNodes, sparql::Ignored};
+use super::{
+    ShapeProblem,
+    rules::CalculatedNodes,
+    sparql::{Ignored, QueryKind},
+};
 #[cfg(feature = "engine")]
 use crate::engine::PreparedQuery;
 use iri_rfc3987::Iri;
@@ -39,9 +43,16 @@ impl Shapes {
     pub(super) fn check_queries(&self) -> Result<(), ShapeError> {
         for shape in &self.shapes {
             for query in shape.queries() {
-                if let Err(refused) = PreparedQuery::new(&query.query, &query.prebound) {
-                    let problem = ShapeProblem::UnsupportedQuery(refused.to_string());
-                    return Err(query.error(shape, problem));
+                for one in query.body.queries() {
+                    let Err(refused) = PreparedQuery::new(one, &query.prebound) else {
+                        continue;
+                    };
+                    // An expression is no text, and has no lines.
+                    let reason = match query.body.kind() {
+                        QueryKind::Expression => refused.construct.to_string(),
+                        _ => refused.to_string(),
+                    };
+                    return Err(query.error(shape, ShapeProblem::UnsupportedQuery(reason)));
                 }
             }
             for (property, nodes) in shape.calculated().into_iter().flat_map(|all| all.all()) {

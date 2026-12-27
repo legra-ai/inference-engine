@@ -74,6 +74,10 @@ pub(crate) const DECLARING: [&str; 4] = [
 pub(crate) const RULE: &str = sh!("rule");
 pub(crate) const SPARQL: &str = sh!("sparql");
 pub(super) const SPARQL_COMPONENT: &str = sh!("SPARQLConstraintComponent");
+#[cfg(feature = "engine")]
+pub(crate) const EXPRESSION: &str = sh!("expression");
+#[cfg(feature = "engine")]
+pub(super) const EXPRESSION_COMPONENT: &str = sh!("ExpressionConstraintComponent");
 pub(super) const SELECT: &str = sh!("select");
 pub(crate) const SPARQL_EXPR: &str = sh!("sparqlExpr");
 pub(super) const ASK: &str = sh!("ask");
@@ -144,6 +148,8 @@ pub(crate) const PATH_KINDS: [&str; 5] =
 /// The focus node in SHACL 1.0. SHACL 1.2 replaced it by `shnex:var`.
 pub(super) const THIS: &str = sh!("this");
 pub(super) const VAR: &str = shnex!("var");
+/// The variable of a constraint that has the value node.
+pub(crate) const VALUE_NAME: &str = "value";
 pub(super) const PATH_VALUES: &str = shnex!("pathValues");
 pub(super) const FOCUS_NODE: &str = shnex!("focusNode");
 pub(super) const EXISTS: &str = shnex!("exists");
@@ -163,7 +169,8 @@ pub(super) const TARGET_WHERE: &str = sh!("targetWhere");
 pub(super) const OTHER_TARGETS: [&str; 2] = [TARGET_WHERE, sh!("target")];
 
 /// Predicates that make their subject a shape: targets and parameters that are supported.
-pub(crate) const SUPPORTED: [&str; 55] = [
+pub(crate) const SUPPORTED: [&str; 56] = [
+    "expression",
     "values",
     "defaultValue",
     "sparql",
@@ -221,10 +228,9 @@ pub(crate) const SUPPORTED: [&str; 55] = [
     "condition",
 ];
 /// The same, but not supported yet. A shape that has one is refused.
-pub(crate) const UNSUPPORTED: [&str; 9] = [
+pub(crate) const UNSUPPORTED: [&str; 8] = [
     "target",
     "nodeByExpression",
-    "expression",
     "js",
     "parameter",
     "labelTemplate",

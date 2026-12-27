@@ -34,7 +34,7 @@ mod unmade;
 #[cfg(feature = "engine")]
 pub(crate) use calculated::{CalculatedValues, Switched};
 #[cfg(feature = "engine")]
-pub(crate) use calculation::CalculatedNodes;
+pub(crate) use calculation::{CalculatedList, CalculatedNodes, FailureQuery};
 pub(crate) use checks::KnownCheck;
 pub(crate) use evaluated::RuleQuery;
 pub(crate) use program::{InferenceRules, Purpose};

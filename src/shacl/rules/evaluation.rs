@@ -50,20 +50,15 @@ impl Evaluation<'_> {
             return choices.collect();
         }
         match expression.form() {
-            Form::Var(_) => Ok(vec![Choice::of(self.focus()?)]),
+            Form::Var(name) if name.is_focus_node() => Ok(vec![Choice::of(self.focus()?)]),
+            // The reader leaves no other one than that of the value node.
+            Form::Var(_) => Ok(vec![Choice::of(TermPattern::Variable(Self::value_node()))]),
             Form::PathValues {
                 path, focus_node, ..
             } => self.path_values(path, focus_node.as_deref()),
             Form::InstancesOf(classes) => self.instances(classes),
             Form::Distinct(inner) => self.nodes(inner),
-            Form::Concat(members) => {
-                let mut all = Vec::new();
-                for member in members {
-                    all.extend(self.nodes(member)?);
-                    self.refuse_too_many(all.len())?;
-                }
-                Ok(all)
-            }
+            Form::Concat(_) | Form::If { .. } => Ok(self.parts(expression)?.concat()),
             Form::Aggregate { input, .. } => self.count(input),
             Form::Sparql {
                 function,
@@ -79,12 +74,33 @@ impl Evaluation<'_> {
                 });
                 Ok(choices.collect())
             }
+            _ => unreachable!("the reader refuses all other expressions"),
+        }
+    }
+    /// The nodes in parts that each have a node only once. Together they are the whole list,
+    /// in which a node can be more often.
+    pub fn parts(&mut self, expression: &Expression) -> Evaluated<Vec<Vec<Choice>>> {
+        if let Some(constants) = Self::constants(expression) {
+            let parts = constants.into_iter();
+            let parts = parts.map(|term| Ok(vec![self.constant(term)?]));
+            return parts.collect();
+        }
+        match expression.form() {
+            Form::Concat(members) => {
+                let mut all = Vec::new();
+                for member in members {
+                    all.extend(self.parts(member)?);
+                    self.refuse_too_many(all.iter().map(Vec::len).sum())?;
+                }
+                Ok(all)
+            }
             Form::If {
                 condition,
                 branches,
             } => {
                 let truth = self.truth(condition)?;
                 let mut all = Vec::new();
+                let mut count: usize = 0;
                 let cases = [
                     (truth.holds, branches.then()),
                     (truth.fails, branches.otherwise()),
@@ -96,19 +112,24 @@ impl Evaluation<'_> {
                         continue;
                     }
                     let before = self.checks.len();
-                    let nodes = self.nodes(branch)?;
+                    let parts = self.parts(branch)?;
                     self.only_under(&conditions, before)?;
-                    self.refuse_too_many(all.len() + conditions.len().saturating_mul(nodes.len()))?;
-                    for condition in &conditions {
-                        all.extend(nodes.iter().map(|choice| Choice {
-                            elements: [&condition[..], &choice.elements].concat(),
-                            node: choice.node.clone(),
-                        }));
+                    let nodes: usize = parts.iter().map(Vec::len).sum();
+                    count = count.saturating_add(conditions.len().saturating_mul(nodes));
+                    self.refuse_too_many(count)?;
+                    for part in parts {
+                        let under = conditions.iter().flat_map(|condition| {
+                            part.iter().map(|choice| Choice {
+                                elements: [&condition[..], &choice.elements].concat(),
+                                node: choice.node.clone(),
+                            })
+                        });
+                        all.push(under.collect());
                     }
                 }
                 Ok(all)
             }
-            _ => unreachable!("the reader refuses all other expressions"),
+            _ => Ok(vec![self.nodes(expression)?]),
         }
     }
     /// The nodes, if they are the same for every graph and focus node.
@@ -116,8 +137,6 @@ impl Evaluation<'_> {
         match expression.form() {
             Form::Constant(term) => Some(vec![term]),
             Form::Empty => Some(Vec::new()),
-            // There are no variables in a rule, and a name without a value gives nothing.
-            Form::Var(name) => (!name.is_focus_node()).then(Vec::new),
             Form::List(members) => Some(members.iter().collect()),
             Form::Distinct(inner) => {
                 let mut nodes = Self::constants(inner)?;
@@ -164,6 +183,10 @@ impl Evaluation<'_> {
     pub(super) fn focus(&self) -> Evaluated<TermPattern> {
         let failure = || self.failure(v::VAR, EvaluationFailure::NoFocusNode);
         self.focus.clone().ok_or_else(failure)
+    }
+    /// The variable that has the value node, where there is one.
+    pub(super) fn value_node() -> Variable {
+        Variable::new(v::VALUE_NAME.to_owned())
     }
     pub(super) fn fresh(&mut self) -> Variable {
         self.names += 1;
@@ -238,12 +261,13 @@ impl Evaluation<'_> {
         if !choice.elements.iter().all(RuleElement::is_plain) {
             return self.unsupported(v::COUNT);
         }
-        let keys: Vec<_> = match &self.focus {
-            Some(TermPattern::Variable(focus)) if choice.elements.iter().any(|e| e.has(focus)) => {
-                vec![focus.clone()]
-            }
-            _ => Vec::new(),
+        let focus = match &self.focus {
+            Some(TermPattern::Variable(focus)) => Some(focus.clone()),
+            _ => None,
         };
+        let keys = focus.into_iter().chain([Self::value_node()]);
+        let keys = keys.filter(|key| choice.elements.iter().any(|element| element.has(key)));
+        let keys: Vec<_> = keys.collect();
         // A group with a key is only there if something matches.
         let nothing = (!keys.is_empty()).then(|| Choice {
             elements: vec![Element::absence(choice.elements.clone()).here()],

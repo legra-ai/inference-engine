@@ -46,7 +46,7 @@ impl<'g> Reader<'g> {
     const NOT_HERE: &'static [&'static str] = if cfg!(feature = "engine") {
         &[]
     } else {
-        &["sparql", "values", "defaultValue"]
+        &["sparql", "expression", "values", "defaultValue"]
     };
 
     /// For all shapes of the graph.
@@ -176,6 +176,10 @@ impl<'g> Reader<'g> {
                 let path = shape.path.as_ref();
                 let queries = self.queries.of_shape(values, path, &self.annotations)?;
                 shape.queries = queries.constraints;
+                let expressions =
+                    self.queries
+                        .expressions(values, &self.annotations, &self.derived)?;
+                shape.queries.extend(expressions);
                 ignored.extend(queries.ignored);
                 ignored.extend(Self::empty_targets(values));
                 shape.calculated = self.calculated(values, &shape)?;

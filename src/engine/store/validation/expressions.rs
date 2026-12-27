@@ -1,5 +1,5 @@
 //! Node expressions of shapes that are ready to run, and what they give.
-use super::{calculated::Pairs, failure::Cause, pass::Pass, queries::Places};
+use super::{calculated::Pairs, failure::Cause, pass::Pass, places::Places};
 use crate::{
     engine::{
         id::Id,
@@ -8,7 +8,8 @@ use crate::{
             solutions::{PreparedQuery, Solutions, Starts, Statements},
         },
     },
-    shacl::{CalculatedNodes, EvaluationFailure, Shape, Switched, vocabulary as v},
+    shacl::{CalculatedNodes, EvaluationFailure, FailureQuery, Shape, Switched, vocabulary as v},
+    sparql_syntax::query::Prebound,
 };
 use rdf_structural_model::Term;
 use std::io;
@@ -20,15 +21,45 @@ pub(super) struct PlannedNodes {
     pub property: &'static str,
     // bounded: by the size of one expression, as the other one.
     nodes: Vec<PreparedQuery>,
-    failures: Vec<(PreparedQuery, &'static str, EvaluationFailure)>,
+    failures: Vec<PlannedFailure>,
+}
+/// A way in which an expression can fail.
+#[derive(Debug)]
+pub(super) struct PlannedFailure {
+    pub query: PreparedQuery,
+    part: &'static str,
+    failure: EvaluationFailure,
+}
+impl PlannedFailure {
+    pub fn new(one: &FailureQuery, prebound: &Prebound) -> io::Result<Self> {
+        Ok(Self {
+            query: PreparedQuery::new(&one.query, prebound).map_err(io::Error::other)?,
+            part: one.property,
+            failure: one.failure,
+        })
+    }
+    /// The place of the first start for which the expression fails.
+    pub async fn first(&self, statements: &Statements, starts: Starts) -> io::Result<Option<u64>> {
+        let failing = Solutions::answered(&self.query, statements, starts).await?;
+        let mut failing = failing.read();
+        let rows = failing.next().await?;
+        Ok(rows.and_then(|mut rows| Some(rows.next()?[0])))
+    }
+    /// `property` is the one of the shape that has the expression.
+    pub const fn cause(&self, property: &'static str) -> Cause {
+        Cause::Expression {
+            property,
+            part: self.part,
+            failure: self.failure,
+        }
+    }
 }
 impl PlannedNodes {
     fn new(property: &'static str, nodes: &CalculatedNodes) -> io::Result<Self> {
         let prebound = CalculatedNodes::prebound();
         let prepare = |query| PreparedQuery::new(query, &prebound).map_err(io::Error::other);
         let failures = nodes.failures.iter();
-        let failures = failures
-            .map(|one| Ok::<_, io::Error>((prepare(&one.query)?, one.property, one.failure)));
+        let failures = failures.map(|one| PlannedFailure::new(one, &prebound));
         Ok(Self {
             property,
             failures: failures.collect::<Result<_, _>>()?,
@@ -82,7 +113,7 @@ impl PlannedExpressions {
         let all = all.chain(&self.targets);
         let all = all.chain(self.switches.iter().map(|(_, nodes)| nodes));
         let queries = all.flat_map(|planned| {
-            let failures = planned.failures.iter().map(|(query, ..)| query);
+            let failures = planned.failures.iter().map(|one| &one.query);
             planned.nodes.iter().chain(failures)
         });
         queries.flat_map(PreparedQuery::terms)
@@ -102,21 +133,11 @@ impl Pass {
         }
         let statements = self.statements.as_ref();
         let statements = statements.ok_or_else(|| io::Error::other("no query was expected"))?;
-        for (query, part, failure) in &planned.failures {
+        for failure in &planned.failures {
             let starts = Self::starts(statements, nodes).await?;
-            let failing = Solutions::answered(query, statements, starts).await?;
-            let mut failing = failing.read();
-            let first = failing
-                .next()
-                .await?
-                .and_then(|mut rows| Some(rows.next()?[0]));
-            if let Some(place) = first {
+            if let Some(place) = failure.first(statements, starts).await? {
                 let [node, _] = Self::node_at(&mut Places::new(nodes.cursor()), place).await?;
-                let cause = Cause::Expression {
-                    property: planned.property,
-                    part,
-                    failure: *failure,
-                };
+                let cause = failure.cause(planned.property);
                 return Err(self.failure(shape, cause, node).await);
             }
         }

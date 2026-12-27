@@ -23,6 +23,25 @@ pub(super) struct ExpressionReader<'g, 'd> {
     pub owner: Values<'g>,
     /// Properties that shapes calculate, so their values are not only those of the data.
     pub derived: &'d HashSet<&'g str>,
+    pub scope: Scope,
+}
+/// The variables that have a value where an expression stands.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Scope {
+    /// Only `focusNode`.
+    FocusNode,
+    /// `value` as well: the value node that a constraint is about.
+    #[cfg(feature = "engine")]
+    ValueNode,
+}
+impl Scope {
+    fn has(self, name: &VariableName) -> bool {
+        match self {
+            Self::FocusNode => name.is_focus_node(),
+            #[cfg(feature = "engine")]
+            Self::ValueNode => name.is_focus_node() || name.as_str() == v::VALUE_NAME,
+        }
+    }
 }
 impl<'g> ExpressionReader<'g, '_> {
     /// The expression that is the value of a property, if there is one.
@@ -123,7 +142,11 @@ impl<'g> ExpressionReader<'g, '_> {
             return Err(self.owner.ill_formed(other.as_str(), IllFormed::NoPart));
         }
         Ok(match *key {
-            v::VAR => Form::Var(part.variable()?),
+            v::VAR => match part.variable()? {
+                name if self.scope.has(&name) => Form::Var(name),
+                // A name without a value gives nothing.
+                _ => Form::Empty,
+            },
             v::PATH_VALUES => Form::PathValues {
                 path: part.path()?,
                 path_node: None,

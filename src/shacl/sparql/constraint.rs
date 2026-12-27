@@ -2,6 +2,7 @@ use super::MessageTemplate;
 use crate::shacl::{
     Shape, ShapeError, ShapeName, ShapeProblem, Shapes,
     error::{Hint, Role},
+    rules::CalculatedList,
     vocabulary as v,
 };
 use crate::sparql_syntax::query::{Prebound, Query};
@@ -16,17 +17,42 @@ pub(crate) enum QueryKind {
     Solutions,
     /// `ASK`, once for each value node. `false` is a result.
     Values,
+    /// A node expression, once for each value node. Anything but one `true` is a result.
+    Expression,
 }
-/// A constraint of a shape that is a query.
+/// What runs to check a constraint.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum QueryBody {
+    Solutions(Query),
+    Values(Query),
+    Expression(CalculatedList),
+}
+impl QueryBody {
+    pub const fn kind(&self) -> QueryKind {
+        match self {
+            Self::Solutions(_) => QueryKind::Solutions,
+            Self::Values(_) => QueryKind::Values,
+            Self::Expression(_) => QueryKind::Expression,
+        }
+    }
+    // bounded: by the shapes graph.
+    pub fn queries(&self) -> Vec<&Query> {
+        match self {
+            Self::Solutions(query) | Self::Values(query) => vec![query],
+            Self::Expression(list) => list.queries().collect(),
+        }
+    }
+}
+/// A constraint of a shape that is a query, or an expression that is some queries.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct QueryConstraint {
-    /// `sh:SPARQLConstraintComponent`, or one that the shapes graph declares.
+    /// `sh:SPARQLConstraintComponent`, `sh:ExpressionConstraintComponent`, or one that the shapes graph declares.
     pub component: Iri<String>,
-    /// The value of `sh:sparql`.
+    /// The value of `sh:sparql` or `sh:expression`.
     pub source: Option<Term>,
-    pub kind: QueryKind,
-    pub query: Query,
-    /// What the query starts with. The columns are the focus node and, for `ASK`, the value node.
+    pub body: QueryBody,
+    /// What the query starts with. The columns are the focus node and, unless it is a
+    /// `SELECT`, the value node.
     pub prebound: Prebound,
     /// In place of the one of the shape.
     pub severity: Option<Severity>,
@@ -40,6 +66,9 @@ pub(crate) struct QueryConstraint {
 impl QueryConstraint {
     /// A problem with the query for a shape.
     pub fn error(&self, shape: &Shape, problem: ShapeProblem) -> ShapeError {
+        if self.body.kind() == QueryKind::Expression {
+            return ShapeError::of_shape(shape, v::EXPRESSION, problem);
+        }
         let (name, property) = match &self.source {
             Some(source) => {
                 let property = match shape.path() {
@@ -52,8 +81,8 @@ impl QueryConstraint {
             }
             None => {
                 let component = Term::Iri(self.component.clone());
-                let validator = match (self.kind, shape.path()) {
-                    (QueryKind::Values, _) => v::VALIDATOR,
+                let validator = match (self.body.kind(), shape.path()) {
+                    (QueryKind::Values | QueryKind::Expression, _) => v::VALIDATOR,
                     (QueryKind::Solutions, Some(_)) => v::PROPERTY_VALIDATOR,
                     (QueryKind::Solutions, None) => v::NODE_VALIDATOR,
                 };

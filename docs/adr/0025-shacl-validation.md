@@ -218,6 +218,11 @@ is not one boolean is a failure, as the draft allows nothing else, and a guess c
 The draft reads a blank node without statements as an expression without results. For targets that
 is accepted with an `sh:Info`. Elsewhere it is refused, as it is more likely that a part of the shapes is missing.
 
+`sh:expression` runs once for all pairs of a focus node and a value node, as an `ASK` of a component does. Only a
+list with one `true` will do, so the number of nodes matters, while the patterns of a rule only say which
+nodes there are. The expression is therefore read in parts that each have a node only once, such as the members of
+`shnex:concat`. A node counts once for each part, and as often as it is found for `sh:select`.
+
 `sh:select` and `sh:sparqlExpr` run as they are written, with the evaluator of slice 4. Rules and the
 shapes that have rules refuse them, and expressions for targets and `sh:deactivated`, since a rule becomes part of the
 rule program. The shapes of `sh:condition` are checked as all others are, and can have them.
