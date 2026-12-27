@@ -67,6 +67,52 @@ impl<'g> QueryReader<'g> {
         }
         Ok(found)
     }
+    /// The query that a node expression of a shape consists of. `None` for another expression.
+    pub fn expression(
+        &self,
+        owner: Values<'g>,
+        node: &'g Term,
+        prebound: &Prebound,
+    ) -> Result<Option<Query>, ShapeError> {
+        let expression = Values { id: node, ..owner };
+        let kinds = [v::SELECT, v::SPARQL_EXPR];
+        let mut found = kinds.into_iter();
+        let Some(kind) = found.find(|kind| expression.all(kind).next().is_some()) else {
+            return Ok(None);
+        };
+        // Errors name the shape, which people can find.
+        let ill_formed = |property: &str, reason| Err(owner.ill_formed(property, reason));
+        let mut about = owner.graph.about(node).iter();
+        let other = about.find(|(name, _)| ![kind, v::PREFIXES].contains(&name.as_str()));
+        if let Some((other, _)) = other {
+            return ill_formed(other.as_str(), IllFormed::NoPart);
+        }
+        let mut texts = expression.all(kind);
+        let (Some(text), None) = (texts.next(), texts.next()) else {
+            return ill_formed(kind, IllFormed::SeveralValues);
+        };
+        let Some(text) = owner.typed(text, v::XSD_STRING) else {
+            return ill_formed(kind, IllFormed::NotA("xsd:string"));
+        };
+        if expression.all(v::PREFIXES).nth(1).is_some() {
+            return ill_formed(v::PREFIXES, IllFormed::SeveralValues);
+        }
+        let prefixes = self.prefixes.of(expression)?;
+        let prefixes = prefixes.iter().map(|(name, iri)| (*name, iri));
+        let options = ParseOptions::default();
+        let query = match kind {
+            v::SELECT => Query::read(text, &options, prefixes, prebound),
+            _ => Query::read_expression(text, &options, prefixes, prebound),
+        };
+        let query = query.map_err(|error| {
+            let problem = ShapeProblem::Constraint(Box::new(error));
+            owner.error(kind, problem)
+        })?;
+        match query.columns().map(Iterator::count) {
+            Some(1) => Ok(Some(query)),
+            _ => ill_formed(kind, IllFormed::OneVariable),
+        }
+    }
     /// A value of `sh:sparql`. `None` if it is deactivated.
     fn constraint(
         &self,

@@ -165,7 +165,7 @@ impl<'g> Reader<'g> {
                 let queries = self.queries.of_shape(values, path, &self.annotations)?;
                 shape.queries = queries.constraints;
                 ignored.extend(queries.ignored);
-                shape.calculated = CalculatedValues::read(values, &self.derived)?;
+                shape.calculated = CalculatedValues::read(values, &self.derived, &self.queries)?;
             }
             shapes.push(shape);
         }

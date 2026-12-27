@@ -156,6 +156,8 @@ pub enum IllFormed {
     Arguments,
     /// The query has another form than `SELECT` or `ASK`, as its property says.
     QueryForm,
+    /// The query of a node expression does not select one variable.
+    OneVariable,
     /// The query does not select `$this`.
     NoFocusNode,
     /// Nothing uses the shape as a SPARQL constraint.
@@ -192,6 +194,7 @@ impl fmt::Display for IllFormed {
             Self::NoPath => "needs a property path",
             Self::Arguments => "has too few or too many arguments",
             Self::QueryForm => "needs a query that starts with SELECT, or with ASK for sh:ask",
+            Self::OneVariable => "needs a query that starts with SELECT and names one variable",
             Self::NoFocusNode => "needs a query that selects $this",
             Self::NoConstraint => "has no effect here, as no sh:sparql leads to it",
         })

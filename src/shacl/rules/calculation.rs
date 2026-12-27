@@ -3,6 +3,7 @@
 //! The patterns are those that rules have for the same expressions. A query runs once for all
 //! focus nodes, and starts with each of them as the value of `$this`.
 use super::{choice::Choice, evaluation::Evaluation, rule::RuleReader};
+use crate::shacl::sparql::QueryReader;
 use crate::shacl::{
     EvaluationFailure, IllFormed, ShapeError, ShapesGraph, expression::ExpressionReader,
     values::Values, vocabulary as v,
@@ -46,19 +47,30 @@ pub(crate) struct FailureQuery {
 }
 impl CalculatedValues {
     /// Those of a shape. `derived` are the properties for which any shape calculates values.
-    pub(in crate::shacl) fn read(
-        shape: Values<'_>,
+    pub(in crate::shacl) fn read<'g>(
+        shape: Values<'g>,
         derived: &HashSet<&str>,
+        queries: &QueryReader<'g>,
     ) -> Result<Option<Self>, ShapeError> {
         let reader = ExpressionReader {
             owner: shape,
             derived,
         };
         let [always, otherwise] = v::DERIVED.map(|property| {
-            let expression = reader.value(property)?;
-            if expression.is_some() && !matches!(shape.one(v::PATH)?, Some(Term::Iri(_))) {
+            let Some(node) = shape.one(property)? else {
+                return Ok(None);
+            };
+            if !matches!(shape.one(v::PATH)?, Some(Term::Iri(_))) {
                 return Err(shape.ill_formed(property, IllFormed::OnlyForPredicates));
             }
+            let prebound = CalculatedNodes::prebound();
+            if let Some(query) = queries.expression(shape, node, &prebound)? {
+                return Ok(Some(CalculatedNodes {
+                    nodes: vec![query],
+                    failures: Vec::new(),
+                }));
+            }
+            let expression = reader.value(property)?;
             let nodes = expression.map(|expression| {
                 let mut translation = Translation::new(shape);
                 let choices = translation.evaluation.nodes(&expression)?;

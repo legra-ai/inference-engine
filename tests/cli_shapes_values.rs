@@ -175,6 +175,62 @@ fn a_path_gives_the_same_in_an_expression() {
         assert_eq!(found.len(), 3 * alone, "{path} from another node");
     }
 }
+/// A query, or an expression of one, in place of a node expression.
+#[test]
+fn queries_calculate_values() {
+    let data = ":a :p 1 ; :q 2 , 3 . :b :q 4 . :c :p 7 .";
+    let nodes = "sh:targetNode :a , :b , :c ; sh:path :p ;";
+    let of_q = "sh:select \"SELECT ?q { $this <http://e.org/q> ?q }\"";
+    let cases: [(String, &[&str]); 8] = [
+        (
+            format!("sh:values [ {of_q} ] ; sh:in ( 1 2 7 )"),
+            &["a 3", "b 4"],
+        ),
+        (
+            format!(
+                "sh:values [ {} ] ; sh:in ( 0 1 7 )",
+                of_q.replace("SELECT ?q", "SELECT (SUM(?q) AS ?s)")
+            ),
+            &["a 5", "b 4"],
+        ),
+        (
+            format!("sh:defaultValue [ {of_q} ] ; sh:in ( 1 7 )"),
+            &["b 4"],
+        ),
+        (
+            "sh:values [ sh:sparqlExpr \"STRLEN(STR($this))\" ] ; sh:in ( 1 7 )".into(),
+            &["a 14", "b 14", "c 14"],
+        ),
+        (
+            "sh:values [ sh:sparqlExpr \"EXISTS { $this <http://e.org/q> ?q }\" ] ;
+                sh:in ( 1 7 false )"
+                .into(),
+            &["a true", "b true"],
+        ),
+        // An error is no value, and no failure.
+        (
+            "sh:values [ sh:sparqlExpr \"1 / 0\" ] ; sh:minCount 1".into(),
+            &["b "],
+        ),
+        (
+            "sh:values [ sh:sparqlExpr \"ex:x\" ; sh:prefixes :own ] ; sh:in ( 1 7 )".into(),
+            &["a x", "b x", "c x"],
+        ),
+        // They read the data, and not what shapes calculate.
+        (
+            "sh:values [ sh:sparqlExpr \"EXISTS { $this <http://e.org/p> 9 }\" ] ; sh:in ( 1 7 )
+                . :T sh:targetNode :a ; sh:path :p ; sh:values 9"
+                .into(),
+            &["a false", "b false", "c false"],
+        ),
+    ];
+    let prefixes = ":own sh:declare [ sh:prefix \"ex\" ;
+        sh:namespace \"http://e.org/\"^^<http://www.w3.org/2001/XMLSchema#anyURI> ] .";
+    for (shape, expected) in cases {
+        let found = check(&format!(":S {nodes} {shape} . {prefixes}"), data);
+        assert_eq!(found, expected, "{shape}");
+    }
+}
 #[test]
 fn shapes_inside_others_calculate_too() {
     let data = ":a a :C ; :has :b . :b :p 1 . :c a :C ; :has :d .";
@@ -228,6 +284,27 @@ fn what_cannot_be_calculated_yet_is_refused() {
         part.repeat(14)
     );
     let cases = [
+        // It is one expression, and not a way to write more of a query.
+        (
+            "sh:path :p ; sh:values [ sh:sparqlExpr \"1 AS ?a) (2\" ]",
+            "the end of the expression",
+        ),
+        (
+            "sh:path :p ; sh:values [ sh:select \"SELECT ?a ?b { ?a ?b 1 }\" ]",
+            "names one variable",
+        ),
+        (
+            "sh:path :p ; sh:values [ sh:select \"ASK { ?a ?b 1 }\" ]",
+            "names one variable",
+        ),
+        (
+            "sh:path :p ; sh:values [ sh:sparqlExpr \"1\" ; shnex:distinct :x ]",
+            "distinct",
+        ),
+        (
+            "sh:path :p ; sh:values [ shnex:distinct [ sh:sparqlExpr \"1\" ] ]",
+            "sh:sparqlExpr is not supported yet",
+        ),
         // An expression has no lines.
         (large.as_str(), "sh:values: more than"),
         (

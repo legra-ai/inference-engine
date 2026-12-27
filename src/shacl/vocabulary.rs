@@ -74,6 +74,7 @@ pub(crate) const RULE: &str = sh!("rule");
 pub(crate) const SPARQL: &str = sh!("sparql");
 pub(super) const SPARQL_COMPONENT: &str = sh!("SPARQLConstraintComponent");
 pub(super) const SELECT: &str = sh!("select");
+pub(crate) const SPARQL_EXPR: &str = sh!("sparqlExpr");
 pub(super) const ASK: &str = sh!("ask");
 pub(crate) const NODE_VALIDATOR: &str = sh!("nodeValidator");
 pub(crate) const PROPERTY_VALIDATOR: &str = sh!("propertyValidator");
@@ -273,7 +274,9 @@ pub(crate) fn local(iri: &str) -> Option<&str> {
 #[cfg(any(test, feature = "engine"))]
 pub(crate) fn is_of_expression(iri: &str) -> bool {
     let functions = [shnex!(""), "http://www.w3.org/ns/sparql#"];
-    functions.iter().any(|space| iri.starts_with(space)) || PATH_KINDS.contains(&iri)
+    functions.iter().any(|space| iri.starts_with(space))
+        || PATH_KINDS.contains(&iri)
+        || iri == SPARQL_EXPR
 }
 /// Whether the term is this IRI.
 pub(super) fn is(term: &Term, iri: &str) -> bool {
