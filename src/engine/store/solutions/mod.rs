@@ -8,13 +8,18 @@ mod bag;
 mod calculate;
 mod evaluation;
 mod frame;
+mod grouping;
 mod join;
 mod links;
 mod optional;
+mod order;
 mod plan;
+mod plan_grouping;
 mod query;
+mod ranks;
 mod rows;
 mod select;
+mod slices;
 mod slot;
 mod starts;
 #[cfg(test)]

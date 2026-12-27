@@ -33,6 +33,7 @@ impl Operation {
             | F::LogicalAnd
             | F::LogicalOr
             | F::Now
+            | F::Rand
             | F::Langdir
             | F::Strlangdir
             | F::HasLang

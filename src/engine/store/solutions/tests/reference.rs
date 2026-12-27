@@ -33,7 +33,7 @@ impl Reference {
     /// The solutions of a pattern for each start. `names` have the values.
     pub fn select(
         &self,
-        head: &str,
+        (head, tail): (&str, &str),
         pattern: &[Element],
         names: &[&str],
         starts: &[Vec<&str>],
@@ -52,6 +52,7 @@ impl Reference {
                 has_alternatives: false,
             };
             writer.group(pattern, &mut query);
+            query.push_str(tail);
             let parsed = SparqlEvaluator::new()
                 .without_optimizations()
                 .parse_query(&query);

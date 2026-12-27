@@ -1,5 +1,6 @@
 use super::super::{
     plan::Constant,
+    plan_grouping::Grouping,
     slot::{Slot, Slots},
     unsupported::{Construct, UnsupportedQuery},
 };
@@ -18,6 +19,15 @@ enum Name {
     Made(u16),
 }
 
+/// The groups of a query while its expressions are read.
+#[derive(Debug)]
+pub(super) struct Collected {
+    pub grouping: Grouping,
+    /// The variables of the pattern.
+    pub pattern: Slots,
+    /// Those that have one value for each group.
+    pub single: Slots,
+}
 /// The names and terms of a query while it is translated.
 #[derive(Debug, Default)]
 pub(super) struct Names {
@@ -32,6 +42,8 @@ pub(super) struct Names {
     pub outer: Slots,
     /// Those that have a value from outside of the query.
     pub given: Slots,
+    /// What the aggregates of a query are put into, while its expressions are read.
+    pub collected: Option<Collected>,
 }
 impl Names {
     fn slot(&mut self, name: Name) -> Slot {

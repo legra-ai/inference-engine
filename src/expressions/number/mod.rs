@@ -5,6 +5,7 @@ mod sum;
 mod value;
 
 pub(crate) use arithmetic::Operation;
+pub(super) use decimal::Decimal;
 pub(crate) use sum::Sum;
 pub(crate) use value::Number;
 

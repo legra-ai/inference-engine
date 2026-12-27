@@ -303,12 +303,16 @@ An `ASK` query gets each value as `$value`, and says whether it is good. `sh:nod
 that is not `sh:optional`, the component does nothing there, and the report has an `sh:Info` that says so.
 
 Queries have patterns, paths, `FILTER`, `BIND`, `OPTIONAL`, `UNION`, `VALUES`, `EXISTS`, a `SELECT` inside of the query,
-`DISTINCT`, `LIMIT` and `OFFSET`. Not there yet are `GROUP BY`, `COUNT` and the like, `ORDER BY` and `GRAPH`. SHACL does not allow `MINUS` and `SERVICE`. A shape
+`DISTINCT`, `GROUP BY`, `HAVING`, `COUNT` and the other aggregates, `ORDER BY`, `LIMIT` and `OFFSET`. Not there yet
+are `GRAPH`, and functions such as `NOW` and `RAND`. SHACL does not allow `MINUS` and `SERVICE`. A shape
 with such a query is [refused](#check-data-against-shapes) before the run, with the line and the column.
 
 Some things about queries can surprise:
 
-- `LIMIT` counts for each node that is checked. SPARQL does not say which solutions stay, so another run can keep others.
+- `LIMIT` and `COUNT` are about each node that is checked, not about all of them together.
+- SPARQL does not say which solutions `LIMIT` keeps without an `ORDER BY` that decides. This command always keeps
+  the same ones, the first in an order of its own. Other tools can keep others. Only blank nodes that a rule makes
+  can come in another order in the next run.
 - A path with `*` also reaches the node where it starts, but only if some statement has that node.
 - In a group that starts with `VALUES` or with a `SELECT` of its own, `$this` has no value for a `FILTER` or `BIND`
   until a pattern of that group has it. A `FILTER` in braces of its own always has it: `{ FILTER ($this = ex:a) }`.

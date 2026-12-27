@@ -1,6 +1,9 @@
 //! A query as its evaluation needs it: names are numbers, terms that it names have places in a
 //! list, and a group is a list of steps.
-use super::slot::{Slot, Slots};
+use super::{
+    plan_grouping::Grouping,
+    slot::{Slot, Slots},
+};
 use crate::{
     expressions::Expression,
     sparql_syntax::{Path, Variable},
@@ -30,12 +33,18 @@ pub(super) struct Plan {
 #[derive(Debug, Default)]
 pub(super) struct Select {
     pub group: Arc<Group>,
+    /// `GROUP BY` and the aggregates.
+    pub grouping: Option<Grouping>,
+    pub having: Vec<Calculation>,
     /// `VALUES` after the pattern.
     pub table: Option<Table>,
     /// The expressions of `SELECT`, in order.
     pub calculated: Vec<(Calculation, Slot)>,
     /// What it asks for. Nothing for `ASK`.
     pub projection: Vec<(Variable, Slot)>,
+    /// `ORDER BY`, and the expressions in it.
+    pub order: Vec<SortKey>,
+    pub ordered_by: Vec<(Calculation, Slot)>,
     /// `DISTINCT`
     pub is_distinct: bool,
     /// `OFFSET` and `LIMIT`
@@ -47,6 +56,17 @@ pub(super) struct Slice {
     pub offset: u64,
     pub limit: u64,
 }
+impl Slice {
+    /// Whether a solution is left that has so many before it.
+    pub const fn has(self, before: u64) -> bool {
+        before >= self.offset && before - self.offset < self.limit
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub(super) struct SortKey {
+    pub slot: Slot,
+    pub descending: bool,
+}
 impl Select {
     /// The variables that its solutions can have.
     pub fn projected(&self) -> Slots {
@@ -55,9 +75,12 @@ impl Select {
     /// Every variable that stands somewhere in it.
     pub fn mentioned(&self) -> Slots {
         let mut mentioned = &self.projected() | &self.group.mentioned;
-        for (value, _) in &self.calculated {
+        let calculated = self.calculated.iter().chain(&self.ordered_by);
+        for value in calculated.map(|(value, _)| value).chain(&self.having) {
             mentioned.append(&mut value.mentioned());
         }
+        mentioned.extend(self.order.iter().map(|key| key.slot));
+        mentioned.extend(self.grouping.iter().flat_map(Grouping::mentioned));
         mentioned.extend(self.table.iter().flat_map(|table| &table.columns));
         mentioned
     }

@@ -39,6 +39,10 @@ async fn the_rows_of_a_key_can_go_on_in_later_blocks() {
             ("SELECT * { ?s :p $this }", 2 * MANY),
             ("SELECT * { ?s :p/:q ?w . $this :r ?s2 }", 4 * MANY),
             ("SELECT * { ?s :p/:r* $this }", 2 * MANY),
+            ("SELECT ?v { ?s :p ?v } LIMIT 20000", 60_000),
+            ("SELECT ?v { ?s :p ?v } OFFSET 20000 LIMIT 5", 15),
+            ("SELECT DISTINCT ?v { ?s :p ?v } ORDER BY ?s", 3),
+            ("SELECT (COUNT(?s) AS ?n) { ?s :p ?v } GROUP BY ?v", 3),
         ] {
             let plan = prepared(query, &prebound).unwrap();
             let starts = data.starts(1, &starts).await;

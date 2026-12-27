@@ -63,6 +63,7 @@ functions! {
     Seconds "SECONDS" 1 Some(1);
     Timezone "TIMEZONE" 1 Some(1);
     Tz "TZ" 1 Some(1);
+    Rand "RAND" 0 Some(0);
     Now "NOW" 0 Some(0);
     Uuid "UUID" 0 Some(0);
     StrUuid "STRUUID" 0 Some(0);
@@ -93,10 +94,10 @@ impl BuiltInFunction {
         all.find(|function| function.keyword().eq_ignore_ascii_case(word))
     }
     /// Whether SPARQL queries have it, and rules of SPARQL RL do not. There every variable has
-    /// a value.
+    /// a value, and no value is random.
     #[must_use]
     pub const fn is_for_queries(self) -> bool {
-        matches!(self, Self::Bound | Self::Coalesce)
+        matches!(self, Self::Bound | Self::Coalesce | Self::Rand)
     }
     pub(super) fn takes(self, arguments: usize) -> bool {
         arguments >= self.least_arguments()

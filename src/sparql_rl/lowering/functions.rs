@@ -86,6 +86,7 @@ impl BuiltInCall {
             // The model's NOW can differ between two solutions, and its BNODE with an
             // argument is the same for all of them. Here it is the other way round.
             Function::Now
+            | Function::Rand
             | Function::BNode
             | Function::LangDir
             | Function::StrLangDir

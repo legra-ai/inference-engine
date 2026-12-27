@@ -1,9 +1,9 @@
 //! What a `GROUP` calculates from the solutions of one group.
 use super::{
     number::Sum,
+    term_order::TermOrder,
     term_value::{Make, TermValue},
 };
-use crate::shacl::OrderedValue;
 use rdf_structural_model::Term;
 use std::cmp::Ordering;
 
@@ -34,7 +34,7 @@ impl Aggregate {
 pub(crate) enum Accumulator<N> {
     Count(u64),
     /// The best term so far, and which of two terms is better.
-    Best(Option<(Ranked, N)>, Ordering),
+    Best(Option<(TermOrder, N)>, Ordering),
     /// `None` after something that is no number.
     Sum(Option<Sum>),
 }
@@ -63,7 +63,7 @@ impl<N> Accumulator<N> {
         match self {
             Self::Count(count) => *count += 1,
             Self::Best(best, better) => {
-                Self::improve(best, *better, (Ranked::of(term), name));
+                Self::improve(best, *better, (TermOrder::of(term), name));
             }
             Self::Sum(sum) => {
                 let number = term.number();
@@ -73,8 +73,8 @@ impl<N> Accumulator<N> {
             }
         }
     }
-    fn improve(best: &mut Option<(Ranked, N)>, better: Ordering, other: (Ranked, N)) {
-        let is_better = |known: &(Ranked, N)| other.0.compare(&known.0) == better;
+    fn improve(best: &mut Option<(TermOrder, N)>, better: Ordering, other: (TermOrder, N)) {
+        let is_better = |known: &(TermOrder, N)| other.0.cmp(&known.0) == better;
         if best.as_ref().is_none_or(is_better) {
             *best = Some(other);
         }
@@ -100,57 +100,5 @@ impl<N> Accumulator<N> {
             Self::Best(best, _) => best.map(|(_, name)| Aggregated::Known(name)),
             Self::Sum(sum) => Make::number(&sum?.total()).map(Aggregated::New),
         }
-    }
-}
-
-/// A term with its place among all terms, as `ORDER BY` of SPARQL has them: blank nodes, IRIs,
-/// literals and triple terms. SPARQL leaves the order of many literals open. Here values
-/// that can be compared come together by kind, and all other literals after them.
-#[derive(Debug)]
-pub(crate) struct Ranked {
-    kind: u8,
-    value: Option<OrderedValue>,
-    /// Tells terms apart that have no order otherwise, so that the result is always the same.
-    text: String,
-}
-impl Ranked {
-    fn of(term: &Term) -> Self {
-        let mut value = None;
-        let kind = match term {
-            Term::BlankNode(_) => 0,
-            Term::Iri(_) => 1,
-            Term::Literal(literal) => {
-                value = OrderedValue::of(&literal.as_ref());
-                match &value {
-                    Some(OrderedValue::Number(_)) => 2,
-                    Some(OrderedValue::Text(_)) => 3,
-                    Some(OrderedValue::Boolean(_)) => 4,
-                    Some(OrderedValue::Calendar(_)) => 5,
-                    Some(OrderedValue::Duration(_)) => 6,
-                    None => 7,
-                }
-            }
-            Term::Triple(_) => 8,
-            Term::Extension(never) => match *never {},
-        };
-        let text = match term {
-            Term::BlankNode(node) => node.label().to_owned(),
-            Term::Iri(iri) => iri.as_str().to_owned(),
-            Term::Literal(literal) => {
-                let metadata = literal.metadata();
-                format!("{} {:?}", literal.lexical(), metadata)
-            }
-            term => format!("{term:?}"),
-        };
-        Self { kind, value, text }
-    }
-    fn compare(&self, other: &Self) -> Ordering {
-        let kinds = self.kind.cmp(&other.kind);
-        let values = || match (&self.value, &other.value) {
-            (Some(a), Some(b)) => a.compare(b).unwrap_or(Ordering::Equal),
-            _ => Ordering::Equal,
-        };
-        let texts = || self.text.cmp(&other.text);
-        kinds.then_with(values).then_with(texts)
     }
 }

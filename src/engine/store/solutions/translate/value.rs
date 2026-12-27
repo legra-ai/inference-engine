@@ -39,16 +39,21 @@ impl Names {
         let mut operands = HashMap::new();
         let mut exists = Vec::new();
         for part in &value.computed {
-            let ComputedKind::Exists(group) = &part.kind else {
-                return Err(UnsupportedQuery {
-                    position: part.position,
-                    construct: Construct::Named("an aggregate"),
-                });
+            let group = match &part.kind {
+                ComputedKind::Exists(group) => group,
+                ComputedKind::Aggregate(aggregate) => {
+                    let value = self.aggregate(part.position, aggregate)?;
+                    operands.insert(part.variable.name().to_owned(), Operand::Variable(value));
+                    continue;
+                }
             };
             let mut inside = &self.outside | &self.outer;
             inside.extend(provided);
             let before = std::mem::replace(&mut self.outside, inside);
+            // What is in it has groups of its own.
+            let collected = self.collected.take();
             let group = self.group(part.position, group);
+            self.collected = collected;
             self.outside = before;
             let answer = self.fresh();
             let group = Arc::new(group?);
@@ -56,7 +61,7 @@ impl Names {
             exists.push(Exists { answer, group });
         }
         value.expression.visit_variables(&mut |variable| {
-            let slot = || Operand::Variable(self.variable(variable));
+            let slot = || Operand::Variable(self.single(variable));
             operands
                 .entry(variable.name().to_owned())
                 .or_insert_with(slot);
@@ -64,7 +69,7 @@ impl Names {
         let expression = value
             .expression
             .with_names_for_bound(&mut |variable, name| {
-                operands.insert(name, Operand::Bound(self.variable(variable)));
+                operands.insert(name, Operand::Bound(self.single(variable)));
             });
         let shared = expression
             .in_shared_model()
@@ -120,7 +125,7 @@ impl Expression {
         let mut found = None;
         self.visit(&mut |part| {
             if let Self::BuiltIn(BuiltInCall { function, .. }) = part
-                && matches!(function, F::BNode | F::Uuid | F::StrUuid)
+                && matches!(function, F::BNode | F::Rand | F::Uuid | F::StrUuid)
             {
                 found = found.or(Some(*function));
             }
