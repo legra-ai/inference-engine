@@ -7,7 +7,8 @@ use super::{
     Check, Output,
     output::{Applied, Asked, OutcomeRow, Rows},
     pass::{Pass, Range},
-    plan::{Members, ShapeUse, Verdict},
+    plan::{Members, Verdict},
+    shape_use::ShapeUse,
 };
 use crate::engine::store::tasks::Tasks;
 use std::{io, sync::Arc};

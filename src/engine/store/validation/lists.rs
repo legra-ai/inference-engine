@@ -4,7 +4,8 @@ use super::{
     output::{Applied, Asked, Found, Rows},
     pass::{Pass, Range},
     paths::{Joined, PairSession},
-    plan::{ListTest, ShapeUse},
+    plan::ListTest,
+    shape_use::ShapeUse,
 };
 use crate::engine::{
     id::Id,

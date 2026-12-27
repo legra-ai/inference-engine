@@ -201,13 +201,12 @@ somebody who could switch your shapes off.
 | Shapes in shapes | `sh:property`, `sh:node`, `sh:not`, `sh:and`, `sh:or`, `sh:xone`, `sh:someValue`, `sh:qualifiedValueShape` with its counts and `sh:qualifiedValueShapesDisjoint` |
 | About a shape | `sh:condition`, `sh:deactivated`, `sh:severity`, `sh:message`. The last three also for [a single constraint](#say-something-about-one-constraint) |
 | Queries | `sh:sparql`, and constraint components of your own. See [SPARQL in shapes](#sparql-in-shapes) |
+| Calculated values | `sh:values`, `sh:defaultValue`. See [Values that a shape calculates](#values-that-a-shape-calculates) |
 | Inference | `sh:entailment` for RDFS and OWL 2 RL |
 
 This is all of SHACL Core 1.0, and SHACL Core 1.2 as in the
-[draft of 17 December 2026](https://www.w3.org/TR/2026/WD-shacl12-core-20261217/), apart from node expressions:
-`sh:values`, `sh:defaultValue`, and an expression in place of a target or of `true`. SHACL 1.2 is not final, so what
-it adds can still change. [Rules](#facts-that-are-not-in-the-result) can use
-`sh:values` and `sh:defaultValue`.
+[draft of 17 December 2026](https://www.w3.org/TR/2026/WD-shacl12-core-20261217/), apart from a node
+expression in place of a target or of `true`. SHACL 1.2 is not final, so what it adds can still change.
 
 If a shape has something else, is not well-formed or refers to itself, no shape is used, as a report
 from some of them could be taken for all. `check` then ends with status 2, and so does every run with
@@ -217,6 +216,31 @@ facts. Its report has one warning that names the shape.
 `sh:condition` and `sh:targetWhere` name shapes that say which nodes another shape is for. Such shapes can have
 conditions of their own, up to 64 deep. `sh:targetWhere` looks at every node of the data, unless the shape needs a class or a
 value for a property, so it is faster with one of these.
+
+#### Values that a shape calculates
+
+A property shape can add values to those of the data, and then checks all of them together. `sh:values` always adds
+its values. `sh:defaultValue` only counts for a node that has no other value. This finds rectangles that are too large,
+and tasks that need a person, where a task without a status is open:
+
+```turtle
+:RectangleShape sh:targetClass :Rectangle ;
+    sh:property [
+        sh:path :area ;
+        sh:values [ sparql:multiply ( [ shnex:pathValues :width ] [ shnex:pathValues :height ] ) ] ;
+        sh:maxInclusive 100 ;
+    ] .
+:TaskShape sh:targetClass :Task ;
+    sh:property [ sh:path :status ; sh:defaultValue :open ; sh:in ( :done ) ] .
+```
+
+- The path has to be a single property. The values are not part of the output.
+- The expressions are those that [rules](#facts-that-are-not-in-the-result) can have.
+- An expression can fail, as when `:width` has two values. Then there is no report: the message names the node, and
+  `check` ends with status 2. A default that no node needs cannot fail.
+- An expression cannot read a property for which a shape calculates values. The command refuses that.
+
+#### Data that is checked
 
 **Shapes are checked against the statements of the input**, not against inferred facts, unless you ask for it. Say
 `ex:owner` has the range `ex:Person`, and somebody enters a building as an owner. The rule for ranges
@@ -497,8 +521,7 @@ value. A rule that needs these values names the property with `sh:expectedPredic
 The values are calculated once, when the `sh:layer` of the rule starts, and all rules of that layer see them. After the
 layer they are gone, unless a rule inferred the same fact.
 
-Put such shapes among the inputs, and not in `--shapes` for now: checking data against `sh:values` and
-`sh:defaultValue` is not supported yet, and `--shapes` asks for that too.
+The same shapes also [check data](#values-that-a-shape-calculates).
 
 **A rule can mark a fact as temporary**, with a reifier that has `sh:tempTriple true`:
 

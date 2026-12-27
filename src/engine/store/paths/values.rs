@@ -56,6 +56,13 @@ impl Values {
             (Path::Nothing | Path::Route(_), _) => Self::Nothing,
         })
     }
+    /// Those of some pairs of a focus node and a value.
+    pub fn pairs(pairs: &Pairs) -> Self {
+        Self::Pairs {
+            rows: pairs.cursor(),
+            focus: 0,
+        }
+    }
     pub fn find(&mut self, node: u64) {
         match self {
             Self::Itself(next) => *next = Some(node),

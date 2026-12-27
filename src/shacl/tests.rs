@@ -405,9 +405,8 @@ fn messages_name_the_shape_and_the_property() {
         "shape <http://example.org/S>: sh:expression is not supported yet"
     );
     assert_eq!(
-        shown(":S sh:property [ sh:path :p ; sh:values 1 ] ."),
-        "a shape for the property <http://example.org/p>: sh:values is not supported yet \
-         for checking data, only for rules"
+        shown(":S sh:property [ sh:path :p ; sh:nodeByExpression :T ] ."),
+        "a shape for the property <http://example.org/p>: sh:nodeByExpression is not supported yet"
     );
     assert_eq!(
         shown(":S sh:property [ sh:path :p ; sh:pattern \"(a\" ] ."),

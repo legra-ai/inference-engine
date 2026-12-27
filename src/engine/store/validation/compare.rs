@@ -3,7 +3,7 @@ use super::{
     Check, Output,
     output::{Applied, Asked, Found, PairRow, Rows},
     pass::{Pass, Range},
-    plan::ShapeUse,
+    shape_use::ShapeUse,
 };
 use crate::{
     engine::{

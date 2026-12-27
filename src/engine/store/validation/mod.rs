@@ -4,9 +4,11 @@
 //! sorted rows, so no set of them is held in memory as a whole.
 mod answers;
 mod by_types;
+mod calculated;
 mod closed;
 mod compare;
 mod conforming;
+mod failure;
 mod focus;
 mod inputs;
 mod instances;
@@ -22,6 +24,7 @@ mod plan;
 mod queries;
 mod reifiers;
 mod results;
+mod shape_use;
 mod term_test;
 mod terms;
 #[cfg(test)]

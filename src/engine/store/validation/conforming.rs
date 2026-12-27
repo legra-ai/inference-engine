@@ -1,10 +1,10 @@
 //! The nodes that conform to the conditions of rules.
 use super::{
     Basis, Hierarchy, Plan,
+    failure::QueryFailure,
     output::{ResultSession, Rows},
     pass::{Decided, Opening, Pass},
-    plan::ShapeUse,
-    queries::QueryFailure,
+    shape_use::ShapeUse,
 };
 use crate::{
     engine::{
@@ -38,7 +38,7 @@ impl KnownConditions {
     }
     /// Whether the conditions need the graph for queries.
     pub(in crate::engine::store) fn has_queries(&self) -> bool {
-        !self.plan.queries.is_empty()
+        self.plan.has_queries()
     }
     /// The nodes in a view for which some conditions hold, each with the number of its
     /// condition.

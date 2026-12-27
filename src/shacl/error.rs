@@ -1,11 +1,13 @@
 #[cfg(feature = "engine")]
-use super::KnownCheck;
-use super::pattern::PatternError;
+use super::{KnownCheck, Shape};
+use super::{evaluation_failure::EvaluationFailure, pattern::PatternError};
 use crate::sparql_rl::{CheckError, ConstructError};
 #[cfg(feature = "engine")]
 use crate::sparql_syntax::query::QueryError;
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
+#[cfg(feature = "engine")]
+use shacl_structural_model::ShaclPath;
 use std::{error::Error, fmt};
 
 /// What a node of the shapes graph is read as.
@@ -118,6 +120,8 @@ pub enum IllFormed {
     NoNodeKind,
     /// Only a property shape can have it.
     OnlyForProperties,
+    /// The path of the shape has to be a single property.
+    OnlyForPredicates,
     /// The shape is a node shape and has a path.
     PathOfNodeShape,
     /// It has to be there.
@@ -168,6 +172,7 @@ impl fmt::Display for IllFormed {
             Self::NoList => "needs a complete list",
             Self::NoNodeKind => "needs a node kind such as sh:IRI",
             Self::OnlyForProperties => "needs a shape with sh:path",
+            Self::OnlyForPredicates => "needs a sh:path that is a single property",
             Self::PathOfNodeShape => "cannot be used for a sh:NodeShape",
             Self::Missing => "is missing",
             Self::ClassWithoutIri => "needs an IRI, as the shape is a class",
@@ -193,34 +198,6 @@ impl fmt::Display for IllFormed {
     }
 }
 
-/// Why a node expression has no result.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum EvaluationFailure {
-    /// It is about the focus node, and a rule without a shape has none.
-    NoFocusNode,
-    /// It is about one node, and its `shnex:focusNode` gives several.
-    SeveralFocusNodes,
-    /// A class is no IRI.
-    NoClass,
-    /// An argument of a function gives several nodes.
-    SeveralValues,
-    /// The function has no result for its arguments.
-    NoResult,
-}
-impl fmt::Display for EvaluationFailure {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::NoFocusNode => "a rule that belongs to no shape has no focus node",
-            Self::SeveralFocusNodes => "a path has to start from one node, and here are several",
-            Self::NoClass => "a class has to be an IRI",
-            Self::SeveralValues => {
-                "an argument of a function has to be one node, and here are several"
-            }
-            Self::NoResult => "the function has no result for its arguments",
-        })
-    }
-}
-
 /// Why shapes cannot be used.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ShapeProblem {
@@ -228,8 +205,6 @@ pub enum ShapeProblem {
     IllFormed(IllFormed),
     /// This version does not have the construct yet.
     Unsupported,
-    /// This version has the construct for rules, and not yet for checking data.
-    OnlyForRules,
     /// The pattern cannot be used.
     Pattern(PatternError),
     /// The shape refers to itself, directly or through others.
@@ -245,6 +220,16 @@ pub enum ShapeProblem {
     /// A solution of the query says that the constraint fails for this node.
     #[cfg(feature = "engine")]
     FailsFor(String),
+    /// A part of the node expression, known by this property, fails for this node.
+    #[cfg(feature = "engine")]
+    ExpressionFails {
+        /// The property of the part.
+        part: Iri<String>,
+        /// Why it fails.
+        failure: EvaluationFailure,
+        /// In N-Triples syntax.
+        node: String,
+    },
     /// No type of the rule is one that this version runs.
     RuleType,
     /// This version does not know the processor.
@@ -298,6 +283,32 @@ impl ShapeError {
         let problem = ShapeProblem::Failure(check.failure);
         Self::new(check.shape.clone(), property, problem)
     }
+    /// A node expression that is the value of a property of a shape fails for a node.
+    #[cfg(feature = "engine")]
+    pub(crate) fn of_expression(
+        shape: &Shape,
+        property: &'static str,
+        part: &'static str,
+        failure: EvaluationFailure,
+        node: String,
+    ) -> Self {
+        let problem = ShapeProblem::ExpressionFails {
+            part: Iri::<String>::known(part),
+            failure,
+            node,
+        };
+        Self::of_shape(shape, property, problem)
+    }
+    /// A problem with a property of a shape.
+    #[cfg(feature = "engine")]
+    pub(super) fn of_shape(shape: &Shape, property: &'static str, problem: ShapeProblem) -> Self {
+        let hint = match shape.path() {
+            Some(ShaclPath::Predicate(path)) => Some(Hint::Property(path.clone())),
+            _ => None,
+        };
+        let name = ShapeName::new(Role::Shape, shape.id().clone(), hint);
+        Self::new(name, Iri::<String>::known(property), problem)
+    }
     /// Which shape it is.
     #[must_use]
     pub fn shape(&self) -> &ShapeName {
@@ -324,9 +335,6 @@ impl fmt::Display for ShapeError {
         match &self.0.problem {
             ShapeProblem::IllFormed(reason) => write!(f, " {reason}"),
             ShapeProblem::Unsupported => f.write_str(" is not supported yet"),
-            ShapeProblem::OnlyForRules => {
-                f.write_str(" is not supported yet for checking data, only for rules")
-            }
             ShapeProblem::Pattern(error) => write!(f, ": {error}"),
             ShapeProblem::Query(error) => write!(f, ": {error}"),
             #[cfg(feature = "engine")]
@@ -337,6 +345,12 @@ impl fmt::Display for ShapeError {
             ShapeProblem::FailsFor(node) => {
                 write!(f, " says with ?failure that it fails for {node}")
             }
+            #[cfg(feature = "engine")]
+            ShapeProblem::ExpressionFails {
+                part,
+                failure,
+                node,
+            } => write!(f, " fails for {node}: <{part}>: {failure}"),
             ShapeProblem::RuleType => f.write_str(
                 " has none of the types that can run, which are sh:SPARQLRule, sh:TripleRule and \
                  the instances of sh:SPARQLRuleTemplate",

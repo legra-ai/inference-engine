@@ -3,7 +3,8 @@ use super::{
     Basis, Check, TermTest,
     lists::ListTerms,
     paths::{Path, Route},
-    plan::{ClassSets, ListTest, Members, Planned, Relation, ShapeUse, Target, Verdict},
+    plan::{ClassSets, ListTest, Members, Planned, Relation, Target, Verdict},
+    shape_use::ShapeUse,
 };
 use crate::{
     engine::{

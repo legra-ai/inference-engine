@@ -80,12 +80,13 @@ impl Search<'_> {
             self.statements(entailment, None, |_, _| true).await?;
         }
         let has_rules = self.has_rules().await?;
-        if has_rules || self.has_queries().await? {
+        let calculates = self.calculates();
+        if has_rules || calculates || self.has_queries().await? {
             // A shape in `sh:or` can have nothing but the values of parameters.
             self.lists(predicates).await?;
             self.declarations().await?;
         }
-        if has_rules {
+        if has_rules || calculates {
             for predicate in &predicates.expressing {
                 self.statements(*predicate, None, |_, _| true).await?;
             }
@@ -128,6 +129,12 @@ impl Search<'_> {
         let kinds = self.classes(&Names::RULE_KINDS).await?;
         let mut found = self.found.iter();
         Ok(found.any(|[_, p, class]| *p == rdf_type && kinds.contains(class)))
+    }
+    /// Whether shapes calculate values with node expressions.
+    fn calculates(&self) -> bool {
+        let names = v::DERIVED.map(|name| self.names.get(name));
+        let mut found = self.found.iter();
+        found.any(|[_, p, _]| names.contains(&Some(*p)))
     }
     /// Whether shapes have constraints that are queries, or somebody declares such ones.
     async fn has_queries(&mut self) -> Result<bool, InputShapesError> {

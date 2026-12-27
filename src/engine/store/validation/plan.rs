@@ -2,9 +2,11 @@
 use super::{
     TermTest,
     by_types::TypeProperties,
+    calculated::PlannedValues,
     lists::ListTerms,
     paths::Path,
     queries::PlannedQuery,
+    shape_use::ShapeUse,
     terms::{Terms, link, reifies},
 };
 use crate::{
@@ -18,35 +20,6 @@ use std::{
     collections::{HashMap, HashSet},
     io,
 };
-
-/// A shape in one of its two uses: to report what is wrong with a node, or only to decide whether
-/// the node conforms, which a constraint of another shape or the condition of a rule asks.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct ShapeUse(u64);
-impl ShapeUse {
-    pub const fn reporting(place: usize) -> Self {
-        Self(2 * place as u64)
-    }
-    pub const fn deciding(place: usize) -> Self {
-        Self(2 * place as u64 + 1)
-    }
-    pub const fn from_number(number: u64) -> Self {
-        Self(number)
-    }
-    pub const fn number(self) -> u64 {
-        self.0
-    }
-    pub const fn place(self) -> usize {
-        (self.0 / 2) as usize
-    }
-    pub const fn reports(self) -> bool {
-        self.0.is_multiple_of(2)
-    }
-    /// Another shape in the same use.
-    pub const fn beside(self, place: usize) -> Self {
-        Self(2 * place as u64 + self.0 % 2)
-    }
-}
 
 /// Which nodes a shape is for. Those of a term that no statement has are left out.
 #[derive(Clone, Copy, Debug)]
@@ -202,6 +175,9 @@ pub(super) struct Plan {
     pub unique: Vec<(usize, usize)>,
     /// The constraints that are queries.
     pub queries: Vec<PlannedQuery>,
+    /// The expressions of the shapes that calculate values, by the places of the shapes.
+    // bounded: by the statements of the shapes graph.
+    pub calculated: HashMap<usize, PlannedValues>,
     /// `rdf:reifies`, if the data has it.
     pub reifies: Option<Id>,
     /// `sh:shape`, if the data has it.
@@ -221,11 +197,16 @@ pub(crate) enum Basis {
 }
 impl Plan {
     pub async fn new(lexicon: &Lexicon, shapes: &Shapes, basis: Basis) -> io::Result<Self> {
+        let calculates = shapes.iter().any(|shape| shape.calculated().is_some());
+        // A calculated value can be a term that no statement has.
+        let basis = if calculates { Basis::Inferred } else { basis };
         let terms = Terms::look_up(lexicon, shapes, basis).await?;
         let plan = Self::with(&terms, shapes)?;
         if basis == Basis::Inferred {
             // Their values are then compared with those of the data, as for other constraints.
             let named = plan.queries.iter().flat_map(PlannedQuery::terms);
+            let calculated = plan.calculated.values().flat_map(PlannedValues::terms);
+            let named = named.chain(calculated);
             let named = named.map(|term| term.borrowed()).collect();
             Terms::enter(lexicon, named).await?;
         }
@@ -300,7 +281,14 @@ impl Plan {
         hierarchy.sort_unstable_by_key(|[below, above]| [*above, *below]);
         let queries = shapes.iter().enumerate();
         let queries = queries.flat_map(|(place, shape)| PlannedQuery::of(shape, place));
+        let calculated = shapes.iter().enumerate().map(|(place, shape)| {
+            let planned = PlannedValues::of(shape)?;
+            Ok::<_, io::Error>(planned.map(|planned| (place, planned)))
+        });
         Ok(Self {
+            calculated: calculated
+                .filter_map(Result::transpose)
+                .collect::<Result<_, _>>()?,
             queries: queries.collect::<io::Result<_>>()?,
             shapes: planned,
             layer_of,
@@ -334,6 +322,10 @@ impl Plan {
             _ => None,
         });
         properties.collect()
+    }
+    /// Whether the shapes need a graph for queries.
+    pub fn has_queries(&self) -> bool {
+        !self.queries.is_empty() || !self.calculated.is_empty()
     }
     pub fn layer(&self, shape: ShapeUse) -> usize {
         self.layer_of[shape.number() as usize]

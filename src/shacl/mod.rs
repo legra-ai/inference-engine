@@ -41,6 +41,7 @@ mod discovery;
 mod entailment;
 #[cfg_attr(not(feature = "engine"), allow(dead_code))]
 mod error;
+mod evaluation_failure;
 #[cfg(feature = "engine")]
 mod expression;
 mod graph;
@@ -85,11 +86,12 @@ pub(crate) use by_types::ByTypes;
 pub(crate) use conditions::Conditions;
 pub use count::Count;
 pub use entailment::Entailment;
-pub use error::{EvaluationFailure, IllFormed, ShapeError, ShapeName, ShapeProblem};
+pub use error::{IllFormed, ShapeError, ShapeName, ShapeProblem};
+pub use evaluation_failure::EvaluationFailure;
 pub use graph::{GraphTooLarge, ShapesGraph};
 pub(crate) use ordered_value::OrderedValue;
 #[cfg(feature = "engine")]
-pub(crate) use rules::{InferenceRules, KnownCheck, Purpose};
+pub(crate) use rules::{CalculatedNodes, InferenceRules, KnownCheck, Purpose};
 pub use shape::{Constraint, Nested, Shape, ShapeIndex, ShapeTarget};
 pub use shapes::Shapes;
 #[cfg(feature = "engine")]

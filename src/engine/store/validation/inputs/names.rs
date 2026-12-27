@@ -162,6 +162,7 @@ impl Names {
             &Self::OF_TRIPLES,
             &Self::PATHS,
             &v::PATH_KINDS,
+            &v::DERIVED,
             &v::DECLARING,
         ]
         .concat();
@@ -193,6 +194,7 @@ impl Names {
     pub(super) fn with_lists(&self) -> impl Iterator<Item = u64> + '_ {
         let names = Self::LISTS.iter().chain(&Self::OF_TRIPLES);
         let names = names.chain(&Self::PATHS).chain(&v::PATH_KINDS);
+        let names = names.chain(&v::DERIVED);
         names.filter_map(|name| self.get(name))
     }
     /// Whether a statement has a path that is more than one property.

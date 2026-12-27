@@ -3,7 +3,7 @@ use super::{
     Output,
     output::{Applied, Asked, Found, TestRow},
     pass::Pass,
-    plan::ShapeUse,
+    shape_use::ShapeUse,
 };
 use rdf_structural_model::{BaseDirection, LiteralFacets, Term};
 use std::io;

@@ -86,6 +86,7 @@ impl<'g> ConditionsReader<'g> {
                 annotations: Vec::new(),
                 conditions: Vec::new(),
                 queries: Vec::new(),
+                calculated: None,
                 properties: shapes.clone(),
                 severity: Severity::default(),
                 messages: Vec::new(),

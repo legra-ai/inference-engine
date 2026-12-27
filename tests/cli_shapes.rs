@@ -185,7 +185,7 @@ fn shapes_that_cannot_be_used_end_a_check_and_not_a_normal_run() {
     let refused = [
         (
             ":S sh:targetNode :a ; sh:values :T .",
-            "sh:values is not supported yet for checking data, only for rules",
+            "sh:values needs a sh:path that is a single property",
         ),
         (":S sh:targetNode :a ; sh:nodeKind 1 .", "sh:nodeKind"),
         (

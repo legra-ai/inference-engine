@@ -29,3 +29,4 @@ mod unsupported;
 
 pub(crate) use query::PreparedQuery;
 pub(super) use query::{SolutionReader, Solutions, Statements};
+pub(super) use starts::Starts;

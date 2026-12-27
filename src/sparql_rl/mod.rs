@@ -66,7 +66,7 @@ pub(crate) use crate::sparql_syntax::{AggregateArgument, AggregateCall, Aggregat
 pub(crate) use crate::sparql_syntax::{BinaryOperator, BuiltInCall, Expression, UnaryOperator};
 #[cfg(feature = "engine")]
 pub(crate) use crate::sparql_syntax::{
-    Path, PathPattern, PredicatePattern, Repetition, TermPattern, TriplePattern,
+    Path, PathPattern, PredicatePattern, Repetition, TermPattern, TriplePattern, TriplesItem,
 };
 #[cfg(feature = "engine")]
 pub(crate) use construct::{BoundValue, ConstructQuery, Origin, RuleFocus};

@@ -1,8 +1,5 @@
 //! Where the rows of a validation go: those of a worker, and those of all.
-use super::{
-    Check, Plan,
-    plan::{ShapeUse, Verdict},
-};
+use super::{Check, Plan, plan::Verdict, shape_use::ShapeUse};
 use crate::engine::store::{Env, equality::ReportSpellings};
 use sort_governor::{ColumnRow, ColumnRun, ColumnSession};
 use std::{io, sync::Arc};

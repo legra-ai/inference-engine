@@ -68,9 +68,7 @@ async fn each_graph_has_only_what_stays() {
             let engine = engine(sets).workers(workers.try_into().unwrap());
             let (end, results) = run(&engine, &quads).await;
             let end = end.unwrap();
-            // No validation can use `sh:values` yet, and nothing else is to be said.
-            let mut findings = results.findings.iter();
-            assert!(findings.all(|finding| finding.kind == FindingKind::UnusedShapes));
+            assert!(results.findings.is_empty(), "{:?}", results.findings);
             let found = own(&results.facts);
             let names: Vec<_> = found.iter().map(|(name, _)| name.as_str()).collect();
             // Two facts in each of two graphs.

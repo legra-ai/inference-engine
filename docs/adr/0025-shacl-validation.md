@@ -201,6 +201,15 @@ Results are sorted, and do not depend on workers or memory. The first problems o
 them, and personal data is withheld there as before. `--strict` is about contradictions and does
 not change: it ends on none of these results.
 
+### Calculated values
+
+`sh:values` and `sh:defaultValue` add to the values of a property shape. Their expressions have the
+translation that rules use ([ADR 0026](0026-shacl-inference-rules.md)), so both accept and refuse the
+same ones. For a check, each expression becomes queries that run once for all focus nodes of the
+shape, before the shape is checked. A default runs only for the nodes without a value. What an
+expression gives is no fact, and an expression that fails for a node leaves no report, as a query with
+`?failure` does.
+
 ### Slices
 
 | Slice | What it adds |

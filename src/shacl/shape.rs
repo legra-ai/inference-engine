@@ -1,6 +1,6 @@
-#[cfg(feature = "engine")]
-use super::sparql::QueryConstraint;
 use super::{Count, annotation::Annotation, pattern::TextPattern};
+#[cfg(feature = "engine")]
+use super::{rules::CalculatedValues, sparql::QueryConstraint};
 use iri_rfc3987::Iri;
 use rdf_structural_model::{Literal, Term};
 use shacl_structural_model::{Component, Severity, ShaclPath};
@@ -71,6 +71,8 @@ pub struct Shape {
     pub(super) properties: Vec<ShapeIndex>,
     #[cfg(feature = "engine")]
     pub(super) queries: Vec<QueryConstraint>,
+    #[cfg(feature = "engine")]
+    pub(super) calculated: Option<CalculatedValues>,
     pub(super) severity: Severity,
     pub(super) messages: Vec<Literal>,
 }
@@ -104,6 +106,11 @@ impl Shape {
     #[cfg(feature = "engine")]
     pub(crate) fn queries(&self) -> &[QueryConstraint] {
         &self.queries
+    }
+    /// The values that it adds to those of the data.
+    #[cfg(feature = "engine")]
+    pub(crate) const fn calculated(&self) -> Option<&CalculatedValues> {
+        self.calculated.as_ref()
     }
     /// The query at a place, if it is not that of another constraint.
     #[cfg(feature = "engine")]

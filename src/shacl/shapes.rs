@@ -2,7 +2,7 @@ use super::{
     Entailment, Shape, ShapeError, ShapeIndex, ShapesGraph, by_types::ByTypes, reader::Reader,
 };
 #[cfg(feature = "engine")]
-use super::{ShapeProblem, sparql::Ignored};
+use super::{ShapeProblem, rules::CalculatedNodes, sparql::Ignored};
 #[cfg(feature = "engine")]
 use crate::engine::PreparedQuery;
 use iri_rfc3987::Iri;
@@ -44,6 +44,15 @@ impl Shapes {
                     return Err(query.error(shape, problem));
                 }
             }
+            for (property, nodes) in shape.calculated().into_iter().flat_map(|all| all.all()) {
+                let prebound = CalculatedNodes::prebound();
+                for query in nodes.queries() {
+                    if let Err(refused) = PreparedQuery::new(query, &prebound) {
+                        let problem = ShapeProblem::UnsupportedQuery(refused.to_string());
+                        return Err(ShapeError::of_shape(shape, property, problem));
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -71,6 +80,11 @@ impl Shapes {
     #[must_use]
     pub fn hierarchy(&self) -> &[[Iri<String>; 2]] {
         &self.hierarchy
+    }
+    /// The one at a place.
+    #[cfg(feature = "engine")]
+    pub(crate) fn at(&self, place: usize) -> &Shape {
+        &self.shapes[place]
     }
     /// Constraint components that some shapes seem to use, without an effect.
     #[cfg(feature = "engine")]
