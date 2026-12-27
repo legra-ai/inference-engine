@@ -4,7 +4,7 @@ use crate::sparql_syntax::query::{
 };
 use crate::sparql_syntax::token::{Punctuation, Token};
 use crate::sparql_syntax::{
-    Position, SyntaxError, SyntaxErrorReason, TriplePattern, TriplesForm, TriplesItem,
+    Position, SyntaxError, SyntaxErrorReason, TriplePattern, TriplesForm, TriplesItem, Variable,
 };
 
 impl Parser<'_> {
@@ -34,6 +34,25 @@ impl Parser<'_> {
             return Err(self.unexpected("the end of the query"));
         }
         Ok(query)
+    }
+    /// The whole text as the only value that a query selects, once.
+    pub(crate) fn query_of_expression(mut self) -> Result<Query, SyntaxError> {
+        let position = self.position();
+        let value = self.value(true, Self::expression)?;
+        if !matches!(self.token, Token::End) {
+            return Err(self.unexpected("the end of the expression"));
+        }
+        let projected = Projected {
+            position,
+            variable: Variable::new("result".to_owned()),
+            value: Some(value),
+        };
+        let projection = Projection::Some(vec![projected]);
+        let nothing = Group::default();
+        Ok(Query {
+            form: QueryForm::Select,
+            select: Select::new(position, Duplicates::Keep, projection, nothing),
+        })
     }
     fn construct(&mut self, position: Position) -> Result<Query, SyntaxError> {
         if self.at(Punctuation::OpenBrace) {

@@ -567,7 +567,7 @@ fn what_is_not_supported_is_refused() {
         ),
         (
             ":S sh:targetNode :a ; sh:path :p ; sh:values [ shnex:pathValues :p ] .",
-            "sh:values",
+            "cannot read <http://e.org/p> yet",
         ),
     ] {
         let files = Files::new(":a :c :b .", &[shape, &expects].concat());

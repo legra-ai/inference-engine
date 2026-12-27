@@ -6,6 +6,8 @@
 //! when it runs, the layer runs in steps, in the order that its author gave the rules.
 
 #[cfg(feature = "engine")]
+mod calculated;
+#[cfg(feature = "engine")]
 mod calculation;
 mod checks;
 mod choice;
@@ -26,6 +28,8 @@ mod translation;
 mod triple;
 
 #[cfg(feature = "engine")]
-pub(crate) use calculation::{CalculatedNodes, CalculatedValues};
+pub(crate) use calculated::{CalculatedValues, Switched};
+#[cfg(feature = "engine")]
+pub(crate) use calculation::CalculatedNodes;
 pub(crate) use checks::KnownCheck;
 pub(crate) use program::{InferenceRules, Purpose};

@@ -31,6 +31,11 @@ impl<'g> ExpressionReader<'g, '_> {
         let read = |node| self.read(property, node, Expression::MAX_DEPTH);
         value.map(read).transpose()
     }
+    /// The expression that a value of a property is.
+    #[cfg(feature = "engine")]
+    pub fn expression(self, property: &str, node: &'g Term) -> Read<Expression> {
+        self.read(property, node, Expression::MAX_DEPTH)
+    }
     fn too_large(self, property: &str) -> ShapeError {
         self.owner.error(property, ShapeProblem::TooLarge)
     }
@@ -218,7 +223,7 @@ impl<'g> Part<'g, '_> {
         if let ShaclPath::Predicate(iri) = &path
             && self.reader.derived.contains(iri.as_str())
         {
-            return Err(owner.error(v::DERIVED[0], ShapeProblem::Unsupported));
+            return Err(owner.error(v::PATH_VALUES, ShapeProblem::ReadsCalculated(iri.clone())));
         }
         Ok(path)
     }

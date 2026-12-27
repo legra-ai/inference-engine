@@ -5,22 +5,35 @@ use super::{
 };
 use rdf_structural_model::Term;
 
-const TARGET_NODE: &str = "http://www.w3.org/ns/shacl#targetNode";
 const TARGET_SUBJECTS: &str = "http://www.w3.org/ns/shacl#targetSubjectsOf";
 const TARGET_OBJECTS: &str = "http://www.w3.org/ns/shacl#targetObjectsOf";
 
+impl<'g> Values<'g> {
+    /// The target nodes that have to be calculated.
+    pub fn target_expressions(self) -> impl Iterator<Item = &'g Term> {
+        let nodes = self.all(v::TARGET_NODE);
+        nodes.filter(|node| !matches!(node, Term::Iri(_) | Term::Literal(_)))
+    }
+    /// Whether an expression is `[]`, which gives nothing.
+    #[cfg(feature = "engine")]
+    pub fn is_empty_expression(self, node: &Term) -> bool {
+        matches!(node, Term::BlankNode(_)) && self.graph.about(node).is_empty()
+    }
+}
 impl Kinds<'_> {
-    /// What a shape is for.
+    /// What a shape is for, if nothing of it has to be calculated.
     pub fn targets(&self, values: Values<'_>) -> Result<Vec<ShapeTarget>, ShapeError> {
-        // bounded: by the statements of the shape.
-        let mut targets = Vec::new();
-        for node in values.all(TARGET_NODE) {
-            // Any other node is an expression, which only SHACL 1.2 has.
-            if !matches!(node, Term::Iri(_) | Term::Literal(_)) {
-                return Err(values.error(TARGET_NODE, ShapeProblem::Unsupported));
-            }
-            targets.push(ShapeTarget::Node(node.clone()));
+        if values.target_expressions().next().is_some() {
+            return Err(values.error(v::TARGET_NODE, ShapeProblem::Unsupported));
         }
+        self.stated_targets(values)
+    }
+    /// What a shape is for, without what has to be calculated.
+    pub fn stated_targets(&self, values: Values<'_>) -> Result<Vec<ShapeTarget>, ShapeError> {
+        let nodes = values.all(v::TARGET_NODE);
+        let nodes = nodes.filter(|node| matches!(node, Term::Iri(_) | Term::Literal(_)));
+        // bounded: by the statements of the shape.
+        let mut targets: Vec<_> = nodes.cloned().map(ShapeTarget::Node).collect();
         for class in values.all(v::TARGET_CLASS) {
             targets.push(ShapeTarget::Class(values.iri(v::TARGET_CLASS, class)?));
         }

@@ -39,7 +39,7 @@ pub(crate) const CLASS: &str = rdfs!("Class");
 pub(crate) const SUBCLASS: &str = rdfs!("subClassOf");
 pub(super) const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 pub(super) const XSD_INTEGER: &str = "http://www.w3.org/2001/XMLSchema#integer";
-pub(super) const XSD_BOOLEAN: &str = "http://www.w3.org/2001/XMLSchema#boolean";
+pub(crate) const XSD_BOOLEAN: &str = "http://www.w3.org/2001/XMLSchema#boolean";
 pub(super) const XSD_DECIMAL: &str = "http://www.w3.org/2001/XMLSchema#decimal";
 pub(super) const XSD_ANY_URI: &str = "http://www.w3.org/2001/XMLSchema#anyURI";
 
@@ -50,7 +50,8 @@ pub(crate) const COMPONENT: &str = sh!("ConstraintComponent");
 pub(crate) const TARGET_CLASS: &str = sh!("targetClass");
 pub(crate) const PATH: &str = sh!("path");
 pub(super) const PROPERTY: &str = sh!("property");
-pub(super) const DEACTIVATED: &str = sh!("deactivated");
+pub(crate) const TARGET_NODE: &str = sh!("targetNode");
+pub(crate) const DEACTIVATED: &str = sh!("deactivated");
 pub(super) const SEVERITY: &str = sh!("severity");
 pub(super) const MESSAGE: &str = sh!("message");
 pub(super) const FLAGS: &str = sh!("flags");
@@ -74,6 +75,7 @@ pub(crate) const RULE: &str = sh!("rule");
 pub(crate) const SPARQL: &str = sh!("sparql");
 pub(super) const SPARQL_COMPONENT: &str = sh!("SPARQLConstraintComponent");
 pub(super) const SELECT: &str = sh!("select");
+pub(crate) const SPARQL_EXPR: &str = sh!("sparqlExpr");
 pub(super) const ASK: &str = sh!("ask");
 pub(crate) const NODE_VALIDATOR: &str = sh!("nodeValidator");
 pub(crate) const PROPERTY_VALIDATOR: &str = sh!("propertyValidator");
@@ -273,7 +275,9 @@ pub(crate) fn local(iri: &str) -> Option<&str> {
 #[cfg(any(test, feature = "engine"))]
 pub(crate) fn is_of_expression(iri: &str) -> bool {
     let functions = [shnex!(""), "http://www.w3.org/ns/sparql#"];
-    functions.iter().any(|space| iri.starts_with(space)) || PATH_KINDS.contains(&iri)
+    functions.iter().any(|space| iri.starts_with(space))
+        || PATH_KINDS.contains(&iri)
+        || iri == SPARQL_EXPR
 }
 /// Whether the term is this IRI.
 pub(super) fn is(term: &Term, iri: &str) -> bool {

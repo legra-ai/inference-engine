@@ -8,6 +8,7 @@ mod calculated;
 mod closed;
 mod compare;
 mod conforming;
+mod expressions;
 mod failure;
 mod focus;
 mod inputs;
@@ -25,6 +26,7 @@ mod queries;
 mod reifiers;
 mod results;
 mod shape_use;
+mod switches;
 mod term_test;
 mod terms;
 #[cfg(test)]
