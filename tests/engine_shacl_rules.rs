@@ -151,6 +151,38 @@ async fn rules_that_cannot_be_used_are_a_finding() {
 }
 
 #[tokio::test]
+async fn a_misspelled_variable_of_a_template_is_a_finding() {
+    let reader = Reader::new();
+    let wrong = rule(
+        "Wrong",
+        "CONSTRUCT { ?x <urn:q> ?nmae } { ?x <urn:p> ?name }",
+    );
+    let (rules, data) = (reader.quads(&wrong), reader.quads(&data()));
+    let both = [&data[..], &rules].concat();
+    for (engine, quads) in [
+        (engine(&[]), &both),
+        (engine(&[]).shapes(shapes(&rules)), &data),
+    ] {
+        let (end, results) = run(&engine, quads).await;
+        assert!(matches!(end.unwrap(), RunEnd::Complete(_)));
+        let told = results.findings.iter().filter_map(|finding| {
+            let FindingDetails::UnboundVariable { variable } = &finding.details else {
+                return None;
+            };
+            Some((finding, variable.as_str()))
+        });
+        let [(finding, "nmae")] = told.collect::<Vec<_>>()[..] else {
+            panic!("{:?}", results.findings);
+        };
+        assert_eq!(finding.focus, reader.term("<urn:Wrong>"));
+        assert_eq!(
+            finding.kind.severity(),
+            inference_engine::engine::Severity::Information
+        );
+    }
+}
+
+#[tokio::test]
 async fn an_overturned_not_has_the_name_of_its_rule() {
     let reader = Reader::new();
     let not = "CONSTRUCT { ?x <urn:q> ?y } { ?x <urn:p> ?y FILTER NOT EXISTS { ?x a <urn:K> } }";

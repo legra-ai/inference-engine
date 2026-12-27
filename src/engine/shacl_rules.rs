@@ -10,7 +10,7 @@ use super::{
     validation::{ShapesFailure, ShapesRefusal},
 };
 use crate::{
-    shacl::{InferenceRules, KnownCheck, Purpose, ShapesGraph, vocabulary as v},
+    shacl::{InferenceRules, KnownCheck, Purpose, ShapesGraph, Unmade, vocabulary as v},
     sparql_rl::RuleLimits,
 };
 use std::io;
@@ -57,6 +57,10 @@ impl ShaclRules {
     /// How many rules of the shapes graph they are.
     pub const fn count(&self) -> usize {
         self.rules.rules
+    }
+    /// Variables of their templates that never have a value.
+    pub fn unmade(&self) -> &[Unmade] {
+        &self.rules.unmade
     }
     /// Make the store ready for the rules. Everything is loaded, and nothing was handed out.
     pub async fn start(self, storage: &Handle) -> io::Result<Program> {
@@ -110,8 +114,9 @@ pub(crate) enum RulesOutcome {
     None,
     /// Those of the input cannot be used, and the run went on without them.
     Refused(ShapesRefusal),
-    /// So many were applied.
-    Applied(usize),
+    /// So many were applied, and this is what their templates name in vain.
+    // bounded: written out in the shapes graph.
+    Applied(usize, Vec<Unmade>),
 }
 
 #[cfg(test)]

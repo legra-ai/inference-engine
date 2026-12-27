@@ -4,10 +4,10 @@ use super::{
     job::{Failure, Task},
 };
 use crate::engine::{
-    Program, ShapeResult, ShapesApart, ShapesFailure, ShapesOfInput, ShapesRefusal, Unfollowed,
-    Validation,
+    Program, ShaclRules, ShapeResult, ShapesApart, ShapesFailure, ShapesOfInput, ShapesRefusal,
+    Unfollowed, Validation, store::Handle,
 };
-use crate::shacl::{Ignored, Purpose};
+use crate::shacl::{Ignored, Purpose, Unmade, vocabulary as v};
 use iri_rfc3987::Iri;
 use rdf_structural_model::{GraphName, Term};
 use shacl_structural_model::{self as shacl, ShaclPath};
@@ -22,6 +22,16 @@ pub(super) struct FoundShapes {
     /// What the input has and the run goes on without.
     // bounded: at most the shapes and the rules.
     pub unused: Vec<Unused>,
+    /// What the templates of its rules name in vain.
+    // bounded: written out in the shapes graph.
+    pub unmade: Vec<Unmade>,
+}
+impl FoundShapes {
+    async fn start(&mut self, rules: ShaclRules, storage: &Handle) -> io::Result<()> {
+        self.unmade = rules.unmade().to_vec();
+        self.program = Some(rules.start(storage).await?);
+        Ok(())
+    }
 }
 /// Something of a shapes graph that cannot be used.
 pub(super) enum Unused {
@@ -43,7 +53,7 @@ impl Task {
         let mut found = FoundShapes::default();
         if let Some(mut apart) = apart {
             if let Some(rules) = apart.rules.take() {
-                found.program = Some(rules.start(storage).await?);
+                found.start(rules, storage).await?;
             }
             let has_program = found.program.is_some();
             let validation = Validation::with(storage.clone(), apart, &self.view, has_program);
@@ -55,7 +65,7 @@ impl Task {
         }
         let (rules, shapes) = ShapesOfInput::read(storage, &self.wanted).await?.apart();
         match rules {
-            Ok(Some(rules)) => found.program = Some(rules.start(storage).await?),
+            Ok(Some(rules)) => found.start(rules, storage).await?,
             Ok(None) => {}
             Err(refusal) => found.unused.push(Unused::Rules(self.without(refusal)?)),
         }
@@ -166,6 +176,41 @@ impl Task {
             details: FindingDetails::UnusedShapes(refusal),
             focus,
             path,
+            value: None,
+            contradicts: None,
+            statement: None,
+            graph: GraphName::Default,
+        })
+    }
+    /// What the run goes on without.
+    pub(super) async fn left_out(
+        &self,
+        unused: Vec<Unused>,
+        unmade: Vec<Unmade>,
+    ) -> Result<(), Failure> {
+        for unused in unused {
+            self.send(self.unused(unused)?).await?;
+        }
+        for unmade in unmade {
+            self.send(self.unmade(unmade)?).await?;
+        }
+        Ok(())
+    }
+    /// That a rule has triples which are never made.
+    fn unmade(&self, unmade: Unmade) -> io::Result<Finding> {
+        let query: Iri<String> = Iri::parse(v::CONSTRUCT).map_err(io::Error::other)?.into();
+        let unmade = Unmade {
+            rule: unmade.rule.renamed(|id| self.decoder.named(id))?,
+            ..unmade
+        };
+        Ok(Finding {
+            kind: FindingKind::WithoutEffect,
+            message: format!("{}.", unmade.message()),
+            details: FindingDetails::UnboundVariable {
+                variable: unmade.variable.name().to_owned(),
+            },
+            focus: unmade.rule.id().clone(),
+            path: Some(ShaclPath::Predicate(query)),
             value: None,
             contradicts: None,
             statement: None,

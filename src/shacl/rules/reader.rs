@@ -7,6 +7,7 @@ use super::{
     rule::{RuleReader, ShapeRule},
     selection::{Selection, Selector},
     temporary::Temporary,
+    unmade::Unmade,
 };
 use crate::{
     reasoning::{Layer, LayeredProgram, RuleProgram},
@@ -67,6 +68,14 @@ impl<'g> RulesReader<'g> {
                 None => conditions.number(rule.values, &rule.owners)?,
             };
         }
+        let unmade = rules.iter().flat_map(|rule| {
+            let missing = rule.evaluated().map(RuleQuery::without_value);
+            missing.into_iter().flatten().map(|variable| Unmade {
+                rule: rule.values.name(),
+                variable: variable.clone(),
+            })
+        });
+        let unmade = unmade.collect();
         let program = match selection.ordered_by {
             Some(set)
                 if rules
@@ -82,6 +91,7 @@ impl<'g> RulesReader<'g> {
             rules: rules.len(),
             hierarchy: graph.hierarchy(),
             conditions: conditions.finish(),
+            unmade,
             ..program
         }))
     }

@@ -71,11 +71,16 @@ impl Problems<'_> {
             RulesOutcome::Refused(refusal) => {
                 eprintln!("no SHACL rule of the input was used: {refusal}");
             }
-            RulesOutcome::Applied(count) if !args.quiet => match count {
-                1 => eprintln!("1 SHACL rule applied"),
-                many => eprintln!("{many} SHACL rules applied"),
-            },
-            RulesOutcome::Applied(_) | RulesOutcome::None => {}
+            RulesOutcome::Applied(count, unmade) if !args.quiet => {
+                match count {
+                    1 => eprintln!("1 SHACL rule applied"),
+                    many => eprintln!("{many} SHACL rules applied"),
+                }
+                for one in unmade {
+                    eprintln!("{}", one.message());
+                }
+            }
+            RulesOutcome::Applied(..) | RulesOutcome::None => {}
         }
         match &self.shacl.shapes {
             ShapesOutcome::Refused(refusal) => {
@@ -104,7 +109,7 @@ impl Problems<'_> {
             }
             ShapesOutcome::None
                 if !args.shapes.is_empty()
-                    && !matches!(self.shacl.rules, RulesOutcome::Applied(_)) =>
+                    && !matches!(self.shacl.rules, RulesOutcome::Applied(..)) =>
             {
                 eprintln!("the files of --shapes have no shapes");
             }

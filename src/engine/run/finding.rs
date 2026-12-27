@@ -158,6 +158,12 @@ pub enum FindingDetails {
         /// The component.
         component: Iri<String>,
     },
+    /// A variable in the template of a SHACL rule that no pattern of its query gives a value, so
+    /// that the triples with it are never made.
+    UnboundVariable {
+        /// Its name, without `?`.
+        variable: String,
+    },
     /// Statements that the selected rules do not use.
     WithoutEffect {
         /// How many there are in the graph, with this term and for this reason.

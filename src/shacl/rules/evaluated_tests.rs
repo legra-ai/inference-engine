@@ -160,3 +160,21 @@ fn another_processor_does_not_evaluate_queries() {
     let error = read(set, "{ ?x :q ?y } { ?x :p ?y OPTIONAL { ?y :p ?z } }").unwrap_err();
     assert!(error.to_string().contains("OPTIONAL"), "{error}");
 }
+#[test]
+fn a_variable_of_the_template_that_nothing_binds_is_told() {
+    let query = "{ $this :q ?nmae ; :r ?name , ?minus , ?z } \
+                 { $this :p ?name OPTIONAL { ?name :p ?z } MINUS { ?minus :p ?name } }";
+    let of_shape = query.replace("MINUS", "FILTER NOT EXISTS");
+    for (shape, query) in [("", query), (SHAPE, of_shape.as_str())] {
+        let read = read(shape, query).unwrap();
+        let told = read.unmade.iter().map(|one| one.variable.name());
+        assert_eq!(told.collect::<Vec<_>>(), ["minus", "nmae"]);
+        assert_eq!(
+            read.unmade[1].message(),
+            "rule <http://example.org/R>: ?nmae is in the template, but no pattern gives it a \
+             value, so its triple is never made"
+        );
+    }
+    let good = read(SHAPE, "{ $this :q ?y } { { :a :p ?y } UNION { ?y :p :a } }").unwrap();
+    assert!(good.unmade.is_empty());
+}

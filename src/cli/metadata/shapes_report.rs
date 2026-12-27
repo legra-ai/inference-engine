@@ -12,7 +12,7 @@ use crate::{
         store::{EncodedTerm, ReportedOverturned},
     },
     engine::{FindingKind, ShapeResult, ShapesRefusal, Unfollowed},
-    shacl::{Ignored, PathNode, PathStatements},
+    shacl::{Ignored, PathNode, PathStatements, Unmade, vocabulary as v},
 };
 use rdf_structural_model::Term;
 use std::io;
@@ -122,6 +122,20 @@ impl Report<'_> {
         let kind = issue::STATEMENT_WITHOUT_EFFECT;
         out.state(&result, sh::SOURCE_CONSTRAINT_COMPONENT, kind)?;
         let message = Literal::string(ignored.message());
+        out.state(&result, sh::RESULT_MESSAGE, message)
+    }
+    /// Add a variable that the template of a rule names in vain.
+    pub fn unmade(&mut self, output: &mut Output, unmade: &Unmade) -> io::Result<()> {
+        let out = &mut Statements::new(self.run(), output);
+        let result = self.add(out)?;
+        let rule = EncodedTerm::text_of(unmade.rule.id())?;
+        out.state_text(&result, sh::FOCUS_NODE, &rule)?;
+        let query = NamedNode::known(v::CONSTRUCT);
+        out.state(&result, sh::RESULT_PATH, query)?;
+        out.state(&result, sh::RESULT_SEVERITY, sh::INFO)?;
+        let kind = issue::STATEMENT_WITHOUT_EFFECT;
+        out.state(&result, sh::SOURCE_CONSTRAINT_COMPONENT, kind)?;
+        let message = Literal::string(unmade.message());
         out.state(&result, sh::RESULT_MESSAGE, message)
     }
     /// Add links to shapes that were not loaded.

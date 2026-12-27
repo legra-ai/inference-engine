@@ -75,7 +75,11 @@ impl ShapesGraph {
     /// The same statements, with other names for their nodes.
     #[cfg(feature = "engine")]
     pub(crate) fn renamed<E>(&self, name: impl Fn(&Term) -> Result<Term, E>) -> Result<Self, E> {
-        let mut renamed = Self::default();
+        let mut renamed = Self {
+            #[cfg(test)]
+            evaluates_all: self.evaluates_all,
+            ..Self::default()
+        };
         for (subject, about) in &self.subjects {
             let subject = name(subject)?;
             for (predicate, object) in about {

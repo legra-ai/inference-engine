@@ -29,6 +29,7 @@ mod temporary;
 mod tests;
 mod translation;
 mod triple;
+mod unmade;
 
 #[cfg(feature = "engine")]
 pub(crate) use calculated::{CalculatedValues, Switched};
@@ -37,3 +38,4 @@ pub(crate) use calculation::CalculatedNodes;
 pub(crate) use checks::KnownCheck;
 pub(crate) use evaluated::RuleQuery;
 pub(crate) use program::{InferenceRules, Purpose};
+pub(crate) use unmade::Unmade;

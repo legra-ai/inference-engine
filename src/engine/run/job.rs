@@ -241,9 +241,7 @@ impl Task {
             self.graph(&mut evaluation, store, validation.as_mut())
                 .await?;
         }
-        for unused in found.unused {
-            self.send(self.unused(unused)?).await?;
-        }
+        self.left_out(found.unused, found.unmade).await?;
         if let Some(validation) = validation {
             self.shape_results(validation).await?;
         }

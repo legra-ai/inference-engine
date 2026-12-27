@@ -14,6 +14,7 @@ use crate::{
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
+use std::collections::BTreeSet;
 
 /// The query of a rule, with everything that it gets from outside.
 #[derive(Clone, Debug)]
@@ -75,6 +76,20 @@ impl RuleQuery {
     }
     pub fn prepared(&self) -> Result<PreparedQuery, UnsupportedQuery> {
         PreparedQuery::of_rule(&self.query, &self.prebound, self.owner)
+    }
+    /// The variables of its template that neither the query nor anything outside gives a value.
+    pub(super) fn without_value(&self) -> BTreeSet<&Variable> {
+        let known = self.query.scope().unwrap_or_default();
+        // bounded: written out in the query.
+        let mut missing = BTreeSet::new();
+        for triple in self.template() {
+            triple.visit_variables(&mut |variable| {
+                if !known.contains(variable) && !self.prebound.has(variable) {
+                    missing.insert(variable);
+                }
+            });
+        }
+        missing
     }
     fn template(&self) -> &[TriplePattern] {
         match &self.query.form {

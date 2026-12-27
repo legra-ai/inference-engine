@@ -13,7 +13,11 @@ type Checked<T = ()> = Result<T, SyntaxError>;
 impl Query {
     /// Refuse a query that its own rules do not allow.
     pub fn check(&self) -> Checked {
-        Checker::default().select(&self.select).map(drop)
+        self.scope().map(drop)
+    }
+    /// The variables that its solutions can have a value for.
+    pub fn scope(&self) -> Checked<Scope> {
+        Checker::default().select(&self.select)
     }
 }
 impl TriplesItem {
