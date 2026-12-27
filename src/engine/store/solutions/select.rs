@@ -31,7 +31,7 @@ impl Evaluation {
         let has_slice = select.slice.is_some();
         // It makes no difference which ones are left of solutions without variables.
         let is_ordered = is_sequence && !select.order.is_empty() || has_slice && !own.is_empty();
-        let is_numbered = is_sequence && is_ordered;
+        let is_numbered = is_sequence && !select.order.is_empty();
         let mut read = own.clone();
         let mut calculated: Vec<_> = select.calculated.iter().collect();
         if is_ordered {
@@ -47,9 +47,15 @@ impl Evaluation {
             found = Box::pin(bound).await?;
         }
         if is_ordered {
+            let is_distinct = select.is_distinct && !select.order.is_empty();
+            if select.is_distinct && !is_distinct {
+                let is_own = |slot: Slot| slot == Slot::Start || own.contains(&slot);
+                let columns = Bag::arranged(found.columns.iter().copied(), is_own, &[]);
+                found = found.distinct(&self.env, columns).await?;
+            }
             let ordering = Ordering {
                 keys: &select.order,
-                is_distinct: select.is_distinct,
+                is_distinct,
                 slice: select.slice,
                 own: &own,
                 is_numbered,

@@ -19,6 +19,7 @@ mod query;
 mod ranks;
 mod rows;
 mod select;
+mod slices;
 mod slot;
 mod starts;
 #[cfg(test)]

@@ -103,6 +103,13 @@ impl<N> Fold<N> {
             *best = Some((order, name));
         }
     }
+    /// The number of solutions so far, if this is `COUNT`.
+    pub const fn counted(&self) -> Option<u64> {
+        match self {
+            Self::Count(count) => Some(*count),
+            _ => None,
+        }
+    }
     /// `None` for an error.
     pub fn finish(self) -> Option<Aggregated<N>> {
         let new = |term: Option<Term>| term.map(Aggregated::New);

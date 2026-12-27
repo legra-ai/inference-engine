@@ -145,6 +145,8 @@ async fn a_limit_leaves_the_same_solutions_in_each_run() {
         writeln!(data, "{} :p {} .", name(place), name(place + 1)).unwrap();
         writeln!(data, ":s{} :q {} .", place % 3, name(place)).unwrap();
     }
+    // This one has no more than the limits, and the others have.
+    writeln!(data, ":s3 :q {} , {} .", name(1), name(2)).unwrap();
     let data = triples(&data);
     let mut before = None;
     for (memory, workers) in [(None, 1), (None, 7), (Some(1 << 20), 1), (Some(1 << 20), 5)] {
@@ -160,6 +162,7 @@ async fn a_limit_leaves_the_same_solutions_in_each_run() {
         let mut found = Vec::new();
         for query in [
             "SELECT ?v { $this :q ?v } LIMIT 4 OFFSET 1000",
+            "SELECT ?v { $this :q ?v } LIMIT 2",
             "SELECT DISTINCT ?w { $this :q ?v . ?v :p ?w } LIMIT 3",
             "SELECT ?v ?w { $this :q ?v { SELECT ?v ?w { ?v :p ?w } LIMIT 3000 } } ORDER BY DESC(?w)",
             "SELECT (SAMPLE(?v) AS ?a) (SUBSTR(GROUP_CONCAT(STR(?v)), 1, 900) AS ?b) { $this :q ?v }",
@@ -169,10 +172,17 @@ async fn a_limit_leaves_the_same_solutions_in_each_run() {
                 ..Prebound::default()
             };
             let plan = prepared(query, &prebound).unwrap();
-            let starts: Vec<_> = (0..3)
+            let starts: Vec<_> = (0..4)
                 .map(|n| vec![super::node(&format!(":s{n}"))])
                 .collect();
-            let solutions = loaded.select(&plan, 1, &starts).await;
+            let mut solutions = loaded.select(&plan, 1, &starts).await;
+            if !query.contains("ORDER BY") {
+                solutions.sort();
+            }
+            let few = solutions.iter().filter(|(start, _)| *start == 3).count();
+            let expected = [("OFFSET 1000", 0), ("SAMPLE", 1)];
+            let expected = expected.iter().find(|(part, _)| query.contains(part));
+            assert_eq!(few, expected.map_or(2, |(_, count)| *count), "{query}");
             assert!(solutions.len() >= 3, "{query}");
             found.push(solutions);
         }

@@ -15,7 +15,7 @@ use crate::{
     engine::id::Id,
     expressions::{Aggregated, Fold},
 };
-use std::{io, sync::Arc};
+use std::{collections::HashMap, io, sync::Arc};
 
 /// The columns behind those of the group: which argument it is, the place of its value among
 /// all if the order counts, and the value.
@@ -198,15 +198,24 @@ impl Evaluation {
     async fn leave(&self, done: Vec<Open>, session: &mut RowSession) -> io::Result<()> {
         // bounded: the groups of some rows, as they are.
         let mut new = Vec::new();
+        // Many groups have the same number of solutions.
+        let mut counts = HashMap::new();
         let mut groups = Vec::with_capacity(done.len());
         for Open { key, folds } in done {
             let mut row: Vec<Result<u64, usize>> = key.into_iter().map(Ok).collect();
             for fold in folds {
+                let count = fold.counted();
+                if let Some(place) = count.and_then(|count| counts.get(&count)) {
+                    row.push(Err(*place));
+                    continue;
+                }
                 row.push(match fold.finish() {
                     Some(Aggregated::Known(id)) => Ok(id),
                     Some(Aggregated::New(term)) => {
                         new.push(term);
-                        Err(new.len() - 1)
+                        let place = new.len() - 1;
+                        counts.extend(count.map(|count| (count, place)));
+                        Err(place)
                     }
                     None => Ok(0),
                 });

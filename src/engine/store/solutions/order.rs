@@ -23,6 +23,14 @@ pub(super) struct Ordering<'o> {
     /// Whether the first column is the place of a solution among all.
     pub is_numbered: bool,
 }
+impl Ordering<'_> {
+    /// The limit, if a start that has no more solutions can keep all of them as they are.
+    fn unordered(&self) -> Option<u64> {
+        let slice = self.slice.filter(|slice| slice.offset == 0);
+        let limit = slice.map(|slice| slice.limit);
+        limit.filter(|_| !self.is_numbered && !self.is_distinct)
+    }
+}
 impl Evaluation {
     pub async fn ordered(
         &mut self,
@@ -35,6 +43,18 @@ impl Evaluation {
         let read = &keys | ordering.own;
         let found = frame.provide(&env, found, &read).await?;
         let found = frame.per_start(&env, found).await?;
+        let Some(limit) = ordering.unordered() else {
+            return self.all_ordered(found, ordering).await;
+        };
+        let (few, many) = self.split(&found, limit).await?;
+        if many.rows.is_empty() {
+            return Ok(few);
+        }
+        let left = self.all_ordered(many, ordering).await?;
+        Bag::stacked(&env, &[few, left]).await
+    }
+    async fn all_ordered(&mut self, found: Bag, ordering: &Ordering<'_>) -> io::Result<Bag> {
+        let env = self.env.clone();
         let certain = found.certain.clone();
         // A variable without a column has no value anywhere, so it decides nothing.
         let keys = ordering.keys.iter().filter(|key| found.has(key.slot));
@@ -149,45 +169,6 @@ impl Evaluation {
             session.settle().await?;
         }
         Bag::finish(session, last.to_vec()).await
-    }
-    /// The solutions that are left of each start, in the order that they have.
-    pub async fn sliced(
-        &self,
-        bag: &Bag,
-        own: &[Slot],
-        downwards: &Slots,
-        ordering: &Ordering<'_>,
-    ) -> io::Result<Bag> {
-        let mut columns = Vec::with_capacity(own.len() + 2);
-        columns.extend(ordering.is_numbered.then_some(Slot::Row));
-        columns.push(Slot::Start);
-        columns.extend(own);
-        let from: Vec<_> = columns
-            .iter()
-            .map(|slot| (bag.place(*slot), *slot))
-            .collect();
-        let mut session = RowSession::new(&self.env, columns.len());
-        // The start of the last row, how many it had before, and how many are left of all.
-        let (mut start, mut before, mut left) = (None, 0, 0);
-        let mut rows = bag.rows.cursor();
-        while let Some(block) = rows.next().await? {
-            for row in block.rows() {
-                if start.replace(row[0]) != Some(row[0]) {
-                    before = 0;
-                }
-                if ordering.slice.is_none_or(|slice| slice.has(before)) {
-                    session.push(from.iter().map(|(place, slot)| match place {
-                        Some(place) if downwards.contains(slot) => u64::MAX - row[*place],
-                        Some(place) => row[*place],
-                        None => left,
-                    }));
-                    left += 1;
-                }
-                before += 1;
-            }
-            session.settle().await?;
-        }
-        Bag::finish(session, columns).await
     }
 }
 /// What stands for the numbers of some columns.
