@@ -82,6 +82,9 @@ async fn a_million_starts() {
         "SELECT $this ?v { $this :p|:link ?v }",
         "SELECT $this ?v { $this :p|:link ?v } LIMIT 1",
         "SELECT $this ?v { $this :p|:link ?v } ORDER BY ?v LIMIT 1",
+        "CONSTRUCT { ?v :of $this } { $this :p ?v }",
+        "CONSTRUCT { $this :has [ :v ?v ] } { $this :p ?v }",
+        "CONSTRUCT { [] :v 1 } { $this :p|:link [] }",
     ];
     let chosen = setting("QUERY").map(|place| place.parse::<usize>().unwrap());
     for (place, query) in queries.iter().enumerate() {
@@ -105,9 +108,12 @@ async fn a_million_starts() {
         }
         let count = nodes.count();
         let started = Instant::now();
-        let found = super::Solutions::of(&plan, &data.statements, starts).await;
+        let found = match query.starts_with("CONSTRUCT") {
+            true => super::Solutions::constructed(&plan, &data.statements, starts).await,
+            false => super::Solutions::of(&plan, &data.statements, starts).await,
+        };
         println!(
-            "{count} starts, {} solutions in {:.2} s: {query}",
+            "{count} starts, {} rows in {:.2} s: {query}",
             found.unwrap().count(),
             started.elapsed().as_secs_f64()
         );
