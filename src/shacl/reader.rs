@@ -1,10 +1,21 @@
 use super::{
     Entailment, IllFormed, Shape, ShapeError, ShapeIndex, ShapeProblem, ShapeTarget, Shapes,
-    ShapesGraph, annotation::Annotations, by_types::ByTypes, discovery::Kinds, error::Role,
-    recursion::Recursion, values::Values, vocabulary as v,
+    ShapesGraph,
+    annotation::Annotations,
+    by_types::ByTypes,
+    discovery::Kinds,
+    error::Role,
+    recursion::Recursion,
+    values::{Switch, Values},
+    vocabulary as v,
 };
 #[cfg(feature = "engine")]
-use super::{rules::CalculatedValues, sparql::QueryReader};
+use super::{
+    rules::{CalculatedValues, Switched},
+    sparql::{Ignored, IgnoredReason, QueryReader},
+};
+#[cfg(feature = "engine")]
+use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
 use shacl_structural_model::ShaclPath;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -96,7 +107,8 @@ impl<'g> Reader<'g> {
             if !matches!(id, Term::Iri(_) | Term::BlankNode(_)) {
                 return Err(values.ill_formed(v::PROPERTY, IllFormed::NoShape));
             }
-            let place = (!values.deactivated()?).then(|| {
+            let is_off = matches!(values.switch()?, Switch::Off);
+            let place = (!is_off).then(|| {
                 reader.active.push(id);
                 ShapeIndex(reader.active.len() - 1)
             });
@@ -165,7 +177,8 @@ impl<'g> Reader<'g> {
                 let queries = self.queries.of_shape(values, path, &self.annotations)?;
                 shape.queries = queries.constraints;
                 ignored.extend(queries.ignored);
-                shape.calculated = CalculatedValues::read(values, &self.derived, &self.queries)?;
+                ignored.extend(Self::empty_targets(values));
+                shape.calculated = self.calculated(values, &shape)?;
             }
             shapes.push(shape);
         }
@@ -200,7 +213,11 @@ impl<'g> Reader<'g> {
                 annotations.push(annotation);
             }
         }
-        let mut targets = self.kinds.targets(values)?;
+        let mut targets = if cfg!(feature = "engine") {
+            self.kinds.stated_targets(values)?
+        } else {
+            self.kinds.targets(values)?
+        };
         let matching = values.all(v::TARGET_WHERE);
         targets.extend(matching.map(|shape| ShapeTarget::Where(self.place(shape))));
         let severity = values.one(v::SEVERITY)?;
@@ -214,7 +231,11 @@ impl<'g> Reader<'g> {
             targets,
             conditions: self.conditions(values.all(v::CONDITION)),
             constraints,
-            properties: self.properties(values)?,
+            properties: self
+                .properties(values)?
+                .iter()
+                .map(|(place, _)| *place)
+                .collect(),
             annotations,
             #[cfg(feature = "engine")]
             queries: Vec::new(),
@@ -256,7 +277,44 @@ impl<'g> Reader<'g> {
         }
         values.property_path(v::PATH, path).map(Some)
     }
-    fn properties(&self, values: Values<'g>) -> Result<Vec<ShapeIndex>, ShapeError> {
+    /// What a shape calculates with node expressions.
+    #[cfg(feature = "engine")]
+    fn calculated(
+        &self,
+        values: Values<'g>,
+        shape: &Shape,
+    ) -> Result<Option<CalculatedValues>, ShapeError> {
+        // bounded: by the statements of the shape.
+        let mut switches = Vec::new();
+        if let Switch::Given(node) = values.switch()? {
+            switches.push((Switched::Shape, node));
+        }
+        let own = shape.annotations.iter().map(|one| one.switch.as_slice());
+        let queries = shape.queries.iter().map(|query| query.switches.as_slice());
+        for (place, nodes) in own.chain(queries).enumerate() {
+            switches.extend(nodes.iter().map(|node| (Switched::Constraint(place), node)));
+        }
+        for (place, (_, switch)) in self.properties(values)?.into_iter().enumerate() {
+            if let Switch::Given(node) = switch {
+                switches.push((Switched::Property(place), node));
+            }
+        }
+        CalculatedValues::read(values, &switches, &self.derived, &self.queries)
+    }
+    /// The expressions for target nodes that nothing is stated about. That is no mistake, but
+    /// it is likely to be one.
+    #[cfg(feature = "engine")]
+    fn empty_targets(values: Values<'g>) -> impl Iterator<Item = Ignored> {
+        let nodes = values.target_expressions();
+        let nodes = nodes.filter(move |node| values.is_empty_expression(node));
+        nodes.map(move |_| Ignored {
+            shape: values.id.clone(),
+            component: Iri::<String>::known(v::TARGET_NODE),
+            reason: IgnoredReason::NoTarget,
+        })
+    }
+    /// The property shapes that a shape has, without those that are always out of use.
+    fn properties(&self, values: Values<'g>) -> Result<Vec<(ShapeIndex, Switch<'g>)>, ShapeError> {
         // bounded: by the statements of the shape.
         let mut properties = Vec::new();
         for value in values.all(v::PROPERTY) {
@@ -268,8 +326,9 @@ impl<'g> Reader<'g> {
                 return Err(values.ill_formed(v::PROPERTY, reason));
             }
             // A shape without a place is deactivated.
-            if !self.annotations.is_off(values, v::PROPERTY, value)? {
-                properties.extend(self.place(value));
+            let switch = self.annotations.switch(values, v::PROPERTY, value)?;
+            if !matches!(switch, Switch::Off) {
+                properties.extend(self.place(value).map(|place| (place, switch)));
             }
         }
         Ok(properties)

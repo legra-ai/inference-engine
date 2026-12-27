@@ -13,6 +13,9 @@ pub enum EvaluationFailure {
     SeveralValues,
     /// The function has no result for its arguments.
     NoResult,
+    /// What says whether a shape or constraint is out of use gives something else than one
+    /// `true` or `false`.
+    NoTruthValue,
 }
 impl fmt::Display for EvaluationFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -24,6 +27,7 @@ impl fmt::Display for EvaluationFailure {
                 "an argument of a function has to be one node, and here are several"
             }
             Self::NoResult => "the function has no result for its arguments",
+            Self::NoTruthValue => "the result has to be true or false, and nothing else",
         })
     }
 }

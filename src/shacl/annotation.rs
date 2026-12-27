@@ -1,6 +1,10 @@
 //! What a shapes graph says about single constraints of a shape: their severity, their messages,
 //! and whether they are out of use.
-use super::{Constraint, IllFormed, ShapeError, ShapesGraph, values::Values, vocabulary as v};
+use super::{
+    Constraint, IllFormed, ShapeError, ShapesGraph,
+    values::{Switch, Values},
+    vocabulary as v,
+};
 use rdf_structural_model::{Literal, Subject, Term};
 use shacl_structural_model::Severity;
 use std::collections::{HashMap, HashSet};
@@ -39,6 +43,8 @@ pub(super) struct Annotation {
     pub severity: Option<Severity>,
     // bounded: by the statements of the shapes graph.
     pub messages: Vec<Literal>,
+    /// The expression that says whether the constraint is out of use for a focus node.
+    pub switch: Option<Term>,
 }
 /// A statement about a shape, and a node that says something about the statement.
 struct Reified<'g> {
@@ -106,22 +112,22 @@ impl<'g> Annotations<'g> {
             _ => Err(shape.ill_formed(kind, IllFormed::SeveralValues)),
         }
     }
-    /// Whether a statement of a shape has no effect.
-    pub fn is_off(
+    /// Whether a statement of a shape has an effect.
+    pub fn switch(
         &self,
         shape: Values<'g>,
         property: &str,
         value: &Term,
-    ) -> Result<bool, ShapeError> {
-        self.is_deactivated(shape, &[(property, Some(value))])
+    ) -> Result<Switch<'g>, ShapeError> {
+        self.switch_by(shape, &[(property, Some(value))])
     }
-    fn is_deactivated(
+    fn switch_by(
         &self,
         shape: Values<'g>,
         by: &[(&str, Option<&Term>)],
-    ) -> Result<bool, ShapeError> {
+    ) -> Result<Switch<'g>, ShapeError> {
         let value = self.one(shape, by, v::DEACTIVATED)?;
-        value.map_or(Ok(false), |value| shape.switched_off(value))
+        value.map_or(Ok(Switch::On), |value| shape.switch_of(value))
     }
     /// What is said about a constraint. `None` if it is deactivated.
     pub fn about<C>(
@@ -133,15 +139,18 @@ impl<'g> Annotations<'g> {
         if !self.0.contains_key(shape.id) {
             return Ok(Some(Annotation::default()));
         }
-        if self.is_deactivated(shape, by)? {
-            return Ok(None);
-        }
+        let switch = match self.switch_by(shape, by)? {
+            Switch::Off => return Ok(None),
+            Switch::On => None,
+            Switch::Given(expression) => Some(expression.clone()),
+        };
         let severity = self.one(shape, by, v::SEVERITY)?;
         let severity = severity.map(|severity| shape.severity(severity));
         let messages = self.values(shape, by, v::MESSAGE).into_iter();
         Ok(Some(Annotation {
             severity: severity.transpose()?,
             messages: shape.messages(messages)?,
+            switch,
         }))
     }
     /// A deactivated statement that declares no constraint. SHACL does not say what that means.

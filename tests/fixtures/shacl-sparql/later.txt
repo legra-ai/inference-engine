@@ -3,5 +3,3 @@
 1.2/functions/langLabelCount-example 5 sh:bodyExpression
 1.2/functions/singleInstanceOf-001 5 sh:bodyExpression
 1.2/functions/spacedConcat-example 5 sh:bodyExpression
-1.2/node/deactivated-select-001 5 sh:deactivated
-1.2/targets/targetNode-select-001 5 sh:targetNode

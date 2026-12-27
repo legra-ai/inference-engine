@@ -10,7 +10,7 @@ use crate::{
         discovery::Kinds,
         error::Role,
         prefixes::Declarations,
-        values::Values,
+        values::{Switch, Values},
         vocabulary as v,
     },
     sparql_syntax::{
@@ -129,7 +129,12 @@ impl<'g> QueryReader<'g> {
         };
         let declared = Declared::by(v::SPARQL, id, ());
         let annotation = owner.annotations.about(owner.values, &declared)?;
-        let (Some(annotation), false) = (annotation, values.deactivated()?) else {
+        let switch = match values.switch()? {
+            Switch::Off => return Ok(None),
+            Switch::On => None,
+            Switch::Given(expression) => Some(expression.clone()),
+        };
+        let Some(annotation) = annotation else {
             return Ok(None);
         };
         let severity = values.one(v::SEVERITY)?;
@@ -150,6 +155,7 @@ impl<'g> QueryReader<'g> {
             prebound,
             severity: severity.transpose()?.or(annotation.severity),
             messages: Self::first_of([messages, annotation.messages]),
+            switches: switch.into_iter().chain(annotation.switch).collect(),
         }))
     }
     /// Each constraint that a shape has by the parameters of a component.
@@ -257,6 +263,7 @@ impl<'g> QueryReader<'g> {
                 messages(validator)?,
                 messages(component.values)?,
             ]),
+            switches: given.annotation.switch.into_iter().collect(),
         })
     }
     /// The first ones of which there are some.

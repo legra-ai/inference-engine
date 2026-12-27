@@ -31,6 +31,11 @@ impl<'g> ExpressionReader<'g, '_> {
         let read = |node| self.read(property, node, Expression::MAX_DEPTH);
         value.map(read).transpose()
     }
+    /// The expression that a value of a property is.
+    #[cfg(feature = "engine")]
+    pub fn expression(self, property: &str, node: &'g Term) -> Read<Expression> {
+        self.read(property, node, Expression::MAX_DEPTH)
+    }
     fn too_large(self, property: &str) -> ShapeError {
         self.owner.error(property, ShapeProblem::TooLarge)
     }

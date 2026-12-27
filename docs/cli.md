@@ -189,7 +189,7 @@ somebody who could switch your shapes off.
 
 | Part of SHACL | What is supported |
 | --- | --- |
-| Targets | `sh:targetNode`, `sh:targetClass`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`, `sh:targetWhere`, shapes that are classes, `sh:shape` in the data |
+| Targets | `sh:targetNode`, also with [an expression](#targets-and-exceptions-that-a-shape-calculates), `sh:targetClass`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`, `sh:targetWhere`, shapes that are classes, `sh:shape` in the data |
 | Paths | All: a property, `sh:inversePath`, a list of steps, `sh:alternativePath`, `sh:zeroOrMorePath`, `sh:oneOrMorePath`, `sh:zeroOrOnePath` |
 | Values | `sh:class`, `sh:rootClass`, `sh:datatype`, `sh:nodeKind`, `sh:in`, `sh:hasValue`, `sh:uniqueValuesFor` |
 | Number of values | `sh:minCount`, `sh:maxCount` |
@@ -199,14 +199,14 @@ somebody who could switch your shapes off.
 | Other properties | `sh:closed`, also `sh:ByTypes`, and `sh:ignoredProperties` |
 | Statements about statements | `sh:reifierShape`, `sh:reificationRequired` |
 | Shapes in shapes | `sh:property`, `sh:node`, `sh:not`, `sh:and`, `sh:or`, `sh:xone`, `sh:someValue`, `sh:qualifiedValueShape` with its counts and `sh:qualifiedValueShapesDisjoint` |
-| About a shape | `sh:condition`, `sh:deactivated`, `sh:severity`, `sh:message`. The last three also for [a single constraint](#say-something-about-one-constraint) |
+| About a shape | `sh:condition`, `sh:deactivated`, `sh:severity`, `sh:message`. The last three also for [a single constraint](#say-something-about-one-constraint), and `sh:deactivated` also with [an expression](#targets-and-exceptions-that-a-shape-calculates) |
 | Queries | `sh:sparql`, and constraint components of your own. See [SPARQL in shapes](#sparql-in-shapes) |
 | Calculated values | `sh:values`, `sh:defaultValue`. See [Values that a shape calculates](#values-that-a-shape-calculates) |
 | Inference | `sh:entailment` for RDFS and OWL 2 RL |
 
 This is all of SHACL Core 1.0, and SHACL Core 1.2 as in the
-[draft of 17 December 2026](https://www.w3.org/TR/2026/WD-shacl12-core-20261217/), apart from a node
-expression in place of a target or of `true`. SHACL 1.2 is not final, so what it adds can still change.
+[draft of 17 December 2026](https://www.w3.org/TR/2026/WD-shacl12-core-20261217/). `sh:expression` and
+`sh:nodeByExpression` are not there yet. SHACL 1.2 is not final, so what it adds can still change.
 
 If a shape has something else, is not well-formed or refers to itself, no shape is used, as a report
 from some of them could be taken for all. `check` then ends with status 2, and so does every run with
@@ -240,6 +240,29 @@ and tasks that need a person, where a task without a status is open:
 - An expression can fail, as when `:width` has two values. Then there is no report: the message names the node, and
   `check` ends with status 2. A default that no node needs cannot fail.
 - An expression cannot read a property for which a shape calculates values. The command refuses that.
+- [A query](#queries-as-expressions) can take the place of an expression.
+
+#### Targets and exceptions that a shape calculates
+
+`sh:targetNode` can have an expression that gives the nodes to check. The expression has no node to start from but
+the shape itself. `sh:deactivated` can have one that is calculated for each node that is checked, and says with `true`
+that the shape is not for this node. This shape is for all stays, but for those that are marked as a draft:
+
+```turtle
+ex:StayShape sh:targetNode [ shnex:instancesOf ex:Stay ] ;
+    sh:deactivated [ shnex:exists [ shnex:pathValues ex:draftOf ] ] ;
+    sh:property [ sh:path ex:until ; sh:minCount 1 ] .
+```
+
+- A node conforms to a shape that is not for it, so `sh:not` finds it, and `sh:node` does not.
+- `sh:deactivated` for [a single constraint](#say-something-about-one-constraint) can have an expression, too, and so
+  can a value of `sh:sparql`.
+- The result has to be one `true` or `false`. If it is something else, there is no report: the message names the node,
+  and `check` ends with status 2.
+- A blank node about which nothing is stated is an expression that gives nothing. As a target it has no effect, and the
+  report has an `sh:Info` that says so. More often than not, a part of the shapes is missing.
+- A rule, and a shape that has rules, cannot have such targets and exceptions. The run says so, and uses no SHACL rule.
+  A shape that a rule names with `sh:condition` can have exceptions.
 
 #### Data that is checked
 
@@ -311,6 +334,22 @@ ex:StayShape sh:targetClass ex:Stay ; sh:sparql [
 | `?failure` | If it is `true`, the query cannot tell. `check` then ends with status 2, and a normal run says that no shape was used. |
 
 A message can have the values of all variables that the query selects, as `{?value}`.
+
+##### Queries as expressions
+
+A shape can calculate with SPARQL, too. `sh:select` has a query that selects one variable, and `sh:sparqlExpr` has one
+expression. `$this` is the node that is checked, or for `sh:targetNode` the shape:
+
+```turtle
+ex:ChildShape sh:targetNode [ sh:prefixes ex: ;
+    sh:select "SELECT ?person { ?person ex:age ?age FILTER (?age < 18) }" ] ;
+  sh:property [ sh:path ex:license ; sh:maxCount 0 ] .
+ex:PageShape sh:targetClass ex:Page ; sh:property [ sh:path ex:nameLength ;
+    sh:values [ sh:sparqlExpr "STRLEN(STR($this))" ] ; sh:maxInclusive 80 ] .
+```
+
+They can stand where a shape has an expression, but not inside of another expression. They read the data, and not what
+shapes calculate. A SPARQL error, such as a division by zero, gives no value.
 
 **A constraint component is a query with a name and parameters**, for use in many shapes. With this one, any shape can
 say `ex:mostWords 5`:

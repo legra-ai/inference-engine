@@ -18,7 +18,7 @@ use crate::{
     },
 };
 use iri_rfc3987::Iri;
-use rdf_structural_model::Term;
+use rdf_structural_model::{Literal, Term};
 use shacl_structural_model::{Closedness, Component, Severity, ShaclPath};
 use std::{
     collections::{HashMap, HashSet},
@@ -48,6 +48,9 @@ pub(super) struct Terms<'s> {
     pub known: HashMap<Term<&'s str>, Id>,
     /// If any shape is about lists.
     pub lists: Option<ListTerms>,
+    /// Those that are `true` or `false`, if any shape needs to know.
+    // bounded: two spellings of each, and what stands for them.
+    pub truth: Vec<(Id, bool)>,
 }
 impl<'s> Terms<'s> {
     pub async fn look_up(lexicon: &Lexicon, shapes: &'s Shapes, basis: Basis) -> io::Result<Self> {
@@ -65,6 +68,11 @@ impl<'s> Terms<'s> {
         }
         for shape in shapes.iter() {
             wanted.extend(matches!(shape.id(), Term::Iri(_)).then(|| shape.id().borrowed()));
+            // It is the focus node of the expressions for its target nodes.
+            let calculated = shape.calculated();
+            if calculated.is_some_and(|calculated| !calculated.targets.is_empty()) {
+                needed.insert(shape.id().borrowed());
+            }
             for path in shape.path().into_iter().chain(shape.other_paths()) {
                 Self::of_path(path, &mut wanted);
             }
@@ -111,7 +119,28 @@ impl<'s> Terms<'s> {
         let ids = lexicon.known(batch).await?;
         known.extend(terms.filter_map(|(term, place)| Some((term, ids[place as usize]?))));
         known.extend(Self::enter(lexicon, needed).await?);
-        Ok(Self { known, lists })
+        let mut calculated = shapes.iter().filter_map(Shape::calculated);
+        let truth = if calculated.any(|calculated| !calculated.switches.is_empty()) {
+            let spellings = [("true", true), ("1", true), ("false", false), ("0", false)];
+            // bounded: four.
+            let mut truth = Vec::new();
+            for (text, is) in spellings {
+                let datatype = Iri::parse_owned(v::XSD_BOOLEAN.to_owned());
+                let datatype = datatype.expect("the vocabulary has only IRIs");
+                let term = Literal::typed(text, datatype).expect("the datatype has no language");
+                let term: Term = Term::Literal(term);
+                let entered = Terms::enter(lexicon, HashSet::from([term.borrowed()])).await?;
+                truth.extend(entered.into_iter().map(|(_, id)| (id, is)));
+            }
+            truth
+        } else {
+            Vec::new()
+        };
+        Ok(Self {
+            known,
+            lists,
+            truth,
+        })
     }
     /// Put terms into the dictionary. Those that it has keep their identifiers.
     pub async fn enter(
@@ -221,6 +250,7 @@ impl<'s> Terms<'s> {
             .map(|place| shape.severity_of(place));
         let matters =
             severities.map(|severity| matches!(severity, Severity::Violation | Severity::Warning));
+        let calculated = shape.calculated();
         Planned {
             path: shape.path().map_or(Path::Itself, |path| self.path(path)),
             checks: checks.chain(queries).collect(),
@@ -228,6 +258,8 @@ impl<'s> Terms<'s> {
             matters: matters.collect(),
             targets,
             conditions: shape.conditions().iter().map(|c| c.place()).collect(),
+            is_optional: !shape.conditions().is_empty()
+                || calculated.is_some_and(|calculated| !calculated.switches.is_empty()),
             properties: shape
                 .properties()
                 .iter()

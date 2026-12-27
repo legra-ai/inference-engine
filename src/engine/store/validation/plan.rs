@@ -2,7 +2,7 @@
 use super::{
     TermTest,
     by_types::TypeProperties,
-    calculated::PlannedValues,
+    expressions::PlannedExpressions,
     lists::ListTerms,
     paths::Path,
     queries::PlannedQuery,
@@ -16,6 +16,7 @@ use crate::{
     },
     shacl::{Borrowed as _, Count, QueryKind, Shapes},
 };
+use rdf_structural_model::Term;
 use std::{
     collections::{HashMap, HashSet},
     io,
@@ -121,6 +122,8 @@ pub(super) struct Planned {
     pub targets: Vec<Target>,
     /// The shapes that a focus node has to conform to.
     pub conditions: Vec<usize>,
+    /// Whether it depends on the focus node if the whole shape is used.
+    pub is_optional: bool,
     /// At the places of the constraints of the shape.
     pub checks: Vec<Check>,
     /// The other paths of some checks, by the places of these.
@@ -175,9 +178,12 @@ pub(super) struct Plan {
     pub unique: Vec<(usize, usize)>,
     /// The constraints that are queries.
     pub queries: Vec<PlannedQuery>,
-    /// The expressions of the shapes that calculate values, by the places of the shapes.
+    /// The expressions of the shapes that calculate something, by the places of the shapes.
     // bounded: by the statements of the shapes graph.
-    pub calculated: HashMap<usize, PlannedValues>,
+    pub calculated: HashMap<usize, PlannedExpressions>,
+    /// The terms that are `true` or `false`.
+    // bounded: two spellings of each, and what stands for them.
+    pub truth: HashMap<u64, bool>,
     /// `rdf:reifies`, if the data has it.
     pub reifies: Option<Id>,
     /// `sh:shape`, if the data has it.
@@ -205,7 +211,7 @@ impl Plan {
         if basis == Basis::Inferred {
             // Their values are then compared with those of the data, as for other constraints.
             let named = plan.queries.iter().flat_map(PlannedQuery::terms);
-            let calculated = plan.calculated.values().flat_map(PlannedValues::terms);
+            let calculated = plan.calculated.values().flat_map(PlannedExpressions::terms);
             let named = named.chain(calculated);
             let named = named.map(|term| term.borrowed()).collect();
             Terms::enter(lexicon, named).await?;
@@ -230,6 +236,12 @@ impl Plan {
         for (term, name) in terms.ids().zip(names) {
             *term = name;
         }
+        // bounded: two spellings of each.
+        let mut names: Vec<_> = terms.truth.iter().map(|(id, _)| *id).collect();
+        graph.standing(view).await?.replace(&mut names).await?;
+        let standing = names.into_iter().zip(&terms.truth);
+        let standing: Vec<_> = standing.map(|(name, (_, is))| (name, *is)).collect();
+        terms.truth.extend(standing);
         Self::with(&terms, shapes).map(Some)
     }
     fn with(terms: &Terms<'_>, shapes: &Shapes) -> io::Result<Self> {
@@ -270,7 +282,9 @@ impl Plan {
         // bounded: by the statements of the shapes graph.
         let mut names: HashMap<_, Vec<_>> = HashMap::new();
         for (index, shape) in shapes.iter().enumerate() {
-            if let Some(name) = terms.term(shape.id()) {
+            if matches!(shape.id(), Term::Iri(_))
+                && let Some(name) = terms.term(shape.id())
+            {
                 names.entry(name).or_default().push(index);
             }
         }
@@ -282,7 +296,7 @@ impl Plan {
         let queries = shapes.iter().enumerate();
         let queries = queries.flat_map(|(place, shape)| PlannedQuery::of(shape, place));
         let calculated = shapes.iter().enumerate().map(|(place, shape)| {
-            let planned = PlannedValues::of(shape)?;
+            let planned = PlannedExpressions::of(shape, terms.term(shape.id()))?;
             Ok::<_, io::Error>(planned.map(|planned| (place, planned)))
         });
         Ok(Self {
@@ -296,6 +310,11 @@ impl Plan {
             decides,
             classes,
             lists: terms.lists,
+            truth: terms
+                .truth
+                .iter()
+                .map(|(id, is)| (id.number(), *is))
+                .collect(),
             unique,
             types: TypeProperties::new(terms, shapes.by_types()),
             reifies: terms.known.get(&reifies()).copied(),

@@ -33,6 +33,9 @@ pub(crate) struct QueryConstraint {
     /// In place of those of the shape. A solution can have its own.
     // bounded: by the statements of the shapes graph.
     pub messages: Vec<MessageTemplate>,
+    /// The expressions of which each can say that it is out of use for a focus node.
+    // bounded: one of the constraint, and one of the statement that has it.
+    pub switches: Vec<Term>,
 }
 impl QueryConstraint {
     /// A problem with the query for a shape.
@@ -77,9 +80,11 @@ pub(crate) enum IgnoredReason {
     Incomplete(Iri<String>),
     /// The component has no query for shapes of this kind.
     NoValidator,
+    /// An expression for target nodes is a node without statements, and gives nothing.
+    NoTarget,
 }
-/// A constraint component that a shape seems to use, without an effect. SHACL wants it to be
-/// ignored.
+/// A constraint component that a shape seems to use, or a property of the shape, without an effect.
+/// SHACL wants it to be ignored.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Ignored {
     pub shape: Term,
@@ -89,16 +94,22 @@ pub(crate) struct Ignored {
 impl Ignored {
     /// What it means for the shape.
     pub fn message(&self) -> String {
+        let shape = match &self.shape {
+            Term::Iri(iri) => format!("shape <{iri}>"),
+            _ => "a shape without a name".to_owned(),
+        };
         let component = &self.component;
         let why = match &self.reason {
             IgnoredReason::Incomplete(parameter) => {
                 format!("there is no value for its parameter <{parameter}>")
             }
             IgnoredReason::NoValidator => "it has no validator for this kind of shape".to_owned(),
-        };
-        let shape = match &self.shape {
-            Term::Iri(iri) => format!("shape <{iri}>"),
-            _ => "a shape without a name".to_owned(),
+            IgnoredReason::NoTarget => {
+                return format!(
+                    "A value of <{component}> gives no target nodes for {shape}, as it is a blank \
+                     node about which nothing is stated."
+                );
+            }
         };
         format!("The constraint component <{component}> has no effect for {shape}, as {why}.")
     }
@@ -106,7 +117,7 @@ impl Ignored {
     pub const fn missing(&self) -> Option<&Iri<String>> {
         match &self.reason {
             IgnoredReason::Incomplete(parameter) => Some(parameter),
-            IgnoredReason::NoValidator => None,
+            IgnoredReason::NoValidator | IgnoredReason::NoTarget => None,
         }
     }
 }

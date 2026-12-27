@@ -16,6 +16,14 @@ pub(super) struct Values<'g> {
     pub id: &'g Term,
     pub role: Role,
 }
+/// Whether something is in use.
+#[derive(Clone, Copy)]
+pub(super) enum Switch<'t> {
+    On,
+    Off,
+    /// This node expression says for each focus node whether it is out of use.
+    Given(&'t Term),
+}
 impl<'g> Values<'g> {
     pub fn name(self) -> ShapeName {
         let iri = |term: &Term| match term {
@@ -86,19 +94,26 @@ impl<'g> Values<'g> {
         let value = self.one(property)?;
         value.ok_or_else(|| self.ill_formed(property, IllFormed::Missing))
     }
-    /// Whether the shape, rule or template is out of use.
+    /// Whether the rule or template is out of use, or the shape for rules.
     pub fn deactivated(self) -> Result<bool, ShapeError> {
-        match self.one(v::DEACTIVATED)? {
-            None => Ok(false),
-            Some(value) => self.switched_off(value),
+        match self.switch()? {
+            Switch::On => Ok(false),
+            Switch::Off => Ok(true),
+            Switch::Given(_) => Err(self.error(v::DEACTIVATED, ShapeProblem::Unsupported)),
         }
     }
-    /// Whether a value of `sh:deactivated` says so.
-    pub fn switched_off(self, value: &'g Term) -> Result<bool, ShapeError> {
+    /// What the node says about being out of use.
+    pub fn switch(self) -> Result<Switch<'g>, ShapeError> {
+        let value = self.one(v::DEACTIVATED)?;
+        value.map_or(Ok(Switch::On), |value| self.switch_of(value))
+    }
+    /// What a value of `sh:deactivated` says.
+    pub fn switch_of<'t>(self, value: &'t Term) -> Result<Switch<'t>, ShapeError> {
         match value {
-            Term::Literal(_) => self.boolean(v::DEACTIVATED, value),
-            // A node expression.
-            _ => Err(self.error(v::DEACTIVATED, ShapeProblem::Unsupported)),
+            Term::BlankNode(_) if cfg!(feature = "engine") => Ok(Switch::Given(value)),
+            Term::BlankNode(_) => Err(self.error(v::DEACTIVATED, ShapeProblem::Unsupported)),
+            _ if self.boolean(v::DEACTIVATED, value)? => Ok(Switch::Off),
+            _ => Ok(Switch::On),
         }
     }
     pub fn severity(self, value: &Term) -> Result<Severity, ShapeError> {
@@ -162,7 +177,7 @@ impl<'g> Values<'g> {
             .map(Some)
             .ok_or_else(|| self.ill_formed(property, IllFormed::NotA("xsd:integer")))
     }
-    pub fn boolean(self, property: &str, value: &'g Term) -> Result<bool, ShapeError> {
+    pub fn boolean(self, property: &str, value: &Term) -> Result<bool, ShapeError> {
         match self.typed(value, v::XSD_BOOLEAN).map(str::trim) {
             Some("true" | "1") => Ok(true),
             Some("false" | "0") => Ok(false),
