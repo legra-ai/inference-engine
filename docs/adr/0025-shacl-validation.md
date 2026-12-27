@@ -158,7 +158,16 @@ in the rest of the engine. So solutions go to disk like facts do.
   This is not the same as one `VALUES` at the start of the query.
   A `SELECT` inside of the query has them in its patterns too, also if it does not project them. Then the
   variable outside of it is another one.
-- **`DISTINCT`, `LIMIT` and `OFFSET` count for each focus node**, also in a `SELECT` inside of the query.
+- **`DISTINCT`, `LIMIT`, `OFFSET`, `ORDER BY` and aggregates count for each focus node**, also in a `SELECT`
+  inside of the query. An aggregate without `GROUP BY` has a solution for a focus node without matches too:
+  `COUNT` is 0 there.
+- **All terms have one order.** SPARQL leaves open how some terms are ordered. The engine always takes no value,
+  blank nodes, IRIs, numbers, strings, booleans, dates and times, durations, other literals, and then triple
+  terms. Equal values such as `1` and `1.0` go by their text.
+- **`LIMIT` leaves the same solutions each time.** Where `ORDER BY` does not decide, or is missing, the terms of
+  the solutions decide, in that order. The same goes for `SAMPLE`, which takes the first value, and for
+  `GROUP_CONCAT`. SPARQL allows any choice here, so other engines can give other solutions. One case stays open:
+  a blank node that a rule made can have another label in the next run, and with it another place.
 - **Terms that a query makes** get an identifier, so that a report can show them. They are in no statement, and
   no count and no output of facts has them.
 - **What the engine cannot evaluate yet is refused before the run**, with the construct and its line and column.
