@@ -34,9 +34,9 @@ impl RunSize {
     /// written again for so few. Otherwise a graph that grows a little in each round would be
     /// written again every few rounds.
     ///
-    /// If there are none, any run is one of the last five up to there, or has more than four
-    /// times the rows of those that follow. So there are at most `5 * (2 + log5(rows / 16384))`,
-    /// in whatever order they came.
+    /// If there are none, one of the five runs before any run has more than four times its rows.
+    /// So going back, the rows grow by a factor of four in every five runs or fewer, and there
+    /// are at most `5 * (2 + log4(rows / 16384))` runs, in whatever order they came.
     pub fn worth_merging(runs: &[Self]) -> Option<Range<usize>> {
         // The newest runs first, so that everything is merged at once if it has about one size.
         (Self::MERGED..=runs.len()).rev().find_map(|end| {
@@ -84,7 +84,10 @@ mod tests {
                 self.written += merged.rows;
                 self.sizes.splice(part, [merged]);
             }
-            let growth = (self.rows() as f64 / 16384.0).log(5.0).max(-1.0);
+            self.assert_few();
+        }
+        fn assert_few(&self) {
+            let growth = (self.rows() as f64 / 16384.0).log(4.0).max(-1.0);
             let most = 5.0 * (2.0 + growth);
             assert!(self.sizes.len() as f64 <= most, "{:?}", self.sizes);
         }
@@ -119,6 +122,29 @@ mod tests {
             let runs = Runs::after(&added[..rounds], |_| false);
             assert!(runs.sizes.len() <= 5, "{:?}", runs.sizes);
         }
+    }
+    /// Each large run has just more than four times the rows up to the next large one, and as many
+    /// small runs as possible are between them.
+    #[test]
+    fn the_longest_list_that_is_not_merged_is_within_the_bound() {
+        let small = RunSize {
+            rows: 1,
+            rewritten: 0,
+        };
+        // The newest first.
+        let mut sizes = vec![small; 5];
+        let mut rows = 16_385;
+        for _ in 0..8 {
+            let rewritten = RunSize::REWRITTEN;
+            sizes.push(RunSize { rows, rewritten });
+            sizes.extend([small; 4]);
+            rows = 4 * (rows + 4) + 1;
+        }
+        sizes.reverse();
+        let runs = Runs { sizes, written: 0 };
+        assert_eq!((runs.sizes.len(), runs.rows()), (45, 358_054_105));
+        assert_eq!(RunSize::worth_merging(&runs.sizes), None);
+        runs.assert_few();
     }
     #[test]
     fn runs_of_any_size_stay_few_and_are_written_a_few_times() {
