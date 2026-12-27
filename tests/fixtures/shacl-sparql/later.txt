@@ -7,8 +7,4 @@
 1.2/property/property-select-001 5 sh:values
 1.2/property/property-select-002 5 sh:defaultValue
 1.2/property/property-sparqlExpr-001 5 sh:values
-1.2/scope-interactions/aggregate-subquery-blank-conforming/manifest 4 COUNT
-1.2/scope-interactions/aggregate-subquery-blank-violating/manifest 4 COUNT
-1.2/scope-interactions/aggregate-subquery-iri-conforming/manifest 4 COUNT
-1.2/scope-interactions/aggregate-subquery-iri-violating/manifest 4 COUNT
 1.2/targets/targetNode-select-001 5 sh:targetNode
