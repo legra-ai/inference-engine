@@ -200,6 +200,15 @@ async fn the_last_table_is_joined_before_the_values_of_select() {
         (0, vec![Some(text)])
     };
     assert_eq!(people().select(query).await, [number(2), number(3)]);
+    for (table, places) in [
+        ("?v { :v }", &[0][..]),
+        ("?v { :w }", &[]),
+        ("?v { }", &[]),
+        ("(?v ?w) { (UNDEF 1) (:w 1) }", &[0]),
+    ] {
+        let query = format!("ASK {{ $this :p ?v }} VALUES {table}");
+        assert_eq!(people().ask(&query).await, places, "{table}");
+    }
 }
 #[test]
 fn what_cannot_be_evaluated_is_refused_with_its_place() {

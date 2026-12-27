@@ -83,22 +83,12 @@ impl Solutions {
     ) -> io::Result<Self> {
         let PreparedQuery(plan) = query;
         let (mut evaluation, frame) = Evaluation::start(plan, statements, starts).await?;
-        let mut wanted: Slots = plan.projection.iter().map(|(_, slot)| *slot).collect();
-        let projected = wanted.clone();
+        let projected: Slots = plan.projection.iter().map(|(_, slot)| *slot).collect();
+        let mut wanted = projected.clone();
         for (value, _) in &plan.calculated {
             wanted.append(&mut value.mentioned());
         }
-        if let Some(table) = &plan.table {
-            wanted.extend(&table.columns);
-        }
-        let mut found = evaluation
-            .group(&frame, &plan.group, wanted.clone())
-            .await?;
-        if let Some(table) = &plan.table {
-            let table = evaluation.table(&frame, table).await?;
-            let join = evaluation.join(&frame, &found, &table, &wanted);
-            found = join.inner().await?;
-        }
+        let mut found = evaluation.whole(&frame, plan, wanted.clone()).await?;
         for (value, slot) in &plan.calculated {
             let bound = evaluation.bind(&frame, found, value, *slot, &wanted);
             found = Box::pin(bound).await?;
@@ -124,7 +114,8 @@ impl Solutions {
     ) -> io::Result<Self> {
         let PreparedQuery(plan) = query;
         let (evaluation, frame) = Evaluation::start(plan, statements, starts).await?;
-        let Bag { rows, .. } = evaluation.answered(&frame, &plan.group).await?;
+        let found = evaluation.whole(&frame, plan, Slots::new()).await?;
+        let Bag { rows, .. } = evaluation.answers(&frame, &found).await?;
         Ok(Self { rows, columns: 1 })
     }
     pub fn count(&self) -> u64 {
@@ -153,6 +144,16 @@ impl SolutionReader {
     }
 }
 impl Evaluation {
+    /// The solutions of the pattern of a query, joined with the `VALUES` after it.
+    async fn whole(&self, frame: &Arc<Frame>, plan: &Plan, wanted: Slots) -> io::Result<Bag> {
+        let Some(table) = &plan.table else {
+            return self.group(frame, &plan.group, wanted).await;
+        };
+        let compared = &wanted | &table.columns.iter().copied().collect();
+        let found = self.group(frame, &plan.group, compared).await?;
+        let table = self.table(frame, table).await?;
+        self.join(frame, &found, &table, &wanted).inner().await
+    }
     async fn start(
         plan: &Plan,
         statements: &Statements,

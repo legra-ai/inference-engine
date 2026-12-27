@@ -56,6 +56,10 @@ impl Evaluation {
     /// The starts for which a pattern has a solution, once each.
     pub async fn answered(&self, frame: &Arc<Frame>, group: &Arc<Group>) -> io::Result<Bag> {
         let found = self.group(frame, group, Slots::new()).await?;
+        self.answers(frame, &found).await
+    }
+    /// The starts that have some of these solutions, once each.
+    pub async fn answers(&self, frame: &Frame, found: &Bag) -> io::Result<Bag> {
         if found.has(Slot::Start) {
             return found.distinct(&self.env, vec![Slot::Start]).await;
         }
