@@ -219,3 +219,77 @@ fn the_condition_of_a_rule_can_have_exceptions() {
         |node: &str| text.contains(&format!("<http://e.org/{node}> <http://e.org/is> \"1\""));
     assert_eq!([is_of("a"), is_of("b"), is_of("c")], [false, true, false]);
 }
+/// Queries for `$this`: one becomes a rule, and the store evaluates the other one.
+const QUERIES: [&str; 2] = [
+    "{ $this :p ?n }",
+    "{ $this :p ?n OPTIONAL { $this :none ?no } }",
+];
+
+#[test]
+fn queries_of_rules_refuse_what_a_shape_calculates() {
+    let targets = "sh:targetNode [ sh:select \"SELECT ?n { ?n a <http://e.org/C> }\" ]";
+    let off = "sh:deactivated [ sh:sparqlExpr \"EXISTS { $this a <http://e.org/D> }\" ]";
+    for query in QUERIES {
+        let construct = format!("sh:construct \"CONSTRUCT {{ $this :is 1 }} {query}\"");
+        for (shape, rule, refused) in [
+            (targets, "", "sh:targetNode"),
+            ("sh:targetNode _:n", "", "sh:targetNode"),
+            (off, "", "sh:deactivated"),
+            ("sh:targetClass :C", off, "sh:deactivated"),
+        ] {
+            let shapes = format!(
+                ":G sh:declare [ sh:prefix \"\" ; sh:namespace \"http://e.org/\" ] .
+                 :S {shape} ; sh:rule [ a sh:SPARQLRule ; sh:prefixes :G ; {construct} ; {rule} ] ."
+            );
+            let output = run(&shapes, DATA, "data.ttl shapes.ttl");
+            let errors = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                errors.contains("no SHACL rule of the input was used")
+                    && errors.contains(&format!("{refused} is not")),
+                "{shapes}: {errors}"
+            );
+            let text = String::from_utf8_lossy(&output.stdout);
+            assert!(!text.contains("<http://e.org/is>"), "{shapes}: {text}");
+        }
+    }
+}
+#[test]
+fn a_condition_of_a_query_can_calculate() {
+    // Only `:b` conforms, and only after another rule has run for it.
+    let made = "EXISTS { $this <http://e.org/made> 1 }";
+    for condition in [
+        "sh:class :E ; sh:deactivated [ sh:sparqlExpr \"MADE\" ]",
+        "sh:sparql [ sh:select \"SELECT $this { $this a ?c FILTER (!MADE) }\" ]",
+        "sh:sparql [ sh:select \"SELECT $this { $this a ?c }\" ;
+                sh:deactivated [ sh:sparqlExpr \"MADE\" ] ]",
+        // The target nodes of the condition itself do not count.
+        "sh:targetNode [ sh:select \"SELECT ?n { ?n <http://e.org/none> 1 }\" ] ;
+                sh:sparql [ sh:select \"SELECT $this { $this a ?c FILTER (!MADE) }\" ]",
+        "sh:property [ sh:path :size ; sh:minCount 1 ;
+                sh:values [ sh:select \"SELECT ?n { $this <http://e.org/made> ?n }\" ] ]",
+    ] {
+        let condition = condition.replace("MADE", made);
+        for query in QUERIES {
+            let shapes = format!(
+                ":G sh:declare [ sh:prefix \"\" ; sh:namespace \"http://e.org/\" ] .
+                 :S sh:targetClass :C , :D ; sh:rule [ a sh:SPARQLRule ; sh:prefixes :G ;
+                    sh:condition :T ; sh:construct \"CONSTRUCT {{ $this :is 1 }} {query}\" ] .
+                 :T a sh:NodeShape ; {condition} .
+                 :R sh:targetNode :b ; sh:rule [ a sh:TripleRule ; sh:order 1 ;
+                    sh:subject sh:this ; sh:predicate :made ; sh:object 1 ] ."
+            );
+            let output = run(&shapes, DATA, "data.ttl shapes.ttl");
+            let errors = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                errors.contains("2 SHACL rules applied"),
+                "{shapes}: {errors}"
+            );
+            let text = String::from_utf8_lossy(&output.stdout);
+            let is_of = |node: &str| {
+                text.contains(&format!("<http://e.org/{node}> <http://e.org/is> \"1\""))
+            };
+            let found = ["a", "b", "c"].map(is_of);
+            assert_eq!(found, [false, true, false], "{shapes}: {errors}");
+        }
+    }
+}
