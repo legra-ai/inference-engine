@@ -16,13 +16,7 @@ pub(super) struct Constant(pub usize);
 // bounded: as everything here, by the text of one query.
 #[derive(Debug, Default)]
 pub(super) struct Plan {
-    pub group: Arc<Group>,
-    /// The expressions of `SELECT`, in order.
-    pub calculated: Vec<(Calculation, Slot)>,
-    /// `VALUES` after the pattern.
-    pub table: Option<Table>,
-    /// What `SELECT` asks for. Nothing for `ASK`.
-    pub projection: Vec<(Variable, Slot)>,
+    pub select: Select,
     pub terms: Vec<Term>,
     /// The properties of paths.
     pub properties: Vec<Iri<String>>,
@@ -30,6 +24,43 @@ pub(super) struct Plan {
     pub columns: Vec<Slot>,
     /// Those that always have the same value from outside.
     pub fixed: Vec<(Slot, Constant)>,
+}
+
+/// A `SELECT`, also one inside of a query, or what `ASK` has of one.
+#[derive(Debug, Default)]
+pub(super) struct Select {
+    pub group: Arc<Group>,
+    /// `VALUES` after the pattern.
+    pub table: Option<Table>,
+    /// The expressions of `SELECT`, in order.
+    pub calculated: Vec<(Calculation, Slot)>,
+    /// What it asks for. Nothing for `ASK`.
+    pub projection: Vec<(Variable, Slot)>,
+    /// `DISTINCT`
+    pub is_distinct: bool,
+    /// `OFFSET` and `LIMIT`
+    pub slice: Option<Slice>,
+}
+/// Which solutions of each start are left.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Slice {
+    pub offset: u64,
+    pub limit: u64,
+}
+impl Select {
+    /// The variables that its solutions can have.
+    pub fn projected(&self) -> Slots {
+        self.projection.iter().map(|(_, slot)| *slot).collect()
+    }
+    /// Every variable that stands somewhere in it.
+    pub fn mentioned(&self) -> Slots {
+        let mut mentioned = &self.projected() | &self.group.mentioned;
+        for (value, _) in &self.calculated {
+            mentioned.append(&mut value.mentioned());
+        }
+        mentioned.extend(self.table.iter().flat_map(|table| &table.columns));
+        mentioned
+    }
 }
 
 /// The solutions of a group: one step after the other, and the filters at the end.
@@ -60,6 +91,7 @@ pub(super) enum Pattern {
     Group(Arc<Group>),
     Union(Vec<Arc<Group>>),
     Table(Table),
+    Select(Arc<Select>),
 }
 
 /// A part of a basic graph pattern.

@@ -35,7 +35,11 @@ impl PreparedQuery {
     }
     /// The variables of the solutions, in the order of their columns. None for `ASK`.
     pub fn variables(&self) -> impl Iterator<Item = &Variable> {
-        self.0.projection.iter().map(|(variable, _)| variable)
+        self.0
+            .select
+            .projection
+            .iter()
+            .map(|(variable, _)| variable)
     }
 }
 
@@ -83,21 +87,13 @@ impl Solutions {
     ) -> io::Result<Self> {
         let PreparedQuery(plan) = query;
         let (mut evaluation, frame) = Evaluation::start(plan, statements, starts).await?;
-        let projected: Slots = plan.projection.iter().map(|(_, slot)| *slot).collect();
-        let mut wanted = projected.clone();
-        for (value, _) in &plan.calculated {
-            wanted.append(&mut value.mentioned());
-        }
-        let mut found = evaluation.whole(&frame, plan, wanted.clone()).await?;
-        for (value, slot) in &plan.calculated {
-            let bound = evaluation.bind(&frame, found, value, *slot, &wanted);
-            found = Box::pin(bound).await?;
-        }
+        let projected = plan.select.projected();
+        let found = evaluation.select(&frame, &plan.select, &projected).await?;
         let env = &evaluation.env;
         let found = frame.provide(env, found, &projected).await?;
         let found = frame.per_start(env, found).await?;
         let slots = [Slot::Start].into_iter();
-        let slots = slots.chain(plan.projection.iter().map(|(_, slot)| *slot));
+        let slots = slots.chain(plan.select.projection.iter().map(|(_, slot)| *slot));
         let sources: Vec<Source> = found.sources(&slots.collect::<Vec<_>>());
         let mut session = RowSession::new(env, sources.len());
         found.copy_to(&mut session, &sources, |_| true).await?;
@@ -113,8 +109,10 @@ impl Solutions {
         starts: Starts,
     ) -> io::Result<Self> {
         let PreparedQuery(plan) = query;
-        let (evaluation, frame) = Evaluation::start(plan, statements, starts).await?;
-        let found = evaluation.whole(&frame, plan, Slots::new()).await?;
+        let (mut evaluation, frame) = Evaluation::start(plan, statements, starts).await?;
+        let found = evaluation
+            .select(&frame, &plan.select, &Slots::new())
+            .await?;
         let Bag { rows, .. } = evaluation.answers(&frame, &found).await?;
         Ok(Self { rows, columns: 1 })
     }
@@ -144,16 +142,6 @@ impl SolutionReader {
     }
 }
 impl Evaluation {
-    /// The solutions of the pattern of a query, joined with the `VALUES` after it.
-    async fn whole(&self, frame: &Arc<Frame>, plan: &Plan, wanted: Slots) -> io::Result<Bag> {
-        let Some(table) = &plan.table else {
-            return self.group(frame, &plan.group, wanted).await;
-        };
-        let compared = &wanted | &table.columns.iter().copied().collect();
-        let found = self.group(frame, &plan.group, compared).await?;
-        let table = self.table(frame, table).await?;
-        self.join(frame, &found, &table, &wanted).inner().await
-    }
     async fn start(
         plan: &Plan,
         statements: &Statements,

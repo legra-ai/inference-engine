@@ -1,6 +1,6 @@
 //! Random patterns. Each can be written as it is, and with values in it for another engine.
 use super::steps::RandomPath;
-use std::fmt::Write as _;
+use std::{collections::BTreeSet, fmt::Write as _};
 
 /// Numbers that are the same in every run.
 pub(super) struct Random(pub u64);
@@ -44,6 +44,48 @@ pub(super) enum Element {
     Filter(String, Option<Vec<Element>>),
     Bind(String, String),
     Values(String),
+    Select(Box<Select>),
+}
+#[derive(Clone, Debug)]
+pub(super) struct Select {
+    pub is_distinct: bool,
+    /// `None` for `*`.
+    pub variables: Option<Vec<String>>,
+    pub value: Option<(String, String)>,
+    pub group: Vec<Element>,
+}
+impl Element {
+    /// The variables that stand in the text where a solution gets them.
+    fn visible(&self, found: &mut BTreeSet<String>) {
+        let mut read = |text: &str| {
+            let words = text.split(|c: char| !c.is_alphanumeric() && c != '?');
+            let variables = words.filter(|word| word.len() > 1 && word.starts_with('?'));
+            found.extend(variables.map(str::to_owned));
+        };
+        match self {
+            Self::Triples(text, _) => read(text),
+            Self::Values(text) => read(text),
+            Self::Bind(_, variable) => read(variable),
+            Self::Filter(..) | Self::Minus(_) => {}
+            Self::Group(group) | Self::Optional(group) => {
+                group.iter().for_each(|element| element.visible(found));
+            }
+            Self::Union(parts) => {
+                let mut elements = parts.iter().flatten();
+                elements.by_ref().for_each(|element| element.visible(found));
+            }
+            Self::Select(select) => {
+                select.value.iter().for_each(|(_, variable)| read(variable));
+                match &select.variables {
+                    Some(variables) => found.extend(variables.iter().cloned()),
+                    None => select
+                        .group
+                        .iter()
+                        .for_each(|element| element.visible(found)),
+                }
+            }
+        }
+    }
 }
 /// Writes a pattern.
 pub(super) struct Writer<'v> {
@@ -58,7 +100,13 @@ impl Writer<'_> {
         let first = elements.iter().find(|e| !matches!(e, Element::Filter(..)));
         let is_joined = matches!(
             first,
-            Some(Element::Triples(..) | Element::Group(_) | Element::Union(_) | Element::Values(_))
+            Some(
+                Element::Triples(..)
+                    | Element::Group(_)
+                    | Element::Union(_)
+                    | Element::Values(_)
+                    | Element::Select(_)
+            )
         );
         if !is_joined {
             out.push_str(self.values.unwrap_or_default());
@@ -105,6 +153,30 @@ impl Writer<'_> {
                 write!(out, "BIND({value} AS {variable}) ").unwrap();
             }
             Element::Values(text) => out.push_str(text),
+            Element::Select(select) => {
+                out.push_str("{ SELECT ");
+                out.push_str(if select.is_distinct { "DISTINCT " } else { "" });
+                let variables = match &select.variables {
+                    // `*` would have the variables of the added `VALUES`.
+                    None if self.values.is_some() => {
+                        let mut visible = BTreeSet::from(["?none".to_owned()]);
+                        select
+                            .group
+                            .iter()
+                            .for_each(|one| one.visible(&mut visible));
+                        visible.into_iter().collect()
+                    }
+                    None => vec!["*".to_owned()],
+                    Some(variables) => variables.clone(),
+                };
+                out.push_str(&variables.join(" "));
+                if let Some((value, variable)) = &select.value {
+                    write!(out, " ({value} AS {variable})").unwrap();
+                }
+                out.push(' ');
+                self.group(&select.group, out);
+                out.push_str("} ");
+            }
         }
     }
 }
@@ -216,7 +288,7 @@ impl Generator<'_> {
         // Later parts of this group can read what `BIND` made here.
         let known = self.variables.len();
         for _ in 0..self.random.below(4) {
-            elements.push(match self.random.below(12) {
+            elements.push(match self.random.below(13) {
                 0..=4 => self.triples(),
                 5 if depth > 0 => Element::Group(self.group(depth - 1)),
                 6 if depth > 0 => {
@@ -232,11 +304,40 @@ impl Generator<'_> {
                     Element::Bind(value, variable)
                 }
                 11 => self.table(),
+                12 if depth > 0 => self.select(depth),
                 _ => self.filter(depth),
             });
         }
         self.variables.truncate(known);
         elements
+    }
+    fn select(&mut self, depth: usize) -> Element {
+        let group = self.group(depth - 1);
+        // "eval( D(G), Project(A, vars), μctx ) = Project( eval(D(G), A, μctx), vars )" (SPARQL
+        // 1.2, 18.6.2). So an `EXISTS` gives its values also to variables that are not projected.
+        // The other engine gives them to the others only.
+        let is_asked = self.is_asked;
+        let is_all = !is_asked && self.random.is_one_of(3);
+        let mut variables = Vec::new();
+        for variable in &self.variables {
+            if is_asked || self.random.is_one_of(2) {
+                variables.push(variable.clone());
+            }
+        }
+        let has_value = !is_all && (variables.is_empty() || self.random.is_one_of(2));
+        let value = has_value.then(|| {
+            let variable = format!("?n{}", self.bound);
+            self.bound += 1;
+            (self.value(), variable)
+        });
+        self.variables
+            .extend(value.iter().map(|(_, variable)| variable.clone()));
+        Element::Select(Box::new(Select {
+            is_distinct: self.random.is_one_of(2),
+            variables: (!is_all).then_some(variables),
+            value,
+            group,
+        }))
     }
     fn table(&mut self) -> Element {
         let names = self.variables.iter().filter(|name| !name.starts_with("?t"));

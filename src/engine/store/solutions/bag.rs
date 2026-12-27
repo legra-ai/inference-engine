@@ -107,6 +107,14 @@ impl Bag {
         let session = RowSession::new(env, columns.len());
         self.copied(session, columns, |_| true).await
     }
+    /// Only some columns. Rows that are equal then all stay.
+    pub async fn with_columns(self, env: &Arc<Env>, columns: Vec<Slot>) -> io::Result<Self> {
+        if columns == self.columns {
+            return Ok(self);
+        }
+        let session = RowSession::new(env, columns.len());
+        self.copied(session, columns, |_| true).await
+    }
     /// Only some columns, each different row once.
     pub async fn distinct(&self, env: &Arc<Env>, columns: Vec<Slot>) -> io::Result<Self> {
         let session = RowSession::distinct(env, columns.len());

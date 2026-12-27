@@ -71,7 +71,11 @@ async fn compare(seeds: std::ops::Range<u64>, has_values: bool, has_paths: bool)
                 nodes: &nodes,
             };
             let pattern = generator.group(2);
-            let head = "SELECT ?a ?b ?c ?this ?that ?n0 ?n1";
+            let head = random.one(&[
+                "SELECT ?a ?b ?c ?this ?that ?n0 ?n1",
+                "SELECT ?a ?b ?c ?this ?that ?n0 ?n1",
+                "SELECT DISTINCT ?a ?b ?n0",
+            ]);
             let mut query = format!("{head} ");
             let writer = Writer {
                 values: None,

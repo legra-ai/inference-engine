@@ -14,6 +14,7 @@ mod optional;
 mod plan;
 mod query;
 mod rows;
+mod select;
 mod slot;
 mod starts;
 #[cfg(test)]

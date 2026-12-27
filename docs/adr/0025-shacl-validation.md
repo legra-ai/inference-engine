@@ -144,6 +144,9 @@ in the rest of the engine. So solutions go to disk like facts do.
 - **Values from outside go into every part.** As the draft of SHACL 1.2 SPARQL Extensions says, `$this` and the
   other pre-bound variables have their value in each basic graph pattern and each path, also inside `EXISTS`.
   This is not the same as one `VALUES` at the start of the query.
+  A `SELECT` inside of the query has them in its patterns too, also if it does not project them. Then the
+  variable outside of it is another one.
+- **`DISTINCT`, `LIMIT` and `OFFSET` count for each focus node**, also in a `SELECT` inside of the query.
 - **Terms that a query makes** get an identifier, so that a report can show them. They are in no statement, and
   no count and no output of facts has them.
 - **What the engine cannot evaluate yet is refused before the run**, with the construct and its line and column.
