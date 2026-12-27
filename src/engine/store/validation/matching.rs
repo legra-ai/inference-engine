@@ -8,7 +8,8 @@ use super::{
     output::{FailingRow, FocusRow, Rows},
     pass::{Decided, Pass},
     paths::Path,
-    plan::{Planned, ShapeUse},
+    plan::Planned,
+    shape_use::ShapeUse,
 };
 use crate::engine::store::Env;
 use sort_governor::{ColumnCursor, ColumnSession};

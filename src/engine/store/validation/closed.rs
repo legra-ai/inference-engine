@@ -4,7 +4,7 @@ use super::{
     by_types::TypeReader,
     output::{Applied, Asked, Found, RefusedRow, Rows},
     pass::{Pass, Range},
-    plan::ShapeUse,
+    shape_use::ShapeUse,
 };
 use crate::engine::store::{
     key::{KeyRange, Order},

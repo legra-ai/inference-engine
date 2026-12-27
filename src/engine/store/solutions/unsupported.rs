@@ -22,15 +22,19 @@ pub(crate) enum Construct {
 }
 impl fmt::Display for UnsupportedQuery {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: ", self.position)?;
-        match &self.construct {
-            Construct::Named(name) => write!(f, "{name} is not supported yet"),
-            Construct::Expression(reason) => f.write_str(reason),
-            Construct::BoundOutside(variable) => write!(
+        write!(f, "{}: {}", self.position, self.construct)
+    }
+}
+impl fmt::Display for Construct {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Named(name) => write!(f, "{name} is not supported yet"),
+            Self::Expression(reason) => f.write_str(reason),
+            Self::BoundOutside(variable) => write!(
                 f,
                 "{variable} can have a value outside of this EXISTS, so it cannot get one here"
             ),
-            Construct::TooManyVariables { most } => write!(
+            Self::TooManyVariables { most } => write!(
                 f,
                 "more than {most} variables together are not supported, where blank nodes count \
                  too, and those that an EXISTS shares with the query twice"

@@ -2,7 +2,8 @@
 use super::{
     Check, Plan,
     output::{Applied, Asked, Found},
-    plan::{Members, ShapeUse, Verdict},
+    plan::{Members, Verdict},
+    shape_use::ShapeUse,
 };
 use crate::{
     engine::id::{Id, TermClass},

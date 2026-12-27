@@ -99,7 +99,7 @@ pub(crate) const SUBJECT: &str = sh!("subject");
 pub(crate) const PREDICATE: &str = sh!("predicate");
 pub(crate) const OBJECT: &str = sh!("object");
 /// What a property shape can calculate.
-pub(super) const DERIVED: [&str; 2] = [sh!("values"), sh!("defaultValue")];
+pub(crate) const DERIVED: [&str; 2] = [sh!("values"), sh!("defaultValue")];
 
 pub(super) const NODE: &str = sh!("node");
 pub(super) const NOT: &str = sh!("not");
@@ -161,7 +161,9 @@ pub(super) const TARGET_WHERE: &str = sh!("targetWhere");
 pub(super) const OTHER_TARGETS: [&str; 2] = [TARGET_WHERE, sh!("target")];
 
 /// Predicates that make their subject a shape: targets and parameters that are supported.
-pub(crate) const SUPPORTED: [&str; 53] = [
+pub(crate) const SUPPORTED: [&str; 55] = [
+    "values",
+    "defaultValue",
     "sparql",
     "targetClass",
     "targetNode",
@@ -217,10 +219,8 @@ pub(crate) const SUPPORTED: [&str; 53] = [
     "condition",
 ];
 /// The same, but not supported yet. A shape that has one is refused.
-pub(crate) const UNSUPPORTED: [&str; 11] = [
+pub(crate) const UNSUPPORTED: [&str; 9] = [
     "target",
-    "values",
-    "defaultValue",
     "nodeByExpression",
     "expression",
     "js",

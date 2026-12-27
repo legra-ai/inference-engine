@@ -1,8 +1,8 @@
 use super::{
     Basis, Hierarchy, Plan, ShapeResults,
+    failure::QueryFailure,
     output::ResultSession,
     pass::{Opening, Pass},
-    queries::QueryFailure,
 };
 use crate::{
     engine::{
@@ -49,7 +49,7 @@ impl Validator {
         })
     }
     pub fn has_queries(&self) -> bool {
-        !self.plan.queries.is_empty()
+        self.plan.has_queries()
     }
     /// Check the statements of one graph.
     pub async fn validate(&self, graph: &mut Graph, statements: &View) -> io::Result<()> {

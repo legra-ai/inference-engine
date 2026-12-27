@@ -4,7 +4,7 @@ use super::{
     languages::Language,
     output::{Applied, Asked, Rows},
     pass::{Pass, Range},
-    plan::ShapeUse,
+    shape_use::ShapeUse,
 };
 use crate::engine::{
     id::Id,

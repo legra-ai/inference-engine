@@ -1,0 +1,72 @@
+//! Shapes that have no result for a node.
+use super::pass::Pass;
+use crate::{
+    engine::{id::Id, store::texts::TextReader},
+    shacl::{EvaluationFailure, ShapeError, Shapes},
+};
+use std::{error::Error, fmt, io};
+
+/// What fails for a node.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Cause {
+    /// The query of the constraint at this place says so.
+    Constraint(usize),
+    /// A node expression has no result.
+    Expression {
+        /// The property of the shape that has it.
+        property: &'static str,
+        /// The property that says which part of it fails.
+        part: &'static str,
+        failure: EvaluationFailure,
+    },
+}
+/// A shape has no result for a node, neither a good nor a bad one.
+#[derive(Debug)]
+pub(super) struct QueryFailure {
+    shape: usize,
+    cause: Cause,
+    /// In N-Triples syntax.
+    focus: String,
+}
+impl QueryFailure {
+    pub fn error(self, shapes: &Shapes) -> ShapeError {
+        match self.cause {
+            Cause::Constraint(place) => ShapeError::of_query(shapes, self.shape, place, self.focus),
+            Cause::Expression {
+                property,
+                part,
+                failure,
+            } => {
+                let shape = shapes.at(self.shape);
+                ShapeError::of_expression(shape, property, part, failure, self.focus)
+            }
+        }
+    }
+}
+impl fmt::Display for QueryFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "a query of a shape fails for {}", self.focus)
+    }
+}
+impl Error for QueryFailure {}
+
+impl Pass {
+    /// The error for a focus node, with the spelling that results have.
+    pub async fn failure(&self, shape: usize, cause: Cause, mut focus: u64) -> io::Error {
+        let mut reader = TextReader::new(&self.texts);
+        let text = async {
+            if let Some(spellings) = &self.output.spellings {
+                spellings.replace(std::iter::once(&mut focus)).await?;
+            }
+            Ok(reader.get(Id::from_number(focus)).await?.to_owned())
+        };
+        match text.await {
+            Ok(focus) => io::Error::other(QueryFailure {
+                shape,
+                cause,
+                focus,
+            }),
+            Err(error) => error,
+        }
+    }
+}

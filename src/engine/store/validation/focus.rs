@@ -1,5 +1,5 @@
 //! The nodes that shapes are for.
-use super::{Target, matching::Matching, output::Found, pass::Pass, plan::ShapeUse};
+use super::{Target, matching::Matching, output::Found, pass::Pass, shape_use::ShapeUse};
 use crate::engine::{
     id::Id,
     store::{

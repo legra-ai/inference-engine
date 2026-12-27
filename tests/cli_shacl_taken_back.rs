@@ -51,8 +51,7 @@ impl Files {
             .output()
             .unwrap()
     }
-    /// The inferred statements in short, and the messages. The rules are among the inputs, as no
-    /// validation can use shapes with `sh:values` yet.
+    /// The inferred statements in short, and the messages. The rules are among the inputs.
     fn all(&self, args: &str) -> (BTreeSet<String>, String) {
         let args = format!("data.ttl rules.ttl --emit inferred --no-metadata {args}");
         let output = self.run(&args);
@@ -484,7 +483,6 @@ fn a_check_sees_the_result_without_them() {
         &temporary("T", "", "?x :step 1", "?x a :Rectangle"),
     ]
     .concat();
-    // Shapes with sh:values cannot check anything yet, so others do.
     let checks = "<http://e.org/checks> a sh:ShapesGraph ; sh:entailment sh:RulesEntailment .
         :Check sh:targetClass :Rectangle ; sh:property [ sh:path :step ; sh:maxCount 0 ] ,
             [ sh:path :small ; sh:minCount 1 ] .";

@@ -1,10 +1,10 @@
-#[cfg(feature = "engine")]
-use super::sparql::QueryReader;
 use super::{
     Entailment, IllFormed, Shape, ShapeError, ShapeIndex, ShapeProblem, ShapeTarget, Shapes,
     ShapesGraph, annotation::Annotations, by_types::ByTypes, discovery::Kinds, error::Role,
     recursion::Recursion, values::Values, vocabulary as v,
 };
+#[cfg(feature = "engine")]
+use super::{rules::CalculatedValues, sparql::QueryReader};
 use rdf_structural_model::Term;
 use shacl_structural_model::ShaclPath;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -26,13 +26,16 @@ pub(super) struct Reader<'g> {
     constraints: HashSet<&'g Term>,
     #[cfg(feature = "engine")]
     queries: QueryReader<'g>,
+    /// The properties for which shapes calculate values.
+    #[cfg(feature = "engine")]
+    derived: HashSet<&'g str>,
 }
 impl<'g> Reader<'g> {
     /// What only the engine can do.
     const NOT_HERE: &'static [&'static str] = if cfg!(feature = "engine") {
         &[]
     } else {
-        &["sparql"]
+        &["sparql", "values", "defaultValue"]
     };
 
     /// For all shapes of the graph.
@@ -71,6 +74,8 @@ impl<'g> Reader<'g> {
             graph,
             #[cfg(feature = "engine")]
             queries: QueryReader::new(graph, &kinds),
+            #[cfg(feature = "engine")]
+            derived: CalculatedValues::properties(graph),
             kinds,
             constraints: HashSet::new(),
             active: Vec::new(),
@@ -160,6 +165,7 @@ impl<'g> Reader<'g> {
                 let queries = self.queries.of_shape(values, path, &self.annotations)?;
                 shape.queries = queries.constraints;
                 ignored.extend(queries.ignored);
+                shape.calculated = CalculatedValues::read(values, &self.derived)?;
             }
             shapes.push(shape);
         }
@@ -212,6 +218,8 @@ impl<'g> Reader<'g> {
             annotations,
             #[cfg(feature = "engine")]
             queries: Vec::new(),
+            #[cfg(feature = "engine")]
+            calculated: None,
             severity: severity.transpose()?.unwrap_or_default(),
             messages: values.messages(values.all(v::MESSAGE))?,
         })
@@ -228,11 +236,7 @@ impl<'g> Reader<'g> {
                 continue;
             }
             if v::UNSUPPORTED.contains(&name) || Self::NOT_HERE.contains(&name) {
-                let problem = match v::DERIVED.contains(&property.as_str()) {
-                    true => ShapeProblem::OnlyForRules,
-                    false => ShapeProblem::Unsupported,
-                };
-                return Err(values.error(property.as_str(), problem));
+                return Err(values.error(property.as_str(), ShapeProblem::Unsupported));
             }
             if !v::SUPPORTED.contains(&name) && !v::DESCRIPTIVE.contains(&name) {
                 return Err(values.ill_formed(property.as_str(), IllFormed::UnknownTerm));

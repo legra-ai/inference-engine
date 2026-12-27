@@ -2,9 +2,10 @@
 use super::{
     Output,
     answers::{Answer, Answers},
+    failure::Cause,
     output::{Applied, Asked, QueriedRow, Rows},
     pass::Pass,
-    plan::ShapeUse,
+    shape_use::ShapeUse,
 };
 use crate::{
     engine::{
@@ -13,40 +14,14 @@ use crate::{
             Env,
             solutions::{PreparedQuery, SolutionReader, Solutions},
             tasks::Tasks,
-            texts::TextReader,
         },
     },
-    shacl::{QueryConstraint, QueryKind, Shape, ShapeError, Shapes},
+    shacl::{QueryConstraint, QueryKind, Shape},
     sparql_syntax::Variable,
 };
 use rdf_structural_model::{Literal, Term};
-use sort_governor::ColumnCursor;
-use std::{error::Error, fmt, io, sync::Arc};
-
-/// A query says that the constraint has no result, neither a good nor a bad one.
-#[derive(Debug)]
-pub(super) struct QueryFailure {
-    shape: usize,
-    /// The place of the constraint.
-    place: usize,
-    /// In N-Triples syntax.
-    focus: String,
-}
-impl QueryFailure {
-    pub fn error(self, shapes: &Shapes) -> ShapeError {
-        ShapeError::of_query(shapes, self.shape, self.place, self.focus)
-    }
-}
-impl fmt::Display for QueryFailure {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "the query of a SPARQL constraint fails for {}",
-            self.focus
-        )
-    }
-}
-impl Error for QueryFailure {}
+use sort_governor::{ColumnCursor, ColumnRow};
+use std::{io, sync::Arc};
 
 /// Where a variable of a message has its value.
 #[derive(Clone, Debug)]
@@ -136,15 +111,28 @@ impl Question {
     }
 }
 /// The rows of a question by their places, which only go up.
-struct Places {
-    rows: ColumnCursor<QueriedRow, 5, Env>,
+pub(super) struct Places<const N: usize>
+where
+    [u64; N]: ColumnRow<N>,
+{
+    rows: ColumnCursor<[u64; N], N, Env>,
     // bounded: one block of rows.
-    block: Vec<QueriedRow>,
+    block: Vec<[u64; N]>,
     /// The place of the first row of the block.
     first: u64,
 }
-impl Places {
-    async fn at(&mut self, place: u64) -> io::Result<Option<QueriedRow>> {
+impl<const N: usize> Places<N>
+where
+    [u64; N]: ColumnRow<N>,
+{
+    pub const fn new(rows: ColumnCursor<[u64; N], N, Env>) -> Self {
+        Self {
+            rows,
+            block: Vec::new(),
+            first: 0,
+        }
+    }
+    pub async fn at(&mut self, place: u64) -> io::Result<Option<[u64; N]>> {
         loop {
             if let Some(row) = self.block.get((place - self.first) as usize) {
                 return Ok(Some(*row));
@@ -203,11 +191,7 @@ impl Pass {
         if is_empty {
             return Ok(());
         }
-        let places = Places {
-            rows: question.cursor(query),
-            block: Vec::new(),
-            first: 0,
-        };
+        let places = Places::new(question.cursor(query));
         let mut answers = Answers::new(&self, statements, query);
         match query.constraint.kind {
             QueryKind::Solutions => {
@@ -228,7 +212,7 @@ impl Pass {
         &self,
         query: &PlannedQuery,
         mut solutions: SolutionReader,
-        mut places: Places,
+        mut places: Places<5>,
         answers: &mut Answers<'_>,
     ) -> io::Result<()> {
         let truths = answers.truths().await?;
@@ -246,12 +230,8 @@ impl Pass {
                 // No term has the number 0.
                 let term = |column: Option<usize>| column.map(|c| row[c]).filter(|id| *id != 0);
                 if term(query.failure).is_some_and(|id| truths.contains(&id)) {
-                    let mut reader = TextReader::new(&self.texts);
-                    return Err(io::Error::other(QueryFailure {
-                        shape: query.shape,
-                        place: query.place,
-                        focus: reader.get(Id::from_number(focus)).await?.to_owned(),
-                    }));
+                    let cause = Cause::Constraint(query.place);
+                    return Err(self.failure(query.shape, cause, focus).await);
                 }
                 let itself = if query.has_path { 0 } else { focus };
                 let is_literal = |id: &u64| Id::from_number(*id).class().is_literal();
@@ -270,7 +250,7 @@ impl Pass {
     /// Each value for which the query does not say yes is a result.
     async fn others(
         mut yes: SolutionReader,
-        mut places: Places,
+        mut places: Places<5>,
         answers: &mut Answers<'_>,
     ) -> io::Result<()> {
         let mut place = 0;

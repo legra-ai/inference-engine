@@ -5,6 +5,8 @@
 //! rules of a layer then run together until nothing is new. If the result of one can depend on
 //! when it runs, the layer runs in steps, in the order that its author gave the rules.
 
+#[cfg(feature = "engine")]
+mod calculation;
 mod checks;
 mod choice;
 mod derived;
@@ -23,5 +25,7 @@ mod tests;
 mod translation;
 mod triple;
 
+#[cfg(feature = "engine")]
+pub(crate) use calculation::{CalculatedNodes, CalculatedValues};
 pub(crate) use checks::KnownCheck;
 pub(crate) use program::{InferenceRules, Purpose};

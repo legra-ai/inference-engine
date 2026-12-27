@@ -1,13 +1,14 @@
 //! One graph while it is validated.
 use super::{
     Hierarchy, Output, Plan,
+    calculated::Added,
     focus::{Aim, Aims},
     instances::Instances,
     node::Node,
     output::{Applied, FocusRow, Found, ResultSession, Rows},
     paths::{PairSession, Path, Values},
-    plan::ShapeUse,
     reifiers::Reifiers,
+    shape_use::ShapeUse,
 };
 use crate::{
     engine::{
@@ -42,7 +43,7 @@ pub(super) struct Pass {
     pub rdf_type: Id,
     pub texts: Arc<Texts>,
     pub output: Output,
-    /// `None` if no shape has a query.
+    /// `None` if no shape has a query or calculates values.
     pub statements: Option<Arc<Statements>>,
     pub storage: Handle,
 }
@@ -78,6 +79,8 @@ struct Part {
     range: Range<3>,
     /// The use of a shape, and a node that the shape is not used for.
     unmet: Option<Rows<2>>,
+    /// The values that the shape calculates, if it does.
+    added: Option<Rows<2>>,
 }
 impl Pass {
     pub async fn open(opening: Opening<'_>) -> io::Result<Arc<Self>> {
@@ -175,7 +178,8 @@ impl Pass {
             let nodes = Output::take(&self.output.focus[layer]).await?;
             if !nodes.is_empty() {
                 let unmet = self.unmet(layer, &nodes).await?;
-                self.check(layer, &nodes, unmet.as_ref()).await?;
+                let added = self.calculate(layer, &nodes, unmet.as_ref()).await?;
+                self.check(layer, &nodes, unmet.as_ref(), &added).await?;
                 self.read_lists().await?;
                 self.read_reifiers().await?;
             }
@@ -223,6 +227,7 @@ impl Pass {
         layer: usize,
         nodes: &Rows<3>,
         unmet: Option<&Rows<2>>,
+        added: &Added,
     ) -> io::Result<()> {
         let parts = self.plan.layers[layer].iter().flat_map(|shape| {
             let number = shape.number();
@@ -230,10 +235,12 @@ impl Pass {
             // Most shapes of a large shapes graph are for nothing in the data.
             let is_used = nodes.estimate(range.clone()) > 0;
             let ranges = is_used.then(|| nodes.split(range, Self::PART));
-            ranges.into_iter().flatten().map(|(from, to)| Part {
+            let added = added.get(&number).cloned();
+            ranges.into_iter().flatten().map(move |(from, to)| Part {
                 shape: *shape,
                 nodes: nodes.clone(),
                 unmet: unmet.cloned(),
+                added: added.clone(),
                 // The rows of one node stay together.
                 range: (Self::before_node(from), Self::before_node(to)),
             })
@@ -276,6 +283,8 @@ impl Pass {
 struct PartCheck<'p> {
     pass: &'p Pass,
     values: Values,
+    /// Those that the shape calculates, and the data does not have.
+    added: Option<Values>,
     /// Those of the other paths, with the places of the constraints that need them.
     // bounded: by the constraints of one shape.
     others: Vec<(u64, Values)>,
@@ -311,6 +320,7 @@ impl<'p> PartCheck<'p> {
         Ok(Self {
             pass,
             values: open(&shape.path).await?,
+            added: part.added.as_ref().map(Values::pairs),
             others,
             node: Node::new(&pass.plan, part.shape),
             shape: part.shape,
@@ -336,6 +346,13 @@ impl<'p> PartCheck<'p> {
         while self.values.next(&mut self.read).await? {
             self.node.values(&self.read, &mut self.found);
             self.found.hand_over(&self.pass.output).await?;
+        }
+        if let Some(added) = &mut self.added {
+            added.find(applied.focus);
+            while added.next(&mut self.read).await? {
+                self.node.values(&self.read, &mut self.found);
+                self.found.hand_over(&self.pass.output).await?;
+            }
         }
         for (place, values) in &mut self.others {
             values.find(applied.focus);
