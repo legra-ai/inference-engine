@@ -7,7 +7,11 @@ use super::{
 use crate::{
     engine::{
         id::GraphId,
-        store::{Graph, Handle, Stated, View, equality::Classes, solutions::Statements},
+        store::{
+            Graph, Handle, Stated, View,
+            equality::{Classes, ReportSpellings},
+            solutions::Statements,
+        },
     },
     shacl::{ShapeError, Shapes},
 };
@@ -83,6 +87,10 @@ impl Validator {
         if self.failed.lock().await.is_some() {
             return Ok(());
         }
+        let spellings = match classes {
+            Some(classes) => ReportSpellings::of(&self.storage, classes).await?,
+            None => None,
+        };
         let opening = Opening {
             storage: &self.storage,
             plan,
@@ -92,6 +100,7 @@ impl Validator {
             classes,
             results: self.results.clone(),
             queried,
+            spellings,
         };
         let pass = Box::pin(Pass::open(opening)).await?;
         let Err(error) = pass.report().await else {

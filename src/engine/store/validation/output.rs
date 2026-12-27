@@ -3,7 +3,7 @@ use super::{
     Check, Plan,
     plan::{ShapeUse, Verdict},
 };
-use crate::engine::store::Env;
+use crate::engine::store::{Env, equality::ReportSpellings};
 use sort_governor::{ColumnRow, ColumnRun, ColumnSession};
 use std::{io, sync::Arc};
 use tokio::sync::Mutex;
@@ -82,12 +82,19 @@ pub(super) struct Output {
     /// By the layer of the shape.
     pub failing: Vec<Shared<2>>,
     pub results: Arc<Mutex<ResultSession>>,
+    /// For the terms of the results, if the graph has one spelling for several.
+    pub spellings: Option<ReportSpellings>,
 }
 impl Output {
     /// Rows that a worker collects before it hands them over.
     pub const TOGETHER: usize = 4096;
 
-    pub fn new(env: &Arc<Env>, plan: &Plan, results: &Arc<Mutex<ResultSession>>) -> Self {
+    pub fn new(
+        env: &Arc<Env>,
+        plan: &Plan,
+        results: &Arc<Mutex<ResultSession>>,
+        spellings: Option<ReportSpellings>,
+    ) -> Self {
         fn few<const N: usize>(env: &Arc<Env>, layers: usize) -> Vec<Shared<N>>
         where
             [u64; N]: ColumnRow<N>,
@@ -114,6 +121,7 @@ impl Output {
             outcomes: few(env, deciding),
             failing: few(env, deciding),
             results: results.clone(),
+            spellings,
         }
     }
     /// The rows of a session so far, which is empty after that.
@@ -321,6 +329,13 @@ impl<'p> Found<'p> {
         Self::give(&mut self.compared, &output.compared).await?;
         Self::give(&mut self.closed, &output.closed).await?;
         Self::give(&mut self.refused, &output.refused).await?;
+        if let Some(spellings) = &output.spellings {
+            let terms = self.results.iter_mut().flat_map(|row| {
+                let [_, _, _, focus, _, value, ..] = row;
+                [focus, value]
+            });
+            spellings.replace(terms).await?;
+        }
         Self::give(&mut self.results, &output.results).await
     }
     async fn give<const N: usize>(rows: &mut Vec<[u64; N]>, to: &Shared<N>) -> io::Result<()>

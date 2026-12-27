@@ -318,7 +318,9 @@ error, and `--quiet` leaves it out. The line is only there if a selected rule, t
 form, or shapes on inferred facts can tell the spellings apart.
 
 **Shapes with `--shapes-on inferred` see one value.** `sh:hasValue 5` then holds for `05` too, and `5` and `05` count as
-one for `sh:maxCount`. SPARQL in shapes finds `05` for `5` as well. The report shows the spelling that inferred facts have, whatever the form of the output is.
+one for `sh:maxCount`. SPARQL in shapes finds `05` for `5` as well. Only a text that a query calculates
+with a datatype such as `xsd:token` does not find the same text without it. The report and the values in its messages have the spelling that inferred
+facts have, whatever the form of the output is.
 Shapes on stated facts, which is the default, compare the text: `5` and `05` are two values there.
 
 ```text

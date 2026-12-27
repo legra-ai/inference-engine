@@ -1,6 +1,7 @@
 //! The values of the properties of one shape, with the kinds that SHACL requires.
 use super::{
-    Count, IllFormed, OrderedValue, ShapeError, ShapeName, ShapeProblem, ShapesGraph, error::Role,
+    Count, IllFormed, OrderedValue, ShapeError, ShapeName, ShapeProblem, ShapesGraph,
+    error::{Hint, Role},
     vocabulary as v,
 };
 use iri_rfc3987::Iri;
@@ -21,15 +22,28 @@ impl<'g> Values<'g> {
             Term::Iri(iri) => Some(iri.clone()),
             _ => None,
         };
+        let property = |id| self.graph.objects(id, v::PATH).find_map(iri);
+        let owner = |properties: &[&str]| {
+            let mut subjects = self.graph.subjects();
+            subjects.find(|subject| {
+                let mut owned = properties.iter();
+                owned.any(|property| {
+                    self.graph
+                        .objects(subject, property)
+                        .any(|id| id == self.id)
+                })
+            })
+        };
         let hint = match self.role {
-            Role::Shape => self.all(v::PATH).find_map(iri),
-            Role::Rule => {
-                let mut shapes = self.graph.subjects();
-                let has_it = |shape: &&Term| {
-                    let mut rules = self.graph.objects(shape, v::RULE);
-                    rules.any(|rule| rule == self.id)
-                };
-                shapes.find(has_it).and_then(iri)
+            Role::Shape => property(self.id).map(Hint::Property),
+            Role::Rule => owner(&[v::RULE]).and_then(iri).map(Hint::Shape),
+            Role::Constraint => {
+                let shape = owner(&[v::SPARQL]);
+                shape.and_then(|shape| Hint::of_shape(shape, property(shape).as_ref()))
+            }
+            Role::Validator => {
+                let component = owner(&[v::VALIDATOR, v::NODE_VALIDATOR, v::PROPERTY_VALIDATOR]);
+                component.and_then(iri).map(Hint::Component)
             }
             _ => None,
         };

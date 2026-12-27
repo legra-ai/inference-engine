@@ -109,10 +109,19 @@ impl<'s> Terms<'s> {
         let (batch, terms) = Self::batch(lexicon, wanted)?;
         let ids = lexicon.known(batch).await?;
         known.extend(terms.filter_map(|(term, place)| Some((term, ids[place as usize]?))));
-        let (batch, terms) = Self::batch(lexicon, needed)?;
-        let ids = lexicon.resolve(&[batch.seal()]).await?.swap_remove(0);
-        known.extend(terms.map(|(term, place)| (term, ids[place as usize])));
+        known.extend(Self::enter(lexicon, needed).await?);
         Ok(Self { known, lists })
+    }
+    /// Put terms into the dictionary. Those that it has keep their identifiers.
+    pub async fn enter(
+        lexicon: &Lexicon,
+        terms: HashSet<Term<&'s str>>,
+    ) -> io::Result<Vec<(Term<&'s str>, Id)>> {
+        let (batch, terms) = Self::batch(lexicon, terms)?;
+        let ids = lexicon.resolve(&[batch.seal()]).await?.swap_remove(0);
+        Ok(terms
+            .map(|(term, place)| (term, ids[place as usize]))
+            .collect())
     }
     const fn is_about_lists(constraint: &Constraint) -> bool {
         matches!(
