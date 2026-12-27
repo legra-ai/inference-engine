@@ -175,6 +175,15 @@ fn a_variable_of_the_template_that_nothing_binds_is_told() {
              value, so its triple is never made"
         );
     }
-    let good = read(SHAPE, "{ $this :q ?y } { { :a :p ?y } UNION { ?y :p :a } }").unwrap();
-    assert!(good.unmade.is_empty());
+    for good in [
+        "{ :a :q ?y } { { :a :p ?y } UNION { ?y :p :a } }",
+        "{ $this :q ?y } { $this :p ?z BIND (STRLEN(?z) + 1 AS ?y) MINUS { $this :p 1 } }",
+        "{ :a :q ?y } { OPTIONAL { $this :p ?z } } VALUES ?y { 1 2 }",
+        "{ $this :q ?n } { { SELECT $this (AVG(?y) AS ?n) { $this :p ?y } GROUP BY $this } }",
+    ] {
+        assert!(read("", good).unwrap().unmade.is_empty(), "{good}");
+    }
+    // Only the keys are left of a group.
+    let read = read("", "{ $this :q ?y } { $this :p ?y } GROUP BY $this").unwrap();
+    assert_eq!(read.unmade.len(), 1);
 }

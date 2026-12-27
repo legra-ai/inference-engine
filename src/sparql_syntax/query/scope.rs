@@ -15,9 +15,10 @@ impl Query {
     pub fn check(&self) -> Checked {
         self.scope().map(drop)
     }
-    /// The variables that its solutions can have a value for.
+    /// The variables that can have a value where its projection or template reads them.
     pub fn scope(&self) -> Checked<Scope> {
-        Checker::default().select(&self.select)
+        let [visible, _] = Checker::default().solutions(&self.select)?;
+        Ok(visible)
     }
 }
 impl TriplesItem {
@@ -130,6 +131,11 @@ impl<'q> Checker<'q> {
     }
     /// The variables that the solutions of a query have.
     fn select(&mut self, select: &'q Select) -> Checked<Scope> {
+        let [_, projected] = self.solutions(select)?;
+        Ok(projected)
+    }
+    /// The variables that a query has before its projection, and those after it.
+    fn solutions(&mut self, select: &'q Select) -> Checked<[Scope; 2]> {
         let mut inner = self.group(&select.pattern)?;
         for key in select.keys.iter().flatten() {
             self.value(&key.value)?;
@@ -163,7 +169,7 @@ impl<'q> Checker<'q> {
             }
             Projection::All => {
                 inner.extend(tabled);
-                inner
+                [inner.clone(), inner]
             }
             Projection::Some(all) => {
                 if groups {
@@ -182,7 +188,7 @@ impl<'q> Checker<'q> {
                     }
                     scope.insert(one.variable.clone());
                 }
-                scope
+                [inner, scope]
             }
         })
     }
