@@ -13,6 +13,8 @@ mod checks;
 mod choice;
 mod derived;
 mod evaluated;
+#[cfg(test)]
+mod evaluated_tests;
 mod evaluation;
 mod functions;
 mod paths;

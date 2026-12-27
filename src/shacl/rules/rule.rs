@@ -117,7 +117,8 @@ impl<'g> RuleReader<'g> {
         let checked = rule.and_then(|rule| rule.check(self.limits).map(|()| rule));
         let has_focus_node = !places.contains(&Place::Global);
         match checked {
-            Err(error) if error.is_about_translation() => {
+            Err(error) if matches!(error.problem(), ShapeProblem::Query(_)) => {
+                // Its error is the better one, as it knows all of SPARQL.
                 let query = self.evaluated(values, has_focus_node)?;
                 let query = query.map(|query| Body::Evaluated(Box::new(query)));
                 query.map(|query| Some(of(query))).ok_or(error)

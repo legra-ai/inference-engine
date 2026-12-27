@@ -115,5 +115,4 @@ pub(crate) enum RulesOutcome {
 }
 
 #[cfg(test)]
-#[path = "shacl_rules_tests.rs"]
 mod tests;

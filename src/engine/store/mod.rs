@@ -37,13 +37,6 @@ mod rounds;
 mod rule_queries;
 mod run;
 mod service;
-#[cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "SPARQL constraints and rules of SHACL are built on it"
-    )
-)]
 mod solutions;
 mod stated;
 mod storage;

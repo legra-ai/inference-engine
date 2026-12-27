@@ -154,6 +154,7 @@ impl Solutions {
             before: 0,
         })
     }
+    #[cfg(test)]
     pub fn count(&self) -> u64 {
         self.rows.count()
     }

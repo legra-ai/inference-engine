@@ -110,7 +110,7 @@ async fn rules_that_cannot_be_used_are_a_finding() {
     let reader = Reader::new();
     let bad = rule(
         "Bad",
-        "CONSTRUCT { ?x <urn:q> ?y } { ?x <urn:p> ?y OPTIONAL { ?y ?p ?o } }",
+        "CONSTRUCT { ?x <urn:q> ?y } { GRAPH ?g { ?x <urn:p> ?y } }",
     );
     let quads = reader.quads(&[rules(), data(), bad].concat());
     let (end, results) = run(&engine(&["rdfs"]), &quads).await;

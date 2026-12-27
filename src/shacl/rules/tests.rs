@@ -131,7 +131,8 @@ fn prefixes_come_from_where_a_rule_says() {
     let text = format!("{:?}", constants.whole().constants());
     assert!(text.contains("http://example.org/other#p"), "{text}");
     let found = error(&format!("{graphs} [] a sh:SPARQLRule ; {rule} ."));
-    assert!(matches!(found.problem(), ShapeProblem::Query(_)), "{found}");
+    let is_syntax = matches!(found.problem(), ShapeProblem::Constraint(_));
+    assert!(is_syntax, "{found}");
     // The same prefix again is no problem, and another meaning is one.
     let again = ":H a sh:RulesGraph ; sh:declare [ sh:prefix \"\" ; sh:namespace";
     read(&format!("{again} \"http://example.org/\" ] . :A {COPY} ."));

@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0026: SHACL Inference Rules
 
-Status: Accepted. [Slices 1 to 4](#slices) and the paths of slice 5 are implemented.
+Status: Accepted. [Slices 1 to 4](#slices), and the paths and queries of slice 5, are implemented.
 
 ## Context
 
@@ -61,8 +61,8 @@ The draft says that all rules of a layer run again until nothing is new, group b
 `sh:order`. Doing that literally reads every fact in every round.
 
 1. **If the order cannot matter, the engine takes its fast path.** That holds for a layer whose
-   rules have no aggregate, no condition and no `sh:runOnce`, and have a `NOT` only about the
-   stated facts. A term that a rule calculates, as with `BIND`, is always the same one, and so is a
+   rules have no aggregate, no condition, no `sh:runOnce` and no [query for the store](#queries-that-become-no-rules),
+   and have a `NOT` only about the stated facts. A term that a rule calculates, as with `BIND`, is always the same one, and so is a
    [new blank node](#new-blank-nodes). Any order then has the same result, and the layer is one fixpoint that reads only what is
    new in each round.
 2. **Otherwise it does what the draft says**, step by step: the rules that run once, then groups by
@@ -82,6 +82,10 @@ forever unless it has `sh:runOnce`. Where the draft has an end, the result is th
 a solution that is found in two rounds and is ruled out after that has two nodes in the draft, and one
 here. The rule belongs to the identity of the node, and the way to the target does not: two shapes
 that lead to the same target node give one new node.
+
+Every variable of the `WHERE` part counts, also one that the template does not use, and equal solutions get a number each. So if an
+`OPTIONAL` has no value in one round and has one in a later round, that is another solution, and there is a second node.
+The first one stays, as every conclusion does. The draft has the same two nodes, and more of them.
 
 A rule set with `sh:ruleProcessor "SRL"` asks for the order of SPARQL RL. It runs as such a file does,
 with the same checks and errors.
@@ -115,7 +119,7 @@ with the same checks and errors.
   the variable is settled in advance: `BOUND` is false, `COALESCE` goes on to its next argument, an expression has an error, and a pattern
   can give the variable a value. Each solution belongs to one of the rules, and both make the same new nodes for it as one rule
   would. Nothing is split if every triple needs the value, if a `FILTER` drops the solution, or if the expression always has a value. Each further variable
-  can double the rules, and more than 16 are refused.
+  can double the rules. A query for more than 16 is one for [the store](#queries-that-become-no-rules).
 - **Rule templates** are filled in before anything else and are then SPARQL rules.
 - **`GRAPH <urn:graph:base>`** is `GROUND` of SPARQL RL. The targets are still those of the whole
   graph.
@@ -138,7 +142,8 @@ same sorted storage, and nothing else reads them.
 - **Inside a repeated path** the number of ways does not matter. So `|` becomes one rule for each side, and `!` a filter.
   A path that stands for more than 1,000 sequences of properties is refused.
 - **Outside of one**, each way counts. A choice of different properties in one direction, and a negated set in one
-  direction, are one pattern with a filter for the predicate. All others need a union, and are refused.
+  direction, are one pattern with a filter for the predicate. All others need a union:
+  [the store](#queries-that-become-no-rules) evaluates such a query, and a triple rule is refused.
 - **`!` is a set.** Two nodes are one solution of `!:p`, however many other properties lead from one to the other, while
   `:q|:r` has a solution for each of its two. The pattern finds both of them once for each property. So where the number of
   solutions matters, a step with `!` becomes a relation of pairs like a repeated path: in a `SELECT` with a `COUNT` or `SUM`,
@@ -163,6 +168,46 @@ A release build of the command, reading the file and writing the facts, with `--
 
 Two rules that say the same with a property of their own need 2.7 s, 1.7 s, 17 s and 12 s for the last four. So a tree costs little, and
 a long chain costs its many rounds, in either way.
+
+### Queries that become no rules
+
+Rules cannot say `OPTIONAL`, `UNION`, `ORDER BY` and some other parts of SPARQL. The evaluator of [ADR 0025](0025-shacl-validation.md),
+slice 4, evaluates a query with such a part. The rest of the program does not know the difference:
+
+1. The query is translated first. Only if no rules say the same, it is one for the evaluator. If that cannot run it
+   either, the rules are refused with the reason and the place.
+2. Each triple of its template becomes a rule with one premise: a relation with the terms that differ between the
+   solutions. What the template names itself stays in the conclusion of the rule. So the rest of the program sees what the rule can conclude,
+   and `sh:tempTriple` works as before.
+3. Before each step, the store evaluates the queries of that step over the facts of now, and makes their relations anew, as it
+   does for conditions. The target nodes come from the pass for conditions, once each, and a rule without a shape runs once.
+   All target nodes are evaluated together.
+4. The layer runs in steps, as nothing is known about how such a query changes with new facts.
+
+Both ways are kept. A translated rule reads only what is new, and most rules can be translated. The evaluator reads
+all facts of its patterns in each round.
+
+A query for the evaluator can make any term, so the literals of the run are compared by their values, as for a rule with `BIND`.
+A rule set with `sh:ruleProcessor "SRL"` cannot have such queries: its language does not have these parts, and must refuse them.
+
+Both ways are tested against each other: a switch that only tests have sends queries that become rules to the evaluator
+too, and random rules must infer the same facts either way.
+
+What it costs, in a release build on a shared arm64 server, with the default memory and with `--max-memory 64`. The first
+three rows are one rule that goes along a chain, one node in each round:
+
+| Rules | Default | 64 MiB |
+| --- | --- | --- |
+| Chain of 1,000 nodes, a rule that reads only new facts | 0.35 s | 0.23 s |
+| Chain of 1,000 nodes, the same rule with an `OPTIONAL` | 1.5 s | 0.8 s |
+| Chain of 10,000 nodes, a rule that reads only new facts | 3.3 s | |
+| Chain of 10,000 nodes, the same rule with an `OPTIONAL` | 113 s | |
+| 20 rules that make 2 million facts, and one more ordinary rule | 1.2 s | 2.1 s |
+| The same 20 rules, and one with an `OPTIONAL` | 7.2 s | 8.7 s |
+| The same, with the `OPTIONAL` in a layer of its own | 1.7 s | 2.8 s |
+
+So the number of rounds decides. A layer of its own avoids most of the cost, if the rule feeds no other. The guide
+says so, and names the parts of SPARQL that do this.
 
 ### Facts that are no result
 
@@ -219,8 +264,7 @@ This is what ADR 0025 has for shapes.
 
 ### Slices
 
-The W3C has 49 tests for this. With slices 1 to 4, the paths, values that can fail, and slice 2 of [ADR 0025](0025-shacl-validation.md), 48 of them pass.
-The file `later.txt` beside those tests has the slice and the missing part for each of the others.
+The W3C has 49 tests for this, and all of them pass.
 
 | Slice | What it adds |
 | --- | --- |
@@ -228,7 +272,7 @@ The file `later.txt` beside those tests has the slice and the missing part for e
 | 2 | The second way to run a layer: `sh:order`, `sh:runOnce`, `NOT`, aggregates and new terms |
 | 3 | Triple rules, and `sh:condition` with the constraints that the validation has |
 | 4 | Expected derived triples and temporary triples |
-| 5 | The other node expressions, and the rest of SPARQL, such as `OPTIONAL`, `UNION` and `ORDER BY`, with the evaluator of ADR 0025, slice 4. Paths with `*`, `+` and `?`, and a `BIND` without a value, are done. |
+| 5 | The other node expressions, and the rest of SPARQL, such as `OPTIONAL`, `UNION` and `ORDER BY`, with the evaluator of ADR 0025, slice 4. The queries are done, but for `GRAPH` inside of a larger pattern. |
 
 After slices 1 and 2 most published rules run. The documentation does not claim conformance before
 slice 5 is done, and says which parts are missing until then.

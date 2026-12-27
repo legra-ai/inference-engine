@@ -303,11 +303,7 @@ fn a_check_sees_what_rules_calculate() {
 fn rules_that_cannot_be_used_end_a_check_and_not_a_normal_run() {
     let good = [NAMES, &rule("Good", "", "{ ?a :q ?b } { ?a :p ?b }")].concat();
     for (rest, query, reason) in [
-        (
-            "",
-            "{ ?a :q ?b } { ?a :p ?b OPTIONAL { ?a :r ?c } }",
-            "OPTIONAL",
-        ),
+        ("", "{ ?a :q ?b } { GRAPH ?g { ?a :p ?b } }", "GRAPH"),
         ("", "{ ?a :q ?b }", "sh:construct"),
         ("; sh:runOnce 1", "{ ?a :q ?b } { ?a :p ?b }", "sh:runOnce"),
         ("; sh:layer \"x\"", "{ ?a :q ?b } { ?a :p ?b }", "sh:layer"),

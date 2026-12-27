@@ -7,7 +7,7 @@ pub(super) fn query(choice: &mut Choice, this: &str, is_once: bool) -> String {
     let (node, class) = (choice.node(), choice.class());
     let start = format!("{this} {b} ?y");
     // The order of blank nodes is another one in each engine.
-    let known = "FILTER (!isBlank(?y))";
+    let known = format!("FILTER (!isBlank(?y) && !isBlank({this}))");
     match choice.below(if is_once { 19 } else { 16 }) {
         0 | 1 => format!(
             "{{ {this} {a} ?z . ?y {d} {this} }} WHERE {{ {start} OPTIONAL {{ ?y {c} ?z }} }}"
