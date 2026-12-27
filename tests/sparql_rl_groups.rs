@@ -288,3 +288,32 @@ fn large_groups_match_a_calculation_in_memory() {
         found.difference(&expected).next()
     );
 }
+/// `COUNT(DISTINCT *)` counts a node without a name like one with a name, as SPARQL makes a variable of it.
+#[test]
+fn distinct_solutions_can_differ_in_a_node_without_a_name() {
+    let data = ":a :p :b , :c . :b :s :d . :c :s :d .";
+    for (pattern, all, distinct) in [
+        (":a :p/:s ?y", 2, 2),
+        (":a :p _:m . _:m :s ?y", 2, 2),
+        (":a :p ?m . ?m :s ?y", 2, 2),
+        (":a :p [ :s ?y ]", 2, 2),
+        (":a :p/:s :d", 2, 2),
+        (":a :p/:s :absent", 0, 0),
+    ] {
+        let rules = format!(
+            "RULE {{ :x :distinct ?n }} WHERE {{ GROUP {{ {pattern} }} [ ?n := COUNT(DISTINCT *) ] }}
+            RULE {{ :y :all ?all ; :distinct ?n }} WHERE {{
+                GROUP {{ {pattern} }} [ ?all := COUNT(*), ?n := COUNT(DISTINCT *) ] }}
+            RULE {{ ?x :of ?n }} WHERE {{ ?x :p ?z GROUP BY ?x {{ {pattern} . ?x :p :b }}
+                [ ?n := COUNT(DISTINCT *) ] }}"
+        );
+        let mut expected = set([]);
+        expected.insert(format!(":x :distinct \"{distinct}\""));
+        expected.insert(format!(":y :distinct \"{distinct}\""));
+        expected.insert(format!(":y :all \"{all}\""));
+        if all > 0 {
+            expected.insert(format!(":a :of \"{distinct}\""));
+        }
+        assert_eq!(inferred(data, &rules), expected, "{pattern}");
+    }
+}

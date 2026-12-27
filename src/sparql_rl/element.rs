@@ -27,7 +27,8 @@ pub struct RuleElement {
 pub enum Element {
     /// A triple pattern. Its blank nodes behave like variables.
     Triple(TriplePattern),
-    /// A property path with `*`, `+` or `?` around it. Only queries have it.
+    /// A property path with `*`, `+` or `?` around it, or one with `!` whose solutions are counted.
+    /// Only queries have it.
     Path(RepeatedPath),
     /// `FILTER`: keeps the solutions for which it is true.
     Filter(Expression),

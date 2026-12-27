@@ -214,3 +214,53 @@ async fn keys_of_groups() {
         check(query, expected).await;
     }
 }
+#[tokio::test]
+async fn a_solution_of_a_negated_path_counts_once() {
+    const DATA: &str = ":a :p :b ; :q :b . :b :s :d ; :p :a ; :q :a ; :v 5 .";
+    let asked = Asked {
+        data: DATA,
+        starts: &[":a"],
+        constants: &[],
+    };
+    for (path, solutions) in [
+        ("!:r", 1),
+        ("!^:r", 1),
+        // Each direction is a set of its own.
+        ("!(:r|^:r)", 2),
+        ("!(:p|^:q)", 2),
+        ("!:r/:s", 1),
+        ("!(:r|^:r)/:s", 2),
+        ("!:r|:p", 2),
+        ("!:r|!:r", 2),
+        (":p|:q", 2),
+        ("(!:r)?", 2),
+        // `:a`, `:b`, `:d` and 5, however many ways lead there.
+        ("(!:r|!^:r)+", 4),
+    ] {
+        // From the others, all solutions lead to one node.
+        let nodes = match path {
+            "(!:r)?" | "(!:r|!^:r)+" => solutions,
+            _ => 1,
+        };
+        for (aggregate, expected) in [
+            ("COUNT(?y)", solutions.to_string()),
+            ("COUNT(*)", solutions.to_string()),
+            ("COUNT(DISTINCT *)", nodes.to_string()),
+            ("SUM(?v)", (5 * solutions).to_string()),
+            ("AVG(?v)", "5".to_owned()),
+            ("MAX(?v)", "5".to_owned()),
+            ("SAMPLE(?v)", "5".to_owned()),
+            ("GROUP_CONCAT(STR(?v))", vec!["5"; solutions].join(" ")),
+        ] {
+            let query = format!("SELECT ({aggregate} AS ?n) {{ $this {path} ?y . :b :v ?v }}");
+            let found = asked.select(&query).await;
+            let [(0, row)] = &found[..] else {
+                panic!("{query}: {found:?}");
+            };
+            let value = row[0].as_deref().unwrap_or("-");
+            let value = value.split_once("^^").map_or(value, |(value, _)| value);
+            let value = value.trim_matches('"').trim_end_matches(".0");
+            assert_eq!(value, expected, "{query}");
+        }
+    }
+}

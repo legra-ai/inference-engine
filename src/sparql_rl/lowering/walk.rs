@@ -37,8 +37,16 @@ impl Walk {
     const MOST: usize = 1_000;
 
     pub fn new(path: &Path, repetition: Repetition, is_inverse: bool) -> Lowered<Self> {
+        let repeated = [repetition.has_zero(), repetition.has_many()];
+        Self::of(path, repeated, is_inverse)
+    }
+    /// A path that is not repeated.
+    pub fn once(path: &Path, is_inverse: bool) -> Lowered<Self> {
+        Self::of(path, [false, false], is_inverse)
+    }
+    fn of(path: &Path, repeated: [bool; 2], is_inverse: bool) -> Lowered<Self> {
         let (mut path, mut is_inverse) = (path, is_inverse);
-        let (mut has_zero, mut has_many) = (repetition.has_zero(), repetition.has_many());
+        let [mut has_zero, mut has_many] = repeated;
         // A path that is repeated twice is one with the largest of both repetitions.
         loop {
             path = match path {

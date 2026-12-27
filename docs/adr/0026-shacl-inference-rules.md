@@ -138,8 +138,13 @@ same sorted storage, and nothing else reads them.
 - **Inside a repeated path** the number of ways does not matter. So `|` becomes one rule for each side, and `!` a filter.
   A path that stands for more than 1,000 sequences of properties is refused.
 - **Outside of one**, each way counts. A choice of different properties in one direction, and a negated set in one
-  direction, are one pattern with a filter for the predicate, which finds each solution as often as SPARQL does. All
-  others need a union, and are refused.
+  direction, are one pattern with a filter for the predicate. All others need a union, and are refused.
+- **`!` is a set.** Two nodes are one solution of `!:p`, however many other properties lead from one to the other, while
+  `:q|:r` has a solution for each of its two. The pattern finds both of them once for each property. So where the number of
+  solutions matters, a step with `!` becomes a relation of pairs like a repeated path: in a `SELECT` with a `COUNT` or `SUM`,
+  and in a query that makes a new term for each solution, with a blank node in its template, `UUID()` or `STRUUID()`.
+  Everywhere else the pattern stays, as the facts are the same and there is nothing to store.
+- **`COUNT(DISTINCT *)`** does not compare the predicate that the pattern has for such a step, as SPARQL does not know it.
 - **`NOT EXISTS`.** If a path in it starts at a value from outside, the layer runs in steps.
 
 The relation grows one step of the path per round. Doubling the length in each round would need fewer rounds, but it

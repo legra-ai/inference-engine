@@ -11,6 +11,13 @@ impl Variable {
     pub(crate) const fn new(name: String) -> Self {
         Self(name)
     }
+    /// How the name starts for the predicate of a step in a path. No text can have such a name.
+    pub(crate) const STEP: &str = "predicate ";
+    /// A variable for the predicate of a step in a path.
+    #[cfg(feature = "engine")]
+    pub(crate) fn for_step(number: usize) -> Self {
+        Self(format!("{}{number}", Self::STEP))
+    }
     /// The name without its mark.
     #[must_use]
     pub fn name(&self) -> &str {

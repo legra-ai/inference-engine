@@ -159,7 +159,7 @@ unsupported! {
     ExistsPart "anything but triple patterns and FILTER inside NOT EXISTS";
     Graph "GRAPH, but for GRAPH <urn:graph:base> around a whole pattern,";
     Path "a path with | or ! outside of *, + and ?, but for different properties in one direction,";
-    PathTerm "a triple term at the end of a path with *, + or ?";
+    PathTerm "a triple term at the end of a path with !, *, + or ?";
     Group "a group that is not the first part of the group around it";
     Modifier "HAVING, ORDER BY, LIMIT or OFFSET";
     Select "a SELECT without aggregates, DISTINCT or GROUP BY";

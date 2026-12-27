@@ -336,7 +336,7 @@ impl Reference {
         };
         let mut found = Vec::new();
         for node in nodes {
-            let query = SparqlEvaluator::new().parse_query(&paths::without_either(&rule.query));
+            let query = SparqlEvaluator::new().parse_query(&paths::for_reference(&rule.query));
             let mut query = query.unwrap_or_else(|error| panic!("{error}: {}", rule.query));
             if let Some(node) = node {
                 query = query.substitute_variable(Variable::new_unchecked("this"), node);

@@ -24,7 +24,7 @@ pub(in crate::sparql_rl) struct Part {
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::sparql_rl) enum PartKind {
     Triple(TriplePattern),
-    /// A path with `*`, `+` or `?` around it.
+    /// A path with `*`, `+` or `?` around it, or one with `!` where solutions are counted.
     Path(PathPattern),
     Filter(Expression),
     /// `FILTER NOT EXISTS { ... }`

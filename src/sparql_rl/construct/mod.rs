@@ -26,6 +26,8 @@ mod paths;
 mod query;
 #[cfg(feature = "engine")]
 mod repeated;
+#[cfg(feature = "engine")]
+mod steps;
 #[cfg(all(test, feature = "engine"))]
 mod tests;
 #[cfg(feature = "engine")]

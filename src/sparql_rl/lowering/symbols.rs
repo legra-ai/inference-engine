@@ -24,6 +24,17 @@ impl From<&Variable> for VariableSymbol {
         Self::new(variable.name())
     }
 }
+/// Tells the variables of solutions from one that SPARQL does not have.
+pub(super) trait SolutionVariable {
+    fn is_of_solution(&self) -> bool;
+}
+impl SolutionVariable for VariableSymbol {
+    /// The predicate of a step with `!` or `|` is none (`Variable::for_step`). A blank node, and a
+    /// node in the middle of a path, are variables for SPARQL as well (SPARQL 1.2, 18.3.2).
+    fn is_of_solution(&self) -> bool {
+        !self.as_str().starts_with(Variable::STEP)
+    }
+}
 /// A blank node of a body is a variable. No variable of the text has such a name.
 impl From<&BlankNode> for VariableSymbol {
     fn from(node: &BlankNode) -> Self {

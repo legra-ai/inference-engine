@@ -14,7 +14,8 @@ struct Choice {
     is_inverse: bool,
 }
 impl Choice {
-    /// `None` if one triple pattern does not find each solution as often as the path does.
+    /// `None` if one triple pattern does not find the solutions of the path. For `|` it also finds
+    /// each as often. With `!` a solution comes once, and the pattern finds it for each property.
     fn of(path: Path) -> Option<Self> {
         match path {
             Path::Negated(set) => {
@@ -61,6 +62,14 @@ impl Choice {
     }
 }
 impl PathPattern {
+    pub(super) fn has_triple_term(&self) -> bool {
+        let mut ends = self.ends().into_iter();
+        ends.any(|end| matches!(end, TermPattern::Triple(_)))
+    }
+    /// Whether it is `!` in one direction, and nothing else.
+    pub(in crate::sparql_rl) fn is_negated(&self) -> bool {
+        Choice::of(self.path.clone()).is_some_and(|choice| choice.is_negated)
+    }
     /// The parts that say the same, for a path without a sequence around it. For `|` and `!` these
     /// are a pattern with a variable in the place of the predicate, and a filter for that.
     /// `predicate` is a variable that nothing else uses.
@@ -70,9 +79,7 @@ impl PathPattern {
         predicate: Variable,
     ) -> Result<Vec<PartKind>, UnsupportedSparql> {
         if matches!(self.path, Path::Repeated(..)) {
-            let is_triple = |end: &TermPattern| matches!(end, TermPattern::Triple(_));
-            let has_triple = self.ends().into_iter().any(is_triple);
-            return match has_triple {
+            return match self.has_triple_term() {
                 true => Err(UnsupportedSparql::PathTerm),
                 false => Ok(vec![PartKind::Path(self)]),
             };

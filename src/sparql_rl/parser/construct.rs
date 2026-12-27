@@ -46,7 +46,11 @@ impl RuleParser<'_> {
         if !self.syntax.at_end() {
             return Err(self.syntax.unexpected("the end of the query").into());
         }
-        Ok(query)
+        query.with_steps(&mut || self.predicate())
+    }
+    fn predicate(&mut self) -> Variable {
+        self.predicates += 1;
+        Variable::for_step(self.predicates)
     }
     /// `CONSTRUCT WHERE { ... }`, whose triple patterns are the template too.
     fn short_form(&mut self, position: Position) -> Parsed<ConstructQuery> {
@@ -134,10 +138,14 @@ impl RuleParser<'_> {
         parts: &mut Vec<Part>,
         filters: &mut Vec<Part>,
     ) -> Parsed<()> {
-        self.predicates += 1;
-        // No text can name it.
-        let predicate = Variable::new(format!("predicate {}", self.predicates));
-        let kinds = path.parts(predicate);
+        if path.is_negated() {
+            // What it becomes depends on the whole query, and can be a pattern and a filter.
+            self.count(position)?;
+            let kind = PartKind::Path(path);
+            parts.push(Part { position, kind });
+            return Ok(());
+        }
+        let kinds = path.parts(self.predicate());
         let kinds = kinds.map_err(|part| ConstructError::unsupported(position, part))?;
         for kind in kinds {
             if matches!(kind, PartKind::Filter(_)) {

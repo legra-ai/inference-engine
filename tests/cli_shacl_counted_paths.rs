@@ -1,0 +1,152 @@
+//! How often the solutions of a path count in SHACL rules: in aggregates, and for new terms.
+#![cfg(feature = "cli")]
+use std::{
+    path::Path,
+    process::{Command, Stdio},
+};
+use tempfile::TempDir;
+
+const PREFIXES: &str = "@prefix : <http://e.org/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+";
+const NAMES: &str = ":G a sh:ShapesGraph ; sh:declare [ sh:prefix \"\" ;
+    sh:namespace \"http://e.org/\" ] . ";
+fn rule(name: &str, query: &str) -> String {
+    format!(":{name} a sh:SPARQLRule ; sh:construct \"CONSTRUCT {query}\" . ")
+}
+fn folder(shapes: &str) -> TempDir {
+    let folder = tempfile::tempdir().unwrap();
+    for (name, text) in [
+        ("data.ttl", TWICE),
+        ("shapes.ttl", &[NAMES, shapes].concat()),
+    ] {
+        std::fs::write(folder.path().join(name), format!("{PREFIXES}{text}")).unwrap();
+    }
+    folder
+}
+/// What the rules infer, with short names.
+fn inferred(folder: &Path, more: &[&str]) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
+        .current_dir(folder)
+        .args([
+            "data.ttl",
+            "shapes.ttl",
+            "--rules",
+            "none",
+            "--emit",
+            "inferred",
+            "--no-metadata",
+        ])
+        .args(more)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let errors = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{errors}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    text.replace("http://e.org/", "")
+}
+
+/// Two properties lead from `:a` to `:b`, and two from `:c` to `:a`.
+const TWICE: &str = ":a :p :b ; :q :b . :b :s :d . :c :p :a ; :q :a . :b :v 5 .";
+
+#[test]
+fn a_solution_of_a_negated_path_counts_once() {
+    for (path, solutions) in [
+        ("!:r", 1),
+        ("!(:r|:t)", 1),
+        ("!()", 1),
+        ("^!^:r", 1),
+        ("!^:r", 1),
+        ("!:p", 1),
+        // Of each step.
+        ("!:r/:s", 1),
+        ("!:r/!:v", 1),
+        // What the rules make must not lead to `:a`, or there is no end.
+        ("!(^:r|^:to)/!:r", 1),
+        ("(!:r)+", 3),
+        // A choice counts for each side.
+        (":p|:q", 2),
+        ("(:p|:q)/!:v", 2),
+        ("!^:r/(:p|:q)", 2),
+        ("(!:p|!:p)?", 2),
+    ] {
+        let steps = format!(":a {path} ?y");
+        let count = |name: &str, aggregate: &str| {
+            let select = format!("SELECT ({aggregate} AS ?n) {{ {steps} . :b :v ?v }}");
+            rule(name, &format!("{{ :{name} :is ?n }} {{ {{ {select} }} }}"))
+        };
+        let select = format!("SELECT (COUNT(DISTINCT *) AS ?n) (COUNT(*) AS ?m) {{ {steps} }}");
+        let shapes = [
+            count("Values", "COUNT(?y)"),
+            count("Rows", "COUNT(*)"),
+            count("Sum", "SUM(?v)"),
+            count("Most", "MAX(?v)"),
+            count("Nodes", "COUNT(DISTINCT ?y)"),
+            count("Distinct", "COUNT(DISTINCT *)"),
+            rule(
+                "Both",
+                &format!("{{ :One :is ?n . :Other :is ?m }} {{ {{ {select} }} }}"),
+            ),
+            rule("New", &format!("{{ [] :to ?y }} {{ {steps} }}")),
+            rule(
+                "Own",
+                &format!("{{ :own :has ?u }} {{ {steps} BIND (UUID() AS ?u) }}"),
+            ),
+        ];
+        let folder = folder(&shapes.concat());
+        // Only these have another node for each solution.
+        let nodes = match path {
+            "(!:r)+" | "(!:p|!:p)?" => solutions,
+            _ => 1,
+        };
+        for more in [&[][..], &["--max-memory", "1"]] {
+            let text = inferred(folder.path(), more);
+            for (name, number) in [
+                ("Values", solutions),
+                ("Rows", solutions),
+                ("Sum", 5 * solutions),
+                ("Most", 5),
+                ("Nodes", nodes),
+                ("Distinct", nodes),
+                ("One", nodes),
+                ("Other", solutions),
+            ] {
+                let fact = format!("<{name}> <is> \"{number}\"");
+                assert!(text.contains(&fact), "{path}: {fact}\n{text}");
+            }
+            for made in ["<to>", "<has>"] {
+                assert_eq!(text.matches(made).count(), solutions, "{path}\n{text}");
+            }
+        }
+    }
+}
+#[test]
+fn a_negated_path_that_is_counted_has_what_the_others_have() {
+    // From a target, in the stated facts, in a `NOT EXISTS`, and with new facts in each round.
+    let made = ":v|:to|:each|:known|:none";
+    let each = format!(
+        "{{ $this :each ?n }} {{ {{ SELECT $this (COUNT(?y) AS ?n) {{ $this !({made}) ?y }} GROUP BY $this }} }}"
+    );
+    let absent = format!(
+        "{{ [] :none $this }} {{ $this :s ?z FILTER NOT EXISTS {{ $this !(:s|{made}) ?y }} }}"
+    );
+    let shapes = [
+        ":S sh:targetNode :a, :b, :c ; sh:rule :Each, :Stated, :Absent, :Grow . ".to_owned(),
+        rule("Each", &each),
+        rule(
+            "Stated",
+            "{ $this :known [ :of ?y ] } { GRAPH <urn:graph:base> { $this !:v ?y } }",
+        ),
+        rule("Absent", &absent),
+        rule(
+            "Grow",
+            &format!("{{ ?y :to :e }} {{ $this !({made}) ?y . ?y :s ?z }}"),
+        ),
+    ];
+    let text = inferred(folder(&shapes.concat()).path(), &[]);
+    let counted = ["<known>", "<of>", "<none>", "<each> \"1\"", "<each>"]
+        .map(|part| text.matches(part).count());
+    assert_eq!(counted, [3, 3, 1, 3, 3], "{text}");
+    assert!(text.contains("<b> <to> <e>"), "{text}");
+}

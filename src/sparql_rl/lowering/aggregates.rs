@@ -1,7 +1,8 @@
 use super::conjunction::Conjunction;
 use super::negation::ElementVariables;
 use super::rule::{RuleLowering, Step};
-use crate::sparql_rl::{Group, MatchedGraph};
+use super::symbols::SolutionVariable;
+use crate::sparql_rl::{AggregateAssignment, Group, MatchedGraph};
 use crate::sparql_syntax::{AggregateArgument, AggregateCall, AggregateFunction};
 use datalog_structural_model::{
     AggregateBinding, AggregateBody, AggregateComputation, AggregateGrouping, AggregateMode,
@@ -54,16 +55,24 @@ impl RuleLowering {
                 },
             },
         };
-        let bindings = group.aggregates.iter().map(|aggregate| AggregateBinding {
-            result_var: (&aggregate.variable).into(),
-            computation: aggregate.call.computation(),
-            mode: AggregateMode::Stable,
-        });
-        body.literals.push(Literal::Aggregate(AggregateBody {
-            bindings: bindings.collect(),
-            grouping,
-            inner_body: inner.literals,
-        }));
+        let of_solution = inner.variables().iter().filter(|one| one.is_of_solution());
+        let of_solution: Vec<_> = of_solution.cloned().collect();
+        let has_others = of_solution.len() < inner.variables().len();
+        let (of_rows, others): (Vec<_>, Vec<_>) = (group.aggregates.iter())
+            .partition(|aggregate| has_others && aggregate.call.is_of_distinct_solutions());
+        if !of_rows.is_empty() {
+            // Rows that differ only in the predicate of a step are one solution.
+            let rows = self.own_atom("rows", &of_solution);
+            let rows_of = Rule::new(rows.clone(), inner.literals.clone());
+            self.rules.push(rows_of);
+            let rows = vec![Literal::Positive(rows)];
+            let counted = AggregateBody::over(rows, grouping.clone(), &of_rows);
+            body.literals.push(Literal::Aggregate(counted));
+        }
+        if !others.is_empty() || of_rows.is_empty() {
+            let calculated = AggregateBody::over(inner.literals, grouping, &others);
+            body.literals.push(Literal::Aggregate(calculated));
+        }
         for key in keys {
             body.bind(key);
         }
@@ -73,7 +82,29 @@ impl RuleLowering {
         Ok(())
     }
 }
+/// Aggregates over the solutions of a body.
+trait Aggregates {
+    fn over(body: Vec<Literal>, grouping: AggregateGrouping, all: &[&AggregateAssignment]) -> Self;
+}
+impl Aggregates for AggregateBody {
+    fn over(body: Vec<Literal>, grouping: AggregateGrouping, all: &[&AggregateAssignment]) -> Self {
+        let bindings = all.iter().map(|aggregate| AggregateBinding {
+            result_var: (&aggregate.variable).into(),
+            computation: aggregate.call.computation(),
+            mode: AggregateMode::Stable,
+        });
+        Self {
+            bindings: bindings.collect(),
+            grouping,
+            inner_body: body,
+        }
+    }
+}
 impl AggregateCall {
+    /// `COUNT(DISTINCT *)`
+    const fn is_of_distinct_solutions(&self) -> bool {
+        self.distinct && matches!(self.argument, AggregateArgument::Solutions)
+    }
     fn computation(&self) -> AggregateComputation {
         let argument = match &self.argument {
             AggregateArgument::Solutions => {
