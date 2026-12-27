@@ -1,11 +1,11 @@
-//! The values that a property shape calculates, as queries for checking data.
+//! What a shape calculates with node expressions, as queries for checking data.
 //!
 //! The patterns are those that rules have for the same expressions. A query runs once for all
 //! focus nodes, and starts with each of them as the value of `$this`.
-use super::{choice::Choice, evaluation::Evaluation, rule::RuleReader};
+use super::{choice::Choice, evaluation::Evaluation};
+use crate::shacl::sparql::QueryReader;
 use crate::shacl::{
-    EvaluationFailure, IllFormed, ShapeError, ShapesGraph, expression::ExpressionReader,
-    values::Values, vocabulary as v,
+    EvaluationFailure, ShapeError, expression::ExpressionReader, values::Values, vocabulary as v,
 };
 use crate::sparql_rl::{
     AggregateArgument, Element as Part, Expression, Group as Counted, Path, PathPattern, Position,
@@ -19,14 +19,6 @@ use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
 use std::collections::HashSet;
 
-/// What a property shape adds to the values that the data has.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct CalculatedValues {
-    /// `sh:values`
-    pub always: Option<CalculatedNodes>,
-    /// `sh:defaultValue`, for a focus node without any value.
-    pub otherwise: Option<CalculatedNodes>,
-}
 /// The nodes that an expression gives for a focus node.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct CalculatedNodes {
@@ -44,43 +36,29 @@ pub(crate) struct FailureQuery {
     pub property: &'static str,
     pub failure: EvaluationFailure,
 }
-impl CalculatedValues {
-    /// Those of a shape. `derived` are the properties for which any shape calculates values.
-    pub(in crate::shacl) fn read(
-        shape: Values<'_>,
-        derived: &HashSet<&str>,
-    ) -> Result<Option<Self>, ShapeError> {
+impl CalculatedNodes {
+    /// Those of a node that is the value of a property of a shape, or of a statement about it.
+    pub(super) fn read<'g>(
+        shape: Values<'g>,
+        (property, node): (&'static str, &'g Term),
+        derived: &HashSet<&'g str>,
+        queries: &QueryReader<'g>,
+    ) -> Result<Self, ShapeError> {
+        if let Some(query) = queries.expression(shape, node, &Self::prebound(), derived)? {
+            return Ok(Self {
+                nodes: vec![query],
+                failures: Vec::new(),
+            });
+        }
         let reader = ExpressionReader {
             owner: shape,
             derived,
         };
-        let [always, otherwise] = v::DERIVED.map(|property| {
-            let expression = reader.value(property)?;
-            if expression.is_some() && !matches!(shape.one(v::PATH)?, Some(Term::Iri(_))) {
-                return Err(shape.ill_formed(property, IllFormed::OnlyForPredicates));
-            }
-            let nodes = expression.map(|expression| {
-                let mut translation = Translation::new(shape);
-                let choices = translation.evaluation.nodes(&expression)?;
-                translation.nodes(&choices)
-            });
-            nodes.transpose()
-        });
-        let (always, otherwise) = (always?, otherwise?);
-        let has_some = always.is_some() || otherwise.is_some();
-        Ok(has_some.then_some(Self { always, otherwise }))
+        let expression = reader.expression(property, node)?;
+        let mut translation = Translation::new(shape);
+        let choices = translation.evaluation.nodes(&expression)?;
+        translation.nodes(&choices)
     }
-    /// The properties for which the shapes of a graph calculate values.
-    pub(in crate::shacl) fn properties(graph: &ShapesGraph) -> HashSet<&str> {
-        RuleReader::derived(graph)
-    }
-    /// Both kinds, with the property of the shape that has them.
-    pub fn all(&self) -> impl Iterator<Item = (&'static str, &CalculatedNodes)> {
-        let all = v::DERIVED.into_iter().zip([&self.always, &self.otherwise]);
-        all.filter_map(|(property, nodes)| Some((property, nodes.as_ref()?)))
-    }
-}
-impl CalculatedNodes {
     /// What its queries start with.
     pub fn prebound() -> Prebound {
         Prebound {

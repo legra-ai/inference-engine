@@ -2,6 +2,8 @@
 
 mod group;
 mod prebound;
+#[cfg(feature = "engine")]
+mod properties;
 mod scope;
 mod select;
 #[cfg(test)]

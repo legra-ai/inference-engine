@@ -211,6 +211,17 @@ shape, before the shape is checked. A default runs only for the nodes without a 
 expression gives is no fact, and an expression that fails for a node leaves no report, as a query with
 `?failure` does.
 
+An expression for `sh:targetNode` runs once, with the shape as its focus node. One for `sh:deactivated`
+runs for the focus nodes of a layer that meet `sh:condition`, before anything is calculated or checked for
+them. A shape or constraint is then ignored for the nodes that give `true`, as if they met it. A result that
+is not one boolean is a failure, as the draft allows nothing else, and a guess could hide violations.
+The draft reads a blank node without statements as an expression without results. For targets that
+is accepted with an `sh:Info`. Elsewhere it is refused, as it is more likely that a part of the shapes is missing.
+
+`sh:select` and `sh:sparqlExpr` run as they are written, with the evaluator of slice 4. Rules and the
+shapes that have rules refuse them, and expressions for targets and `sh:deactivated`, since a rule becomes part of the
+rule program. The shapes of `sh:condition` are checked as all others are, and can have them.
+
 ### Slices
 
 | Slice | What it adds |
@@ -219,7 +230,7 @@ expression gives is no fact, and an expression that fails for a node leaves no r
 | 2 | The rest of SHACL 1.0 Core: all paths, languages, pairs of properties, `sh:closed`, logic, nested and qualified shapes, `--shapes-on inferred`, `sh:entailment` |
 | 3 | What SHACL 1.2 Core adds: `sh:targetWhere`, `sh:condition`, lists, `sh:singleLine`, `sh:subsetOf`, `sh:someValue`, reifiers, `sh:rootClass`, `sh:uniqueValuesFor`, closing by types, and annotations of single constraints |
 | 4 | SPARQL constraints and components, with an evaluator for `SELECT` and `ASK` on top of [ADR 0023](0023-running-sparql-rl-rules.md) |
-| 5 | Node expressions, with `sh:values` and `sh:defaultValue`. [ADR 0026](0026-shacl-inference-rules.md) has SHACL Inference Rules and their own slices |
+| 5 | Node expressions: `sh:values` and `sh:defaultValue`, SPARQL as an expression, `sh:targetNode` and `sh:deactivated`, then `sh:expression`, `sh:nodeByExpression` and functions of your own. [ADR 0026](0026-shacl-inference-rules.md) has SHACL Inference Rules and their own slices |
 | 6 | pyshacl-turbo uses the engine |
 
 Each slice is released when it is ready.

@@ -130,11 +130,15 @@ impl Search<'_> {
         let mut found = self.found.iter();
         Ok(found.any(|[_, p, class]| *p == rdf_type && kinds.contains(class)))
     }
-    /// Whether shapes calculate values with node expressions.
+    /// Whether shapes calculate something with node expressions.
     fn calculates(&self) -> bool {
         let names = v::DERIVED.map(|name| self.names.get(name));
+        let others = Names::CAN_CALCULATE.map(|name| self.names.get(name));
         let mut found = self.found.iter();
-        found.any(|[_, p, _]| names.contains(&Some(*p)))
+        found.any(|[_, p, o]| {
+            let is_blank = || Id::from_number(*o).class() == TermClass::Blank;
+            names.contains(&Some(*p)) || others.contains(&Some(*p)) && is_blank()
+        })
     }
     /// Whether shapes have constraints that are queries, or somebody declares such ones.
     async fn has_queries(&mut self) -> Result<bool, InputShapesError> {

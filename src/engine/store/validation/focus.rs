@@ -4,6 +4,7 @@ use crate::engine::{
     id::Id,
     store::{
         key::{Key, KeyRange, Order},
+        paths::PairSession,
         run::{Copied, KeyCursor},
     },
 };
@@ -50,9 +51,40 @@ impl Pass {
                 self.aim_at(*target, aims, &matching, &mut found).await?;
                 found.hand_over(&self.output).await?;
             }
+            self.aim_at_calculated(*place, aims, &mut found).await?;
         }
         self.follow_links(aims, &mut found).await?;
         found.finish(&self.output).await
+    }
+    /// The nodes that expressions give, each with the shape as its focus node.
+    async fn aim_at_calculated(
+        &self,
+        shape: usize,
+        aims: &[Aim],
+        found: &mut Found<'_>,
+    ) -> io::Result<()> {
+        let Some(planned) = self.plan.calculated.get(&shape) else {
+            return Ok(());
+        };
+        if planned.targets.is_empty() {
+            return Ok(());
+        }
+        let own = planned.shape.map(Id::number);
+        let own = own.ok_or_else(|| io::Error::other("a shape has no identifier"))?;
+        let mut start: PairSession = self.env.sort_few();
+        start.extend(&[[own; 2]]).await?;
+        let start = start.finish().await?;
+        let mut nodes: PairSession = self.env.sort_few();
+        for target in &planned.targets {
+            self.evaluate(shape, target, &start, &mut nodes).await?;
+        }
+        let nodes = nodes.finish().await?;
+        let mut nodes = nodes.cursor();
+        while let Some(nodes) = nodes.next().await? {
+            nodes.iter().for_each(|[_, node]| found.aimed(aims, *node));
+            found.hand_over(&self.output).await?;
+        }
+        Ok(())
     }
     async fn aim_at(
         &self,

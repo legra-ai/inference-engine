@@ -3,8 +3,3 @@
 1.2/functions/langLabelCount-example 5 sh:bodyExpression
 1.2/functions/singleInstanceOf-001 5 sh:bodyExpression
 1.2/functions/spacedConcat-example 5 sh:bodyExpression
-1.2/node/deactivated-select-001 5 sh:deactivated
-1.2/property/property-select-001 5 sh:values
-1.2/property/property-select-002 5 sh:defaultValue
-1.2/property/property-sparqlExpr-001 5 sh:values
-1.2/targets/targetNode-select-001 5 sh:targetNode

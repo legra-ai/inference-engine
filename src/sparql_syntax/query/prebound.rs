@@ -112,6 +112,21 @@ impl Query {
         let mut parser = Parser::new(text, options)?.for_queries(prefixes);
         parser.path.clone_from(&prebound.path);
         let query = parser.query()?;
+        Self::checked(query, prebound)
+    }
+    /// Read `expression` as `SELECT (expression AS ?result) { }`.
+    pub fn read_expression<'p>(
+        text: &str,
+        options: &ParseOptions,
+        prefixes: impl IntoIterator<Item = (&'p str, &'p Iri<String>)>,
+        prebound: &Prebound,
+    ) -> Result<Self, QueryError> {
+        let mut parser = Parser::new(text, options)?.for_queries(prefixes);
+        parser.path.clone_from(&prebound.path);
+        let query = parser.query_of_expression()?;
+        Self::checked(query, prebound)
+    }
+    fn checked(query: Self, prebound: &Prebound) -> Result<Self, QueryError> {
         query.check()?;
         if !prebound.is_empty() {
             prebound.check_select(&query.select)?;

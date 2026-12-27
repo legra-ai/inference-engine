@@ -142,6 +142,8 @@ impl Names {
         v::LANGUAGE_IN,
         v::IGNORED,
     ];
+    /// The properties of shapes that can have an expression in place of a term.
+    pub(super) const CAN_CALCULATE: [&'static str; 2] = [v::TARGET_NODE, v::DEACTIVATED];
     /// The parameters whose value is a path, and so can be a list.
     const PATHS: [&'static str; 6] = [
         v::PATH,
@@ -163,6 +165,7 @@ impl Names {
             &Self::PATHS,
             &v::PATH_KINDS,
             &v::DERIVED,
+            &Self::CAN_CALCULATE,
             &v::DECLARING,
         ]
         .concat();
@@ -194,7 +197,7 @@ impl Names {
     pub(super) fn with_lists(&self) -> impl Iterator<Item = u64> + '_ {
         let names = Self::LISTS.iter().chain(&Self::OF_TRIPLES);
         let names = names.chain(&Self::PATHS).chain(&v::PATH_KINDS);
-        let names = names.chain(&v::DERIVED);
+        let names = names.chain(&v::DERIVED).chain(&Self::CAN_CALCULATE);
         names.filter_map(|name| self.get(name))
     }
     /// Whether a statement has a path that is more than one property.

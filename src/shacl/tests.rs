@@ -233,6 +233,7 @@ fn what_is_said_about_a_constraint_has_to_be_well_formed() {
         ("sh:message :a", IllFormed::NotA("text")),
         ("sh:deactivated true, false", IllFormed::SeveralValues),
         ("sh:deactivated 1", IllFormed::NotA("xsd:boolean")),
+        ("sh:deactivated :a", IllFormed::NotA("xsd:boolean")),
     ] {
         let shape = format!(":S sh:minLength 1 {{| {statement} |}} .");
         assert_eq!(
@@ -262,7 +263,8 @@ fn what_is_not_supported_is_refused() {
     for shape in [
         ":S sh:targetNode :a ; sh:expression [] .",
         ":S sh:targetNode [ sh:nodes :a ] .",
-        ":S sh:targetNode :a ; sh:deactivated :expression .",
+        #[cfg(not(feature = "engine"))]
+        ":S sh:targetNode :a ; sh:deactivated [] .",
         ":S sh:targetNode :a ; sh:parameter [ sh:path :p ] .",
         ":G sh:entailment <http://www.w3.org/ns/entailment/OWL-Direct> .",
         ":S sh:targetClass :A {| sh:deactivated true |} ; sh:minLength 1 .",

@@ -210,7 +210,7 @@ impl Pass {
     /// A constraint of the shape can save a look at all nodes of the graph.
     fn candidates(&self, shape: usize) -> Candidates {
         let planned = self.plan.at(shape);
-        if !planned.conditions.is_empty() {
+        if planned.is_optional {
             return Candidates::Any;
         }
         if !planned.is_of_node() {
@@ -237,7 +237,7 @@ impl Planned {
     /// Whether no node conforms without a value for the path, which is one step.
     fn needs_value(&self) -> bool {
         let mut checks = self.checks.iter().zip(&self.matters);
-        self.conditions.is_empty()
+        !self.is_optional
             && matches!(self.path, Path::Property(_) | Path::Nothing)
             && checks.any(|(check, matters)| {
                 *matters

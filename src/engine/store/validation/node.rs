@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     engine::id::{Id, TermClass},
-    shacl::QueryKind,
+    shacl::{QueryKind, Switched},
 };
 
 pub(super) struct Node<'p> {
@@ -18,21 +18,38 @@ pub(super) struct Node<'p> {
     /// Whether the value of each `sh:hasValue` was found, by the place of the constraint.
     // bounded: the constraints of one shape.
     has: Vec<bool>,
+    /// What is out of use for the node, by the places of the constraints and property shapes.
+    // bounded: the parts of one shape, as the other one.
+    without: Vec<bool>,
+    without_properties: Vec<bool>,
 }
 impl<'p> Node<'p> {
     pub fn new(plan: &'p Plan, shape: ShapeUse) -> Self {
+        let parts = plan.shape(shape);
         Self {
+            without: vec![false; parts.checks.len()],
+            without_properties: vec![false; parts.properties.len()],
             plan,
             shape,
             node: Applied::default(),
             count: 0,
-            has: vec![false; plan.shape(shape).checks.len()],
+            has: vec![false; parts.checks.len()],
         }
     }
     pub fn start(&mut self, node: Applied) {
         self.node = node;
         self.count = 0;
         self.has.fill(false);
+        self.without.fill(false);
+        self.without_properties.fill(false);
+    }
+    /// Ignore a part of the shape for the node.
+    pub fn leave_out(&mut self, part: Switched) {
+        match part {
+            Switched::Shape => {}
+            Switched::Constraint(place) => self.without[place] = true,
+            Switched::Property(place) => self.without_properties[place] = true,
+        }
     }
     const fn asked(&self, place: u64) -> Asked {
         Asked {
@@ -47,6 +64,9 @@ impl<'p> Node<'p> {
         let shape = plan.shape(self.shape);
         self.count += values.len() as u64;
         for (index, check) in shape.checks.iter().enumerate() {
+            if self.without[index] {
+                continue;
+            }
             let place = index as u64;
             let asked = self.asked(place);
             let values = values.iter().copied();
@@ -133,7 +153,8 @@ impl<'p> Node<'p> {
                 }
             }
         }
-        for property in &shape.properties {
+        let properties = shape.properties.iter().zip(&self.without_properties);
+        for (property, _) in properties.filter(|(_, is_out)| !**is_out) {
             let property = self.shape.beside(*property);
             let reports = self.shape.reports();
             // Whoever only decides does not count.
@@ -168,6 +189,9 @@ impl<'p> Node<'p> {
     }
     /// Values of the other path of a constraint.
     pub fn others(&self, place: u64, values: &[u64], found: &mut Found<'_>) {
+        if self.without[place as usize] {
+            return;
+        }
         let number = self.shape.number();
         let Applied { focus, times } = self.node;
         let values = values.iter();
@@ -182,7 +206,10 @@ impl<'p> Node<'p> {
     /// What only all values together tell.
     pub fn end(&self, found: &mut Found<'_>) {
         let checks = self.plan.shape(self.shape).checks.iter();
-        for (index, check) in checks.enumerate() {
+        for (index, check) in checks
+            .enumerate()
+            .filter(|(index, _)| !self.without[*index])
+        {
             let asked = self.asked(index as u64);
             let holds = match check {
                 Check::MinCount(least) => least.is_reached_by(self.count),

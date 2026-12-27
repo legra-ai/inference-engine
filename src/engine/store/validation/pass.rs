@@ -9,6 +9,7 @@ use super::{
     paths::{PairSession, Path, Values},
     reifiers::Reifiers,
     shape_use::ShapeUse,
+    switches::Exempt,
 };
 use crate::{
     engine::{
@@ -23,7 +24,7 @@ use crate::{
             texts::Texts,
         },
     },
-    shacl::vocabulary as v,
+    shacl::{Switched, vocabulary as v},
 };
 use sort_governor::{ColumnCursor, ColumnRow, ColumnRun};
 use std::{io, ops::Bound, sync::Arc};
@@ -77,8 +78,7 @@ struct Part {
     shape: ShapeUse,
     nodes: Rows<3>,
     range: Range<3>,
-    /// The use of a shape, and a node that the shape is not used for.
-    unmet: Option<Rows<2>>,
+    exempt: Exempt,
     /// The values that the shape calculates, if it does.
     added: Option<Rows<2>>,
 }
@@ -177,9 +177,9 @@ impl Pass {
         for layer in 0..self.plan.layers.len() {
             let nodes = Output::take(&self.output.focus[layer]).await?;
             if !nodes.is_empty() {
-                let unmet = self.unmet(layer, &nodes).await?;
-                let added = self.calculate(layer, &nodes, unmet.as_ref()).await?;
-                self.check(layer, &nodes, unmet.as_ref(), &added).await?;
+                let exempt = self.exempt(layer, &nodes).await?;
+                let added = self.calculate(layer, &nodes, exempt.nodes.as_ref()).await?;
+                self.check(layer, &nodes, &exempt, &added).await?;
                 self.read_lists().await?;
                 self.read_reifiers().await?;
             }
@@ -226,7 +226,7 @@ impl Pass {
         self: &Arc<Self>,
         layer: usize,
         nodes: &Rows<3>,
-        unmet: Option<&Rows<2>>,
+        exempt: &Exempt,
         added: &Added,
     ) -> io::Result<()> {
         let parts = self.plan.layers[layer].iter().flat_map(|shape| {
@@ -239,7 +239,7 @@ impl Pass {
             ranges.into_iter().flatten().map(move |(from, to)| Part {
                 shape: *shape,
                 nodes: nodes.clone(),
-                unmet: unmet.cloned(),
+                exempt: exempt.clone(),
                 added: added.clone(),
                 // The rows of one node stay together.
                 range: (Self::before_node(from), Self::before_node(to)),
@@ -291,6 +291,8 @@ struct PartCheck<'p> {
     node: Node<'p>,
     shape: ShapeUse,
     unmet: Option<ColumnCursor<[u64; 2], 2, Env>>,
+    /// The parts of the shape that some nodes are not checked with.
+    parts: Option<ColumnCursor<[u64; 3], 3, Env>>,
     found: Found<'p>,
     // bounded: one block of rows.
     read: Vec<u64>,
@@ -324,7 +326,8 @@ impl<'p> PartCheck<'p> {
             others,
             node: Node::new(&pass.plan, part.shape),
             shape: part.shape,
-            unmet: part.unmet.as_ref().map(ColumnRun::cursor),
+            unmet: part.exempt.nodes.as_ref().map(ColumnRun::cursor),
+            parts: part.exempt.parts.as_ref().map(ColumnRun::cursor),
             found: pass.found(),
             read: Vec::new(),
         })
@@ -342,6 +345,15 @@ impl<'p> PartCheck<'p> {
             }
         }
         self.node.start(applied);
+        if let Some(parts) = &mut self.parts {
+            let node = [self.shape.number(), applied.focus];
+            while let Some(rows) = parts.seek(&[node[0], node[1], 0]).await?
+                && rows[0][..2] == node
+            {
+                self.node.leave_out(Switched::from_part(rows[0][2]));
+                parts.consume(1);
+            }
+        }
         self.values.find(applied.focus);
         while self.values.next(&mut self.read).await? {
             self.node.values(&self.read, &mut self.found);
