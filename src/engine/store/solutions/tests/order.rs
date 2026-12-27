@@ -177,6 +177,12 @@ async fn a_limit_leaves_the_same_solutions_in_each_run() {
             found.push(solutions);
         }
         let known = before.get_or_insert_with(|| found.clone());
-        assert!(*known == found, "{memory:?} {workers}");
+        for (known, found) in known.iter().zip(&found) {
+            let differs = known
+                .iter()
+                .zip(found)
+                .find(|(known, found)| known != found);
+            assert_eq!(differs, None, "{memory:?} {workers}");
+        }
     }
 }

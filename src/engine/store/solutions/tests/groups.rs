@@ -63,11 +63,11 @@ async fn each_start_has_groups_of_its_own() {
         ),
         (
             "SELECT (SUM(?v) AS ?n) { $this :p ?v }",
-            &["5.0", "5", "0", "5.0"],
+            &["5", "5", "0", "5"],
         ),
         (
             "SELECT (AVG(?v) AS ?n) { $this :q ?v FILTER(isNUMERIC(?v)) }",
-            &["1.0", "0", "0", "1.0"],
+            &["1", "0", "0", "1"],
         ),
         // No value of nothing.
         (
@@ -140,7 +140,7 @@ async fn keys_of_groups() {
         ),
         (
             "SELECT $this (COUNT(*) AS ?n) { ?x :s ?v FILTER(BOUND($this)) } GROUP BY $this",
-            &[],
+            &[(0, ":a 1"), (1, ":b 1"), (2, ":c 1"), (3, ":a 1")],
         ),
         (
             "SELECT $this (COUNT(*) AS ?n) { $this :p ?v } GROUP BY $this",

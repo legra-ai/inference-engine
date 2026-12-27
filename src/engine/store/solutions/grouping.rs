@@ -83,6 +83,11 @@ impl Evaluation {
                 starts.copy_to(&mut session, &sources, |_| true).await?;
             }
         }
+        if passes.is_empty() {
+            let groups = bag.distinct(&self.env, key.to_vec()).await?;
+            let sources = groups.sources(key);
+            groups.copy_to(&mut session, &sources, |_| true).await?;
+        }
         for (place, pass) in passes.iter().enumerate() {
             let mut columns = key.to_vec();
             match &pass.argument {

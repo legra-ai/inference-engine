@@ -28,9 +28,10 @@ impl Evaluation {
             true => projected.clone(),
             false => &projected & wanted,
         };
-        let is_numbered = is_sequence && !select.order.is_empty();
+        let has_slice = select.slice.is_some();
         // It makes no difference which ones are left of solutions without variables.
-        let is_ordered = is_numbered || select.slice.is_some() && !own.is_empty();
+        let is_ordered = is_sequence && !select.order.is_empty() || has_slice && !own.is_empty();
+        let is_numbered = is_sequence && is_ordered;
         let mut read = own.clone();
         let mut calculated: Vec<_> = select.calculated.iter().collect();
         if is_ordered {

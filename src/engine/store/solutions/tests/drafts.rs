@@ -223,7 +223,7 @@ fn what_cannot_be_evaluated_is_refused_with_its_place() {
             "?x",
         ),
         ("ASK { FILTER(RAND() > 0) }", (1, 7), "RAND"),
-        ("SELECT ?x { ?x :p ?y } GROUP BY ?x", (1, 33), "GROUP BY"),
+        ("CONSTRUCT { ?x :q ?y } { ?x :p ?y }", (1, 1), "CONSTRUCT"),
         ("ASK { ?x :p ?y FILTER(<urn:f>(?x)) }", (1, 16), "urn:f"),
     ] {
         let error = prepared(query, &prebound).unwrap_err();

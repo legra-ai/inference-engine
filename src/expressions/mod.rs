@@ -16,6 +16,8 @@ mod new_term;
 mod number;
 mod pattern_cache;
 mod term_order;
+#[cfg(test)]
+mod term_order_tests;
 mod term_value;
 #[cfg(test)]
 mod tests;

@@ -77,8 +77,7 @@ impl TermOrder {
             }
             Some(OrderedValue::Duration(value)) => {
                 self.kind(7).integer(value.months());
-                // The digits of an exact number are those of a decimal.
-                match Decimal::parse(&value.seconds().to_string()) {
+                match Self::seconds(value.lexical()) {
                     Some(seconds) => self.decimal(&seconds),
                     None => self.0.push(u8::MAX),
                 }
@@ -137,6 +136,32 @@ impl TermOrder {
                 self.0.extend(bytes.iter().map(|byte| !byte));
             }
         }
+    }
+    /// What a duration has besides its months.
+    fn seconds(duration: &str) -> Option<Decimal> {
+        let (sign, text) = match duration.strip_prefix('-') {
+            Some(text) => ("-", text),
+            None => ("", duration),
+        };
+        let (date, time) = text.split_once('T').unwrap_or((text, ""));
+        let days = date.strip_suffix('D').map(|date| {
+            let start = date.rfind(|c: char| !c.is_ascii_digit());
+            (&date[start.map_or(0, |start| start + 1)..], 86_400)
+        });
+        let mut total = Decimal::parse("0")?;
+        let mut rest = time;
+        let mut parts = Vec::from_iter(days);
+        for (unit, seconds) in [('H', 3600), ('M', 60), ('S', 1)] {
+            if let Some((number, after)) = rest.split_once(unit) {
+                parts.push((number, seconds));
+                rest = after;
+            }
+        }
+        for (number, seconds) in parts {
+            let number = Decimal::parse(&format!("{sign}{number}"))?;
+            total = total.plus(&number.times(&Decimal::from(BigInt::from(seconds)))?)?;
+        }
+        Some(total)
     }
     fn calendar(&mut self, value: &XsdCalendarValue) {
         let Some((kind, seconds)) = Instant::of(value) else {
