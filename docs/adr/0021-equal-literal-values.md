@@ -100,7 +100,12 @@ form the literals are always sorted.
 value, and `sh:maxCount 1` counts them. So the literals are also sorted for a run with `--shapes-on inferred`, and
 a report does not depend on the form of the output or on other rules of the run. A value that only the
 shapes name is looked up among the literals of each graph. It does not become one of them, so the facts are the
-same with and without shapes. Shapes on stated facts compare terms, as SHACL says.
+same with and without shapes. Shapes on stated facts compare terms, as SHACL says. A query in a shape is treated
+in the same way, also for values that it calculates. One case is left out: a text with a datatype such as `xsd:token`
+that only a calculation makes does not find the string in the data, since every text would have to be compared for that.
+
+A report shows the spelling that inferred facts have (section 3), also in its messages. The literal that stands for the
+others within the engine is the one that was read first, so it would depend on the order of the input.
 
 ### 2. `dt-diff` is not written
 

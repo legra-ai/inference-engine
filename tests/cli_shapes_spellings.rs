@@ -197,13 +197,59 @@ fn a_value_can_stand_in_the_shapes_alone() {
     }
 }
 
+/// Inferred facts have the first spelling in alphabetical order, wherever the input has it.
+#[test]
+fn a_report_has_the_spelling_of_inferred_facts() {
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path();
+    std::fs::write(folder.join("other.srl"), "").unwrap();
+    write(
+        folder,
+        "shapes.ttl",
+        ": sh:declare [ sh:prefix \"\" ; sh:namespace \"http://e.org/\"^^xsd:anyURI ] .
+         :S sh:targetSubjectsOf :p ; sh:property [ sh:path :p ; sh:maxInclusive 4 ] ;
+           sh:not [ sh:property [ sh:path :p ; sh:minCount 1 ] ] ;
+           sh:sparql [ sh:prefixes : ; sh:message \"It is {?value}.\" ;
+             sh:select \"SELECT $this ?value { $this :p ?value }\" ] .
+         :T sh:targetNode 5 ; sh:nodeKind sh:IRI .",
+    );
+    let facts = [":a :from 5 .", ":a :p 05 .", ":p rdfs:subPropertyOf :q ."];
+    let is_there = |text: &str, part: &str| text.contains(part);
+    for order in [[0, 1, 2], [1, 0, 2], [2, 0, 1]] {
+        let rdfs = "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .";
+        let data = order.map(|place| facts[place]).join("\n");
+        write(folder, "data.ttl", &format!("{rdfs}\n{data}"));
+        for form in FORMS {
+            let args = format!("{form} --shapes shapes.ttl --shapes-on inferred");
+            let output = run(folder, &args);
+            let results = results(&output);
+            assert_eq!(results.len(), 4, "{form}: {results:#?}");
+            let all = results.into_iter().collect::<Vec<_>>().join("\n");
+            assert!(!is_there(&all, "\"5\""), "{data}\n{form}: {all}");
+            for part in ["#value> \"05\"", "#focusNode> \"05\"", "\"It is 05.\""] {
+                assert!(is_there(&all, part), "{data}\n{form}: {part}\n{all}");
+            }
+            let text = std::str::from_utf8(&output.stdout).unwrap();
+            let is_check = form.starts_with("check ");
+            assert!(
+                is_check || is_there(text, "e.org/q> \"05\""),
+                "{form}\n{text}"
+            );
+        }
+    }
+}
+
 /// Values that a query names, gets from a parameter or calculates.
 #[test]
 fn queries_find_other_spellings_of_their_values() {
     let folder = tempfile::tempdir().unwrap();
     let folder = folder.path();
     std::fs::write(folder.join("other.srl"), "").unwrap();
-    write(folder, "data.ttl", ":a :k 05 . :b :k 6 .");
+    write(
+        folder,
+        "data.ttl",
+        ":a :k 05 ; :t \"a\" . :b :k 6 ; :t \"b\" .",
+    );
     for (name, pattern) in [
         ("named", "$this :k 5"),
         ("a table", "VALUES ?n { 5 } $this :k ?n"),
@@ -211,9 +257,11 @@ fn queries_find_other_spellings_of_their_values() {
         ("in EXISTS", "$this :k ?k FILTER EXISTS { $this :k 5 }"),
         ("compared", "$this :k ?k FILTER (?k = 5)"),
         ("from a parameter", "$this :k $five"),
+        ("text", "$this :t 'a'^^xsd:token"),
     ] {
         let component = format!(
-            ": sh:declare [ sh:prefix \"\" ; sh:namespace \"http://e.org/\"^^xsd:anyURI ] .
+            ": sh:declare [ sh:prefix \"\" ; sh:namespace \"http://e.org/\"^^xsd:anyURI ] ,
+               [ sh:prefix \"xsd\" ; sh:namespace \"http://www.w3.org/2001/XMLSchema#\"^^xsd:anyURI ] .
              :C a sh:ConstraintComponent ; sh:parameter [ sh:path :five ] ;
                sh:nodeValidator [ sh:prefixes : ; sh:select \"SELECT $this {{ {pattern} }}\" ] .
              :S :five 5 ."

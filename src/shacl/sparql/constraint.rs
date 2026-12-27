@@ -1,11 +1,13 @@
 use super::MessageTemplate;
 use crate::shacl::{
-    Shape, ShapeError, ShapeName, ShapeProblem, Shapes, error::Role, vocabulary as v,
+    Shape, ShapeError, ShapeName, ShapeProblem, Shapes,
+    error::{Hint, Role},
+    vocabulary as v,
 };
 use crate::sparql_syntax::query::{Prebound, Query};
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
-use shacl_structural_model::Severity;
+use shacl_structural_model::{Severity, ShaclPath};
 
 /// What a query is asked, and what its answer means.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -37,7 +39,12 @@ impl QueryConstraint {
     pub fn error(&self, shape: &Shape, problem: ShapeProblem) -> ShapeError {
         let (name, property) = match &self.source {
             Some(source) => {
-                let name = ShapeName::new(Role::Constraint, source.clone(), None);
+                let property = match shape.path() {
+                    Some(ShaclPath::Predicate(property)) => Some(property),
+                    _ => None,
+                };
+                let hint = Hint::of_shape(shape.id(), property);
+                let name = ShapeName::new(Role::Constraint, source.clone(), hint);
                 (name, v::SELECT)
             }
             None => {

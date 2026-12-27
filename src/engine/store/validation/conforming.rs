@@ -74,6 +74,7 @@ impl KnownConditions {
             classes,
             results,
             queried,
+            spellings: None,
         };
         let pass = Box::pin(Pass::open(opening)).await?;
         let roots = roots.map(|(shape, _)| shape.place());

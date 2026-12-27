@@ -33,6 +33,10 @@ impl PreparedQuery {
     pub fn new(query: &Query, prebound: &Prebound) -> Result<Self, UnsupportedQuery> {
         Plan::of(query, prebound).map(Self)
     }
+    /// The terms that its patterns name.
+    pub(in crate::engine::store) fn terms(&self) -> &[Term] {
+        &self.0.terms
+    }
     /// The variables of the solutions, in the order of their columns. None for `ASK`.
     pub fn variables(&self) -> impl Iterator<Item = &Variable> {
         self.0

@@ -12,7 +12,7 @@ use crate::{
         id::Id,
         store::{Graph, View, lexicon::Lexicon},
     },
-    shacl::{Count, QueryKind, Shapes},
+    shacl::{Borrowed as _, Count, QueryKind, Shapes},
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -222,7 +222,14 @@ pub(crate) enum Basis {
 impl Plan {
     pub async fn new(lexicon: &Lexicon, shapes: &Shapes, basis: Basis) -> io::Result<Self> {
         let terms = Terms::look_up(lexicon, shapes, basis).await?;
-        Self::with(&terms, shapes)
+        let plan = Self::with(&terms, shapes)?;
+        if basis == Basis::Inferred {
+            // Their values are then compared with those of the data, as for other constraints.
+            let named = plan.queries.iter().flat_map(PlannedQuery::terms);
+            let named = named.map(|term| term.borrowed()).collect();
+            Terms::enter(lexicon, named).await?;
+        }
+        Ok(plan)
     }
     /// The same with the terms that a graph has for those of the shapes: representatives, and
     /// other spellings of a value. `None` if it can have no others.

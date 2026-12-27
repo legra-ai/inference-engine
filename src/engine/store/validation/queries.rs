@@ -77,6 +77,10 @@ pub(super) struct PlannedQuery {
     pub sources: Vec<(Variable, Source)>,
 }
 impl PlannedQuery {
+    /// The terms that its patterns name.
+    pub fn terms(&self) -> &[Term] {
+        self.prepared.terms()
+    }
     /// Those of a shape at its place among others.
     pub fn of(shape: &Shape, place: usize) -> impl Iterator<Item = io::Result<Self>> {
         let first = shape.constraints().len();

@@ -37,14 +37,32 @@ impl Role {
     }
 }
 
+/// What tells people which node without an IRI is meant.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) enum Hint {
+    /// The property of a shape, or of the shape that has it.
+    Property(Iri<String>),
+    /// The shape that has it.
+    Shape(Iri<String>),
+    /// The constraint component that has it.
+    Component(Iri<String>),
+}
+impl Hint {
+    /// For what belongs to a shape.
+    pub fn of_shape(shape: &Term, property: Option<&Iri<String>>) -> Option<Self> {
+        match shape {
+            Term::Iri(iri) => Some(Self::Shape(iri.clone())),
+            _ => property.cloned().map(Self::Property),
+        }
+    }
+}
 /// How a shape is called in a message. Rules, and what belongs to them, have such names too.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ShapeName {
     role: Role,
     id: Term,
-    /// The property of a shape without an IRI, or the shape of such a rule. It says more than a
-    /// blank node.
-    hint: Option<Iri<String>>,
+    /// Says more than a blank node.
+    hint: Option<Hint>,
 }
 impl ShapeName {
     /// The same name with another one for the node.
@@ -53,7 +71,7 @@ impl ShapeName {
         self.id = name(self.id)?;
         Ok(self)
     }
-    pub(super) const fn new(role: Role, id: Term, hint: Option<Iri<String>>) -> Self {
+    pub(super) const fn new(role: Role, id: Term, hint: Option<Hint>) -> Self {
         Self { role, id, hint }
     }
     /// The node of the shapes graph.
@@ -67,8 +85,14 @@ impl fmt::Display for ShapeName {
         let word = self.role.word();
         match (&self.id, &self.hint) {
             (Term::Iri(iri), _) => write!(f, "{word} <{iri}>"),
-            (_, Some(shape)) if self.role == Role::Rule => write!(f, "a rule of shape <{shape}>"),
-            (_, Some(path)) => write!(f, "a shape for the property <{path}>"),
+            (_, Some(Hint::Shape(shape))) => write!(f, "a {word} of shape <{shape}>"),
+            (_, Some(Hint::Component(component))) => {
+                write!(f, "a {word} of constraint component <{component}>")
+            }
+            (_, Some(Hint::Property(path))) => match self.role {
+                Role::Shape => write!(f, "a shape for the property <{path}>"),
+                _ => write!(f, "a {word} of a shape for the property <{path}>"),
+            },
             (Term::BlankNode(node), None) => write!(f, "{word} _:{}", node.label()),
             _ => write!(f, "a {word}"),
         }

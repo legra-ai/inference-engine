@@ -1,17 +1,45 @@
-//! Keeps the spellings of the input in an output that has one for each value.
+//! Keeps the spellings of the input in an output that has one for each value, and gives reports
+//! the same one.
 use super::{
     super::{
         Env,
         derive::Bounds,
         key::Key,
         run::{KeySession, Keys},
+        service::Handle,
         tasks::Tasks,
     },
-    Pairs,
+    Classes, Pairs,
     names::Shown,
     renames::Lookup,
 };
 use std::{io, sync::Arc};
+
+/// Literals that stand for all with their value in a graph, with the spelling that is written.
+///
+/// The one that stands for the others is the first that was read, so it depends on the order of
+/// the input.
+pub(in crate::engine::store) struct Spellings(Pairs);
+impl Spellings {
+    /// `None` if the graph has no value with several spellings.
+    pub async fn of(handle: &Handle, classes: &Classes) -> io::Result<Option<Self>> {
+        if classes.renames().is_none() {
+            return Ok(None);
+        }
+        let Shown { spellings, .. } = Shown::names(handle, classes, false).await?;
+        Ok((!spellings.is_empty()).then_some(Self(spellings)))
+    }
+    /// Give some terms the spelling that inferred facts have.
+    pub async fn replace<'t>(&self, terms: impl Iterator<Item = &'t mut u64>) -> io::Result<()> {
+        // bounded: the given terms.
+        let terms: Vec<_> = terms.collect();
+        let spelled = Lookup::table(&self.0, terms.iter().map(|term| **term).collect()).await?;
+        for term in terms {
+            *term = spelled.of(*term);
+        }
+        Ok(())
+    }
+}
 
 /// Rows of the input with a literal that has the same value as another one.
 pub(super) struct Respelled {

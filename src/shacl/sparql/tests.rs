@@ -219,3 +219,27 @@ fn a_query_that_cannot_be_used_is_refused() {
     let bound = problem("SELECT (1 AS $this) WHERE { }");
     assert!(matches!(bound, QueryError::Prebound { .. }), "{bound:?}");
 }
+#[test]
+fn errors_say_whose_query_it_is() {
+    const BAD: &str = "[ sh:select \"SELECT $this\" ]";
+    for (shape, expected) in [
+        (
+            format!(":S sh:targetNode :a ; sh:sparql {BAD} ."),
+            "a SPARQL constraint of shape <http://example.org/S>: sh:select",
+        ),
+        (
+            format!(":S sh:targetNode :a ; sh:property [ sh:path :p ; sh:sparql {BAD} ] ."),
+            "a SPARQL constraint of a shape for the property <http://example.org/p>: sh:select",
+        ),
+        (
+            format!(
+                ":S sh:targetNode :a ; :most 1 . :C a sh:ConstraintComponent ;
+                 sh:parameter [ sh:path :most ] ; sh:nodeValidator {BAD} ."
+            ),
+            "a validator of constraint component <http://example.org/C>: sh:select",
+        ),
+    ] {
+        let error = error(&shape).to_string();
+        assert!(error.starts_with(expected), "{error}");
+    }
+}

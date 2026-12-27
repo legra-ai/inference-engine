@@ -49,7 +49,7 @@ impl Pass {
             let results = Arc::new(Mutex::new(self.env.sort_few()));
             let pass = Arc::new(Self {
                 env: self.env.clone(),
-                output: Output::new(&self.env, &self.plan, &results),
+                output: Output::new(&self.env, &self.plan, &results, None),
                 plan: self.plan.clone(),
                 graph: self.graph,
                 runs: self.runs.clone(),

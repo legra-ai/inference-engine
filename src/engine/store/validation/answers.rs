@@ -84,7 +84,11 @@ impl<'p> Answers<'p> {
     }
     /// Write the messages of those that wait for one.
     async fn fill(&mut self) -> io::Result<()> {
-        let waiting = std::mem::take(&mut self.waiting);
+        let mut waiting = std::mem::take(&mut self.waiting);
+        if let Some(spellings) = &self.pass.output.spellings {
+            let values = waiting.iter_mut().flat_map(|(_, values)| values);
+            spellings.replace(values).await?;
+        }
         // bounded: the variables of the messages of `Output::TOGETHER` results.
         let mut ids: Vec<_> = waiting.iter().flat_map(|(_, values)| values).collect();
         ids.sort_unstable();

@@ -14,7 +14,7 @@ use crate::{
         id::{GraphId, Id},
         store::{
             Env, Handle, View,
-            equality::Classes,
+            equality::{Classes, ReportSpellings},
             lexicon::Lexicon,
             run::Run,
             solutions::Statements,
@@ -58,6 +58,8 @@ pub(super) struct Opening<'a> {
     pub results: Arc<Mutex<ResultSession>>,
     /// For the queries of the shapes, if they have some.
     pub queried: Option<Statements>,
+    /// For the terms of the results.
+    pub spellings: Option<ReportSpellings>,
 }
 /// What a pass without results found out.
 pub(super) struct Decided {
@@ -88,6 +90,7 @@ impl Pass {
             classes,
             results,
             queried,
+            spellings,
         } = opening;
         let (env, lexicon) = (&storage.0.env, &storage.0.lexicon);
         let mut names = Self::names(lexicon).await?;
@@ -102,7 +105,7 @@ impl Pass {
         Ok(Arc::new(Self {
             env: env.clone(),
             reifiers,
-            output: Output::new(env, &plan, &results),
+            output: Output::new(env, &plan, &results, spellings),
             plan,
             graph: graph.name().map_or(0, Id::number),
             runs,

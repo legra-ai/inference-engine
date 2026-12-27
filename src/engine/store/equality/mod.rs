@@ -49,6 +49,7 @@ pub(super) use classes::Classes;
 pub(super) use combined::CombinedCounts;
 pub(super) use expand::Expansion;
 pub(super) use ranks::Ranks;
+pub(super) use respell::Spellings as ReportSpellings;
 use sort_governor::ColumnRun;
 pub(super) use spellings::Spelled;
 use spellings::Spellings;
