@@ -8,10 +8,10 @@ const PEOPLE: &str = ":a a :C ; :p :v . :b a :C . :c a :C .";
 const FOCUS: [&str; 3] = [":a", ":b", ":c"];
 
 /// A query for `$this`, with values for it.
-struct Asked<'q> {
-    data: &'q str,
-    starts: &'q [&'q str],
-    constants: &'q [(&'q str, &'q str)],
+pub(super) struct Asked<'q> {
+    pub data: &'q str,
+    pub starts: &'q [&'q str],
+    pub constants: &'q [(&'q str, &'q str)],
 }
 impl Asked<'_> {
     fn prebound(&self) -> Prebound {
@@ -27,7 +27,7 @@ impl Asked<'_> {
         self.starts.iter().map(|start| vec![node(start)]).collect()
     }
     /// The same with much memory and with little.
-    async fn select(&self, query: &str) -> Vec<Solution> {
+    pub async fn select(&self, query: &str) -> Vec<Solution> {
         let plan = prepared(query, &self.prebound()).unwrap();
         let mut found = Vec::new();
         for settings in [Settings::default(), tight()] {
@@ -37,18 +37,18 @@ impl Asked<'_> {
         assert_eq!(found[0], found[1], "{query}");
         found.remove(0)
     }
-    async fn ask(&self, query: &str) -> Vec<usize> {
+    pub async fn ask(&self, query: &str) -> Vec<usize> {
         let plan = prepared(query, &self.prebound()).unwrap();
         let data = Data::load(Settings::default(), &triples(self.data)).await;
         data.ask(&plan, 1, &self.values()).await
     }
     /// The starts of the solutions, each as often as it has one.
-    async fn places(&self, query: &str) -> Vec<usize> {
+    pub async fn places(&self, query: &str) -> Vec<usize> {
         let found = self.select(query).await;
         found.into_iter().map(|(place, _)| place).collect()
     }
 }
-fn people() -> Asked<'static> {
+pub(super) fn people() -> Asked<'static> {
     Asked {
         data: PEOPLE,
         starts: &FOCUS,
@@ -222,7 +222,11 @@ fn what_cannot_be_evaluated_is_refused_with_its_place() {
             (1, 32),
             "?x",
         ),
-        ("ASK { { SELECT ?x { ?x :p ?y } } }", (1, 9), "SELECT"),
+        (
+            "ASK { { SELECT ?x { ?x :p ?y } HAVING(true) } }",
+            (1, 9),
+            "HAVING",
+        ),
         ("SELECT ?x { ?x :p ?y } ORDER BY ?x", (1, 1), "ORDER BY"),
         ("SELECT ?x { ?x :p ?y } GROUP BY ?x", (1, 33), "GROUP BY"),
         ("ASK { ?x :p ?y FILTER(<urn:f>(?x)) }", (1, 16), "urn:f"),

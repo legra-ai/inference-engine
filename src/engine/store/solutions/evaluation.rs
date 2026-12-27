@@ -156,6 +156,10 @@ impl Evaluation {
                 self.union(frame, found, &wanted).await
             }
             Pattern::Table(table) => self.table(frame, table).await,
+            Pattern::Select(select) => {
+                let mut inner = self.fork();
+                Box::pin(inner.select(frame, select, &wanted)).await
+            }
         }
     }
     /// All solutions of some patterns.

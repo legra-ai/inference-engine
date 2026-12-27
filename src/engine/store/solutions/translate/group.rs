@@ -113,7 +113,13 @@ impl Names {
             }
             Kind::Values(table) => Step::Join(Pattern::Table(self.table(table)?)),
             Kind::Graph(..) => return Err(refused("GRAPH")),
-            Kind::Select(_) => return Err(refused("a SELECT inside of a query")),
+            Kind::Select(select) => {
+                // It does not see the solutions before an `OPTIONAL` that it is in.
+                let outer = std::mem::take(&mut self.outer);
+                let select = self.select(select)?;
+                self.outer = outer;
+                Step::Join(Pattern::Select(Arc::new(select)))
+            }
             // The caller takes them together.
             Kind::Filter(_) => return Err(refused("FILTER here")),
         })
@@ -196,6 +202,7 @@ impl Pattern {
                 let slots: Slots = table.columns.iter().copied().collect();
                 (slots.clone(), slots)
             }
+            Self::Select(select) => (select.projected(), select.mentioned()),
         }
     }
 }

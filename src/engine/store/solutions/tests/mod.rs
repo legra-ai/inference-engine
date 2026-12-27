@@ -9,6 +9,7 @@ mod measure;
 mod random;
 mod reference;
 mod steps;
+mod sub_select;
 
 use super::{
     query::{PreparedQuery, Solutions, Statements},
