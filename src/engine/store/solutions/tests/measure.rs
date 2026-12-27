@@ -79,6 +79,9 @@ async fn a_million_starts() {
         "SELECT $this (COUNT(?v) AS ?n) { $this :p ?v } GROUP BY $this",
         "SELECT $this (MAX(?v) AS ?n) { $this :p ?v } GROUP BY $this HAVING(COUNT(*) > 0)",
         "SELECT DISTINCT $this ?v { $this :p ?v }",
+        "SELECT $this ?v { $this :p|:link ?v }",
+        "SELECT $this ?v { $this :p|:link ?v } LIMIT 1",
+        "SELECT $this ?v { $this :p|:link ?v } ORDER BY ?v LIMIT 1",
     ];
     let chosen = setting("QUERY").map(|place| place.parse::<usize>().unwrap());
     for (place, query) in queries.iter().enumerate() {
