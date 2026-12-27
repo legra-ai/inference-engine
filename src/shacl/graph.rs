@@ -28,7 +28,7 @@ pub struct ShapesGraph {
     known: HashSet<(usize, Statement)>,
     /// Whether the store evaluates every query of a rule that it can, also one that becomes
     /// other rules. Both ways have to give the same facts.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "engine"))]
     pub(crate) evaluates_all: bool,
 }
 
@@ -76,7 +76,7 @@ impl ShapesGraph {
     #[cfg(feature = "engine")]
     pub(crate) fn renamed<E>(&self, name: impl Fn(&Term) -> Result<Term, E>) -> Result<Self, E> {
         let mut renamed = Self {
-            #[cfg(test)]
+            #[cfg(all(test, feature = "engine"))]
             evaluates_all: self.evaluates_all,
             ..Self::default()
         };
