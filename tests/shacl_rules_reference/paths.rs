@@ -1,6 +1,6 @@
 //! Queries with property paths that are repeated.
 //!
-//! The other engine does not follow SPARQL 1.1, section 18.4, in two places, so the queries go
+//! The other engine does not follow SPARQL 1.1, section 18.4, in three places, so the queries go
 //! around these:
 //!
 //! - A path without steps from a term that is no node of the graph has no result there. The
@@ -8,6 +8,8 @@
 //!   ALP(X, path) }", and ALP starts with "add x to V", whatever the graph has.
 //! - A solution that both sides of `|` have comes once there. The standard says: "eval(Path(X,
 //!   alt(P,Q), Y)) = Union(eval(Path(X, P, Y)), eval(Path(X, Q, Y)))", and a union keeps both.
+//! - A solution of `!` comes there once for each property that leads from one node to the other. The
+//!   standard has a set: "{ (x, o) | ∃ an IRI p such that p ∉ S and the triple (x, p, o) is in G }".
 use super::{BASE, Choice, Parts};
 
 /// A path without `*`, `+` or `?` of its own, or with some if `depth` allows it.
@@ -49,14 +51,16 @@ pub(super) fn known() -> String {
 fn either(this: &str) -> String {
     format!("{this} (<urn:p>|<urn:q>) ?v .")
 }
-/// The same query with the union that the standard says is the same as this step.
-pub(super) fn without_either(query: &str) -> String {
-    ["$this", "?x"]
-        .iter()
-        .fold(query.to_owned(), |query, this| {
-            let both = format!("{{ {this} <urn:p> ?v }} UNION {{ {this} <urn:q> ?v }}");
-            query.replace(&either(this), &both)
-        })
+/// A step with any property but two. A solution comes once, whatever properties there are.
+const OTHER: &str = "?v !(a|<urn:p>)/";
+/// The same query, with other words for these two steps that say the same by the standard.
+pub(super) fn for_reference(query: &str) -> String {
+    let set = "{ SELECT DISTINCT ?v ?other { ?v !(a|<urn:p>) ?other } } ?other ";
+    let query = query.replace(OTHER, set);
+    ["$this", "?x"].iter().fold(query, |query, this| {
+        let both = format!("{{ {this} <urn:p> ?v }} UNION {{ {this} <urn:q> ?v }}");
+        query.replace(&either(this), &both)
+    })
 }
 
 pub(super) fn query(choice: &mut Choice, this: &str) -> String {
@@ -99,13 +103,15 @@ pub(super) fn query(choice: &mut Choice, this: &str) -> String {
         ),
         14 => format!(
             "{{ {this} {a} <urn:few> }} WHERE {{
-               {{ SELECT {this} (COUNT(DISTINCT ?z) AS ?n) WHERE {{ {this} {path} ?z }} GROUP BY {this} }}
-               {this} {c} ?v FILTER (?n < 4) }}"
+               {{ SELECT {this} (COUNT(DISTINCT {}) AS ?n) WHERE {{
+                    {this} !{b}/{path} ?z }} GROUP BY {this} }}
+               {this} {c} ?v FILTER (?n < 4) }}",
+            choice.of(&["?z", "*"])
         ),
         15 => format!(
             "{{ {this} {a} ?n }} WHERE {{
                {{ SELECT {this} (COUNT(?z) AS ?n) WHERE {{
-                    {} ?v !(a|<urn:p>)/{path} ?z }}
+                    {} {OTHER}{path} ?z }}
                   GROUP BY {this} }} }}",
             either(this)
         ),

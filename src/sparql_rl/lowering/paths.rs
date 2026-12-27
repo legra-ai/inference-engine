@@ -1,4 +1,5 @@
-//! Property paths with `*`, `+` and `?`, as relations with recursive rules.
+//! Property paths with `*`, `+` and `?`, as relations with recursive rules. A path with `!` is one
+//! too where solutions are counted, as each pair of nodes is one solution.
 //!
 //! A path gets a relation with pairs of nodes: where it starts and where it leads. It starts at
 //! the end that has a value, if one has, and only from the values that the rest of the rule
@@ -111,10 +112,10 @@ impl RuleLowering {
             true => [object, subject],
             false => [subject, object],
         };
-        let Path::Repeated(path, repetition) = &pattern.path else {
-            unreachable!("a query has patterns for all other paths");
+        let walk = match &pattern.path {
+            Path::Repeated(path, repetition) => Walk::new(path, *repetition, is_inverse)?,
+            path => Walk::once(path, is_inverse)?,
         };
-        let walk = Walk::new(path, *repetition, is_inverse)?;
         let first = match is_inverse {
             true => &pattern.object,
             false => &pattern.subject,

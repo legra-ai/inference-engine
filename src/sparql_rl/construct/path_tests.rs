@@ -53,3 +53,49 @@ fn only_what_is_repeated_stays_a_path() {
         assert_eq!(count(path), expected, "{path}");
     }
 }
+#[test]
+fn a_negated_path_stays_one_where_solutions_are_counted() {
+    let paths = |text: &str| {
+        let rule = translated(text).unwrap_or_else(|error| panic!("{text}: {error}"));
+        format!("{:?}", rule.body).matches("Negated(").count()
+    };
+    for (query, expected) in [
+        ("{ ?x :r ?y } { ?x !:p ?y }", 0),
+        ("{ ?x :r [] } { ?x !:p ?y }", 1),
+        ("{ ?x :r ?u } { ?x !:p ?y BIND (UUID() AS ?u) }", 1),
+        (
+            "{ ?x :r [] } { ?x :p ?y FILTER NOT EXISTS { ?x !:p ?y } }",
+            0,
+        ),
+        ("{ ?x :r [] } { ?x (:p|:q) ?y }", 0),
+        (
+            "{ ?x :r ?n } { { SELECT ?x (COUNT(?y) AS ?n) { ?x !:p ?y } GROUP BY ?x } }",
+            1,
+        ),
+        (
+            "{ ?x :r ?n } { { SELECT ?x (SUM(?y) AS ?n) { ?x !:p/!:q ?y } GROUP BY ?x } }",
+            2,
+        ),
+        (
+            "{ ?x :r ?n } { { SELECT ?x (MAX(?y) AS ?n) { ?x !:p ?y } GROUP BY ?x } }",
+            0,
+        ),
+        (
+            "{ ?x :r ?n } { { SELECT ?x (COUNT(DISTINCT ?y) AS ?n) { ?x !:p ?y } GROUP BY ?x } }",
+            0,
+        ),
+        // The group after the keys is in braces of its own.
+        (
+            "{ ?x :r ?n } { ?x :p ?z { SELECT ?x (COUNT(?y) AS ?n) {
+                { SELECT DISTINCT ?x { ?x :p ?z } } { ?x !:p ?y } } GROUP BY ?x } }",
+            1,
+        ),
+        // Outside of the `SELECT` nothing is counted.
+        (
+            "{ ?x :r ?n } { ?x !:q ?z { SELECT ?x (COUNT(?y) AS ?n) { ?x :p ?y } GROUP BY ?x } }",
+            0,
+        ),
+    ] {
+        assert_eq!(paths(&format!("CONSTRUCT {query}")), expected, "{query}");
+    }
+}
