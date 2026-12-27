@@ -27,8 +27,7 @@ impl Graph {
         let hierarchy = subclasses.map(|known| known.hierarchy.clone());
         let hierarchy = hierarchy.unwrap_or_default();
         let view = self.current();
-        let classes = self.classes().filter(|classes| classes.renames().is_some());
-        let found = known.conforming(&self.handle, &view, &hierarchy, classes, &wanted);
+        let found = known.conforming(self, &view, &hierarchy, &wanted);
         let mut rows = Box::pin(found).await?.cursor();
         let mut keys: KeySession = env.sort();
         while let Some(rows) = rows.next().await? {

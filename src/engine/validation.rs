@@ -253,6 +253,10 @@ impl Validation {
     pub const fn seen(&self) -> Seen {
         self.seen
     }
+    /// Whether the shapes see everything that the run infers.
+    pub fn sees_all(&self) -> bool {
+        self.seen == Seen::Everything
+    }
     /// Look at the statements of a graph that gets checked once it is closed.
     pub async fn look(&mut self, graph: &mut Graph) -> io::Result<()> {
         self.stated = Some(graph.stated());

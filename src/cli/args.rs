@@ -263,6 +263,7 @@ impl Args {
             closure: rules.closure(),
             program,
             validates_program: false,
+            shown_to_shapes: false,
             datatypes: self.recognized_datatypes(),
             include_axioms: self.include_axioms,
             strict: self.strict.then_some(&Stderr as _),
