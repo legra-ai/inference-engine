@@ -43,6 +43,11 @@ async fn compare(sets: &[&str], extra: Extra, count: u64) {
     let (mut useful, mut endless) = (0, 0);
     for number in 0..count {
         let case = Case::new(number, extra);
+        let counts_all = |rule: &Rule| rule.query.contains("(COUNT(DISTINCT *)");
+        if extra == Extra::Paths && case.rules.iter().any(counts_all) {
+            // The store does not count the node between two steps of a path yet, as rules do.
+            continue;
+        }
         let translated = inferred(&case.text(), case.shapes(), sets, None).await;
         let mut shapes = case.shapes();
         shapes.evaluates_all = true;

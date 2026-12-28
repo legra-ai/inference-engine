@@ -164,10 +164,20 @@ impl RuleProgram {
             let (mut over, mut on): (Vec<_>, Vec<_>) = rules
                 .into_iter()
                 .partition(|rule| step.is_about_groups(rule));
-            // The rules of paths read what others of the same stratum find.
-            let is_path = |rule: &Rule<usize>| matches!(rule.head.relation, Relation::Path(_));
-            if over.iter().any(is_path) {
-                let (paths, others) = on.into_iter().partition(is_path);
+            // The rules of paths read what others of the same stratum find, and so do those for
+            // what a `NOT` has inside. No rule reads the result of the latter but to negate it,
+            // which it does in a later stratum. So there is nothing else to move.
+            debug_assert!(
+                !over.iter().chain(&on).any(Rule::reads_own),
+                "a NOT was read"
+            );
+            let is_path = |relation| matches!(relation, Relation::Path(_));
+            let follows = |rule: &Rule<usize>| {
+                let mut premises = rule.premises.iter();
+                is_path(rule.head.relation) || premises.any(|premise| is_path(premise.relation))
+            };
+            if over.iter().any(|rule| is_path(rule.head.relation)) {
+                let (paths, others) = on.into_iter().partition(follows);
                 over = [paths, over].concat();
                 on = others;
             }
@@ -187,5 +197,12 @@ impl RuleProgram {
         let mut premises = rule.premises.iter();
         let is_group = |relation| matches!(relation, Relation::Group(place) if self.relations.is_replaced(place));
         rule.grouping.is_some() || premises.any(|premise| is_group(premise.relation))
+    }
+}
+impl<T> Rule<T> {
+    /// Whether a premise that has to match is what a `NOT` has inside. The compiler accepts none.
+    fn reads_own(&self) -> bool {
+        let mut premises = self.premises.iter();
+        premises.any(|premise| matches!(premise.relation, Relation::Own(_)))
     }
 }

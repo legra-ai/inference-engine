@@ -183,6 +183,9 @@ fn a_not_does_not_wait_if_the_start_is_a_key_that_is_a_node() {
     let data = ":a :p :b ; a :C . :c :r :d ; a :C .";
     let query = "{ ?s :is :out } { { SELECT ?s (COUNT(?o) AS ?n) { ?s a :C ; a ?o } GROUP BY ?s } \
         FILTER NOT EXISTS { ?s :p*/:q* :b } }";
-    let rules = in_order("sh:targetNode :a", query);
-    assert_infers(data, &rules, &["alone q c", "c is out"]);
+    let ordered = in_order("sh:targetNode :a", query);
+    let set = ordered.find(":S sh:target").unwrap();
+    for rules in [&ordered, &ordered[set..]] {
+        assert_infers(data, rules, &["alone q c", "c is out"]);
+    }
 }
