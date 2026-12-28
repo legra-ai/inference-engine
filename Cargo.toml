@@ -44,7 +44,8 @@ blake3 = "1.8"
 num-bigint = "0.5.1"
 rdf-reasoning = "2.23.29"
 rdf-structural-model = "0.7.40"
-regex = "1.12"
+fancy-regex = { version = "0.22", optional = true }
+regex-automata = "0.4"
 serde = { version = "1", features = ["derive"] }
 shacl-structural-model = "6.5.23"
 sort-governor = { version = "0.4.23", optional = true }
@@ -75,6 +76,7 @@ required-features = ["cli"]
 default = ["cli"]
 cli = ["engine", "dep:anyhow", "dep:chrono", "dep:clap", "dep:libc", "dep:rdf-turtle-codec", "dep:sha2", "dep:url", "dep:uuid", "dep:gix", "dep:gethostname"]
 engine = ["dep:fs4", "dep:rdf-line-codec", "dep:sort-governor", "dep:sysinfo", "dep:tempfile", "dep:tokio"]
+xpath-back-references = ["dep:fancy-regex"]
 oxigraph-disk-tests = ["oxigraph/rocksdb"]
 
 [package.metadata.binstall]

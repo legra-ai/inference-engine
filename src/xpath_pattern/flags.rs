@@ -1,6 +1,6 @@
-use super::{PatternError, PatternProblem};
+use super::{Edition, InvalidPattern};
 
-/// The value of `sh:flags`.
+/// The flags of a pattern.
 #[derive(Clone, Copy, Debug, Default)]
 #[expect(clippy::struct_excessive_bools, reason = "XPath has independent flags")]
 pub(super) struct Flags {
@@ -13,11 +13,9 @@ pub(super) struct Flags {
     pub spaced: bool,
     /// Every character stands for itself.
     pub quoted: bool,
-    /// Whether groups remember what they matched. No flag of XPath asks for that.
-    pub capturing: bool,
 }
 impl Flags {
-    pub fn parse(text: &str) -> Result<Self, PatternError> {
+    pub fn parse(text: &str, edition: Edition) -> Result<Self, InvalidPattern> {
         let mut flags = Self::default();
         for flag in text.chars() {
             match flag {
@@ -25,8 +23,8 @@ impl Flags {
                 'm' => flags.lines = true,
                 'i' => flags.ignore_case = true,
                 'x' => flags.spaced = true,
-                'q' => flags.quoted = true,
-                other => return Err(PatternError::whole(PatternProblem::UnknownFlag(other))),
+                'q' if edition == Edition::V31 => flags.quoted = true,
+                other => return Err(InvalidPattern::flag(other)),
             }
         }
         Ok(flags)

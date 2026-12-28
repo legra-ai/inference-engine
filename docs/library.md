@@ -77,6 +77,12 @@ ready, and the [API documentation](https://docs.rs/inference-engine) lists every
 - [Are two graphs the same?](isomorphism.md) compares graphs, whatever their blank nodes are called.
 - [Check graphs before you use them](set-admission.md) finds graphs or names that are there twice.
 
+## Match text
+
+`xpath_pattern::XPathPattern` matches text with the regular expressions of XPath, which SPARQL and SHACL
+use, and replaces what matches. A pattern that XPath does not have is an error. The feature
+`xpath-back-references` adds back-references such as `\1`, with a limit on the steps of a match.
+
 ## Rules of your own
 
 - [SPARQL 1.2 RL rules](sparql-rl.md#use-it-from-rust) reads, checks and runs rules. The complete engine

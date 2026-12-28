@@ -412,7 +412,7 @@ fn messages_name_the_shape_and_the_property() {
     );
     assert_eq!(
         shown(":S sh:property [ sh:path :p ; sh:pattern \"(a\" ] ."),
-        "a shape for the property <http://example.org/p>: sh:pattern: unclosed group"
+        "a shape for the property <http://example.org/p>: sh:pattern: a group is not closed (character 3)"
     );
     assert_eq!(
         shown(":S sh:minCout 1 ; sh:minLength 1 ."),

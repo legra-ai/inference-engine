@@ -17,7 +17,7 @@ impl PatternCache {
         if self.known.len() == Self::MOST && !self.known.contains_key(&key) {
             self.known.clear();
         }
-        let compile = || TextPattern::capturing(pattern, flags).ok();
+        let compile = || TextPattern::try_new(pattern, flags).ok();
         self.known.entry(key).or_insert_with(compile).as_ref()
     }
 }
@@ -49,7 +49,7 @@ impl<T> Expression<T> {
                 constant(flags)
             };
             if let (Some(pattern), Some(flags)) = (constant(arguments.get(1)), flags) {
-                TextPattern::capturing(pattern, flags)?;
+                TextPattern::try_new(pattern, flags)?;
             }
         }
         Ok(())

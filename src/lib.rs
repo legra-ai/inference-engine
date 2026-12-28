@@ -29,6 +29,7 @@ pub mod shacl;
 pub mod shacl12;
 pub mod sparql_rl;
 mod sparql_syntax;
+pub mod xpath_pattern;
 
 /// An exact shared RDF profile, compiled into portable checked Datalog rules.
 ///

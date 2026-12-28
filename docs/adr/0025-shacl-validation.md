@@ -146,6 +146,12 @@ a run apply to it.
 
 `sh:pattern` uses an engine whose time grows linearly with the text.
 
+**Patterns follow XPath 3.1, to which SPARQL 1.2 refers.** The module `xpath_pattern` reads the syntax and
+refuses everything else, such as `a++`, since a pattern of another language can silently mean something else.
+One thing is accepted that XPath does not have: a backslash before punctuation that needs none, such as `\/`.
+The module is usable by itself. For others it can also do back-references, with the feature
+`xpath-back-references` and a limit on the steps; the engine still refuses them.
+
 ### Queries run once for all focus nodes
 
 A SPARQL constraint has one query, and SHACL defines its results by one evaluation for each focus node. The
