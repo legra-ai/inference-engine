@@ -459,6 +459,46 @@ fn assert_infers(data: &str, rules: &[String], expected: &[&str]) {
     }
 }
 
+/// At the end, a run compares what each `NOT` and `GROUP` used with the facts of then.
+#[test]
+fn layers_do_not_mix_what_their_rules_used() {
+    let data = ":a :p :b . :b :q :c , :d . :c :p :b ; :r :a . :d :q :a .";
+    let not = "{ ?x :alone ?y } \
+        { GRAPH <urn:graph:base> { ?x :p ?y FILTER NOT EXISTS { ?x :r ?z } } }";
+    let count = |property: &str| {
+        format!(
+            "{{ ?x :counts :{property} }} {{ GRAPH <urn:graph:base> {{ \
+             {{ SELECT ?x (COUNT(?z) AS ?n) {{ ?x :{property} ?z }} GROUP BY ?x }} }} }}"
+        )
+    };
+    let other = "{ ?x :other ?y } \
+        { ?x :q ?y FILTER NOT EXISTS { GRAPH <urn:graph:base> { ?y :q ?z } } }";
+    let [none, first, second, last] = [
+        rule("Not", "", not),
+        rule("Q", "; sh:layer 1", &count("q")),
+        rule("P", "; sh:layer 2", &count("p")),
+        rule("Other", "; sh:layer 3", other),
+    ];
+    let [alone, of_q, of_p] = [
+        &["a alone b"][..],
+        &["b counts q", "d counts q"],
+        &["a counts p", "c counts p"],
+    ];
+    assert_infers(
+        data,
+        &[none.clone(), first.clone()],
+        &[alone, of_q].concat(),
+    );
+    assert_infers(
+        data,
+        &[first.clone(), second.clone()],
+        &[of_q, of_p].concat(),
+    );
+    let rules = [none, first, second, last];
+    let expected = [alone, of_q, of_p, &["b other c", "d other a"]].concat();
+    assert_infers(data, &rules, &expected);
+}
+
 #[test]
 fn a_rule_sees_what_the_orders_before_it_inferred() {
     let not = |what: &str| format!("{{ ?x :{what} :b }} {{ ?x :p ?y FILTER NOT EXISTS ");
