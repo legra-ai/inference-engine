@@ -129,7 +129,8 @@ vocabulary TOSH. One such statement is no reason to refuse all other shapes.
 | `sh:node`, `sh:and`, `sh:or`, `sh:xone`, `sh:not`, `sh:qualifiedValueShape`, `sh:reifierShape`, `sh:someValue`, `sh:memberShape`, `sh:targetWhere`, `sh:condition` | It is a shape without constraints, to which every node conforms | A note, and that result |
 
 - So nothing is checked in part without an error, and a result that SHACL defines stays as it is.
-- The note and the error name the shape and the missing IRI, and the error also the node. If the graph imports an
+- The note and the error name the shape and the missing IRI, and the error also a node that
+  needed it. Nodes are checked side by side, so it is not always the first one. If the graph imports an
   ontology of which nothing was loaded, and the IRI begins with its name, they name it as the likely reason.
 - If anything is stated about the IRI, or if it is a blank node, a value of `sh:property` without `sh:path` is an
   error at once, as before. Nobody else can describe a blank node.
