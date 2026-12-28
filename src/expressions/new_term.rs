@@ -1,5 +1,8 @@
 //! New blank nodes and UUIDs.
-use super::{function::NewTerm, term_value::Make};
+use super::{
+    function::NewTerm,
+    term_value::{Make, TermValue},
+};
 use iri_rfc3987::Iri;
 use rdf_structural_model::{BlankNodeId, LiteralFacets, Subject, Term};
 use std::borrow::Cow;
@@ -20,6 +23,8 @@ pub(crate) struct Scope {
     pub graph: String,
     /// A random number of the run. No other run may make the same UUIDs.
     pub run: u128,
+    /// The time that the run has for `NOW()`.
+    pub now: Option<Term>,
 }
 impl Owner<'_> {
     /// The term for a solution. A variable without a value is a part of it like the others.
@@ -31,6 +36,12 @@ impl Owner<'_> {
                 Some(Term::Iri(Iri::parse(iri.as_str()).ok()?.into()))
             }
             NewTerm::UuidText => Some(Make::text(self.uuid(solution))),
+            NewTerm::BlankNodeFor => {
+                let (text, solution) = solution.split_last()?;
+                let mut name = self.name(solution);
+                name.add("text", text.as_ref()?.plain_text()?);
+                self.labelled(&name)
+            }
         }
     }
     /// A UUID of version 8, whose bits the maker chooses.
@@ -66,7 +77,10 @@ impl Owner<'_> {
     /// the same node, and a rule that runs again for the same solution makes no other one.
     /// No label of an input starts in this way.
     fn blank_node(&self, solution: &[Option<Cow<'_, Term>>]) -> Option<Term> {
-        let hash = self.name(solution).0.finalize().to_hex();
+        self.labelled(&self.name(solution))
+    }
+    fn labelled(&self, name: &Name) -> Option<Term> {
+        let hash = name.0.finalize().to_hex();
         let label = format!("rule{}_{}_{}", self.rule, self.place, &hash[..32]);
         let scope = Iri::parse(BLANK_NODE_SCOPE).ok()?;
         let node = BlankNodeId::try_new(scope.into(), label).ok()?;

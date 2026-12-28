@@ -27,6 +27,7 @@ impl BuiltInCall {
                 }
             }
             Function::BNode if self.arguments.is_empty() => BindExpr::FreshBNode,
+            Function::BNode => BindExpr::BNode(next()?),
             Function::Abs => BindExpr::Abs(next()?),
             Function::Ceil => BindExpr::Ceil(next()?),
             Function::Floor => BindExpr::Floor(next()?),
@@ -60,6 +61,12 @@ impl BuiltInCall {
             Function::Seconds => BindExpr::Seconds(next()?),
             Function::Timezone => BindExpr::Timezone(next()?),
             Function::Tz => BindExpr::Tz(next()?),
+            Function::Md5 => BindExpr::Md5(next()?),
+            Function::Sha1 => BindExpr::Sha1(next()?),
+            Function::Sha256 => BindExpr::Sha256(next()?),
+            Function::Sha384 => BindExpr::Sha384(next()?),
+            Function::Sha512 => BindExpr::Sha512(next()?),
+            Function::Now => BindExpr::Now,
             Function::Uuid => BindExpr::Uuid,
             Function::StrUuid => BindExpr::StrUuid,
             Function::If => BindExpr::If {
@@ -89,11 +96,7 @@ impl BuiltInCall {
                 BindExpr::Coalesce(choices.collect::<Lowered<_>>()?)
             }
             Function::Object => BindExpr::TripleTermFunction(TripleTermFunction::Object(next()?)),
-            // The model's NOW can differ between two solutions, and its BNODE with an
-            // argument is the same for all of them. Here it is the other way round.
-            Function::Now
-            | Function::Rand
-            | Function::BNode
+            Function::Rand
             // A translation from SPARQL finds out where it is true.
             | Function::Bound
             // These are conditions.

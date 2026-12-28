@@ -256,13 +256,15 @@ impl Generator<'_> {
     pub fn value(&mut self) -> String {
         let (a, b) = (self.variable(), self.variable());
         let term = self.random.one(&TERMS);
-        match self.random.below(7) {
+        match self.random.below(9) {
             0 => a,
             1 => term.to_owned(),
             2 => format!("({a} + 1)"),
             3 => format!("COALESCE({a}, {b}, {term})"),
             4 => format!("IF(BOUND({a}), {b}, {term})"),
             5 => format!("STR({a})"),
+            6 => format!("MD5(STR({a}))"),
+            7 => format!("SHA512({a})"),
             _ => format!("isIRI({a})"),
         }
     }

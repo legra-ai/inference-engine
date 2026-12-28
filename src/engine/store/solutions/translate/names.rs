@@ -1,5 +1,6 @@
 use super::super::{
     plan::Constant,
+    plan_construct::Naming,
     plan_grouping::Grouping,
     slot::{Slot, Slots},
     unsupported::{Construct, UnsupportedQuery},
@@ -55,6 +56,9 @@ pub(super) struct Names {
     /// query uses it.
     pub has_base: bool,
     pub reads_input: bool,
+    /// What new terms belong to, until the solutions become others. The variable of a `BIND`
+    /// makes no other solution, so that `BNODE` of a text gives the same node after it.
+    pub same_solution: Option<Naming>,
     /// What the aggregates of a query are put into, while its expressions are read.
     pub collected: Option<Collected>,
 }

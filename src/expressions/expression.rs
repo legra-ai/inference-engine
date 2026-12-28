@@ -73,6 +73,11 @@ impl<T> Expression<T> {
         let (rule, place) = (0, 0);
         Self::Call(Function::New { kind, rule, place }, Vec::new())
     }
+    /// The blank node that belongs to a text, and to what new terms belong to.
+    pub fn new_blank_node_for(text: Self) -> Self {
+        let (kind, rule, place) = (NewTerm::BlankNodeFor, 0, 0);
+        Self::Call(Function::New { kind, rule, place }, vec![text])
+    }
     /// Say to which solutions of which rule new terms belong. `place` counts them.
     pub fn own_new_terms(&mut self, rule: usize, place: &mut usize, solution: &[T])
     where
@@ -82,14 +87,23 @@ impl<T> Expression<T> {
             Function::New {
                 rule: owner,
                 place: own,
-                ..
+                kind,
             },
             arguments,
         ) = self
         {
-            (*owner, *own) = (rule, *place);
-            *place += 1;
-            *arguments = solution.iter().cloned().map(Self::Operand).collect();
+            // Only a text is there, which can have new terms itself.
+            for text in arguments.iter_mut() {
+                text.own_new_terms(rule, place, solution);
+            }
+            *owner = rule;
+            // The same text gives the same node at each place.
+            if *kind != NewTerm::BlankNodeFor {
+                *own = *place;
+                *place += 1;
+            }
+            let solution = solution.iter().cloned().map(Self::Operand);
+            arguments.splice(0..0, solution);
             return;
         }
         let parts: &mut [Self] = match self {

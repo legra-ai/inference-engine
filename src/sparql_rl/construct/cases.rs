@@ -147,7 +147,10 @@ impl Expression {
             Self::Iri(_) | Self::Literal(_) => true,
             Self::BuiltIn(call) => match call.function {
                 BuiltInFunction::BNode => call.arguments.is_empty(),
-                BuiltInFunction::Uuid | BuiltInFunction::StrUuid | BuiltInFunction::Bound => true,
+                BuiltInFunction::Uuid
+                | BuiltInFunction::StrUuid
+                | BuiltInFunction::Now
+                | BuiltInFunction::Bound => true,
                 BuiltInFunction::Coalesce => {
                     let mut choices = call.arguments.iter();
                     choices.any(|choice| choice.always_has_value(known))

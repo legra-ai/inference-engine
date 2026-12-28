@@ -219,7 +219,6 @@ fn what_cannot_be_evaluated_is_refused_with_its_place() {
             (1, 7),
             "GRAPH, but for GRAPH <urn:graph:base>,",
         ),
-        ("ASK { ?a :p ?b FILTER(NOW() > ?b) }", (1, 16), "NOW"),
         ("ASK {\n BIND(UUID() AS ?b) }", (2, 2), "UUID"),
         (
             "ASK { ?x :p ?y FILTER EXISTS { BIND(1 AS ?x) } }",
@@ -228,9 +227,9 @@ fn what_cannot_be_evaluated_is_refused_with_its_place() {
         ),
         ("ASK { FILTER(RAND() > 0) }", (1, 7), "RAND"),
         (
-            "CONSTRUCT { ?x :q ?y } { ?x :p ?y FILTER(?y < NOW()) }",
+            "CONSTRUCT { ?x :q ?y } { ?x :p ?y FILTER(?y < RAND()) }",
             (1, 35),
-            "NOW",
+            "RAND",
         ),
         ("ASK { ?x :p ?y FILTER(<urn:f>(?x)) }", (1, 16), "urn:f"),
     ] {

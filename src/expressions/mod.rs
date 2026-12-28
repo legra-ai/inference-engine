@@ -6,6 +6,7 @@
 mod aggregate;
 mod cast;
 mod compare;
+mod digest;
 mod evaluate;
 mod expression;
 #[cfg(feature = "engine")]

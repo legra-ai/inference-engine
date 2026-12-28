@@ -29,6 +29,7 @@ use std::{
     io,
     num::{NonZeroU32, NonZeroU64, NonZeroUsize},
     sync::Arc,
+    time::SystemTime,
 };
 
 /// Derives what follows from statements, and finds what is wrong with them.
@@ -355,6 +356,7 @@ impl Engine {
                 checked: rules.checks().then(|| rules.selection().clone()),
                 hides_axioms,
                 strict: false,
+                now: SystemTime::now(),
             },
             rules: Rules {
                 selection: rules.selection().clone(),

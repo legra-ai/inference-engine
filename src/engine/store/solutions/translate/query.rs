@@ -50,9 +50,9 @@ impl Plan {
 }
 impl Names {
     pub fn select(&mut self, select: &query::Select) -> Translated<Select> {
-        let around = self.collected.take();
+        let around = (self.collected.take(), self.same_solution.take());
         let translated = self.own_select(select);
-        self.collected = around;
+        (self.collected, self.same_solution) = around;
         translated
     }
     fn own_select(&mut self, select: &query::Select) -> Translated<Select> {
@@ -71,6 +71,7 @@ impl Names {
         if select.has_groups() {
             provided = self.keys(select.keys.as_deref(), &provided)?;
         }
+        self.same_solution = None;
         for value in &select.having {
             translated
                 .having
@@ -79,6 +80,7 @@ impl Names {
         if let Some(table) = &select.table {
             let table = self.table(table)?;
             self.provide(&table.columns, &mut provided);
+            self.same_solution = None;
             translated.table = Some(table);
         }
         match &select.projection {

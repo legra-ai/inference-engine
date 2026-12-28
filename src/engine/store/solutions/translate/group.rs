@@ -24,12 +24,16 @@ impl Names {
     pub fn group(&mut self, position: Position, group: &query::Group) -> Translated<Group> {
         let mut elements = group.elements.iter().map(|element| &element.kind);
         let first = elements.find(|kind| !matches!(kind, query::ElementKind::Filter(_)));
+        let around = self.same_solution.take();
         let mut translated = Group {
             is_empty_first: first.is_none_or(|kind| !kind.is_joined()),
             ..Group::default()
         };
         for element in &group.elements {
             if !matches!(element.kind, query::ElementKind::Filter(_)) {
+                if !matches!(element.kind, query::ElementKind::Bind(..)) {
+                    self.same_solution = None;
+                }
                 translated.push(self.step(element, &translated.provided)?);
             }
         }
@@ -49,6 +53,7 @@ impl Names {
             &translated.mentioned,
             answers.max().unwrap_or(0),
         )?;
+        self.same_solution = around;
         Ok(translated)
     }
     /// Refuse solutions that have no room in a row. `answers` is for the most `EXISTS` that one

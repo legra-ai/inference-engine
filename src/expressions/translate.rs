@@ -1,7 +1,7 @@
 //! From the expressions of the shared Datalog model.
 use super::{
     Comparison, Expression, Function,
-    function::{Cast, NewTerm},
+    function::{Cast, Digest, NewTerm},
     number::Operation,
 };
 use datalog_structural_model::{BindExpr, BuiltinFilter, DatalogFeature, Term, TripleTermFunction};
@@ -122,6 +122,11 @@ impl<T, E, F: FnMut(&Term) -> Result<T, E>> Translator<F> {
             }
             // Which one it is, is known once the rule is complete.
             B::FreshBNode => return Ok(Expression::new_term(NewTerm::BlankNode)),
+            B::BNode(text) => {
+                let text = self.value(text)?;
+                return Ok(Expression::new_blank_node_for(text));
+            }
+            B::Now => return Ok(Expression::Call(Function::Now, Vec::new())),
             B::Uuid => return Ok(Expression::new_term(NewTerm::Uuid)),
             B::StrUuid => return Ok(Expression::new_term(NewTerm::UuidText)),
             B::Add(a, b) => return self.calculate(Operation::Add, a, b),
@@ -203,6 +208,11 @@ impl<T, E, F: FnMut(&Term) -> Result<T, E>> Translator<F> {
             B::UCase(a) => (Function::UCase, a),
             B::LCase(a) => (Function::LCase, a),
             B::EncodeForUri(a) => (Function::EncodeForUri, a),
+            B::Md5(a) => (Function::Digest(Digest::Md5), a),
+            B::Sha1(a) => (Function::Digest(Digest::Sha1), a),
+            B::Sha256(a) => (Function::Digest(Digest::Sha256), a),
+            B::Sha384(a) => (Function::Digest(Digest::Sha384), a),
+            B::Sha512(a) => (Function::Digest(Digest::Sha512), a),
             B::Year(a) => (Function::Year, a),
             B::Month(a) => (Function::Month, a),
             B::Day(a) => (Function::Day, a),

@@ -20,6 +20,7 @@ use rdf_reasoning::{NumericIdentityPolicy, RdfMappedDatatypeSet};
 use std::{
     num::{NonZeroU32, NonZeroU64, NonZeroUsize},
     path::{Path, PathBuf},
+    time::SystemTime,
 };
 
 #[derive(Clone, Parser, Debug)]
@@ -240,6 +241,7 @@ impl Args {
             checked: rules.checks().then(|| rules.selection().clone()),
             hides_axioms: self.hides_axioms(),
             strict: self.strict,
+            now: SystemTime::now(),
         }
     }
     /// The same for the store of the shapes files, which nothing is derived from.
