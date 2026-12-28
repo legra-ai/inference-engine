@@ -6,6 +6,7 @@ use std::{error::Error, fmt};
 
 /// Aborted RDF entailment attempt; discard the scratch store and report no verdict.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Rdf12EntailmentError<T, E> {
     /// Literal, axiom, typing, traversal, conflict or storage failure.
     Preparation(Rdfs12SourceError<T, E>),

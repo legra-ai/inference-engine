@@ -72,7 +72,8 @@ impl RuleConstant {
             let part = match term {
                 Term::Constant(symbol) => Some(Self::of(symbol)?),
                 Term::TripleTerm(quoted) => Self::quoted(quoted)?,
-                Term::Variable(_) | Term::Skolem { .. } => None,
+                // Variables, terms that are made, and kinds that a newer model has.
+                _ => None,
             };
             let Some(part) = part else {
                 return Ok(None);
@@ -81,7 +82,8 @@ impl RuleConstant {
         }
         Ok(parts.try_into().ok().map(Self::Triple))
     }
-    /// The terms of a fact. `None` if there are not three.
+    /// The terms of a fact. `None` if there are not three, or if one is of a kind that a newer
+    /// model has.
     ///
     /// # Errors
     /// The first constant that is no term.
@@ -89,12 +91,14 @@ impl RuleConstant {
         // bounded: the positions of one atom.
         let mut parts = Vec::with_capacity(atom.args.len());
         for term in &atom.args {
-            parts.push(match term {
-                GroundTerm::Constant(symbol) => Self::of(symbol)?,
-                GroundTerm::TripleTerm(quoted) => match Self::fact(quoted)? {
-                    Some(parts) => Self::Triple(parts),
-                    None => return Ok(None),
-                },
+            parts.push(if let GroundTerm::Constant(symbol) = term {
+                Self::of(symbol)?
+            } else if let GroundTerm::TripleTerm(quoted) = term
+                && let Some(parts) = Self::fact(quoted)?
+            {
+                Self::Triple(parts)
+            } else {
+                return Ok(None);
             });
         }
         Ok(parts.try_into().ok())

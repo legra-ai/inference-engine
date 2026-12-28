@@ -11,6 +11,7 @@ use std::{collections::BTreeSet, fmt, str::FromStr};
 /// repeats some RDFS rules (`cax-sco` is `rdfs9`, `prp-dom` is `rdfs2`), so
 /// `owl-relational` needs `rdfs-owl-common`, which holds them once.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Hash, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum RuleBlock {
     /// Subclass transitivity and inherited membership: `rdfs9`, `rdfs11`.
     #[serde(rename = "rdfs-subclass")]

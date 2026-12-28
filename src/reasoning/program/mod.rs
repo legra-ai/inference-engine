@@ -48,7 +48,7 @@ pub(crate) use atom::{Atom, Bindings, Slot};
 pub(crate) use calculation::Calculation;
 pub use compile::RuleProgram;
 pub use constant::RuleConstant;
-pub use error::ProgramError;
+pub use error::{ProgramError, RulePart};
 pub(crate) use focus::Focus;
 pub(crate) use grouping::Grouping;
 pub(crate) use layered::{Layer, LayeredProgram};

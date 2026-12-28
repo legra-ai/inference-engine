@@ -5,6 +5,7 @@ use std::{error::Error, fmt};
 
 /// Why a text is no rule set.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[non_exhaustive]
 pub enum ParseError {
     /// It does not follow the grammar.
     Syntax(SyntaxError),
@@ -65,6 +66,7 @@ impl Error for ParseError {
 
 /// Why a rule set that could be read cannot be used.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[non_exhaustive]
 pub enum CheckError {
     /// It imports another rule set, which is not supported yet.
     Import(Import),

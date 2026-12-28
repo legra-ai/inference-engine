@@ -173,6 +173,7 @@ pub struct EqualityConflict<T> {
 /// first and the second term of the conflict.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub enum EqualityConflictReason<T> {
     /// They are stated to be different (`eq-diff1`), or are members of one
     /// `owl:AllDifferent` (`eq-diff2`, `eq-diff3`).

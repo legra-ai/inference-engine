@@ -21,6 +21,7 @@ impl ShapeIndex {
 
 /// Which nodes a shape is for.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum ShapeTarget {
     /// This node, whether the data mentions it or not.
     Node(Term),

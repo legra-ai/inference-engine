@@ -10,6 +10,7 @@ const OWL: &str = "http://www.w3.org/2002/07/owl#";
 
 /// An inconsistency rule of OWL 2 RL about any two members of a list.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum OwlPairRule {
     /// Two members of `owl:members` of an `owl:AllDifferent` are equal.
     #[serde(rename = "eq-diff2")]

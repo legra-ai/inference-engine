@@ -15,6 +15,7 @@ use std::{error::Error, marker::PhantomData, num::NonZeroU64};
 
 /// One fully inspected source-only contradiction; retain input/map identities alongside it.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum NumericSourceDiagnostic<T> {
     /// Selected/default lexical form has no prescribed value.
     Literal(NumericLiteralDiagnostic<T>),

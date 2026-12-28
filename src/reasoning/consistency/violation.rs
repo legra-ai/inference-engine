@@ -7,6 +7,7 @@ use std::error::Error;
 
 /// A rule of OWL 2 RL that finds a contradiction.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum OwlInconsistencyRule {
     /// Its premises are the same for every graph.
     Fixed(Id),

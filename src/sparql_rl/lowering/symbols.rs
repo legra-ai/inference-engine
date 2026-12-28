@@ -101,7 +101,8 @@ impl Atoms {
                 Self::ground(*atom).map(|atom| GroundTerm::TripleTerm(Box::new(atom)))
             }
             Term::Constant(constant) => Ok(GroundTerm::Constant(constant)),
-            Term::Variable(_) | Term::Skolem { .. } => Err(LoweringErrorReason::VariableInData),
+            // Variables. The atom has no other terms.
+            _ => Err(LoweringErrorReason::VariableInData),
         });
         Ok(GroundAtom {
             predicate: atom.predicate,

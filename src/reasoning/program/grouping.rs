@@ -1,8 +1,8 @@
 //! What a rule makes of the matches of a `GROUP`.
 use crate::expressions::Aggregate;
 use datalog_structural_model::{
-    AggregateBody, AggregateComputation, AggregateGrouping, Aggregator, BindExpr, EmptyGroupPolicy,
-    Term, VariableSymbol,
+    AggregateBody, AggregateComputation, AggregateGrouping, AggregateMode, Aggregator, BindExpr,
+    EmptyGroupPolicy, Term, VariableSymbol,
 };
 
 /// A rule with this puts its matches in groups, and concludes one row for each group. The row
@@ -29,7 +29,7 @@ impl Grouping {
     pub const fn width(&self) -> usize {
         self.keys.len() + self.aggregates.len()
     }
-    /// `None` if the engine does not have one of the functions.
+    /// `None` if the engine does not have one of the functions, or a kind that a newer model has.
     pub(super) fn new(
         body: &AggregateBody,
         solution: &[VariableSymbol],
@@ -37,6 +37,10 @@ impl Grouping {
     ) -> Option<Self> {
         let mut aggregates = Vec::with_capacity(body.bindings.len());
         for binding in &body.bindings {
+            // The values come in the same order each time, which both of these allow.
+            if binding.mode != AggregateMode::Stable && binding.mode != AggregateMode::Relaxed {
+                return None;
+            }
             aggregates.push(match &binding.computation {
                 // Every solution comes once, so also `DISTINCT` counts each of them.
                 AggregateComputation::CountRows { .. } => (Aggregate::Count, None),
@@ -58,12 +62,12 @@ impl Grouping {
                 _ => return None,
             });
         }
-        let is_always_there = matches!(
-            body.grouping,
-            AggregateGrouping::Global {
-                empty: EmptyGroupPolicy::Emit
-            }
-        );
+        let is_always_there = match &body.grouping {
+            AggregateGrouping::Global { empty } if *empty == EmptyGroupPolicy::Emit => true,
+            AggregateGrouping::Global { empty } if *empty == EmptyGroupPolicy::Omit => false,
+            AggregateGrouping::Keys(_) => false,
+            _ => return None,
+        };
         Some(Self {
             keys: body.group_by().iter().map(&mut variable).collect(),
             solution: solution.iter().map(variable).collect(),

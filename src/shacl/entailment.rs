@@ -5,6 +5,7 @@ use std::fmt;
 
 /// An entailment regime that `sh:entailment` can ask for.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[non_exhaustive]
 pub enum Entailment {
     /// The closure of RDFS.
     Rdfs,

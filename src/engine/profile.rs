@@ -13,6 +13,7 @@ use std::{collections::BTreeSet, fmt, str::FromStr};
 ///
 /// The names are those of `--rules`. See [`rule_sets`](crate::rule_sets).
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[non_exhaustive]
 pub enum RuleSet {
     /// The finite RDFS closure under a datatype map, with the rules of `rdfs-core`.
     Rdfs,

@@ -116,7 +116,8 @@ impl<'a> Lowering<'a> {
         let count = |literal: &Literal| match literal {
             Literal::Positive(_) | Literal::Negative(_) => 1,
             Literal::Aggregate(aggregate) => Self::atoms(&aggregate.inner_body),
-            Literal::Filter(_) | Literal::Bind { .. } => 0,
+            // Lowering makes no other literals that have atoms.
+            _ => 0,
         };
         body.iter().map(count).sum()
     }
@@ -147,7 +148,8 @@ impl<'a> Lowering<'a> {
             | Problem::InvalidSkolemArguments { rule, .. }
             | Problem::BodyLengthExceeded { rule, .. } => Some(*rule),
             Problem::UnstratifiableCycle(cycle) => Some(cycle.edge.consumer),
-            Problem::RuleCountExceeded { .. } | Problem::SkolemDepthExceeded { .. } => None,
+            // The others are about the whole program, or new in the model.
+            _ => None,
         }
     }
 }

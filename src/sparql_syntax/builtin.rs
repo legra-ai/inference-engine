@@ -5,6 +5,7 @@ macro_rules! functions {
     ($($name:ident $keyword:literal $least:literal $most:expr;)+) => {
         /// A function that the grammar has a keyword for.
         #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize)]
+        #[non_exhaustive]
         pub enum BuiltInFunction {
             $(#[doc = concat!("`", $keyword, "`")] $name,)+
         }

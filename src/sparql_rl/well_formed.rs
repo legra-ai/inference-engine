@@ -23,6 +23,7 @@ impl Error for WellFormednessError {}
 
 /// What can make a rule not well-formed.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[non_exhaustive]
 pub enum WellFormednessProblem {
     /// A pattern uses a name that belongs to another scope: to a `NOT` or `GROUP`
     /// before it, or to the rule outside a `GROUP`.

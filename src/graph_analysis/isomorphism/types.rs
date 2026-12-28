@@ -38,6 +38,7 @@ impl IsomorphismLimits {
 }
 /// No semantic Boolean is available after an incomplete search.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum IsomorphismError<L, R, B, W> {
     /// Source snapshot read failure.
     Source(L),

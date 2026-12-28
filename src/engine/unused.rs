@@ -96,6 +96,7 @@ pub(crate) enum Doubt {
 
 /// Why the selected rules do not use some statements with one term.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[non_exhaustive]
 pub enum UnusedReason {
     /// No rule set reads the term.
     Unknown,
