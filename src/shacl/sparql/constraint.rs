@@ -162,10 +162,17 @@ impl Ignored {
                 undescribed,
                 is_needed,
             } => {
-                let effect = if *is_needed {
-                    "The check fails if a node needs it."
-                } else {
-                    "Every node conforms to it, as it has no constraints."
+                let effect = match component.as_str() {
+                    _ if *is_needed => "The check fails if a node needs it.",
+                    v::TARGET_WHERE => {
+                        "Every node conforms to it, as it has no constraints, so this shape is for \
+                         all nodes of the data."
+                    }
+                    v::CONDITION => {
+                        "Every node conforms to it, as it has no constraints, so this condition \
+                         leaves out no node."
+                    }
+                    _ => "Every node conforms to it, as it has no constraints.",
                 };
                 return format!(
                     "The property <{component}> of {node} names the shape <{}>, about which the \

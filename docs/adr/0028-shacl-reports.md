@@ -126,7 +126,8 @@ vocabulary TOSH. One such statement is no reason to refuse all other shapes.
 | Reference to such an IRI | What SHACL says | What happens |
 | --- | --- | --- |
 | `sh:property` | A value must be a property shape, which has a `sh:path` | A note. If a node has to be checked with the shape, the run ends with an error |
-| `sh:node`, `sh:and`, `sh:or`, `sh:xone`, `sh:not`, `sh:qualifiedValueShape`, `sh:reifierShape`, `sh:someValue`, `sh:memberShape`, `sh:targetWhere`, `sh:condition` | It is a shape without constraints, to which every node conforms | A note, and that result |
+| `sh:node`, `sh:and`, `sh:or`, `sh:xone`, `sh:not`, `sh:qualifiedValueShape`, `sh:reifierShape`, `sh:someValue`, `sh:memberShape`, `sh:targetWhere`, `sh:condition` | It is a shape without constraints, to which every node conforms. With `sh:targetWhere` the shape is then for all nodes of the data, and `sh:condition` leaves out none | A note that says so, and that result |
+| `sh:condition` of a rule | The same | The rules are refused, as before: the rule would infer facts about all its nodes |
 
 - So nothing is checked in part without an error, and a result that SHACL defines stays as it is.
 - The note and the error name the shape and the missing IRI, and the error also a node that
@@ -136,6 +137,8 @@ vocabulary TOSH. One such statement is no reason to refuse all other shapes.
   error at once, as before. Nobody else can describe a blank node.
 - It also stays an error at once if a shape has `sh:closed sh:ByTypes`. What that allows depends on the property
   shapes of all classes, so a result could be wrong for a node that never gets to the shape.
+- If an expression switches the statement with `sh:property` off for some nodes, the error comes for the others and
+  also for these. With plain `sh:deactivated true` there is neither an error nor a note.
 - With `sh:qualifiedValueShapesDisjoint`, a missing property shape next to it is needed as well.
 - The library without the engine has no notes, so there it is always an error.
 - All statements of the input are read once more to see whether one is about the IRI, and only if there is such

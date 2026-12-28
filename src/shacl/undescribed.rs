@@ -88,6 +88,10 @@ impl<'g> Reader<'g> {
                 if matches!(self.switch(node, property, value)?, Switch::Off) {
                     continue;
                 }
+                // Such a condition of a rule is refused, as the rule would infer facts about all nodes.
+                if property == v::CONDITION && self.place_of(node).is_none() {
+                    continue;
+                }
                 let is_needed = property == v::PROPERTY;
                 if is_needed && let Some(place) = self.place_of(node) {
                     let missing = || (place, undescribed.clone());

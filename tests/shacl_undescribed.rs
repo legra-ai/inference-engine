@@ -58,6 +58,99 @@ fn a_missing_property_shape_matters_once_a_node_needs_it() {
     }
 }
 
+/// The facts that a run without other rules adds to its input, or why it fails.
+fn infer(turtle: &str) -> Result<String, String> {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("d.ttl"), format!("{PREFIXES}{turtle}")).unwrap();
+    let output = command(folder.path(), &["--rules", "none", "d.ttl"]);
+    let errors = String::from_utf8(output.stderr).unwrap();
+    match output.status.success() {
+        true => Ok(String::from_utf8(output.stdout).unwrap()),
+        false => Err(errors),
+    }
+}
+/// A rule with a condition, for `:a` and `:b`.
+fn rule(condition: &str) -> String {
+    format!(
+        ":S sh:targetNode :a, :b ; sh:rule [ a sh:TripleRule ; sh:condition {condition} ;
+            sh:subject sh:this ; sh:predicate :is ; sh:object :good ] . :a :p :b . "
+    )
+}
+
+/// Conditions and targets are looked at before the results, each in a way of its own.
+#[test]
+fn a_condition_needs_the_missing_property_shape_too() {
+    let incomplete = ":Script sh:property more:exports . ";
+    let told = "shape <http://example.org/Script>: sh:property names";
+    for (more, asks) in [
+        (
+            ":S sh:targetNode :a ; sh:condition :Script ; sh:nodeKind sh:IRI .",
+            "a shape",
+        ),
+        (
+            ":S sh:targetWhere :Script ; sh:nodeKind sh:IRI . :a :p :b .",
+            "a target",
+        ),
+    ] {
+        let (status, _, errors) = check(&format!("{incomplete}{more}"));
+        assert_eq!(status, 2, "{asks}: {errors}");
+        assert!(errors.contains(told), "{asks}: {errors}");
+    }
+    let errors = infer(&format!("{incomplete}{}", rule(":Script"))).unwrap_err();
+    assert!(errors.contains(told), "{errors}");
+}
+
+/// A name that is wrong there does not leave out nodes but takes all.
+#[test]
+fn a_missing_condition_leaves_out_no_node() {
+    let shapes = ":S sh:targetWhere :M ; sh:nodeKind sh:Literal . :a :p :b .";
+    let (status, report, errors) = check(shapes);
+    assert_eq!(status, 1, "{errors}");
+    for node in ["a", "b"] {
+        let focus = format!("#focusNode> <http://example.org/{node}>");
+        assert!(report.contains(&focus), "{node}: {report}");
+    }
+    assert!(
+        errors.contains("so this shape is for all nodes of the data"),
+        "{errors}"
+    );
+
+    let shapes = ":S sh:targetNode :a ; sh:condition :M ; sh:nodeKind sh:Literal .";
+    let (status, _, errors) = check(shapes);
+    assert_eq!(status, 1, "{errors}");
+    assert!(
+        errors.contains("so this condition leaves out no node"),
+        "{errors}"
+    );
+
+    // A rule would infer facts about all nodes, so it is not used, and the report says why.
+    let facts = infer(&rule(":M")).unwrap();
+    assert!(
+        !facts.contains("<http://example.org/a> <http://example.org/is>"),
+        "{facts}"
+    );
+    assert!(
+        facts.contains("No SHACL rule of the input was used"),
+        "{facts}"
+    );
+    assert!(!facts.contains("leaves out no node"), "{facts}");
+    let facts = infer(&format!("{} :M sh:nodeKind sh:IRI .", rule(":M"))).unwrap();
+    for node in ["a", "b"] {
+        let fact = format!("<http://example.org/{node}> <http://example.org/is>");
+        assert!(facts.contains(&fact), "{node}: {facts}");
+    }
+}
+
+#[test]
+fn a_statement_that_is_off_for_some_nodes_is_needed_for_all() {
+    let shapes = ":S sh:targetNode :a ; sh:nodeKind sh:IRI ; sh:property :M . :a :off true .
+        [] rdf:reifies <<( :S sh:property :M )>> ;
+            sh:deactivated [ <http://www.w3.org/ns/shacl-node-expr#pathValues> :off ] .";
+    let (status, _, errors) = check(shapes);
+    assert_eq!(status, 2, "{errors}");
+    assert!(errors.contains(NOTHING), "{errors}");
+}
+
 #[test]
 fn an_import_that_is_not_there_is_the_likely_reason() {
     let shapes = ":S sh:targetNode :a ; sh:node more:Shape .
