@@ -96,6 +96,31 @@ async fn a_text_has_a_blank_node_for_each_solution() {
              BIND(BNODE('x') AS ?a) } } FILTER(?n = 3) }",
             yes,
         ),
+        // Each has its own solutions, though the values are equal.
+        (
+            "ASK { { SELECT (BNODE('x') AS ?a) { VALUES ?v { 1 } } } \
+             { SELECT (BNODE('x') AS ?b) { VALUES ?w { 1 } } } FILTER(?a = ?b) }",
+            &[],
+        ),
+        // Those of the EXISTS are others, and the ones around it stay the same.
+        (
+            "ASK { BIND(BNODE('x') AS ?a) BIND(EXISTS { FILTER(?a = BNODE('x')) } AS ?c) \
+             BIND(EXISTS { FILTER(isBLANK(BNODE('x'))) } AS ?d) \
+             BIND(BNODE('x') AS ?b) FILTER(?a = ?b && !?c && ?d) }",
+            yes,
+        ),
+        // Before the groups are made.
+        (
+            "ASK { { SELECT ?a (SAMPLE(?c) AS ?b) { VALUES ?v { 1 2 } BIND(BNODE('x') AS ?c) } \
+             GROUP BY (BNODE('x') AS ?a) HAVING(?a = SAMPLE(?c)) } FILTER(?a = ?b) }",
+            yes,
+        ),
+        // The VALUES at the end make other solutions.
+        (
+            "ASK { { SELECT ?a (BNODE('x') AS ?b) { BIND(BNODE('x') AS ?a) } VALUES ?v { 1 } } \
+             FILTER(?a = ?b) }",
+            &[],
+        ),
         // A pattern in between makes other solutions.
         (
             "ASK { BIND(BNODE('x') AS ?a) VALUES ?v { 1 } BIND(BNODE('x') AS ?b) \

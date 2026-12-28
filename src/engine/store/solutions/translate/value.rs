@@ -105,6 +105,7 @@ impl Names {
                 Some(own) => own,
                 None => self.naming(provided),
             });
+            self.made.same_solutions(own.place);
             self.same_solution = Some(own.clone());
             expression.own_new_terms(self.rule, &mut self.made, &own.solution());
         }

@@ -31,7 +31,9 @@ struct Making<'n> {
 impl Names {
     /// What new terms belong to that are made for solutions with these variables.
     pub fn naming(&mut self, variables: &Slots) -> Naming {
+        self.made.other_solutions();
         Naming {
+            place: self.made.solution(),
             columns: self.columns.clone(),
             variables: variables.clone(),
             number: self.fresh(),

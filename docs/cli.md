@@ -697,6 +697,9 @@ A rule that makes new target nodes for itself, or that counts its own results, s
 
 **`NOW()` is one time for the whole run**, so every rule and every solution has the same value. That is also so in
 queries of shapes. `BNODE("x")` gives one new blank node for each text and solution.
+Expressions that follow each other are for the same solutions, and so are those of a `SELECT` without groups and the end of its
+pattern. A pattern in between makes other solutions, also if it gives no variable a value. So
+`BIND(BNODE("x") AS ?a) $this ex:p ?y BIND(BNODE("x") AS ?b)` makes one node for `?a`, and another one for each value of `?y`.
 
 #### What is refused
 

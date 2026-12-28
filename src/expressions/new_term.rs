@@ -26,6 +26,41 @@ pub(crate) struct Scope {
     /// The time that the run has for `NOW()`.
     pub now: Option<Term>,
 }
+/// Numbers for what makes new terms in one rule.
+#[derive(Debug, Default)]
+pub(crate) struct Places {
+    next: usize,
+    /// The number of the solutions that expressions are for now, if one of them has asked.
+    solution: Option<usize>,
+}
+impl Places {
+    /// A place of its own.
+    pub fn place(&mut self) -> usize {
+        self.next += 1;
+        self.next - 1
+    }
+    /// The place of all expressions for the same solutions.
+    pub fn solution(&mut self) -> usize {
+        let known = self.solution;
+        let place = known.unwrap_or_else(|| self.place());
+        self.solution = Some(place);
+        place
+    }
+    /// What comes next is for other solutions, also if they have the same values.
+    pub const fn other_solutions(&mut self) {
+        self.solution = None;
+    }
+    /// What comes next is for the solutions that had this number.
+    #[cfg(feature = "engine")]
+    pub const fn same_solutions(&mut self, solution: usize) {
+        self.solution = Some(solution);
+    }
+    /// Leave some numbers out. What comes next is for other solutions.
+    pub const fn skip(&mut self, count: usize) {
+        self.next += count;
+        self.other_solutions();
+    }
+}
 impl Owner<'_> {
     /// The term for a solution. A variable without a value is a part of it like the others.
     pub fn term(&self, kind: NewTerm, solution: &[Option<Cow<'_, Term>>]) -> Option<Term> {

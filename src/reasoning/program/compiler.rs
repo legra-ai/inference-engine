@@ -5,7 +5,7 @@ use super::{
     signature::{Head, Signature},
     unfolded::Unfolded,
 };
-use crate::expressions::{Expression, Function, Translator, UnsupportedExpression};
+use crate::expressions::{Expression, Function, Places, Translator, UnsupportedExpression};
 use datalog_structural_model::{
     self as datalog, ConstantSymbol, DatalogFeature, GroundAtom, Literal, RuleIndex, Term,
     VariableSymbol,
@@ -122,17 +122,17 @@ impl<'a> Compiler<'a> {
         let mut premises = Vec::with_capacity(body.len());
         // bounded: at most one per premise.
         let (mut negations, mut calculations) = (Vec::new(), Vec::new());
-        let mut place = 0;
+        let mut places = Places::default();
         for (index, literal) in body.iter().enumerate() {
             if let Some(group) = group
                 && index == group.repeated(body)
             {
-                // What comes first is a copy of the rule outside, and makes the same new
-                // terms. From here on they are others.
-                place += group.first_new_term();
+                // What comes first is a copy of the rule outside, with the same new terms.
+                places.skip(group.first_new_term());
             }
             match literal {
                 Literal::Positive(atom) => {
+                    places.other_solutions();
                     let name = atom.predicate.as_str();
                     let relation = match self.relations.named(name) {
                         Some(known @ (Relation::Group(_) | Relation::Path(_))) => known,
@@ -154,7 +154,7 @@ impl<'a> Compiler<'a> {
                         // What the premises so far bind makes a solution here. A later one
                         // can give it several values, and they share the new term.
                         let solution = self.solution(&premises)?;
-                        value.own_new_terms(rule.get(), &mut place, &solution);
+                        value.own_new_terms(rule.get(), &mut places, &solution);
                     }
                     calculations.push(Calculation::Set(self.variable(var), value));
                 }

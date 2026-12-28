@@ -70,8 +70,8 @@ impl Names {
         };
         if select.has_groups() {
             provided = self.keys(select.keys.as_deref(), &provided)?;
+            self.same_solution = None;
         }
-        self.same_solution = None;
         for value in &select.having {
             translated
                 .having

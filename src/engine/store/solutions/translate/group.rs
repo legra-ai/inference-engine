@@ -20,21 +20,29 @@ impl query::ElementKind {
     }
 }
 impl Names {
-    /// `position` is where the group belongs.
+    /// `position` is where the group belongs. What new terms belong to at its end stays known.
     pub fn group(&mut self, position: Position, group: &query::Group) -> Translated<Group> {
         let mut elements = group.elements.iter().map(|element| &element.kind);
         let first = elements.find(|kind| !matches!(kind, query::ElementKind::Filter(_)));
-        let around = self.same_solution.take();
+        self.same_solution = None;
         let mut translated = Group {
             is_empty_first: first.is_none_or(|kind| !kind.is_joined()),
             ..Group::default()
         };
         for element in &group.elements {
-            if !matches!(element.kind, query::ElementKind::Filter(_)) {
-                if !matches!(element.kind, query::ElementKind::Bind(..)) {
-                    self.same_solution = None;
-                }
-                translated.push(self.step(element, &translated.provided)?);
+            let is_same = match element.kind {
+                query::ElementKind::Filter(_) => continue,
+                query::ElementKind::Bind(..) => true,
+                // Nothing is joined with it.
+                query::ElementKind::Group(_) => translated.steps.is_empty(),
+                _ => false,
+            };
+            if !is_same {
+                self.same_solution = None;
+            }
+            translated.push(self.step(element, &translated.provided)?);
+            if !is_same {
+                self.same_solution = None;
             }
         }
         for element in &group.elements {
@@ -53,7 +61,6 @@ impl Names {
             &translated.mentioned,
             answers.max().unwrap_or(0),
         )?;
-        self.same_solution = around;
         Ok(translated)
     }
     /// Refuse solutions that have no room in a row. `answers` is for the most `EXISTS` that one

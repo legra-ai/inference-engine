@@ -97,6 +97,14 @@ impl SubSelect {
     }
 }
 impl Expression {
+    /// Whether it makes a blank node.
+    pub(super) fn makes_blank_nodes(&self) -> bool {
+        let mut makes = false;
+        self.visit(&mut |part| {
+            makes |= matches!(part, Self::BuiltIn(call) if call.function == BuiltInFunction::BNode);
+        });
+        makes
+    }
     /// Whether it has another value for each solution.
     fn makes_terms(&self) -> bool {
         let mut makes = false;

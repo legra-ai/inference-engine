@@ -306,6 +306,7 @@ SELECT ?x WHERE {
 - All triples of the head share the node. Another match, rule or named graph has another one.
 - The label is made from the rule and the values of the match, so it is the same in each run.
 - `BNODE()` in a `SET` does the same. `BNODE("x")` gives the same node again for the same text and match.
+  A pattern between two of them makes other matches, so they are two nodes then.
 - `UUID()` and `STRUUID()` give other values in each run. `NOW()` is one time for the whole run, so every rule has the same.
 - A triple term in the head can have variables: `RULE { ex:log ex:has <<( ?s ex:p ?o )>> }`. `TRIPLE` in
   a `SET` makes one too. A match for which it would not be valid, such as with a text as its subject,

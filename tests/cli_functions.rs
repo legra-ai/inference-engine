@@ -1,5 +1,8 @@
 //! Functions of SPARQL in every place that has expressions.
 #![cfg(feature = "cli")]
+#[path = "cli_functions/blank_nodes.rs"]
+mod blank_nodes;
+mod engine_support;
 use std::{
     collections::BTreeSet,
     path::Path,
@@ -100,32 +103,6 @@ fn now_is_the_same_everywhere_in_a_run() {
     assert_eq!(found.len(), 4, "{found:?}");
     let times: BTreeSet<_> = found.iter().map(|[_, _, time]| time).collect();
     assert_eq!(times.len(), 1, "{times:?}");
-}
-#[test]
-fn a_text_has_a_blank_node_for_each_solution() {
-    let is_one_each = |found: &BTreeSet<[String; 3]>, context: &str| {
-        assert_eq!(found.len(), 4, "{context}: {found:?}");
-        let nodes: BTreeSet<_> = found.iter().map(|[from, _, to]| (from, to)).collect();
-        assert_eq!(nodes.len(), 2, "{context}: {nodes:?}");
-        let nodes: BTreeSet<_> = nodes.iter().map(|(_, to)| to).collect();
-        assert_eq!(nodes.len(), 2, "{context}: {nodes:?}");
-        assert!(nodes.iter().all(|node| node.starts_with("_:")));
-    };
-    for pattern in PATTERNS {
-        let query = format!(
-            "CONSTRUCT {{ $this :m ?m ; :n ?n }} \
-             {{ {pattern} BIND(BNODE(?x) AS ?m) BIND(BNODE('abc') AS ?n) }}"
-        );
-        let files = Files::new(DATA, &shape(&query));
-        for args in ["", " --workers 1 --max-memory 1"] {
-            let args = format!("--shapes rules.ttl{args}");
-            is_one_each(&files.inferred(&args, &[":m", ":n"]), pattern);
-        }
-    }
-    let rules = "RULE { ?x :m ?m ; :n ?n } WHERE { ?x :p ?v SET(?m := BNODE(?v))
-        SET(?n := BNODE('abc')) }";
-    let files = Files::new(DATA, rules);
-    is_one_each(&files.inferred("--rules rules.srl", &[":m", ":n"]), "SRL");
 }
 /// SPARQL 1.2, 17.4.2.2.
 #[test]
