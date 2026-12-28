@@ -15,7 +15,7 @@ pub enum Edition {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PatternOptions {
     pub(super) edition: Edition,
-    pub(super) needless_escapes: bool,
+    pub(super) harmless_deviations: bool,
     pub(super) linear: bool,
 }
 impl PatternOptions {
@@ -30,11 +30,11 @@ impl PatternOptions {
         self.edition = edition;
         self
     }
-    /// Accept a backslash before punctuation that needs none, such as `\/` or `\@`. XPath does
-    /// not allow it, but it can mean nothing else.
+    /// Accept what XPath does not have, but what can mean nothing else: a backslash before
+    /// punctuation that needs none, such as `\/` or `\@`, and a `]` or `}` that closes nothing.
     #[must_use]
-    pub const fn allow_needless_escapes(mut self) -> Self {
-        self.needless_escapes = true;
+    pub const fn allow_harmless_deviations(mut self) -> Self {
+        self.harmless_deviations = true;
         self
     }
     /// Refuse back-references, so that a match never fails.

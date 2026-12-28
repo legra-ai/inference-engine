@@ -4,8 +4,9 @@ use crate::xpath_pattern::{PatternOptions, XPathPattern};
 /// The values of `sh:pattern` and `sh:flags`, ready to match.
 ///
 /// The time that a match takes grows linearly with the text. The syntax is that of
-/// [`xpath_pattern`](crate::xpath_pattern). People also write `\/` or `\@`, which XPath does not
-/// have but which can mean nothing else, so those are accepted.
+/// [`xpath_pattern`](crate::xpath_pattern). People also write `\/`, `\@`, or a `]` or `}`
+/// that closes nothing. XPath does not have those, but they can mean nothing else, so they are
+/// accepted.
 #[derive(Clone, Debug)]
 pub struct TextPattern(XPathPattern);
 
@@ -16,7 +17,9 @@ impl TextPattern {
     /// The pattern does not follow the syntax of XPath, has a back-reference, or is too large.
     /// A flag does not exist.
     pub fn try_new(pattern: &str, flags: &str) -> Result<Self, PatternError> {
-        let options = PatternOptions::new().allow_needless_escapes().only_linear();
+        let options = PatternOptions::new()
+            .allow_harmless_deviations()
+            .only_linear();
         options.read(pattern, flags).map(Self)
     }
     /// Whether any part of the text matches.

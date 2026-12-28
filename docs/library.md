@@ -80,7 +80,8 @@ ready, and the [API documentation](https://docs.rs/inference-engine) lists every
 ## Match text
 
 `xpath_pattern::XPathPattern` matches text with the regular expressions of XPath, which SPARQL and SHACL
-use, and replaces what matches. A pattern that XPath does not have is an error. The feature
+use, and replaces what matches. A pattern that XPath does not have is an error, unless you accept
+what can mean nothing else, such as `\/` or a lone `]`, with `PatternOptions`. The feature
 `xpath-back-references` adds back-references such as `\1`, with a limit on the steps of a match.
 
 ## Rules of your own

@@ -18,11 +18,11 @@ fn what_xpath_does_not_have_is_refused() {
         };
         assert_eq!(invalid.problem(), &PatternProblem::NothingToRepeat);
     }
-    assert!(TextPattern::try_new("a]", "").is_err());
 }
 
 #[test]
-fn a_needless_escape_is_accepted() {
+fn what_can_mean_nothing_else_is_accepted() {
+    assert!(matches("^a]}$", "", "a]}"));
     assert!(matches(
         r"^https?:\/\/\S+\@\S+$",
         "",

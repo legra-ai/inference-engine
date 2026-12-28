@@ -255,11 +255,21 @@ fn a_valid_pattern_can_be_too_large() {
 }
 
 #[test]
-fn needless_escapes_are_an_option() {
-    let options = PatternOptions::new().allow_needless_escapes();
+fn harmless_deviations_are_an_option() {
+    let options = PatternOptions::new().allow_harmless_deviations();
     let pattern = options.read(r"^https?:\/\/[\w\@]+$", "").unwrap();
     assert_eq!(pattern.matches("https://a@b"), Ok(true));
-    assert!(options.read(r"\b", "").is_err());
+    let pattern = options.read(r"^{{1}a]{2}}$", "");
+    assert!(pattern.is_err(), "a brace still starts a quantity");
+    let pattern = options.read(r"^\{a]{2}}+$", "i").unwrap();
+    assert_eq!(pattern.matches("{A]]}}"), Ok(true));
+    assert_eq!(pattern.matches("{A]}"), Ok(false));
+    // These mean something else in other languages.
+    for pattern in [
+        r"\b", "a++", "a{2}{3}", r"[a-\d]", "[--z]", "[a]b]c)", "a{2",
+    ] {
+        assert!(options.read(pattern, "").is_err(), "{pattern}");
+    }
 }
 
 #[test]

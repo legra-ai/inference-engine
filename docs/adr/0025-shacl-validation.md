@@ -148,8 +148,9 @@ a run apply to it.
 
 **Patterns follow XPath 3.1, to which SPARQL 1.2 refers.** The module `xpath_pattern` reads the syntax and
 refuses everything else, such as `a++`, since a pattern of another language can silently mean something else.
-One thing is accepted that XPath does not have: a backslash before punctuation that needs none, such as `\/`.
-The module is usable by itself. For others it can also do back-references, with the feature
+What XPath does not have, but what can mean nothing else, is accepted: a backslash before punctuation that
+needs none, such as `\/`, and a `]` or `}` that closes nothing. By itself the module refuses these too; the
+engine turns them on with an option. The module is usable by itself. For others it can also do back-references, with the feature
 `xpath-back-references` and a limit on the steps; the engine still refuses them.
 
 ### Queries run once for all focus nodes

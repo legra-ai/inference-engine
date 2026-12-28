@@ -89,7 +89,7 @@ impl<'a> Translation<'a> {
             '?' | '*' | '+' | '{' => {
                 return Err(self.source.error_before(PatternProblem::NothingToRepeat));
             }
-            end @ (']' | '}') => {
+            end @ (']' | '}') if !self.options.harmless_deviations => {
                 return Err(self.source.error_before(PatternProblem::Unopened(end)));
             }
             '.' if self.flags.dot_all => self.output.push_str(r"[\x{0}-\x{10FFFF}]"),
@@ -231,7 +231,7 @@ impl<'a> Translation<'a> {
             kind @ ('p' | 'P') => self.category(kind == 'P').map(Escape::Set),
             character @ ('\\' | '|' | '.' | '?' | '*' | '+' | '(' | ')' | '{' | '}' | '$' | '-'
             | '[' | ']' | '^') => Ok(Escape::One(character)),
-            character if self.options.needless_escapes && character.is_ascii_punctuation() => {
+            character if self.options.harmless_deviations && character.is_ascii_punctuation() => {
                 Ok(Escape::One(character))
             }
             other => Err(self
