@@ -9,6 +9,11 @@ pub(super) const NO_WORD: &str = r"\p{P}\p{Z}\p{C}";
 /// `\s`, which is not all whitespace of Unicode.
 pub(super) const SPACE: &str = r" \t\n\r";
 
+/// The characters of [`SPACE`].
+pub(super) const SPACES: [char; 4] = [' ', '\t', '\n', '\r'];
+/// A class without a character.
+pub(super) const NOTHING: &str = r"[a&&b]";
+
 /// The general categories of Unicode, for `\p`.
 pub(super) const CATEGORIES: [&str; 36] = [
     "L", "Lu", "Ll", "Lt", "Lm", "Lo", "M", "Mn", "Mc", "Me", "N", "Nd", "Nl", "No", "P", "Pc",
