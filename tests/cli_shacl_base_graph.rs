@@ -130,6 +130,60 @@ fn a_rule_without_a_shape_can_take_away_what_is_stated() {
     let query = "{ ?x :new ?y } { ?x :p ?y MINUS { GRAPH <urn:graph:base> { ?x :p ?y } } }";
     assert_eq!(made(DATA, "", query, ""), ["a c", "a d", "b d"]);
 }
+/// Such a rule needs no other layer: whatever it infers, the part has the same solutions.
+#[test]
+fn a_rule_can_infer_the_property_that_the_part_reads() {
+    let part = "{ GRAPH <urn:graph:base> { ?z :p ?x } }";
+    let steps = "?x :p ?y . ?y :p ?z";
+    // Four rounds. With all facts in the part, or without it, there are other results.
+    let data = ":a :p :b . :b :p :c . :c :p :d . :d :p :b , :e . :e :p :f . :f :p :c .";
+    let expected = "ac ad ae af bb be bf cc ce dd df eb ec ee fb fd ff";
+    for (pattern, expected) in [
+        (format!("{steps} MINUS {part}"), expected),
+        (format!("{steps} FILTER NOT EXISTS {part}"), expected),
+        // The store evaluates the same.
+        (
+            format!("{steps} OPTIONAL {{ ?x :none ?n }} FILTER NOT EXISTS {part}"),
+            expected,
+        ),
+        // The other way round of each stated fact.
+        (format!("?z :p ?x MINUS {part}"), ""),
+        (
+            "?z :p ?x MINUS { GRAPH <urn:graph:base> { ?x :p ?z } }".to_owned(),
+            "ba bd cb cf dc ed fe",
+        ),
+    ] {
+        let folder = tempfile::tempdir().unwrap();
+        let rule = format!(
+            ":R a sh:SPARQLRule ; sh:prefixes :Names ;
+             sh:construct \"CONSTRUCT {{ ?x :p ?z }} {{ {pattern} }}\" ."
+        );
+        for (name, text) in [("data.ttl", data), ("rules.ttl", &rule)] {
+            std::fs::write(folder.path().join(name), format!("{NAMES} {text}")).unwrap();
+        }
+        for options in [
+            "--rules none",
+            "--rules none --max-memory 1",
+            "--rules rdfs",
+        ] {
+            let output = run(
+                folder.path(),
+                &format!("{options} --emit inferred --no-metadata"),
+            );
+            let errors = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "{pattern}: {errors}");
+            let text = std::str::from_utf8(&output.stdout).unwrap();
+            let facts = text.lines().filter_map(|line| {
+                let (subject, object) = line.split_once(" <http://e.org/p> ")?;
+                let name = |term: &str| term.replace("<http://e.org/", "").replace("> .", "");
+                Some(name(subject).replace('>', "") + &name(object))
+            });
+            let mut facts: Vec<_> = facts.collect();
+            facts.sort();
+            assert_eq!(facts.join(" "), expected, "{pattern} {options}");
+        }
+    }
+}
 #[test]
 fn equal_terms_have_one_name_in_it_too() {
     let data = ":a :p :b . :b owl:sameAs :e . :e :q :c .";
