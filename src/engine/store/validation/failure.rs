@@ -4,7 +4,7 @@ use crate::{
     engine::{id::Id, store::texts::TextReader},
     shacl::{EvaluationFailure, ShapeError, Shapes},
 };
-use std::{error::Error, fmt, io};
+use std::{collections::HashSet, error::Error, fmt, io};
 
 /// What fails for a node.
 #[derive(Clone, Copy, Debug)]
@@ -13,6 +13,8 @@ pub(super) enum Cause {
     Constraint(usize),
     /// The data asks for the shape, and it has a term that is not supported yet.
     Unsupported,
+    /// The shape refers to one that is missing.
+    Incomplete,
     /// A node expression has no result.
     Expression {
         /// The property of the shape that has it.
@@ -21,6 +23,23 @@ pub(super) enum Cause {
         part: &'static str,
         failure: EvaluationFailure,
     },
+}
+/// The places of the shapes that cannot be used.
+// bounded: by the statements of the shapes graph.
+#[derive(Debug)]
+pub(super) struct Unusable {
+    /// Only the data can ask for these.
+    pub unsupported: HashSet<usize>,
+    /// No node can be checked with these.
+    pub incomplete: HashSet<usize>,
+}
+impl Unusable {
+    pub fn of(shapes: &Shapes) -> Self {
+        Self {
+            unsupported: shapes.unsupported_places().collect(),
+            incomplete: shapes.incomplete_places().collect(),
+        }
+    }
 }
 /// A shape has no result for a node, neither a good nor a bad one.
 #[derive(Debug)]
@@ -35,6 +54,7 @@ impl QueryFailure {
         match self.cause {
             Cause::Constraint(place) => ShapeError::of_query(shapes, self.shape, place, self.focus),
             Cause::Unsupported => shapes.unsupported_at(self.shape),
+            Cause::Incomplete => shapes.incomplete_at(self.shape, self.focus),
             Cause::Expression {
                 property,
                 part,

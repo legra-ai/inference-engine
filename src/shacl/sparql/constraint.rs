@@ -1,6 +1,6 @@
 use super::MessageTemplate;
 use crate::shacl::{
-    Shape, ShapeError, ShapeName, ShapeProblem, Shapes,
+    Shape, ShapeError, ShapeName, ShapeProblem, Shapes, Undescribed,
     error::{Hint, Role},
     vocabulary as v,
 };
@@ -91,6 +91,12 @@ pub(crate) enum IgnoredReason {
     /// This version does not support the term, and the results are the same without what it adds
     /// to them.
     NotSupported,
+    /// The property refers to a shape about which nothing is stated.
+    Undescribed {
+        undescribed: Undescribed,
+        /// Whether no node can be checked without it. Otherwise it is a shape without constraints.
+        is_needed: bool,
+    },
 }
 /// A constraint component that a shape seems to use, or a property of a node of the shapes graph,
 /// without an effect.
@@ -152,6 +158,22 @@ impl Ignored {
                      yet. The results do not have what it would add to them."
                 );
             }
+            IgnoredReason::Undescribed {
+                undescribed,
+                is_needed,
+            } => {
+                let effect = if *is_needed {
+                    "The check fails if a node needs it."
+                } else {
+                    "Every node conforms to it, as it has no constraints."
+                };
+                return format!(
+                    "The property <{component}> of {node} names the shape <{}>, about which the \
+                     shapes graph says nothing. {effect} {}",
+                    undescribed.shape,
+                    undescribed.reason()
+                );
+            }
         };
         format!("The constraint component <{component}> has no effect for {shape}, as {why}.")
     }
@@ -204,7 +226,16 @@ impl Ignored {
                 | IgnoredReason::Unknown
                 | IgnoredReason::NotUsed
                 | IgnoredReason::NotSupported
+                | IgnoredReason::Undescribed { .. }
         )
+    }
+    /// What the note is about, besides the node and the property.
+    pub const fn value(&self) -> Option<&Iri<String>> {
+        match &self.reason {
+            IgnoredReason::Undescribed { undescribed, .. } => Some(&undescribed.shape),
+            _ if self.is_property() => None,
+            _ => Some(&self.component),
+        }
     }
     /// The property that it is about: the parameter that has no value, or the one that has no
     /// effect.
@@ -215,7 +246,8 @@ impl Ignored {
             IgnoredReason::NoMeaning
             | IgnoredReason::Unknown
             | IgnoredReason::NotUsed
-            | IgnoredReason::NotSupported => Some(&self.component),
+            | IgnoredReason::NotSupported
+            | IgnoredReason::Undescribed { .. } => Some(&self.component),
         }
     }
 }

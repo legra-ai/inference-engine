@@ -135,8 +135,8 @@ impl Report<'_> {
         if let Some(parameter) = ignored.property() {
             out.state_text(&note, sh::RESULT_PATH, &format!("<{parameter}>"))?;
         }
-        if !ignored.is_property() {
-            out.state_text(&note, sh::VALUE, &format!("<{}>", ignored.component))?;
+        if let Some(value) = ignored.value() {
+            out.state_text(&note, sh::VALUE, &format!("<{value}>"))?;
         }
         Ok(())
     }

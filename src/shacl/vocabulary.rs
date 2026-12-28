@@ -49,7 +49,7 @@ pub(crate) const SHAPE_CLASS: &str = sh!("ShapeClass");
 pub(crate) const COMPONENT: &str = sh!("ConstraintComponent");
 pub(crate) const TARGET_CLASS: &str = sh!("targetClass");
 pub(crate) const PATH: &str = sh!("path");
-pub(super) const PROPERTY: &str = sh!("property");
+pub(crate) const PROPERTY: &str = sh!("property");
 pub(crate) const TARGET_NODE: &str = sh!("targetNode");
 pub(crate) const DEACTIVATED: &str = sh!("deactivated");
 pub(super) const SEVERITY: &str = sh!("severity");
@@ -123,6 +123,20 @@ pub(super) const SINGLE_LINE: &str = sh!("singleLine");
 pub(super) const MEMBER_SHAPE: &str = sh!("memberShape");
 pub(super) const UNIQUE_MEMBERS: &str = sh!("uniqueMembers");
 pub(super) const SOME_VALUE: &str = sh!("someValue");
+/// What has a shape as its value: constraints, and what says which nodes a shape is for.
+/// [`PROPERTY`] is apart.
+pub(crate) const TO_SHAPE: [&str; 8] = [
+    CONDITION,
+    TARGET_WHERE,
+    REIFIER_SHAPE,
+    NODE,
+    NOT,
+    QUALIFIED,
+    SOME_VALUE,
+    MEMBER_SHAPE,
+];
+/// Constraints whose value is a list of shapes.
+pub(crate) const TO_SHAPES: [&str; 3] = [AND, OR, XONE];
 pub(crate) const UNIQUE_VALUES: &str = sh!("uniqueValuesFor");
 pub(super) const REIFIER_SHAPE: &str = sh!("reifierShape");
 pub(super) const REIFICATION_REQUIRED: &str = sh!("reificationRequired");

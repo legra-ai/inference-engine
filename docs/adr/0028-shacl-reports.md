@@ -117,6 +117,29 @@ of targets and shapes that nothing here uses. What happens depends on the term a
   annotation would add.
 - The parameters of a function or of a type of targets are no shapes, also if they look like one.
 
+### Shapes that nobody describes
+
+A shape can refer to an IRI about which the shapes graph has no statement at all. The name is misspelled, or it
+is from a vocabulary that is not there. DASH does so: `dash:IncludedScript` has a property shape of the
+vocabulary TOSH. One such statement is no reason to refuse all other shapes.
+
+| Reference to such an IRI | What SHACL says | What happens |
+| --- | --- | --- |
+| `sh:property` | A value must be a property shape, which has a `sh:path` | A note. If a node has to be checked with the shape, the run ends with an error |
+| `sh:node`, `sh:and`, `sh:or`, `sh:xone`, `sh:not`, `sh:qualifiedValueShape`, `sh:reifierShape`, `sh:someValue`, `sh:memberShape`, `sh:targetWhere`, `sh:condition` | It is a shape without constraints, to which every node conforms | A note, and that result |
+
+- So nothing is checked in part without an error, and a result that SHACL defines stays as it is.
+- The note and the error name the shape and the missing IRI, and the error also the node. If the graph imports an
+  ontology of which nothing was loaded, and the IRI begins with its name, they name it as the likely reason.
+- If anything is stated about the IRI, or if it is a blank node, a value of `sh:property` without `sh:path` is an
+  error at once, as before. Nobody else can describe a blank node.
+- It also stays an error at once if a shape has `sh:closed sh:ByTypes`. What that allows depends on the property
+  shapes of all classes, so a result could be wrong for a node that never gets to the shape.
+- With `sh:qualifiedValueShapesDisjoint`, a missing property shape next to it is needed as well.
+- The library without the engine has no notes, so there it is always an error.
+- All statements of the input are read once more to see whether one is about the IRI, and only if there is such
+  a reference.
+
 ## Alternatives
 
 - **Notes as results with `sh:Debug`.** The default set does not count it. But they would still be results that
@@ -133,6 +156,7 @@ of targets and shapes that nothing here uses. What happens depends on the term a
   library.
 - A nested shape and a condition of a rule with the same sets.
 - 20,000 equal results, and 40 levels with two shapes each: 1,000 results and one note.
+- A reference to a shape that nobody describes, for each property of the table, with and without a node that needs it.
 - Data without a mistake conforms, whatever the metadata of the run holds.
 - Functions, types of targets and unused shapes with `sh:js` next to shapes that work, and each way to use such a
   shape.

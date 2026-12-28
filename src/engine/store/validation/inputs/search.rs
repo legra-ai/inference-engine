@@ -34,6 +34,9 @@ pub(super) struct Search<'a> {
     pub(super) found: BTreeSet<[u64; 3]>,
     // bounded: by the statements.
     pub(super) shapes: HashSet<u64>,
+    /// Nodes that `found` says nothing about, but other statements do.
+    // bounded: by the statements.
+    pub(super) described: Vec<u64>,
 }
 impl Search<'_> {
     pub(super) async fn collect(
@@ -363,6 +366,9 @@ impl Search<'_> {
             if let Term::Iri(predicate) = &terms[p] {
                 graph.insert(terms[s].clone(), predicate.clone(), terms[o].clone())?;
             }
+        }
+        for node in &self.described {
+            graph.describe(terms[node].clone());
         }
         Ok(graph)
     }

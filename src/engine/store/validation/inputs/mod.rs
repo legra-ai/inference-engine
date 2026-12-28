@@ -1,4 +1,5 @@
 //! Finds the shapes and the rules among the statements of the input.
+mod described;
 mod named_graphs;
 mod names;
 mod search;
@@ -104,11 +105,13 @@ impl Handle {
             quads,
             found: BTreeSet::new(),
             shapes: HashSet::new(),
+            described: Vec::new(),
         };
         search.collect(&predicates).await?;
         if with_subclasses && let Some(below) = names.get(v::SUBCLASS) {
             search.statements(below, None, |_, _| true).await?;
         }
+        search.look_for_undescribed().await?;
         Ok(InputShapes {
             graph: search.graph(self).await?,
             hierarchy: Hierarchy(hierarchy),

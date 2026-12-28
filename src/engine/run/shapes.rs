@@ -233,7 +233,7 @@ impl Task {
             },
             focus: self.decoder.named(ignored.shape.clone())?,
             path,
-            value: (!ignored.is_property()).then(|| Term::Iri(ignored.component.clone())),
+            value: ignored.value().cloned().map(Term::Iri),
             contradicts: None,
             statement: None,
             graph: GraphName::Default,

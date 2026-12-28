@@ -142,6 +142,37 @@ impl<'g> Reader<'g> {
         self.entailments = entailments.into_iter().collect();
         Ok(())
     }
+    /// Whether a node is a shape that is always out of use.
+    #[cfg(feature = "engine")]
+    pub fn is_deactivated(&self, id: &Term) -> bool {
+        self.places.get(id).is_some_and(Option::is_none)
+    }
+    /// The place of a node, if it is a shape in use.
+    #[cfg(feature = "engine")]
+    pub fn place_of(&self, id: &Term) -> Option<usize> {
+        self.places.get(id).copied().flatten().map(|place| place.0)
+    }
+    /// Whether a statement of a node has an effect.
+    #[cfg(feature = "engine")]
+    pub fn switch(
+        &self,
+        id: &'g Term,
+        property: &str,
+        value: &Term,
+    ) -> Result<Switch<'g>, ShapeError> {
+        self.annotations.switch(self.values(id), property, value)
+    }
+    /// Whether the shapes can be used without a property shape, until a node needs it. If a shape
+    /// is closed by types, the classes of any node can need it, and nobody would know.
+    fn can_wait(&self, property_shape: &Term) -> bool {
+        #[cfg(feature = "engine")]
+        return self.graph.undescribed(property_shape).is_some() && !self.graph.closes_by_types();
+        #[cfg(not(feature = "engine"))]
+        {
+            let _ = property_shape;
+            false
+        }
+    }
     pub const fn graph(&self) -> &'g ShapesGraph {
         self.graph
     }
@@ -196,6 +227,8 @@ impl<'g> Reader<'g> {
         let unsupported = others.finish(&shapes)?;
         #[cfg(feature = "engine")]
         others.look_elsewhere(self.graph, |node| self.places.contains_key(node));
+        #[cfg(feature = "engine")]
+        let incomplete = self.undescribed(&mut others.ignored)?;
         Ok(Shapes {
             unsupported,
             shapes,
@@ -204,6 +237,8 @@ impl<'g> Reader<'g> {
             entailments: self.entailments.clone(),
             #[cfg(feature = "engine")]
             ignored: others.ignored,
+            #[cfg(feature = "engine")]
+            incomplete,
             #[cfg(feature = "engine")]
             disallowed: DisallowedSeverities::default(),
         })
@@ -307,6 +342,9 @@ impl<'g> Reader<'g> {
         let mut properties = Vec::new();
         for value in values.all(v::PROPERTY) {
             if self.graph.objects(value, v::PATH).next().is_none() {
+                if self.can_wait(value) {
+                    continue;
+                }
                 let reason = match value {
                     Term::Iri(_) | Term::BlankNode(_) => IllFormed::OnlyForProperties,
                     _ => IllFormed::NoShape,

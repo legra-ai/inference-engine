@@ -7,40 +7,33 @@ use rdf_structural_model::Term;
 use shacl_structural_model::Component;
 use std::collections::HashSet;
 
-/// Those whose value is a shape: constraints, and what says which nodes a shape is for.
-const ONE: [&str; 8] = [
-    v::CONDITION,
-    v::TARGET_WHERE,
-    v::REIFIER_SHAPE,
-    v::NODE,
-    v::NOT,
-    v::QUALIFIED,
-    v::SOME_VALUE,
-    v::MEMBER_SHAPE,
-];
-/// Constraints whose value is a list of shapes.
-const SEVERAL: [&str; 3] = [v::AND, v::OR, v::XONE];
-
 impl ShapesGraph {
     /// The shapes that a shape refers to, sometimes twice.
     pub(super) fn referred_by<'g>(&'g self, shape: &Term) -> Vec<&'g Term> {
         // bounded: by the statements of the shapes graph.
         let mut found: Vec<_> = self.objects(shape, v::PROPERTY).collect();
         found.extend(
-            ONE.iter()
+            v::TO_SHAPE
+                .iter()
                 .flat_map(|property| self.objects(shape, property)),
         );
-        for head in SEVERAL
+        for head in v::TO_SHAPES
             .iter()
             .flat_map(|property| self.objects(shape, property))
         {
-            // A list that is not complete is an error once the shape is read.
-            let mut seen = HashSet::new();
-            let mut next = Some(head);
-            while let Some(cell) = next.filter(|cell| seen.insert(*cell)) {
-                found.extend(self.objects(cell, v::FIRST));
-                next = self.objects(cell, v::REST).next();
-            }
+            found.extend(self.members(head));
+        }
+        found
+    }
+    /// The members of a list, as far as it goes. A list that is not complete is an error once the
+    /// shape is read.
+    pub(super) fn members<'g>(&'g self, head: &'g Term) -> Vec<&'g Term> {
+        // bounded: by the statements of the shapes graph, as is the other one.
+        let (mut found, mut seen) = (Vec::new(), HashSet::new());
+        let mut next = Some(head);
+        while let Some(cell) = next.filter(|cell| seen.insert(*cell)) {
+            found.extend(self.objects(cell, v::FIRST));
+            next = self.objects(cell, v::REST).next();
         }
         found
     }

@@ -1,5 +1,8 @@
 #[cfg(feature = "engine")]
-use super::{DisallowedSeverities, ShapeProblem, rules::CalculatedNodes, sparql::Ignored};
+use super::{
+    DisallowedSeverities, ShapeProblem, rules::CalculatedNodes, sparql::Ignored,
+    undescribed::Incomplete,
+};
 use super::{
     Entailment, Shape, ShapeError, ShapeIndex, ShapesGraph, by_types::ByTypes, reader::Reader,
 };
@@ -25,6 +28,9 @@ pub struct Shapes {
     /// What the shapes graph has without an effect.
     #[cfg(feature = "engine")]
     pub(super) ignored: Vec<Ignored>,
+    /// The shapes that no node can be checked with, by their places.
+    #[cfg(feature = "engine")]
+    pub(super) incomplete: Incomplete,
     /// The severities of the results that make a node not conform.
     #[cfg(feature = "engine")]
     pub(super) disallowed: DisallowedSeverities,
@@ -36,6 +42,9 @@ impl Shapes {
     /// The first shape that is not well-formed, or refers to itself, or takes part and has a
     /// construct that is not supported yet. A shape takes part if it has a target, or if one
     /// that takes part refers to it. For others see [`Self::unsupported`].
+    ///
+    /// With the feature `engine`, a value of `sh:property` about which the graph says nothing is
+    /// no error here. It is one once a node has to be checked with the shape.
     pub fn read(graph: &ShapesGraph) -> Result<Self, ShapeError> {
         let shapes = Reader::new(graph)?.read()?;
         #[cfg(feature = "engine")]
@@ -110,6 +119,17 @@ impl Shapes {
     #[cfg(feature = "engine")]
     pub(crate) fn unsupported_at(&self, place: usize) -> ShapeError {
         self.unsupported[&place].clone()
+    }
+    /// The places of the shapes that no node can be checked with.
+    #[cfg(feature = "engine")]
+    pub(crate) fn incomplete_places(&self) -> impl Iterator<Item = usize> {
+        self.incomplete.keys().copied()
+    }
+    /// Why this node cannot be checked with the shape at a place.
+    #[cfg(feature = "engine")]
+    pub(crate) fn incomplete_at(&self, place: usize, node: String) -> ShapeError {
+        let (owner, missing) = &self.incomplete[&place];
+        ShapeError::of_undescribed(&self.shapes[*owner], missing.clone(), node)
     }
     /// The severities of the results that make a node not conform.
     #[cfg(feature = "engine")]
