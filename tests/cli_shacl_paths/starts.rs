@@ -165,16 +165,11 @@ fn a_not_does_not_wait_if_the_start_is_a_node_already() {
         // It is another term, so the path has steps.
         this(nodes, not),
         this(nodes, "FILTER NOT EXISTS { $this :p*/:q* :b }"),
-        // The variable has its value from one that is a node.
+        // The variable has its value from one that is a node. The sequence has another variable
+        // between its steps, so `:b` alone does not decide it.
         this(
-            nodes,
-            "$this a :C BIND ($this AS ?s) FILTER NOT EXISTS { ?s :p* :b }",
-        ),
-        (
-            "sh:targetNode :a".to_owned(),
-            "{ ?s :is :out } { { SELECT ?s (COUNT(?o) AS ?n) { ?s a :C ; a ?o } GROUP BY ?s } \
-                FILTER NOT EXISTS { ?s :p* :b } }"
-                .to_owned(),
+            "sh:targetClass :C",
+            "BIND ($this AS ?s) FILTER NOT EXISTS { ?s :p*/:q* :b }",
         ),
     ] {
         let ordered = in_order(&target, &query);
@@ -182,4 +177,12 @@ fn a_not_does_not_wait_if_the_start_is_a_node_already() {
         let set = ordered.find(":S sh:target").unwrap();
         assert_infers(data, &ordered[set..], &["alone q c", "c is out"]);
     }
+}
+#[test]
+fn a_not_does_not_wait_if_the_start_is_a_key_that_is_a_node() {
+    let data = ":a :p :b ; a :C . :c :r :d ; a :C .";
+    let query = "{ ?s :is :out } { { SELECT ?s (COUNT(?o) AS ?n) { ?s a :C ; a ?o } GROUP BY ?s } \
+        FILTER NOT EXISTS { ?s :p*/:q* :b } }";
+    let rules = in_order("sh:targetNode :a", query);
+    assert_infers(data, &rules, &["alone q c", "c is out"]);
 }
