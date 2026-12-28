@@ -174,9 +174,9 @@ fn a_rule_can_infer_the_property_that_the_part_reads() {
             assert!(output.status.success(), "{pattern}: {errors}");
             let text = std::str::from_utf8(&output.stdout).unwrap();
             let facts = text.lines().filter_map(|line| {
-                let (subject, object) = line.split_once(" <http://e.org/p> ")?;
-                let name = |term: &str| term.replace("<http://e.org/", "").replace("> .", "");
-                Some(name(subject).replace('>', "") + &name(object))
+                let line = line.strip_prefix("<http://e.org/")?;
+                let (subject, object) = line.split_once("> <http://e.org/p> <http://e.org/")?;
+                Some(subject.to_owned() + object.strip_suffix("> .")?)
             });
             let mut facts: Vec<_> = facts.collect();
             facts.sort();
