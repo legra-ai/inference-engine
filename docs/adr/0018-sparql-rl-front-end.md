@@ -94,7 +94,6 @@ What the Datalog model cannot say, or says with another meaning, is an error:
 - its `NOW` can differ between solutions, but here it is one instant for the whole run;
 - its `BNODE` with an argument gives one node for the whole run, but here one for each
   solution;
-- it has no functions for base directions;
 - a `NOT` becomes a rule of its own, which can make a rule that depends on itself
   impossible to order although the specification allows it.
 

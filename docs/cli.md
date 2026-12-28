@@ -458,7 +458,7 @@ fact for each combination. What RDF does not allow, such as a literal as subject
 
 The functions are those of [SPARQL 1.2 RL](sparql-rl.md), such as `sparql:plus`, `sparql:concat` and
 `sparql:less-than`. The other ones are refused: `bound`, `coalesce`, `if`, `logical-and`, `logical-or`, `now`, `rand`,
-`sameValue`, `hasLang`, hashes such as `sha256`, and those for the direction of a text.
+`sameValue`, and hashes such as `sha256`.
 
 **A function that fails ends the run**, as the standard says. It fails if an argument gives several nodes, or if there
 is no result, as when a text is multiplied. The error names the function and the node, and the exit status is not 0. By then a part

@@ -40,6 +40,8 @@ impl BuiltInCall {
                 | Function::IsNumeric
                 | Function::Regex
                 | Function::IsTriple
+                | Function::HasLang
+                | Function::HasLangDir
         )
     }
     fn condition(&self) -> Lowered<Condition> {
@@ -60,6 +62,8 @@ impl BuiltInCall {
             Function::IsLiteral => Condition::IsLiteral(next()?),
             Function::IsNumeric => Condition::IsNumeric(next()?),
             Function::IsTriple => Condition::IsTriple(next()?),
+            Function::HasLang => Condition::HasLang(next()?),
+            Function::HasLangDir => Condition::HasLangDir(next()?),
             Function::Regex => Condition::RegexMatch {
                 value: next()?,
                 pattern: next()?,

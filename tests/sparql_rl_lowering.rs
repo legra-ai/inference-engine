@@ -272,17 +272,46 @@ fn a_rule_without_a_head_is_reported_and_still_checked() {
 }
 
 #[test]
+fn functions_on_directions_reach_the_expressions() {
+    let part = |part: &str| {
+        let text = format!("RULE {{ ?x :q ?y }} WHERE {{ ?x :p ?y {part} }}");
+        rules(&text)[0].body[1].clone()
+    };
+    let bound = |call: &str| match part(&format!("SET(?z := {call})")) {
+        Literal::Bind { expr, .. } => expr,
+        other => panic!("{other:?}"),
+    };
+    let name = |value: &BindExpr| match value {
+        BindExpr::Term(term) => term.to_string(),
+        other => panic!("{other:?}"),
+    };
+    assert!(matches!(bound("LANGDIR(?y)"), BindExpr::LangDir(value) if name(&value) == "?y"));
+    let BindExpr::StrLangDir {
+        lexical,
+        language,
+        direction,
+    } = bound("STRLANGDIR(?y, 'en', 'ltr')")
+    else {
+        panic!("another function")
+    };
+    let operands = [lexical, language, direction].map(|operand| name(&operand));
+    assert_eq!(operands, ["?y", "\"en\"", "\"ltr\""]);
+    // A filter about a variable needs no calculated value.
+    assert!(matches!(
+        part("FILTER(hasLANG(?y))"),
+        Literal::Filter(BuiltinFilter::HasLang(Term::Variable(_)))
+    ));
+    assert!(matches!(
+        part("FILTER(hasLANGDIR(?y))"),
+        Literal::Filter(BuiltinFilter::HasLangDir(Term::Variable(_)))
+    ));
+}
+
+#[test]
 fn what_has_no_translation_is_an_error() {
     use BuiltInFunction as Function;
     use LoweringErrorReason as Reason;
-    for (call, function) in [
-        ("NOW()", Function::Now),
-        ("BNODE(?y)", Function::BNode),
-        ("LANGDIR(?y)", Function::LangDir),
-        ("STRLANGDIR(?y, \"en\", \"ltr\")", Function::StrLangDir),
-        ("hasLANG(?y)", Function::HasLang),
-        ("hasLANGDIR(?y)", Function::HasLangDir),
-    ] {
+    for (call, function) in [("NOW()", Function::Now), ("BNODE(?y)", Function::BNode)] {
         let text = format!("RULE {{ ?x :q ?z }} WHERE {{ ?x :p ?y SET(?z := STR({call})) }}");
         let error = lower(&text).unwrap_err();
         assert_eq!(error.reason, Reason::Function(function));

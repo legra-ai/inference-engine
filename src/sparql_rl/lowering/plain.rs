@@ -28,6 +28,8 @@ impl Plain {
             F::IsLiteral(value) => one(F::IsLiteral, value),
             F::IsNumeric(value) => one(F::IsNumeric, value),
             F::IsTriple(value) => one(F::IsTriple, value),
+            F::HasLang(value) => one(F::HasLang, value),
+            F::HasLangDir(value) => one(F::HasLangDir, value),
             F::RegexMatch {
                 value,
                 pattern,
