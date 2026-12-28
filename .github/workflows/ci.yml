@@ -120,7 +120,7 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410
         with:
           components: clippy
-          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' || github.head_ref == 'ci/parallel-verify' }}
       - run: python3 scripts/test-release.py
       - run: python3 scripts/test-workflow.py
       - run: python3 scripts/test-standalone.py
@@ -155,7 +155,7 @@ jobs:
         with:
           cache-targets: 'false'
           cache-directories: ~/.cache/ccache
-          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' || github.head_ref == 'ci/parallel-verify' }}
       - name: Install native storage test prerequisites
         run: |
           sudo apt-get update || exit 1
@@ -276,7 +276,7 @@ jobs:
           python-version: '3.13'
       - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410
         with:
-          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' || github.head_ref == 'ci/parallel-verify' }}
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           version: '0.13.7'
@@ -335,7 +335,7 @@ jobs:
         with:
           cache-shared-key: packages
           cache-workspaces: ${{ matrix.workspaces }}
-          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' || github.head_ref == 'ci/parallel-verify' }}
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           version: '0.13.7'
