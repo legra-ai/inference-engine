@@ -55,7 +55,7 @@ impl PlannedFailure {
     }
 }
 impl PlannedNodes {
-    fn new(property: &'static str, nodes: &CalculatedNodes) -> io::Result<Self> {
+    pub fn new(property: &'static str, nodes: &CalculatedNodes) -> io::Result<Self> {
         let prebound = CalculatedNodes::prebound();
         let prepare = |query| PreparedQuery::new(query, &prebound).map_err(io::Error::other);
         let failures = nodes.failures.iter();
@@ -65,6 +65,10 @@ impl PlannedNodes {
             failures: failures.collect::<Result<_, _>>()?,
             nodes: nodes.nodes.iter().map(prepare).collect::<Result<_, _>>()?,
         })
+    }
+    pub fn queries(&self) -> impl Iterator<Item = &PreparedQuery> {
+        let failures = self.failures.iter().map(|one| &one.query);
+        self.nodes.iter().chain(failures)
     }
 }
 /// The expressions of one shape.
@@ -112,10 +116,7 @@ impl PlannedExpressions {
         let all = self.always.iter().chain(&self.otherwise);
         let all = all.chain(&self.targets);
         let all = all.chain(self.switches.iter().map(|(_, nodes)| nodes));
-        let queries = all.flat_map(|planned| {
-            let failures = planned.failures.iter().map(|one| &one.query);
-            planned.nodes.iter().chain(failures)
-        });
+        let queries = all.flat_map(PlannedNodes::queries);
         queries.flat_map(PreparedQuery::terms)
     }
 }

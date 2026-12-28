@@ -66,6 +66,7 @@ impl<'s> Terms<'s> {
             wanted.insert(allowing.id.borrowed());
             wanted.extend(allowing.properties.iter().map(named));
         }
+        wanted.extend(shapes.deactivated().iter().map(named));
         for shape in shapes.iter() {
             wanted.extend(matches!(shape.id(), Term::Iri(_)).then(|| shape.id().borrowed()));
             // It is the focus node of the expressions for its target nodes.

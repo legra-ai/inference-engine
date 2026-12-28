@@ -78,6 +78,10 @@ pub(super) const SPARQL_COMPONENT: &str = sh!("SPARQLConstraintComponent");
 pub(crate) const EXPRESSION: &str = sh!("expression");
 #[cfg(feature = "engine")]
 pub(super) const EXPRESSION_COMPONENT: &str = sh!("ExpressionConstraintComponent");
+#[cfg(feature = "engine")]
+pub(crate) const NODE_BY_EXPRESSION: &str = sh!("nodeByExpression");
+#[cfg(feature = "engine")]
+pub(super) const NODE_BY_EXPRESSION_COMPONENT: &str = sh!("NodeByExpressionConstraintComponent");
 pub(super) const SELECT: &str = sh!("select");
 pub(crate) const SPARQL_EXPR: &str = sh!("sparqlExpr");
 pub(super) const ASK: &str = sh!("ask");
@@ -169,8 +173,9 @@ pub(super) const TARGET_WHERE: &str = sh!("targetWhere");
 pub(super) const OTHER_TARGETS: [&str; 2] = [TARGET_WHERE, sh!("target")];
 
 /// Predicates that make their subject a shape: targets and parameters that are supported.
-pub(crate) const SUPPORTED: [&str; 56] = [
+pub(crate) const SUPPORTED: [&str; 57] = [
     "expression",
+    "nodeByExpression",
     "values",
     "defaultValue",
     "sparql",
@@ -228,9 +233,8 @@ pub(crate) const SUPPORTED: [&str; 56] = [
     "condition",
 ];
 /// The same, but not supported yet. A shape that has one is refused.
-pub(crate) const UNSUPPORTED: [&str; 8] = [
+pub(crate) const UNSUPPORTED: [&str; 7] = [
     "target",
-    "nodeByExpression",
     "js",
     "parameter",
     "labelTemplate",

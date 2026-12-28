@@ -39,7 +39,7 @@ pub(super) enum Source {
 /// A constraint that is ready to run.
 #[derive(Debug)]
 pub(super) struct PlannedQuery {
-    shape: usize,
+    pub shape: usize,
     place: usize,
     pub constraint: QueryConstraint,
     prepared: Prepared,
@@ -118,7 +118,7 @@ impl Question {
     ) -> io::Result<Option<Starts>> {
         let columns = match query.constraint.body.kind() {
             QueryKind::Solutions => 1,
-            QueryKind::Values | QueryKind::Expression => 2,
+            QueryKind::Values | QueryKind::Expression | QueryKind::NodeShapes => 2,
         };
         let mut starts = statements.starts(columns);
         let mut is_empty = true;
@@ -161,6 +161,13 @@ impl Pass {
         let query = &self.plan.queries[question.query];
         let statements = self.statements.as_ref();
         let statements = statements.ok_or_else(|| io::Error::other("no query was expected"))?;
+        if let Prepared::NodeShapes(nodes) = &query.prepared {
+            let mut answers = Answers::new(&self, statements, query);
+            self.other_shapes(query, nodes, question.cursor(query), &mut answers)
+                .await?;
+            let found = answers.finish().await?;
+            return self.report_answers(query, question.shape, &found).await;
+        }
         let Some(starts) = question.starts(query, statements).await? else {
             return Ok(());
         };
@@ -176,6 +183,7 @@ impl Pass {
                 let found = Solutions::answered(prepared, statements, starts).await?;
                 Self::others(Yes::Answers(Box::new(found.read())), places, &mut answers).await?;
             }
+            (Prepared::NodeShapes(_), _) => unreachable!("they are done"),
             (Prepared::Expression(list), _) => {
                 let yes = self.only_true(list, query, &question, statements).await?;
                 Self::others(Yes::Lists(Box::new(yes)), places, &mut answers).await?;

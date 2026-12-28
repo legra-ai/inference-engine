@@ -1,8 +1,8 @@
 //! The queries of a constraint, ready to run.
-use super::only_true::PlannedList;
+use super::{expressions::PlannedNodes, only_true::PlannedList};
 use crate::{
     engine::store::solutions::PreparedQuery,
-    shacl::{QueryBody, QueryConstraint},
+    shacl::{QueryBody, QueryConstraint, vocabulary as v},
 };
 use rdf_structural_model::Term;
 use std::io;
@@ -12,6 +12,7 @@ use std::io;
 pub(super) enum Prepared {
     Query(Box<PreparedQuery>),
     Expression(PlannedList),
+    NodeShapes(PlannedNodes),
 }
 impl Prepared {
     pub fn new(constraint: &QueryConstraint) -> io::Result<Self> {
@@ -21,6 +22,9 @@ impl Prepared {
                 Ok(Self::Query(Box::new(query.map_err(io::Error::other)?)))
             }
             QueryBody::Expression(list) => PlannedList::new(list).map(Self::Expression),
+            QueryBody::NodeShapes(nodes) => {
+                PlannedNodes::new(v::NODE_BY_EXPRESSION, nodes).map(Self::NodeShapes)
+            }
         }
     }
     /// The place of a variable among the columns of the solutions.
@@ -38,6 +42,7 @@ impl Prepared {
         let queries = match self {
             Self::Query(query) => vec![&**query],
             Self::Expression(list) => list.queries().collect(),
+            Self::NodeShapes(nodes) => nodes.queries().collect(),
         };
         queries.into_iter().flat_map(PreparedQuery::terms)
     }

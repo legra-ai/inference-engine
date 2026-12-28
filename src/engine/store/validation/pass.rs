@@ -47,6 +47,8 @@ pub(super) struct Pass {
     /// `None` if no shape has a query or calculates values.
     pub statements: Option<Arc<Statements>>,
     pub storage: Handle,
+    /// How many passes there are above this one because expressions give shapes.
+    pub depth: usize,
 }
 /// What to validate, and how.
 pub(super) struct Opening<'a> {
@@ -117,6 +119,7 @@ impl Pass {
             texts: lexicon.texts().clone(),
             statements: queried.map(Arc::new),
             storage: storage.clone(),
+            depth: 0,
         }))
     }
     /// `rdf:type` and `rdfs:subClassOf`, which get into the dictionary before any graph is handed

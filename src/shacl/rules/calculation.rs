@@ -52,7 +52,7 @@ pub(crate) struct FailureQuery {
 }
 impl CalculatedNodes {
     /// Those of a node that is the value of a property of a shape, or of a statement about it.
-    pub(super) fn read<'g>(
+    pub(in crate::shacl) fn read<'g>(
         shape: Values<'g>,
         (property, node): (&'static str, &'g Term),
         derived: &HashSet<&'g str>,

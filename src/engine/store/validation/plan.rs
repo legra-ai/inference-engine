@@ -190,6 +190,9 @@ pub(super) struct Plan {
     pub link: Option<Id>,
     /// The places of the shapes that the data can name.
     pub names: HashMap<Id, Vec<usize>>,
+    /// Those that are deactivated.
+    // bounded: by the statements of the shapes graph.
+    pub deactivated: HashSet<Id>,
     /// Subclasses and their superclasses that the shapes graph has, by superclass.
     pub hierarchy: Vec<[Id; 2]>,
 }
@@ -204,6 +207,7 @@ pub(crate) enum Basis {
 impl Plan {
     pub async fn new(lexicon: &Lexicon, shapes: &Shapes, basis: Basis) -> io::Result<Self> {
         let calculates = shapes.iter().any(|shape| shape.calculated().is_some());
+        let calculates = calculates || shapes.calculate_shapes();
         // A calculated value can be a term that no statement has.
         let basis = if calculates { Basis::Inferred } else { basis };
         let terms = Terms::look_up(lexicon, shapes, basis).await?;
@@ -275,6 +279,7 @@ impl Plan {
             )
         });
         let decides = decides
+            || shapes.calculate_shapes()
             || planned.iter().any(|shape| {
                 let mut targets = shape.targets.iter();
                 !shape.conditions.is_empty() || targets.any(|t| matches!(t, Target::Where(_)))
@@ -288,6 +293,7 @@ impl Plan {
                 names.entry(name).or_default().push(index);
             }
         }
+        let deactivated = shapes.deactivated().iter();
         let hierarchy = shapes.hierarchy().iter();
         let hierarchy =
             hierarchy.map(|[below, above]| Some([terms.iri(below)?, terms.iri(above)?]));
@@ -320,6 +326,7 @@ impl Plan {
             reifies: terms.known.get(&reifies()).copied(),
             link: terms.known.get(&link()).copied(),
             names,
+            deactivated: deactivated.filter_map(|name| terms.iri(name)).collect(),
             hierarchy,
         })
     }
@@ -349,51 +356,10 @@ impl Plan {
     pub fn layer(&self, shape: ShapeUse) -> usize {
         self.layer_of[shape.number() as usize]
     }
-    /// The longest way to each use of a shape from one that nothing refers to. There are no
-    /// cycles.
-    fn layers(shapes: &[Planned]) -> Vec<usize> {
-        let below = |number: usize| {
-            let shape = ShapeUse::from_number(number as u64);
-            shapes[shape.place()].below(shape)
-        };
-        // bounded: by the statements of the shapes graph, as all here.
-        let count = 2 * shapes.len();
-        let mut references = vec![0_usize; count];
-        for number in 0..count {
-            below(number).for_each(|next| references[next.number() as usize] += 1);
-        }
-        let mut layers = vec![0; count];
-        let mut open: Vec<_> = (0..count)
-            .filter(|number| references[*number] == 0)
-            .collect();
-        while let Some(number) = open.pop() {
-            for next in below(number).map(|next| next.number() as usize) {
-                layers[next] = layers[next].max(layers[number] + 1);
-                references[next] -= 1;
-                if references[next] == 0 {
-                    open.push(next);
-                }
-            }
-        }
-        layers
-    }
 }
 impl Planned {
     /// Whether the only value is the focus node itself.
     pub const fn is_of_node(&self) -> bool {
         matches!(self.path, Path::Itself)
-    }
-    /// The shapes that get focus nodes from this one.
-    fn below(&self, own: ShapeUse) -> impl Iterator<Item = ShapeUse> {
-        let properties = self.properties.iter();
-        let members = self.checks.iter().filter_map(|check| match check {
-            Check::Members(members) => Some(members.shapes.as_slice()),
-            Check::List(ListTest::Members(shape)) | Check::Reifiers { shape, .. } => {
-                Some(std::slice::from_ref(shape))
-            }
-            _ => None,
-        });
-        let properties = properties.map(move |place| own.beside(*place));
-        properties.chain(members.flatten().flatten().copied())
     }
 }

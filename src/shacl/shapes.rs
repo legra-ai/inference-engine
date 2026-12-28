@@ -25,6 +25,10 @@ pub struct Shapes {
     // bounded: by the statements of the shapes graph.
     #[cfg(feature = "engine")]
     pub(super) ignored: Vec<Ignored>,
+    /// The names of the shapes that are deactivated.
+    // bounded: by the statements of the shapes graph.
+    #[cfg(feature = "engine")]
+    pub(super) deactivated: Vec<Iri<String>>,
 }
 impl Shapes {
     /// Find the shapes of a graph, and check them.
@@ -48,9 +52,9 @@ impl Shapes {
                         continue;
                     };
                     // An expression is no text, and has no lines.
-                    let reason = match query.body.kind() {
-                        QueryKind::Expression => refused.construct.to_string(),
-                        _ => refused.to_string(),
+                    let reason = match query.body.kind().of_expression() {
+                        Some(_) => refused.construct.to_string(),
+                        None => refused.to_string(),
                     };
                     return Err(query.error(shape, ShapeProblem::UnsupportedQuery(reason)));
                 }
@@ -103,6 +107,17 @@ impl Shapes {
     #[cfg(feature = "engine")]
     pub(crate) fn ignored(&self) -> &[Ignored] {
         &self.ignored
+    }
+    /// The names of the shapes that are deactivated, to which every node conforms.
+    #[cfg(feature = "engine")]
+    pub(crate) fn deactivated(&self) -> &[Iri<String>] {
+        &self.deactivated
+    }
+    /// Whether an expression says which shapes a node has to conform to.
+    #[cfg(feature = "engine")]
+    pub(crate) fn calculate_shapes(&self) -> bool {
+        let mut queries = self.shapes.iter().flat_map(Shape::queries);
+        queries.any(|query| query.body.kind() == QueryKind::NodeShapes)
     }
     /// What the types of a node allow, for the shapes that are closed by them.
     #[cfg(feature = "engine")]

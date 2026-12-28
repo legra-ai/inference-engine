@@ -42,9 +42,10 @@ enum Candidates {
 impl Pass {
     /// Have shapes decide about nodes. The rows have the use of the shape and the node.
     // The calls are nested as deep as conditions are, which has a limit.
-    fn deciding<'a>(
+    pub fn deciding<'a>(
         self: &'a Arc<Self>,
         asked: Rows<3>,
+        depth: usize,
     ) -> Pin<Box<dyn Future<Output = io::Result<Decided>> + Send + 'a>> {
         Box::pin(async move {
             let results = Arc::new(Mutex::new(self.env.sort_few()));
@@ -60,6 +61,7 @@ impl Pass {
                 texts: self.texts.clone(),
                 statements: self.statements.clone(),
                 storage: self.storage.clone(),
+                depth,
             });
             let mut found = pass.found();
             let mut rows = asked.cursor();
@@ -103,7 +105,7 @@ impl Pass {
                 }
             }
         }
-        let decided = self.deciding(asked.finish().await?).await?;
+        let decided = self.deciding(asked.finish().await?, self.depth).await?;
         let mut unmet: NodeSession = self.env.sort_few();
         for shape in shapes {
             for condition in &self.plan.shape(shape).conditions {
@@ -168,7 +170,9 @@ impl Pass {
         let asked = asked.finish().await?;
         // Every node conforms to a deactivated shape.
         let decidable = asked.range(..[u64::MAX, 0, 0]);
-        let decided = self.deciding(self.only_focus(decidable).await?).await?;
+        let decided = self
+            .deciding(self.only_focus(decidable).await?, self.depth)
+            .await?;
         let mut left: NodeSession = self.env.sort_few();
         for failing in decided.failing {
             left = left.without(failing);
@@ -250,7 +254,7 @@ impl Planned {
     }
 }
 impl Decided {
-    fn failing_of(&self, plan: &Plan, shape: ShapeUse) -> ColumnCursor<FailingRow, 2, Env> {
+    pub fn failing_of(&self, plan: &Plan, shape: ShapeUse) -> ColumnCursor<FailingRow, 2, Env> {
         let number = shape.number();
         self.failing[plan.layer(shape)].range([number, 0]..=[number, u64::MAX])
     }

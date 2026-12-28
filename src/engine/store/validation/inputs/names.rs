@@ -143,8 +143,12 @@ impl Names {
         v::IGNORED,
     ];
     /// The properties of shapes that can have an expression in place of a term.
-    pub(super) const CAN_CALCULATE: [&'static str; 3] =
-        [v::TARGET_NODE, v::DEACTIVATED, v::EXPRESSION];
+    pub(super) const CAN_CALCULATE: [&'static str; 4] = [
+        v::TARGET_NODE,
+        v::DEACTIVATED,
+        v::EXPRESSION,
+        v::NODE_BY_EXPRESSION,
+    ];
     /// The parameters whose value is a path, and so can be a list.
     const PATHS: [&'static str; 6] = [
         v::PATH,

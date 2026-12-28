@@ -2,7 +2,7 @@ use super::MessageTemplate;
 use crate::shacl::{
     Shape, ShapeError, ShapeName, ShapeProblem, Shapes,
     error::{Hint, Role},
-    rules::CalculatedList,
+    rules::{CalculatedList, CalculatedNodes},
     vocabulary as v,
 };
 use crate::sparql_syntax::query::{Prebound, Query};
@@ -19,6 +19,19 @@ pub(crate) enum QueryKind {
     Values,
     /// A node expression, once for each value node. Anything but one `true` is a result.
     Expression,
+    /// A node expression, once for each different value node, which is its focus node. It gives the
+    /// shapes that the value has to conform to.
+    NodeShapes,
+}
+impl QueryKind {
+    /// The property of the shape that has the expression, if it is one.
+    pub const fn of_expression(self) -> Option<&'static str> {
+        match self {
+            Self::Expression => Some(v::EXPRESSION),
+            Self::NodeShapes => Some(v::NODE_BY_EXPRESSION),
+            Self::Solutions | Self::Values => None,
+        }
+    }
 }
 /// What runs to check a constraint.
 #[derive(Clone, Debug, PartialEq)]
@@ -26,6 +39,7 @@ pub(crate) enum QueryBody {
     Solutions(Query),
     Values(Query),
     Expression(CalculatedList),
+    NodeShapes(CalculatedNodes),
 }
 impl QueryBody {
     pub const fn kind(&self) -> QueryKind {
@@ -33,6 +47,7 @@ impl QueryBody {
             Self::Solutions(_) => QueryKind::Solutions,
             Self::Values(_) => QueryKind::Values,
             Self::Expression(_) => QueryKind::Expression,
+            Self::NodeShapes(_) => QueryKind::NodeShapes,
         }
     }
     // bounded: by the shapes graph.
@@ -40,15 +55,16 @@ impl QueryBody {
         match self {
             Self::Solutions(query) | Self::Values(query) => vec![query],
             Self::Expression(list) => list.queries().collect(),
+            Self::NodeShapes(nodes) => nodes.queries().collect(),
         }
     }
 }
 /// A constraint of a shape that is a query, or an expression that is some queries.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct QueryConstraint {
-    /// `sh:SPARQLConstraintComponent`, `sh:ExpressionConstraintComponent`, or one that the shapes graph declares.
+    /// `sh:SPARQLConstraintComponent`, one of the components for expressions, or one that the shapes graph declares.
     pub component: Iri<String>,
-    /// The value of `sh:sparql` or `sh:expression`.
+    /// The value of `sh:sparql`, `sh:expression` or `sh:nodeByExpression`.
     pub source: Option<Term>,
     pub body: QueryBody,
     /// What the query starts with. The columns are the focus node and, unless it is a
@@ -66,8 +82,8 @@ pub(crate) struct QueryConstraint {
 impl QueryConstraint {
     /// A problem with the query for a shape.
     pub fn error(&self, shape: &Shape, problem: ShapeProblem) -> ShapeError {
-        if self.body.kind() == QueryKind::Expression {
-            return ShapeError::of_shape(shape, v::EXPRESSION, problem);
+        if let Some(property) = self.body.kind().of_expression() {
+            return ShapeError::of_shape(shape, property, problem);
         }
         let (name, property) = match &self.source {
             Some(source) => {
@@ -82,9 +98,9 @@ impl QueryConstraint {
             None => {
                 let component = Term::Iri(self.component.clone());
                 let validator = match (self.body.kind(), shape.path()) {
-                    (QueryKind::Values | QueryKind::Expression, _) => v::VALIDATOR,
                     (QueryKind::Solutions, Some(_)) => v::PROPERTY_VALIDATOR,
                     (QueryKind::Solutions, None) => v::NODE_VALIDATOR,
+                    _ => v::VALIDATOR,
                 };
                 (ShapeName::new(Role::Component, component, None), validator)
             }

@@ -16,6 +16,10 @@ pub enum EvaluationFailure {
     /// What says whether a shape or constraint is out of use gives something else than one
     /// `true` or `false`.
     NoTruthValue,
+    /// What says which shapes a value has to conform to gives a node that is no shape with a name.
+    NoShape,
+    /// Shapes whose expressions give shapes are nested too deeply, or without an end.
+    NestedTooDeeply,
 }
 impl fmt::Display for EvaluationFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -27,6 +31,10 @@ impl fmt::Display for EvaluationFailure {
                 "an argument of a function has to be one node, and here are several"
             }
             Self::NoResult => "the function has no result for its arguments",
+            Self::NoShape => "the result has to be the IRI of a shape",
+            Self::NestedTooDeeply => {
+                "the shapes that expressions give are nested too deeply, or refer to themselves"
+            }
             Self::NoTruthValue => "the result has to be true or false, and nothing else",
         })
     }

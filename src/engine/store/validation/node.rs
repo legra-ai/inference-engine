@@ -72,7 +72,7 @@ impl<'p> Node<'p> {
             let values = values.iter().copied();
             match check {
                 Check::MinCount(_) | Check::MaxCount(_) | Check::Query(QueryKind::Solutions) => {}
-                Check::Query(QueryKind::Values | QueryKind::Expression) => {
+                Check::Query(QueryKind::Values | QueryKind::Expression | QueryKind::NodeShapes) => {
                     let rows = values.map(|value| [number, place, focus, value, times]);
                     found.queried.extend(rows);
                 }

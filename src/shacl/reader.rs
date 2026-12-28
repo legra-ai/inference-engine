@@ -46,7 +46,13 @@ impl<'g> Reader<'g> {
     const NOT_HERE: &'static [&'static str] = if cfg!(feature = "engine") {
         &[]
     } else {
-        &["sparql", "expression", "values", "defaultValue"]
+        &[
+            "sparql",
+            "expression",
+            "nodeByExpression",
+            "values",
+            "defaultValue",
+        ]
     };
 
     /// For all shapes of the graph.
@@ -72,6 +78,11 @@ impl<'g> Reader<'g> {
                 // Any of them can be a condition.
                 let nested = nested.flat_map(|shape| kinds.of_condition(graph, shape));
                 found.extend(nested.filter(|shape| seen.insert(*shape)));
+                // An expression can give any shape.
+                #[cfg(feature = "engine")]
+                if graph.objects(shape, v::NODE_BY_EXPRESSION).next().is_some() {
+                    return kinds.shapes(graph);
+                }
             }
             found
         })
@@ -201,7 +212,21 @@ impl<'g> Reader<'g> {
             entailments: self.entailments.clone(),
             #[cfg(feature = "engine")]
             ignored,
+            #[cfg(feature = "engine")]
+            deactivated: self.deactivated(),
         })
+    }
+    #[cfg(feature = "engine")]
+    fn deactivated(&self) -> Vec<Iri<String>> {
+        let places = self.places.iter();
+        let places = places.filter_map(|(id, place)| match (id, place) {
+            (Term::Iri(iri), None) => Some(iri.clone()),
+            _ => None,
+        });
+        // bounded: by the statements of the shapes graph.
+        let mut names: Vec<_> = places.collect();
+        names.sort_unstable_by(|one, other| one.as_str().cmp(other.as_str()));
+        names
     }
     fn shape(&self, id: &'g Term) -> Result<Shape, ShapeError> {
         let values = self.values(id);
