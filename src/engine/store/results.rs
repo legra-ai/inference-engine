@@ -43,10 +43,6 @@ pub(crate) struct Statistics {
     pub scratch: u64,
 }
 impl Results {
-    /// Whether there is no problem. Statements without effect are none.
-    pub fn has_no_findings(&self) -> bool {
-        self.findings.is_empty() && self.overturned.is_empty()
-    }
     /// The problems, in the order of a report.
     pub fn findings(&self) -> FindingReader {
         FindingReader::new(&self.findings, &self.storage)

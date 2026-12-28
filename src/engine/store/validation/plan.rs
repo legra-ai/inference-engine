@@ -188,8 +188,9 @@ pub(super) struct Plan {
     pub reifies: Option<Id>,
     /// `sh:shape`, if the data has it.
     pub link: Option<Id>,
-    /// The places of the shapes that the data can name.
+    /// The places of the shapes that the data can name, and which ones cannot be used yet.
     pub names: HashMap<Id, Vec<usize>>,
+    pub unsupported: HashSet<usize>,
     /// Subclasses and their superclasses that the shapes graph has, by superclass.
     pub hierarchy: Vec<[Id; 2]>,
 }
@@ -246,10 +247,8 @@ impl Plan {
     }
     fn with(terms: &Terms<'_>, shapes: &Shapes) -> io::Result<Self> {
         let mut classes = ClassSets::default();
-        let planned = shapes.iter();
-        let mut planned: Vec<_> = planned
-            .map(|shape| terms.planned(shape, &mut classes))
-            .collect();
+        let plan = |shape| terms.planned(shape, shapes.disallowed(), &mut classes);
+        let mut planned: Vec<_> = shapes.iter().map(plan).collect();
         let mut unique = Vec::new();
         for (shape, planned) in planned.iter_mut().enumerate() {
             for (place, check) in planned.checks.iter_mut().enumerate() {
@@ -320,6 +319,7 @@ impl Plan {
             reifies: terms.known.get(&reifies()).copied(),
             link: terms.known.get(&link()).copied(),
             names,
+            unsupported: shapes.unsupported_places().collect(),
             hierarchy,
         })
     }

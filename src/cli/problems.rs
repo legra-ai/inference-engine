@@ -1,6 +1,9 @@
 //! Says on stderr what is wrong with the data.
 use super::{args::Args, check::Purpose, summary::Summary};
-use crate::engine::{RulesOutcome, Seen, ShaclOutcome, ShapesOutcome, store::Statistics};
+use crate::{
+    engine::{RulesOutcome, Seen, ShaclOutcome, ShapesOutcome, store::Statistics},
+    shacl::Ignored,
+};
 use std::io;
 
 /// Everything that a run found.
@@ -10,10 +13,23 @@ pub(super) struct Problems<'a> {
     pub shacl: &'a ShaclOutcome,
     /// How many graphs have no conclusions of the user's rules.
     pub without_rules: u64,
+    /// What `sh:conforms` says, if there is a report.
+    pub conforms: Option<bool>,
 }
 impl Problems<'_> {
     /// How many there are, by kind, and the first ones.
     pub async fn print(&self, summary: &Summary) -> io::Result<()> {
+        self.print_found(summary).await?;
+        let is_check = self.args.purpose == Purpose::Check;
+        if is_check && self.conforms == Some(false) && !self.fail_a_check() {
+            eprintln!(
+                "sh:conforms is false in the report; the check passes, as there is no violation: \
+                 see --conformance-disallows"
+            );
+        }
+        Ok(())
+    }
+    async fn print_found(&self, summary: &Summary) -> io::Result<()> {
         let findings = &self.statistics.findings;
         let is_check = self.args.purpose == Purpose::Check;
         let (counts, first) = match &self.shacl.shapes {
@@ -23,7 +39,7 @@ impl Problems<'_> {
         self.print_use();
         let total = findings.total() + counts.total() + self.without_rules;
         if total == 0 {
-            if is_check && !self.args.quiet && self.shacl.conforms() {
+            if is_check && !self.args.quiet && !self.shacl.is_refused() {
                 eprintln!("no data quality findings");
             }
             return Ok(());
@@ -93,19 +109,17 @@ impl Problems<'_> {
                     Seen::Program | Seen::Everything => "stated and inferred facts",
                 };
                 match validated.shapes {
+                    0 if args.shapes.is_empty() => eprintln!("no shapes among the inputs"),
+                    0 => eprintln!("the files of --shapes have no shapes"),
                     1 => eprintln!("1 shape checked against the {seen}"),
                     many => eprintln!("{many} shapes checked against the {seen}"),
                 }
                 for links in &validated.unfollowed {
                     eprintln!("<{}>: {}", links.property, links.message());
                 }
-                if let Some(first) = validated.ignored.first() {
-                    let others = match validated.ignored.len() {
-                        1 => String::new(),
-                        count => format!(" There are {count} such cases."),
-                    };
-                    eprintln!("{}{others}", first.message());
-                }
+                Ignored::summary(&validated.ignored)
+                    .iter()
+                    .for_each(|line| eprintln!("{line}"));
             }
             ShapesOutcome::None
                 if !args.shapes.is_empty()
@@ -119,7 +133,14 @@ impl Problems<'_> {
             ShapesOutcome::None => {}
         }
     }
-    pub fn violations(&self) -> bool {
+    /// Whether a check of this data fails: by `sh:conforms` if the user says what counts for it,
+    /// and otherwise by a violation.
+    pub fn fail_a_check(&self) -> bool {
+        if self.args.conformance_disallows.is_some()
+            && let Some(conforms) = self.conforms
+        {
+            return !conforms;
+        }
         self.without_rules > 0 || self.statistics.findings.violations() || self.shacl.violations()
     }
 }

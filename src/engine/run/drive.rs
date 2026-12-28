@@ -6,7 +6,7 @@ use super::{
     report::Report,
     traits::{ResultSink, StatementSource},
 };
-use crate::engine::thread;
+use crate::{engine::thread, shacl::Verdict};
 use rdf_structural_model::{Quad, Subject, Term};
 use std::io;
 use tokio::sync::{mpsc, oneshot};
@@ -43,6 +43,7 @@ impl Drive {
         source: S,
         sink: &mut K,
         report: Option<Report>,
+        verdict: Verdict,
     ) -> Result<RunEnd, EngineError<S::Error, K::Error>> {
         let Self {
             statements,
@@ -50,7 +51,7 @@ impl Drive {
             alive,
         } = self;
         let result = match Self::feed(source, statements).await {
-            Ok(()) => Self::deliver(&mut outputs, sink, report).await,
+            Ok(()) => Self::deliver(&mut outputs, sink, report, verdict).await,
             Err(error) => Err(EngineError::Source(error)),
         };
         // The thread is done, or has to stop. It has the other end until everything that it
@@ -95,6 +96,7 @@ impl Drive {
         outputs: &mut mpsc::Receiver<Output>,
         sink: &mut K,
         mut report: Option<Report>,
+        mut verdict: Verdict,
     ) -> Result<RunEnd, EngineError<E, K::Error>> {
         let mut counts = RunCounts::default();
         while let Some(output) = outputs.recv().await {
@@ -106,9 +108,16 @@ impl Drive {
                 }
                 Output::Finding(finding) => {
                     let severity = finding.kind.severity();
+                    if let Some(severity) = finding.result_severity() {
+                        verdict.add(&severity);
+                        counts.disallowed += u64::from(verdict.disallows(&severity));
+                    }
                     if let Some(report) = &mut report {
-                        let result = report.result(&finding).map_err(EngineError::Storage)?;
-                        sink.facts(result).await.map_err(EngineError::Sink)?;
+                        // One by one, as there can be more of them than memory has room for.
+                        for _ in 0..finding.times() {
+                            let result = report.add(&finding).map_err(EngineError::Storage)?;
+                            sink.facts(result).await.map_err(EngineError::Sink)?;
+                        }
                     }
                     sink.finding(*finding).await.map_err(EngineError::Sink)?;
                     *match severity {
@@ -122,7 +131,9 @@ impl Drive {
                     let is_complete = result.is_ok();
                     let has_end = is_complete || matches!(result, Err(Failure::Limit(_)));
                     if let Some(report) = report.filter(|_| has_end) {
-                        let end = report.end(is_complete).map_err(EngineError::Storage)?;
+                        let end = report
+                            .end(&verdict, is_complete)
+                            .map_err(EngineError::Storage)?;
                         sink.facts(end).await.map_err(EngineError::Sink)?;
                     }
                     return match result {

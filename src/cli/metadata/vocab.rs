@@ -38,15 +38,15 @@ terms! {
     }
     sh "http://www.w3.org/ns/shacl#" {
         CONFORMANCE_DISALLOWS = "conformanceDisallows", CONFORMS = "conforms",
-        FOCUS_NODE = "focusNode", INFO = "Info", RESULT = "result", RESULT_MESSAGE = "resultMessage",
+        FOCUS_NODE = "focusNode", RESULT = "result", RESULT_MESSAGE = "resultMessage",
         RESULT_PATH = "resultPath", RESULT_SEVERITY = "resultSeverity",
         SOURCE_CONSTRAINT = "sourceConstraint", SOURCE_SHAPE = "sourceShape",
         SOURCE_CONSTRAINT_COMPONENT = "sourceConstraintComponent",
         VALIDATION_REPORT = "ValidationReport", VALIDATION_RESULT = "ValidationResult",
-        VALUE = "value", VIOLATION = "Violation", WARNING = "Warning",
+        VALUE = "value",
     }
     issue "https://ekgf.org/ontology/data-quality#" {
-        STATEMENT_WITHOUT_EFFECT = "StatementWithoutEffect",
+        HAS_NOTE = "note", NOTE = "Note", STATEMENT_WITHOUT_EFFECT = "StatementWithoutEffect",
         UNDECLARED_PERSONAL_DATA = "UndeclaredPersonalData",
     }
 }

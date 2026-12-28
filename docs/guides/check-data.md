@@ -153,6 +153,22 @@ mistake that a shape looks for. With `--shapes-on inferred` they see both.
 The command knows all of SHACL Core 1.0, and most of the draft of 1.2. If your shapes need something else, it says what,
 and checks with none of them. The [reference](../cli.md#check-data-against-shapes) has the list, and [Shapes to copy](shape-examples.md) has more examples.
 
+## Get only the results of your shapes
+
+A report also has what the rules of RDFS and OWL find, such as an invalid value. Suppose you compare the report with the one of another
+SHACL validator, which knows only shapes. Then choose rules that find no mistakes themselves:
+
+```sh
+inference-engine check people.ttl shapes.ttl --rules rdfs-core -o shapes-report.nq
+```
+
+The results are now exactly those of SHACL. `sh:conforms` is as SHACL 1.2 defines it: results with
+the severity `sh:Debug`, `sh:Trace` or one of your own leave it true. In SHACL 1.0 any result makes it false. Add
+`--conformance-disallows any` for that.
+
+If there is something to say about the check itself, the report has a [note](../cli.md#notes-in-the-report). Notes are not
+results, so other tools skip them.
+
 ## What it checks
 
 - Values that do not fit their type, such as the 31st of February as a date.

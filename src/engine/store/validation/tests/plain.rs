@@ -1,12 +1,12 @@
 //! Validation as the text of the standard has it: one node after the other.
 use super::{Found, Triple, text};
 use crate::shacl::{
-    Borrowed as _, Constraint, Nested, OrderedValue, ReadablePath, Shape, ShapeIndex, ShapeTarget,
-    Shapes, ValueTest, vocabulary as v,
+    Borrowed as _, Constraint, DisallowedSeverities, Nested, OrderedValue, ReadablePath, Shape,
+    ShapeIndex, ShapeTarget, Shapes, ValueTest, vocabulary as v,
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::{Subject, Term};
-use shacl_structural_model::{Closedness, Component, Severity, ShaclPath};
+use shacl_structural_model::{Closedness, Component, ShaclPath};
 use std::{
     cmp::Ordering,
     collections::{BTreeMap, HashSet},
@@ -193,7 +193,7 @@ impl<'a> Plain<'a> {
         let constraints = shape.constraints().iter().zip(shape.nested());
         for (place, (constraint, nested)) in constraints.enumerate() {
             let severity = shape.severity_of(place);
-            let matters = matches!(severity, Severity::Violation | Severity::Warning);
+            let matters = DisallowedSeverities::default().has(severity);
             let mut add = |path: &str, value: Option<&Term>| {
                 let name = format!("{constraint:?} {path}");
                 let key = (shape.id().clone(), name, None, text(focus), value.map(text));

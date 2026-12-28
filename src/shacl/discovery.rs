@@ -129,8 +129,8 @@ impl<'g> Kinds<'g> {
         all.retain(|shape| is_both(shape));
         all
     }
-    /// The nodes that rules, templates, rule sets and constraint components consist of. None of
-    /// them is a shape.
+    /// The nodes that rules, templates, rule sets, functions and constraint components consist
+    /// of. None of them is a shape.
     // bounded: by the statements of the shapes graph.
     fn other_parts(&self, graph: &'g ShapesGraph) -> HashSet<&'g Term> {
         let mut parts = HashSet::new();
@@ -143,9 +143,8 @@ impl<'g> Kinds<'g> {
                 parts.extend(graph.objects(node, property));
             }
             let is_component = self.components.has(node);
-            if is_template || is_component {
-                parts.extend(graph.objects(node, v::PARAMETER));
-            }
+            // Functions and types of targets have some, too.
+            parts.extend(graph.objects(node, v::PARAMETER));
             if is_component {
                 parts.insert(node);
                 for property in v::VALIDATORS {

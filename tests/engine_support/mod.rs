@@ -1,6 +1,6 @@
 //! Statements for the engine as a library, and what the command says about them.
 #![allow(dead_code, reason = "each test uses some of this")]
-use inference_engine::engine::{Finding, FindingDetails, ProblemKind, Severity};
+use inference_engine::engine::{Finding, FindingDetails, FindingKind, ProblemKind, Severity};
 use rdf_structural_model::{GraphName, Term};
 use shacl_structural_model::ShaclPath;
 mod statements;
@@ -50,7 +50,8 @@ impl Reported {
             let (subject, rest) = statement.split_once(' ').unwrap();
             let (predicate, object) = rest.split_once(' ').unwrap();
             let predicate = predicate.trim_matches(['<', '>']);
-            if object == format!("<{SHACL}ValidationResult>") {
+            let is_note = object == "<https://ekgf.org/ontology/data-quality#Note>";
+            if is_note || object == format!("<{SHACL}ValidationResult>") {
                 all.push((subject.to_owned(), Self::default()));
             }
             let Some((_, result)) = all.last_mut().filter(|(name, _)| name == subject) else {
@@ -94,6 +95,8 @@ impl From<&Finding> for Reported {
         Self {
             kind: finding.kind.iri().to_owned(),
             severity: match finding.kind.severity() {
+                // A note about the check is no result, and has none.
+                _ if finding.kind == FindingKind::WithoutEffect => "",
                 Severity::Violation => "Violation",
                 Severity::Warning => "Warning",
                 Severity::Information => "Info",
@@ -106,7 +109,10 @@ impl From<&Finding> for Reported {
                 path => panic!("no test here has the path {path}"),
             }),
             value: finding.value.clone(),
-            contradicts: finding.contradicts.clone(),
+            contradicts: match &finding.details {
+                FindingDetails::Shape(details) => details.constraint.clone(),
+                _ => finding.contradicts.clone(),
+            },
             shape: match &finding.details {
                 FindingDetails::Shape(details) => Some(details.shape.clone()),
                 _ => None,

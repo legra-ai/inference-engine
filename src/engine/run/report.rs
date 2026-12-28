@@ -1,6 +1,6 @@
 //! Findings as statements: a SHACL validation report.
-use super::finding::{Finding, FindingDetails, Severity};
-use crate::shacl::{PathNode, PathStatements};
+use super::finding::{Finding, FindingDetails};
+use crate::shacl::{PathNode, PathStatements, Verdict};
 use iri_rfc3987::Iri;
 use rdf_structural_model::{BlankNodeId, GraphName, Literal, Quad, Subject, Term, Triple};
 use std::io;
@@ -14,24 +14,17 @@ const TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const BOOLEAN: &str = "http://www.w3.org/2001/XMLSchema#boolean";
 /// The graph with the problem, as in the report of the command.
 const SOURCE: &str = "http://purl.org/dc/terms/source";
-
-impl Severity {
-    const fn iri(self) -> &'static str {
-        match self {
-            Self::Violation => sh!("Violation"),
-            Self::Warning => sh!("Warning"),
-            Self::Information => sh!("Info"),
-        }
-    }
-}
+/// What the check says about itself. It is another kind of `sh:AbstractResult`.
+const NOTE_CLASS: &str = "https://ekgf.org/ontology/data-quality#Note";
+const NOTE: &str = "https://ekgf.org/ontology/data-quality#note";
 
 /// Makes the statements of one report, finding by finding.
 pub(super) struct Report {
     graph: GraphName,
     /// The scope of the engine's own blank nodes.
     scope: Iri<String>,
+    /// Results and notes together.
     results: u64,
-    conforms: bool,
 }
 impl Report {
     pub const fn new(graph: GraphName, scope: Iri<String>) -> Self {
@@ -39,7 +32,6 @@ impl Report {
             graph,
             scope,
             results: 0,
-            conforms: true,
         }
     }
     /// No other node that the engine makes has a label that starts like these.
@@ -62,15 +54,18 @@ impl Report {
         // bounded: by the parts of one finding.
         statements.into_iter().map(quad).collect()
     }
-    /// The statements for one finding.
-    pub fn result(&mut self, finding: &Finding) -> io::Result<Vec<Quad>> {
+    /// The statements for one more result, or for a note about the check.
+    pub fn add(&mut self, finding: &Finding) -> io::Result<Vec<Quad>> {
         let iri = |iri| Self::iri(iri).map(Term::Iri);
-        let severity = finding.kind.severity();
-        self.conforms &= severity == Severity::Information;
+        let severity = finding.result_severity();
+        let (class, link) = match severity {
+            Some(_) => (sh!("ValidationResult"), sh!("result")),
+            None => (NOTE_CLASS, NOTE),
+        };
         let result = self.node(&format!("report_result{}", self.results))?;
         self.results += 1;
         let mut about = vec![
-            (TYPE, iri(sh!("ValidationResult"))?),
+            (TYPE, iri(class)?),
             (sh!("focusNode"), finding.focus.clone()),
             (sh!("sourceConstraintComponent"), iri(finding.kind.iri())?),
         ];
@@ -93,40 +88,43 @@ impl Report {
             GraphName::BlankNode(node) => Some(Term::BlankNode(node)),
             GraphName::Extension(never) => match never {},
         };
+        let constraint = match &finding.details {
+            FindingDetails::Shape(details) => details.constraint.clone(),
+            _ => finding.contradicts.clone(),
+        };
         for (property, value) in [
             (sh!("resultPath"), path),
             (sh!("value"), finding.value.clone()),
-            (sh!("sourceConstraint"), finding.contradicts.clone()),
+            (sh!("sourceConstraint"), constraint),
             (SOURCE, graph),
         ] {
             about.extend(value.map(|value| (property, value)));
         }
+        if let Some(severity) = severity {
+            about.push((sh!("resultSeverity"), iri(severity.as_iri())?));
+        }
         let message = |message| (sh!("resultMessage"), Term::Literal(message));
         if let FindingDetails::Shape(details) = &finding.details {
-            let severity = details.severity.as_iri();
-            about.push((sh!("resultSeverity"), iri(severity)?));
             about.push((sh!("sourceShape"), details.shape.clone()));
             about.extend(details.messages.iter().cloned().map(message));
         } else {
-            about.push((sh!("resultSeverity"), iri(severity.iri())?));
             about.push(message(Literal::string(finding.message.clone())));
         }
         statements.extend(self.about(&result, about)?);
-        let link = vec![(sh!("result"), Term::BlankNode(result))];
+        let link = vec![(link, Term::BlankNode(result))];
         statements.extend(self.about(&self.node("report")?, link)?);
         Ok(statements)
     }
     /// The statements about the report, once it has all results. One that has not all of them
     /// does not say whether the data conforms.
-    pub fn end(&self, is_complete: bool) -> io::Result<Vec<Quad>> {
+    pub fn end(&self, verdict: &Verdict, is_complete: bool) -> io::Result<Vec<Quad>> {
         let iri = |iri| Self::iri(iri).map(Term::Iri);
         let mut about = vec![(TYPE, iri(sh!("ValidationReport"))?)];
-        // By default a result of any severity would count, also mere information.
-        for severity in [Severity::Violation, Severity::Warning] {
-            about.push((sh!("conformanceDisallows"), iri(severity.iri())?));
+        for severity in verdict.stated() {
+            about.push((sh!("conformanceDisallows"), iri(severity.as_iri())?));
         }
         if is_complete {
-            let conforms = Literal::typed(self.conforms.to_string(), Self::iri(BOOLEAN)?);
+            let conforms = Literal::typed(verdict.conforms().to_string(), Self::iri(BOOLEAN)?);
             let conforms = conforms.map_err(io::Error::other)?;
             about.push((sh!("conforms"), Term::Literal(conforms)));
         }

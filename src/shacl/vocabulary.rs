@@ -143,6 +143,7 @@ pub(crate) const PATH_KINDS: [&str; 5] =
 
 /// The focus node in SHACL 1.0. SHACL 1.2 replaced it by `shnex:var`.
 pub(super) const THIS: &str = sh!("this");
+pub(super) const RESULT_ANNOTATION: &str = sh!("resultAnnotation");
 pub(super) const VAR: &str = shnex!("var");
 pub(super) const PATH_VALUES: &str = shnex!("pathValues");
 pub(super) const FOCUS_NODE: &str = shnex!("focusNode");
@@ -158,9 +159,10 @@ pub(super) const HAS_RULE: &str = sh!("hasRule");
 pub(super) const INCLUDES: &str = sh!("includesRuleSet");
 pub(super) const PROCESSOR: &str = sh!("ruleProcessor");
 pub(super) const SHAPE: &str = sh!("shape");
+pub(super) const TARGET: &str = sh!("target");
 pub(super) const TARGET_WHERE: &str = sh!("targetWhere");
 /// Targets that are not supported yet for rules.
-pub(super) const OTHER_TARGETS: [&str; 2] = [TARGET_WHERE, sh!("target")];
+pub(super) const OTHER_TARGETS: [&str; 2] = [TARGET_WHERE, TARGET];
 
 /// Predicates that make their subject a shape: targets and parameters that are supported.
 pub(crate) const SUPPORTED: [&str; 55] = [
@@ -220,12 +222,56 @@ pub(crate) const SUPPORTED: [&str; 55] = [
     "targetWhere",
     "condition",
 ];
-/// The same, but not supported yet. A shape that has one is refused.
-pub(crate) const UNSUPPORTED: [&str; 9] = [
-    "target",
-    "nodeByExpression",
-    "expression",
-    "js",
+/// The same, but not supported yet. A shape that has one cannot be used.
+pub(crate) const UNSUPPORTED: [&str; 4] = ["target", "nodeByExpression", "expression", "js"];
+/// What other things than shapes have: functions, types of targets, constraint components, rules,
+/// node expressions, paths and libraries. It means nothing for a shape.
+pub(crate) const ELSEWHERE: [&str; 41] = [
+    "alternativePath",
+    "annotationProperty",
+    "annotationValue",
+    "annotationVarName",
+    "bodyExpression",
+    "construct",
+    "describe",
+    "expectedPredicate",
+    "filterShape",
+    "hasRule",
+    "includesRuleSet",
+    "intersection",
+    "inversePath",
+    "jsFunctionName",
+    "jsLibrary",
+    "jsLibraryURL",
+    "keyParameter",
+    "labelTemplate",
+    "layer",
+    "minus",
+    "namespace",
+    "nodes",
+    "nodeValidator",
+    "object",
+    "oneOrMorePath",
+    "optional",
+    "parameter",
+    "predicate",
+    "prefix",
+    "propertyValidator",
+    "resultAnnotation",
+    "returnType",
+    "ruleProcessor",
+    "runOnce",
+    "sparqlExpr",
+    "subject",
+    "union",
+    "update",
+    "validator",
+    "zeroOrMorePath",
+    "zeroOrOnePath",
+];
+/// Those that a search for shapes and rules has to follow.
+#[cfg(feature = "engine")]
+pub(crate) const OF_PARTS: [&str; 5] = [
     "parameter",
     "labelTemplate",
     "filterShape",
@@ -246,7 +292,7 @@ pub(super) const NO_CONSTRAINTS: [&str; 8] = [
     "rule",
 ];
 /// What says something about a shape without an effect on the validation.
-pub(super) const DESCRIPTIVE: [&str; 17] = [
+pub(super) const DESCRIPTIVE: [&str; 41] = [
     // A statement of the data, by which a node asks to be checked with a shape.
     "shape",
     "name",
@@ -265,11 +311,48 @@ pub(super) const DESCRIPTIVE: [&str; 17] = [
     "suggestedShapesGraph",
     "declare",
     "entailment",
+    // About graphs, nodes of the data and validation reports.
+    "assignment",
+    "conformanceDisallows",
+    "conforms",
+    "conformsToShapesGraph",
+    "dataGraph",
+    "detail",
+    "focusNode",
+    "formalized",
+    "incomplete",
+    "incompleteURIStart",
+    "nodeAssignmentCount",
+    "result",
+    "resultMessage",
+    "resultPath",
+    "resultSeverity",
+    "shapesGraphWellFormed",
+    "sourceConstraint",
+    "sourceConstraintComponent",
+    "sourceRule",
+    "sourceShape",
+    "usedDataGraph",
+    "usedRulesGraph",
+    "usedShapesGraph",
+    "value",
 ];
 
 /// The name after the namespace of SHACL.
 pub(crate) fn local(iri: &str) -> Option<&str> {
     iri.strip_prefix(SH)
+}
+/// Whether a version of SHACL has a property with this name.
+#[cfg(feature = "engine")]
+pub(super) fn is_known(name: &str) -> bool {
+    let known = [
+        &SUPPORTED[..],
+        &UNSUPPORTED,
+        &ELSEWHERE,
+        &OF_QUERIES,
+        &DESCRIPTIVE,
+    ];
+    known.iter().any(|names| names.contains(&name))
 }
 /// Whether an expression, or a path in one, has this property.
 #[cfg(any(test, feature = "engine"))]

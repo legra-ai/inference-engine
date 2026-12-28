@@ -10,7 +10,10 @@ use super::{
     validation::{ShapesFailure, ShapesRefusal},
 };
 use crate::{
-    shacl::{InferenceRules, KnownCheck, Purpose, ShapesGraph, Unmade, vocabulary as v},
+    shacl::{
+        Conditions, DisallowedSeverities, InferenceRules, KnownCheck, Purpose, ShapesGraph, Unmade,
+        vocabulary as v,
+    },
     sparql_rl::RuleLimits,
 };
 use std::io;
@@ -22,6 +25,8 @@ pub(crate) struct RulesWanted {
     pub unvalued: Option<Unvalued>,
     /// Whether the run has rules of SPARQL RL already.
     pub has_others: bool,
+    /// What makes a node not conform to a condition, or to a shape of the same graph.
+    pub disallowed: DisallowedSeverities,
 }
 /// Rules of a shapes graph that a run can use.
 pub(crate) struct ShaclRules {
@@ -40,9 +45,13 @@ impl ShaclRules {
         wanted: &RulesWanted,
     ) -> Result<Option<Self>, ShapesFailure> {
         let rules = InferenceRules::read(graph, wanted.purpose, &RuleLimits::standard())?;
-        let Some(rules) = rules else {
+        let Some(mut rules) = rules else {
             return Ok(None);
         };
+        rules.conditions = rules.conditions.map(|conditions| Conditions {
+            shapes: conditions.shapes.disallowing(wanted.disallowed.clone()),
+            ..conditions
+        });
         if wanted.has_others {
             return Err(ShapesFailure::Refused(ShapesRefusal::OtherRules));
         }

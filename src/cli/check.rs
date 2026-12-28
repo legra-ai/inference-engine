@@ -22,8 +22,8 @@ pub(super) enum Purpose {
 pub(super) enum Outcome {
     /// The run is complete.
     Complete {
-        /// Whether the data has a violation.
-        violations: bool,
+        /// Whether the data has what makes a check fail.
+        fails: bool,
         /// Whether a graph has no conclusions of the rules that the user gave.
         without_rules: bool,
     },
@@ -73,7 +73,8 @@ report and metadata about the run, but no facts. The first problems are on stder
 SHACL shapes among the inputs, or in the files of --shapes, are used too.
 
 Exit status: 0 if there is no violation, 1 if there is one, and 2 if the check could not
-run or finish. A warning, such as a literal too large to check, is no violation.",
+run or finish. A warning, such as a literal too large to check, is no violation. With
+--conformance-disallows it is 1 if sh:conforms in the report is false.",
             );
         Refused::ALL.iter().fold(command, |command, refused| {
             command.mut_arg(refused.id, |option| option.hide(true))
@@ -89,12 +90,7 @@ run or finish. A warning, such as a literal too large to check, is no violation.
                     ..
                 },
             )
-            | (
-                Self::Check,
-                Outcome::Complete {
-                    violations: true, ..
-                },
-            )
+            | (Self::Check, Outcome::Complete { fails: true, .. })
             | (Self::Infer, Outcome::Failed) => 1,
             (_, Outcome::Complete { .. }) => 0,
             (Self::Check, Outcome::Failed) | (_, Outcome::Refused) => 2,

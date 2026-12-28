@@ -34,9 +34,20 @@ impl RunEnd {
             Self::Limit(..) => false,
         }
     }
+    /// What `sh:conforms` says in the report of the run. `None` if a limit was reached.
+    ///
+    /// It is not the same as [`Self::is_clean`]: a shape can have results for information, which
+    /// count for SHACL and are no problem.
+    #[must_use]
+    pub const fn conforms(&self) -> Option<bool> {
+        match self {
+            Self::Complete(counts) => Some(counts.disallowed == 0),
+            Self::Limit(..) => None,
+        }
+    }
 }
 
-/// What a run did.
+/// What a run did. A finding counts once, also if SHACL counts it more often.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 #[non_exhaustive]
 pub struct RunCounts {
@@ -50,6 +61,10 @@ pub struct RunCounts {
     pub warnings: u64,
     /// Findings that change nothing, such as statements without effect.
     pub information: u64,
+    /// Results that make `sh:conforms` false: see [`Engine::conformance_disallows`].
+    ///
+    /// [`Engine::conformance_disallows`]: super::Engine::conformance_disallows
+    pub disallowed: u64,
 }
 
 /// Why a run has no result.

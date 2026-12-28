@@ -10,15 +10,17 @@ use crate::cli::{
     output::Output,
     store::{ReportedFinding, ReportedUse},
 };
+use crate::shacl::Verdict;
 use rdf_reasoning::RdfMappedDatatypeSet;
+use shacl_structural_model::Severity;
 use std::io;
 
 impl FindingKind {
-    const fn severity(self) -> NamedNode {
+    const fn severity(self) -> Severity {
         if self.is_violation() {
-            sh::VIOLATION
+            Severity::Violation
         } else {
-            sh::WARNING
+            Severity::Warning
         }
     }
     /// The message of the command, which can name its options.
@@ -37,32 +39,63 @@ impl FindingKind {
 pub(super) struct Report<'m> {
     metadata: &'m Metadata,
     report: NamedNode,
+    /// Results and notes together.
     results: u64,
+    verdict: Verdict,
 }
 impl<'m> Report<'m> {
-    pub fn start(metadata: &'m Metadata, output: &mut Output, conforms: bool) -> io::Result<Self> {
+    pub fn start(metadata: &'m Metadata, output: &mut Output) -> io::Result<Self> {
         let out = &mut Statements::new(&metadata.run, output);
         metadata.link_quality(out)?;
         let report = metadata.product("report", out)?;
         out.state(&report, rdf::TYPE, sh::VALIDATION_REPORT)?;
-        out.state(&report, sh::CONFORMS, Literal::from(conforms))?;
-        // By default a result of any severity would count, also mere information.
-        for severity in [sh::VIOLATION, sh::WARNING] {
-            out.state(&report, sh::CONFORMANCE_DISALLOWS, severity)?;
-        }
         Ok(Self {
             metadata,
             report,
             results: 0,
+            verdict: Verdict::new(metadata.disallowed.clone()),
         })
     }
+    /// State whether the data conforms, once the report has all results.
+    pub fn end(self, output: &mut Output) -> io::Result<bool> {
+        let out = &mut Statements::new(self.run(), output);
+        for severity in self.verdict.stated() {
+            let severity = NamedNode::trusted(severity.as_iri().to_owned());
+            out.state(&self.report, sh::CONFORMANCE_DISALLOWS, severity)?;
+        }
+        let conforms = self.verdict.conforms();
+        out.state(&self.report, sh::CONFORMS, Literal::from(conforms))?;
+        Ok(conforms)
+    }
     /// The next result, which the report has now.
-    pub(super) fn add(&mut self, out: &mut Statements<'_, '_>) -> io::Result<NamedNode> {
+    pub(super) fn add(
+        &mut self,
+        out: &mut Statements<'_, '_>,
+        severity: &Severity,
+    ) -> io::Result<NamedNode> {
+        self.verdict.add(severity);
         let result = self.metadata.part("result", self.results);
         self.results += 1;
         out.state(&self.report, sh::RESULT, result.clone())?;
         out.state(&result, rdf::TYPE, sh::VALIDATION_RESULT)?;
+        let severity = NamedNode::trusted(severity.as_iri().to_owned());
+        out.state(&result, sh::RESULT_SEVERITY, severity)?;
         Ok(result)
+    }
+    /// The next note about the check, which is no result: something changes nothing.
+    pub(super) fn note(
+        &mut self,
+        out: &mut Statements<'_, '_>,
+        message: String,
+    ) -> io::Result<NamedNode> {
+        let note = self.metadata.part("note", self.results);
+        self.results += 1;
+        out.state(&self.report, issue::HAS_NOTE, note.clone())?;
+        out.state(&note, rdf::TYPE, issue::NOTE)?;
+        let kind = issue::STATEMENT_WITHOUT_EFFECT;
+        out.state(&note, sh::SOURCE_CONSTRAINT_COMPONENT, kind)?;
+        out.state(&note, sh::RESULT_MESSAGE, Literal::string(message))?;
+        Ok(note)
     }
     /// The number of the result that was added last.
     pub(super) const fn latest(&self) -> u64 {
@@ -77,10 +110,9 @@ impl<'m> Report<'m> {
     /// Warn that the run's own metadata holds personal data, by kind only.
     pub fn personal(&mut self, output: &mut Output, sighting: &Sighting) -> io::Result<()> {
         let out = &mut Statements::new(&self.metadata.run, output);
-        let result = self.add(out)?;
+        let result = self.add(out, &Severity::Warning)?;
         out.state(&result, sh::FOCUS_NODE, sighting.focus.clone())?;
         out.state(&result, sh::RESULT_PATH, sighting.path.clone())?;
-        out.state(&result, sh::RESULT_SEVERITY, sh::WARNING)?;
         out.state(
             &result,
             sh::SOURCE_CONSTRAINT_COMPONENT,
@@ -92,16 +124,11 @@ impl<'m> Report<'m> {
     /// Add statements that the selected rules do not use.
     pub fn unused(&mut self, output: &mut Output, one: &ReportedUse) -> io::Result<()> {
         let out = &mut Statements::new(&self.metadata.run, output);
-        let result = self.add(out)?;
-        out.state_text(&result, sh::FOCUS_NODE, &one.subject)?;
-        out.state_text(&result, sh::VALUE, &one.term)?;
-        out.state(&result, sh::RESULT_SEVERITY, sh::INFO)?;
-        let kind = issue::STATEMENT_WITHOUT_EFFECT;
-        out.state(&result, sh::SOURCE_CONSTRAINT_COMPONENT, kind)?;
-        let message = Literal::string(one.unused.message());
-        out.state(&result, sh::RESULT_MESSAGE, message)?;
+        let note = self.note(out, one.unused.message())?;
+        out.state_text(&note, sh::FOCUS_NODE, &one.subject)?;
+        out.state_text(&note, sh::VALUE, &one.term)?;
         if let Some(graph) = &one.graph {
-            out.state_text(&result, dcterms::SOURCE, graph)?;
+            out.state_text(&note, dcterms::SOURCE, graph)?;
         }
         Ok(())
     }
@@ -110,7 +137,7 @@ impl<'m> Report<'m> {
         let finding = &reported.finding;
         let text = |term| reported.text(term);
         let out = &mut Statements::new(&self.metadata.run, output);
-        let result = self.add(out)?;
+        let result = self.add(out, &finding.kind.severity())?;
         out.state_text(&result, sh::FOCUS_NODE, text(finding.focus()))?;
         match finding.path() {
             Some(FindingPath::Term(path)) => {
@@ -122,7 +149,6 @@ impl<'m> Report<'m> {
         if let Some(value) = finding.value() {
             out.state_text(&result, sh::VALUE, text(value))?;
         }
-        out.state(&result, sh::RESULT_SEVERITY, finding.kind.severity())?;
         out.state(
             &result,
             sh::SOURCE_CONSTRAINT_COMPONENT,

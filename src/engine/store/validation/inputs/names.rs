@@ -49,6 +49,7 @@ impl Meaning {
             Some(name)
                 if v::SUPPORTED.contains(&name)
                     || v::UNSUPPORTED.contains(&name)
+                    || v::OF_PARTS.contains(&name)
                     || v::OF_QUERIES.contains(&name) =>
             {
                 Self::MakesShape
@@ -215,6 +216,7 @@ impl Names {
             return Ok(true);
         }
         let names = v::SUPPORTED.iter().chain(&v::UNSUPPORTED);
+        let names = names.chain(&v::OF_PARTS);
         let ids = Self::ids(handle, names.map(|name| format!("{}{name}", v::SH))).await?;
         Ok(ids.iter().any(Option::is_some))
     }

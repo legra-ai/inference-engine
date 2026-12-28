@@ -265,6 +265,7 @@ fn what_is_not_supported_is_refused() {
         ":S sh:targetNode [ sh:nodes :a ] .",
         #[cfg(not(feature = "engine"))]
         ":S sh:targetNode :a ; sh:deactivated [] .",
+        #[cfg(not(feature = "engine"))]
         ":S sh:targetNode :a ; sh:parameter [ sh:path :p ] .",
         ":G sh:entailment <http://www.w3.org/ns/entailment/OWL-Direct> .",
         ":S sh:targetClass :A {| sh:deactivated true |} ; sh:minLength 1 .",
@@ -403,11 +404,11 @@ fn conditions_count_for_what_leads_to_itself_and_have_a_depth() {
 fn messages_name_the_shape_and_the_property() {
     let shown = |turtle: &str| error(turtle).to_string();
     assert_eq!(
-        shown(":S sh:expression :T ."),
+        shown(":S sh:targetNode :a ; sh:expression :T ."),
         "shape <http://example.org/S>: sh:expression is not supported yet"
     );
     assert_eq!(
-        shown(":S sh:property [ sh:path :p ; sh:nodeByExpression :T ] ."),
+        shown(":S sh:targetNode :a ; sh:property [ sh:path :p ; sh:nodeByExpression :T ] ."),
         "a shape for the property <http://example.org/p>: sh:nodeByExpression is not supported yet"
     );
     assert_eq!(

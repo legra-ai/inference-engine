@@ -1,11 +1,12 @@
+#[cfg(feature = "engine")]
+use super::{DisallowedSeverities, ShapeProblem, rules::CalculatedNodes, sparql::Ignored};
 use super::{
     Entailment, Shape, ShapeError, ShapeIndex, ShapesGraph, by_types::ByTypes, reader::Reader,
 };
 #[cfg(feature = "engine")]
-use super::{ShapeProblem, rules::CalculatedNodes, sparql::Ignored};
-#[cfg(feature = "engine")]
 use crate::engine::PreparedQuery;
 use iri_rfc3987::Iri;
+use std::collections::HashMap;
 
 /// All shapes of a shapes graph that are not deactivated.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -17,17 +18,24 @@ pub struct Shapes {
     /// Each once.
     // bounded: by the kinds of entailment.
     pub(super) entailments: Vec<Entailment>,
-    /// Constraint components that some shapes seem to use, without an effect.
-    // bounded: by the statements of the shapes graph.
+    /// Shapes with a term that is not supported yet, by their places, and those that refer to
+    /// them. Only the data can ask for them.
+    // bounded: by the statements of the shapes graph, as is the other one.
+    pub(super) unsupported: HashMap<usize, ShapeError>,
+    /// What the shapes graph has without an effect.
     #[cfg(feature = "engine")]
     pub(super) ignored: Vec<Ignored>,
+    /// The severities of the results that make a node not conform.
+    #[cfg(feature = "engine")]
+    pub(super) disallowed: DisallowedSeverities,
 }
 impl Shapes {
     /// Find the shapes of a graph, and check them.
     ///
     /// # Errors
-    /// The first shape that is not well-formed, has a construct that is not supported yet,
-    /// or refers to itself.
+    /// The first shape that is not well-formed, or refers to itself, or takes part and has a
+    /// construct that is not supported yet. A shape takes part if it has a target, or if one
+    /// that takes part refers to it. For others see [`Self::unsupported`].
     pub fn read(graph: &ShapesGraph) -> Result<Self, ShapeError> {
         let shapes = Reader::new(graph)?.read()?;
         #[cfg(feature = "engine")]
@@ -63,6 +71,11 @@ impl Shapes {
     pub fn entailments(&self) -> &[Entailment] {
         &self.entailments
     }
+    /// Shapes that cannot be used yet, and why. None of them has a target, so that only
+    /// `sh:shape` in the data can ask for them. A validation in which it does fails.
+    pub fn unsupported(&self) -> impl Iterator<Item = &ShapeError> {
+        self.unsupported.values()
+    }
     /// How many there are.
     #[must_use]
     pub const fn len(&self) -> usize {
@@ -83,12 +96,32 @@ impl Shapes {
     pub fn hierarchy(&self) -> &[[Iri<String>; 2]] {
         &self.hierarchy
     }
+    /// The same shapes for a run in which other severities make a node not conform.
+    #[cfg(feature = "engine")]
+    pub(crate) fn disallowing(self, disallowed: DisallowedSeverities) -> Self {
+        Self { disallowed, ..self }
+    }
+    /// The places of the shapes that cannot be used.
+    #[cfg(feature = "engine")]
+    pub(crate) fn unsupported_places(&self) -> impl Iterator<Item = usize> {
+        self.unsupported.keys().copied()
+    }
+    /// Why the shape at a place cannot be used.
+    #[cfg(feature = "engine")]
+    pub(crate) fn unsupported_at(&self, place: usize) -> ShapeError {
+        self.unsupported[&place].clone()
+    }
+    /// The severities of the results that make a node not conform.
+    #[cfg(feature = "engine")]
+    pub(crate) const fn disallowed(&self) -> &DisallowedSeverities {
+        &self.disallowed
+    }
     /// The one at a place.
     #[cfg(feature = "engine")]
     pub(crate) fn at(&self, place: usize) -> &Shape {
         &self.shapes[place]
     }
-    /// Constraint components that some shapes seem to use, without an effect.
+    /// What the shapes graph has without an effect.
     #[cfg(feature = "engine")]
     pub(crate) fn ignored(&self) -> &[Ignored] {
         &self.ignored

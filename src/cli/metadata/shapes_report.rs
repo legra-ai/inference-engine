@@ -15,13 +15,14 @@ use crate::{
     shacl::{Ignored, PathNode, PathStatements, Unmade, vocabulary as v},
 };
 use rdf_structural_model::Term;
+use shacl_structural_model::Severity;
 use std::io;
 
 impl Report<'_> {
-    /// Add a result of a shape. It is there once, however often nested shapes find it.
+    /// Add a result of a shape. SHACL can count it more often: see [`ShapeResult::times`].
     pub fn shape(&mut self, output: &mut Output, found: &ShapeResult) -> io::Result<()> {
         let out = &mut Statements::new(self.run(), output);
-        let result = self.add(out)?;
+        let result = self.add(out, found.severity())?;
         out.state_text(&result, sh::FOCUS_NODE, &found.focus)?;
         if let Some(path) = found.path() {
             let written = PathStatements::of(&path);
@@ -41,8 +42,6 @@ impl Report<'_> {
         if let Some(value) = &found.value {
             out.state_text(&result, sh::VALUE, value)?;
         }
-        let severity = NamedNode::trusted(found.severity().as_iri().to_owned());
-        out.state(&result, sh::RESULT_SEVERITY, severity)?;
         let component = NamedNode::trusted(found.component().to_owned());
         out.state(&result, sh::SOURCE_CONSTRAINT_COMPONENT, component)?;
         out.state_text(&result, sh::SOURCE_SHAPE, &found.source()?)?;
@@ -66,14 +65,13 @@ impl Report<'_> {
         refusal: &ShapesRefusal,
     ) -> io::Result<()> {
         let out = &mut Statements::new(self.run(), output);
-        let result = self.add(out)?;
+        let result = self.add(out, &Severity::Warning)?;
         if let Some([shape, property]) = refusal.place()? {
             out.state_text(&result, sh::FOCUS_NODE, &shape)?;
             out.state_text(&result, sh::RESULT_PATH, &property)?;
         } else {
             out.state(&result, sh::FOCUS_NODE, self.node().clone())?;
         }
-        out.state(&result, sh::RESULT_SEVERITY, sh::WARNING)?;
         let kind = issue::STATEMENT_WITHOUT_EFFECT;
         out.state(&result, sh::SOURCE_CONSTRAINT_COMPONENT, kind)?;
         let message = format!("No {what} of the input was used: {refusal}.");
@@ -87,7 +85,7 @@ impl Report<'_> {
         origin: &RuleOrigin,
     ) -> io::Result<()> {
         let out = &mut Statements::new(self.run(), output);
-        let result = self.add(out)?;
+        let result = self.add(out, &Severity::Violation)?;
         if let Some([subject, property, object]) = found.facts.first() {
             out.state_text(&result, sh::FOCUS_NODE, subject)?;
             out.state_text(&result, sh::RESULT_PATH, property)?;
@@ -95,7 +93,6 @@ impl Report<'_> {
         } else {
             out.state(&result, sh::FOCUS_NODE, self.node().clone())?;
         }
-        out.state(&result, sh::RESULT_SEVERITY, sh::VIOLATION)?;
         let kind = NamedNode::known(FindingKind::OVERTURNED_RULE);
         out.state(&result, sh::SOURCE_CONSTRAINT_COMPONENT, kind)?;
         if let Some(rule) = origin.node(found.rule) {
@@ -108,53 +105,39 @@ impl Report<'_> {
         }
         Ok(())
     }
-    /// Add a constraint component that has no effect for a shape.
+    /// Add a constraint component, or a property, that has no effect for a shape.
     pub fn ignored(&mut self, output: &mut Output, ignored: &Ignored) -> io::Result<()> {
         let out = &mut Statements::new(self.run(), output);
-        let result = self.add(out)?;
+        let note = self.note(out, ignored.message())?;
         let shape = EncodedTerm::text_of(&ignored.shape)?;
-        out.state_text(&result, sh::FOCUS_NODE, &shape)?;
-        if let Some(parameter) = ignored.missing() {
-            out.state_text(&result, sh::RESULT_PATH, &format!("<{parameter}>"))?;
+        out.state_text(&note, sh::FOCUS_NODE, &shape)?;
+        if let Some(parameter) = ignored.property() {
+            out.state_text(&note, sh::RESULT_PATH, &format!("<{parameter}>"))?;
         }
-        out.state_text(&result, sh::VALUE, &format!("<{}>", ignored.component))?;
-        out.state(&result, sh::RESULT_SEVERITY, sh::INFO)?;
-        let kind = issue::STATEMENT_WITHOUT_EFFECT;
-        out.state(&result, sh::SOURCE_CONSTRAINT_COMPONENT, kind)?;
-        let message = Literal::string(ignored.message());
-        out.state(&result, sh::RESULT_MESSAGE, message)
+        if !ignored.is_property() {
+            out.state_text(&note, sh::VALUE, &format!("<{}>", ignored.component))?;
+        }
+        Ok(())
     }
     /// Add a variable that the template of a rule names in vain.
     pub fn unmade(&mut self, output: &mut Output, unmade: &Unmade) -> io::Result<()> {
         let out = &mut Statements::new(self.run(), output);
-        let result = self.add(out)?;
+        let note = self.note(out, unmade.message())?;
         let rule = EncodedTerm::text_of(unmade.rule.id())?;
-        out.state_text(&result, sh::FOCUS_NODE, &rule)?;
+        out.state_text(&note, sh::FOCUS_NODE, &rule)?;
         let query = NamedNode::known(v::CONSTRUCT);
-        out.state(&result, sh::RESULT_PATH, query)?;
-        out.state(&result, sh::RESULT_SEVERITY, sh::INFO)?;
-        let kind = issue::STATEMENT_WITHOUT_EFFECT;
-        out.state(&result, sh::SOURCE_CONSTRAINT_COMPONENT, kind)?;
-        let message = Literal::string(unmade.message());
-        out.state(&result, sh::RESULT_MESSAGE, message)
+        out.state(&note, sh::RESULT_PATH, query)?;
+        Ok(())
     }
     /// Add links to shapes that were not loaded.
     pub fn unfollowed(&mut self, output: &mut Output, links: &Unfollowed) -> io::Result<()> {
         let out = &mut Statements::new(self.run(), output);
-        let result = self.add(out)?;
-        out.state_text(&result, sh::FOCUS_NODE, &links.subject)?;
-        out.state(&result, sh::RESULT_PATH, NamedNode::known(links.property))?;
-        out.state_text(&result, sh::VALUE, &links.object)?;
-        out.state(&result, sh::RESULT_SEVERITY, sh::INFO)?;
-        let kind = issue::STATEMENT_WITHOUT_EFFECT;
-        out.state(&result, sh::SOURCE_CONSTRAINT_COMPONENT, kind)?;
-        out.state(
-            &result,
-            sh::RESULT_MESSAGE,
-            Literal::string(links.message()),
-        )?;
+        let note = self.note(out, links.message())?;
+        out.state_text(&note, sh::FOCUS_NODE, &links.subject)?;
+        out.state(&note, sh::RESULT_PATH, NamedNode::known(links.property))?;
+        out.state_text(&note, sh::VALUE, &links.object)?;
         if let Some(graph) = &links.graph {
-            out.state_text(&result, dcterms::SOURCE, graph)?;
+            out.state_text(&note, dcterms::SOURCE, graph)?;
         }
         Ok(())
     }

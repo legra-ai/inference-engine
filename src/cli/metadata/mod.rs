@@ -23,3 +23,4 @@ pub(super) use input::{DocumentKind, Fingerprint, Input};
 pub(super) use naming::DistributionName;
 pub(super) use personal::{DatasetMarking, HomeFolder, PersonalData};
 pub(super) use place::{LocalPath, PathRecording};
+pub(super) use write::Described;

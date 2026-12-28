@@ -9,8 +9,15 @@ use crate::cli::{
 use crate::engine::{RulesOutcome, ShaclOutcome, ShapesOutcome};
 use std::io;
 
+/// What the metadata of a run says.
+#[derive(Clone, Copy, Debug, Default)]
+pub(in crate::cli) struct Described {
+    pub statements: u64,
+    /// What `sh:conforms` says, if there is a report.
+    pub conforms: Option<bool>,
+}
 impl Metadata {
-    /// Returns how many statements there are.
+    /// Returns how many statements there are, and what they say.
     pub async fn write(
         &self,
         results: &Results,
@@ -18,14 +25,14 @@ impl Metadata {
         origin: &RuleOrigin,
         style: Style,
         writer: &Writer,
-    ) -> io::Result<u64> {
+    ) -> io::Result<Described> {
         let mut output = Output::new(style);
         let mut statements = self.statements(&mut output);
         self.describe(&mut statements)?;
         let sightings = statements.into_sightings();
+        let mut conforms = None;
         if self.has_report() {
-            let conforms = results.has_no_findings() && sightings.is_empty() && shacl.conforms();
-            let mut report = Report::start(self, &mut output, conforms)?;
+            let mut report = Report::start(self, &mut output)?;
             for sighting in &sightings {
                 report.personal(&mut output, sighting)?;
             }
@@ -53,8 +60,11 @@ impl Metadata {
                 ShapesOutcome::Checked(validated) => {
                     let mut found = validated.results.read();
                     while let Some(result) = found.next().await? {
-                        report.shape(&mut output, &result)?;
-                        Self::pass_on(&mut output, writer).await?;
+                        // One by one, as there can be more of them than memory has room for.
+                        for _ in 0..result.times() {
+                            report.shape(&mut output, &result)?;
+                            Self::pass_on(&mut output, writer).await?;
+                        }
                     }
                     for links in &validated.unfollowed {
                         report.unfollowed(&mut output, links)?;
@@ -71,9 +81,13 @@ impl Metadata {
                 report.unused(&mut output, &one)?;
                 Self::pass_on(&mut output, writer).await?;
             }
+            conforms = Some(report.end(&mut output)?);
         }
         writer.write(output.bytes).await?;
-        Ok(output.metadata)
+        Ok(Described {
+            statements: output.metadata,
+            conforms,
+        })
     }
     /// Write what there is, once it is much.
     async fn pass_on(output: &mut Output, writer: &Writer) -> io::Result<()> {
