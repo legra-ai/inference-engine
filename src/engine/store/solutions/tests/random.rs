@@ -128,13 +128,14 @@ async fn compare(seeds: std::ops::Range<u64>, has_values: bool, has_paths: bool)
             let pattern = generator.group(2);
             let shape = Shape::new(&mut random, &pattern);
             let head = &shape.head;
-            let mut query = format!("{head} ");
             let writer = Writer {
                 values: None,
+                constants: Vec::new(),
                 has_alternatives: true,
             };
+            let mut query = writer.text(head);
             writer.group(&pattern, &mut query);
-            query.push_str(&shape.tail);
+            query.push_str(&writer.text(&shape.tail));
             let prebound = Prebound {
                 columns: variables(&names.iter().map(|name| &name[1..]).collect::<Vec<_>>()),
                 ..Prebound::default()

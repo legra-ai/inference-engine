@@ -7,7 +7,7 @@ use super::{
     },
     bag::{Bag, Source},
     evaluation::Evaluation,
-    frame::{Frame, Given},
+    frame::Frame,
     plan::{Constant, Plan},
     rows::{RowCursor, RowSession, Rows},
     slot::{Slot, Slots},
@@ -202,10 +202,10 @@ impl Evaluation {
         let named = calculator.enter(named.iter()).await?;
         let mut frame = Frame::new(starts.finish(&plan.columns).await?);
         for slot in &plan.columns {
-            frame.give(*slot, Given::Patterns, None);
+            frame.give(*slot, None);
         }
         for (slot, Constant(place)) in &plan.fixed {
-            frame.give(*slot, Given::Patterns, Some(terms[*place]));
+            frame.give(*slot, Some(terms[*place]));
         }
         let evaluation = Self {
             env: statements.calculating.env().clone(),

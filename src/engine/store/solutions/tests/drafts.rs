@@ -102,12 +102,16 @@ async fn an_empty_group_has_the_values_from_outside() {
     }
 }
 #[tokio::test]
-async fn a_table_at_the_begin_of_a_group_takes_the_place_of_the_empty_pattern() {
-    // Nothing is left that the values from outside are joined with.
+async fn values_from_outside_need_no_pattern() {
+    // By the letter of the draft nothing is left here that they are joined with.
     let query = "SELECT $this ?local WHERE { VALUES ?local { 1 } FILTER(?local = 1) }";
     let one = "\"1\"^^<http://www.w3.org/2001/XMLSchema#integer>".to_owned();
     let found = people().select(query).await;
-    let expected = |place| (place, vec![None, Some(one.clone())]);
+    let expected = |place: usize| {
+        let this = ["a", "b", "c"][place];
+        let this = format!("<http://example.org/{this}>");
+        (place, vec![Some(this), Some(one.clone())])
+    };
     assert_eq!(found, [0, 1, 2].map(expected));
 }
 #[tokio::test]
@@ -124,7 +128,7 @@ async fn constants_are_bound_like_other_values() {
     let query = "ASK { FILTER EXISTS { $this $required $wanted } }";
     assert_eq!(asked.ask(query).await, [0]);
     let query = "ASK { VALUES ?x { 1 } FILTER(BOUND($required)) }";
-    assert!(asked.ask(query).await.is_empty());
+    assert_eq!(asked.ask(query).await, [0, 1, 2]);
 }
 #[tokio::test]
 async fn every_position_of_a_triple_can_have_a_value_from_outside() {
@@ -298,13 +302,12 @@ async fn as_many_variables_as_fit_can_be_used_everywhere() {
     );
 }
 #[tokio::test]
-async fn a_value_that_the_query_dropped_is_only_in_the_patterns_of_an_exists() {
-    // The table takes the place of the empty pattern, so `$this` has no value there.
+async fn a_value_that_the_query_dropped_is_in_an_exists_too() {
     let dropped = "VALUES ?local { 1 } FILTER EXISTS";
     for (pattern, expected) in [
         ("{ FILTER(BOUND($this)) }", &[0, 1, 2][..]),
-        ("{ VALUES ?y { 2 } FILTER(BOUND($this)) }", &[]),
-        ("{ VALUES ?y { 2 } FILTER(!BOUND($this)) }", &[0, 1, 2]),
+        ("{ VALUES ?y { 2 } FILTER(BOUND($this)) }", &[0, 1, 2]),
+        ("{ VALUES ?y { 2 } FILTER(!BOUND($this)) }", &[]),
         ("{ $this :p ?y FILTER(BOUND($this)) }", &[0]),
     ] {
         let query = format!("SELECT ?local {{ {dropped} {pattern} }}");

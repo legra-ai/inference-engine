@@ -21,8 +21,10 @@ async fn patterns_have_values_that_their_select_does_not_project() {
         ),
         ("FILTER NOT EXISTS { SELECT ?v { $this :p ?v } }", &[1, 2]),
         ("{ SELECT ?v { ?v a :C FILTER(?v = $this) } }", &[0, 1, 2]),
-        // It is the same variable only where it is projected.
-        ("{ SELECT ?v { ?v a :C } } FILTER(BOUND($this))", &[]),
+        (
+            "{ SELECT ?v { ?v :p ?w } } FILTER(BOUND($this))",
+            &[0, 1, 2],
+        ),
         (
             "{ SELECT $this { $this :p ?v } } FILTER(BOUND($this))",
             &[0],

@@ -38,13 +38,13 @@ impl Names {
             };
             grouping.keys.push(slot);
         }
-        let single: Slots = grouping.keys.iter().copied().collect();
+        let keys: Slots = grouping.keys.iter().copied().collect();
         self.collected = Some(Collected {
             grouping,
             pattern: pattern | &self.given,
-            single: single.clone(),
+            single: &keys | &self.given,
         });
-        Ok(single)
+        Ok(keys)
     }
     /// The variable for the result of an aggregate.
     pub fn aggregate(

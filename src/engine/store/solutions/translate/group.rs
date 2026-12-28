@@ -10,25 +10,11 @@ use super::{
 use crate::sparql_syntax::{Position, query};
 use std::sync::Arc;
 
-impl query::ElementKind {
-    /// Whether it is joined with what stands before it, and not something done to that.
-    const fn is_joined(&self) -> bool {
-        !matches!(
-            self,
-            Self::Bind(..) | Self::Optional(_) | Self::Minus(_) | Self::Filter(_)
-        )
-    }
-}
 impl Names {
     /// `position` is where the group belongs. What new terms belong to at its end stays known.
     pub fn group(&mut self, position: Position, group: &query::Group) -> Translated<Group> {
-        let mut elements = group.elements.iter().map(|element| &element.kind);
-        let first = elements.find(|kind| !matches!(kind, query::ElementKind::Filter(_)));
         self.same_solution = None;
-        let mut translated = Group {
-            is_empty_first: first.is_none_or(|kind| !kind.is_joined()),
-            ..Group::default()
-        };
+        let mut translated = Group::default();
         for element in &group.elements {
             let is_same = match element.kind {
                 query::ElementKind::Filter(_) => continue,

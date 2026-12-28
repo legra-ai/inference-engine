@@ -97,9 +97,6 @@ impl Select {
 /// The solutions of a group: one step after the other, and the filters at the end.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Group {
-    /// Whether an empty pattern stays at its begin. Its solution has the values from outside.
-    /// A pattern that is joined with the empty one takes its place (SPARQL 1.2, 18.3.2.9).
-    pub is_empty_first: bool,
     pub steps: Vec<Step>,
     pub filters: Vec<Calculation>,
     /// Every variable that solutions can have.

@@ -84,7 +84,7 @@ impl fmt::Display for QueryError {
             Self::Minus(position) => write!(
                 f,
                 "{position}: MINUS is not allowed in a query that starts with values for its \
-                 variables; use FILTER NOT EXISTS"
+                 variables; FILTER NOT EXISTS usually says what is meant"
             ),
             Self::Prebound { position, variable } => write!(
                 f,
