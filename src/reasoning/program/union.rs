@@ -4,6 +4,7 @@ use super::{
     compiler::Constants,
 };
 use datalog_structural_model::GroundAtom;
+use std::collections::HashSet;
 
 impl RuleProgram {
     /// This program with facts of its own, such as those of the `DATA` blocks of a rule
@@ -79,6 +80,10 @@ impl RuleProgram {
         });
         // bounded: the layers of one rule set.
         let programs = programs.collect();
+        debug_assert!(
+            Self::are_told_apart(&mut whole.strata),
+            "two layers have one number"
+        );
         (programs, whole)
     }
     /// The number of each `NOT` and `GROUP`, if a run watches it.
@@ -89,6 +94,13 @@ impl RuleProgram {
             let grouping = rule.grouping.iter_mut().map(|one| &mut one.watched);
             negations.chain(grouping)
         })
+    }
+    /// Whether no two of them have the same number.
+    fn are_told_apart(strata: &mut [Vec<Rule<usize>>]) -> bool {
+        // bounded: the rules of one finite program.
+        let mut seen = HashSet::new();
+        let mut numbers = Self::revocable(strata).filter_map(|watched| *watched);
+        numbers.all(|number| seen.insert(number))
     }
     /// This program, and another one that starts when this one is complete.
     pub(crate) fn then(mut self, later: &Self) -> Self {
@@ -140,6 +152,8 @@ impl RuleProgram {
             *watched = Some(own);
             own += 1;
         }
+        // Either all of them have a number or none has: what was compiled has none, only
+        // compiled programs become a step, and here every one gets its number.
         for (place, watched) in Self::revocable(&mut moved.strata).enumerate() {
             *watched = Some(own + watched.unwrap_or(place));
         }
@@ -160,6 +174,10 @@ impl RuleProgram {
                 program.strata.push(revocable);
             }
         }
+        debug_assert!(
+            Self::are_told_apart(&mut program.strata),
+            "two parts of a program have one number"
+        );
         program
     }
     /// The terms that the program names and that a fact can get from it, each with the rule
