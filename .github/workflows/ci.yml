@@ -120,7 +120,7 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410
         with:
           components: clippy
-          cache-save-if: ${{ github.ref == 'refs/heads/main' || github.head_ref == 'ci/parallel-verify' }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: python3 scripts/test-release.py
       - run: python3 scripts/test-workflow.py
       - run: python3 scripts/test-standalone.py
@@ -155,7 +155,7 @@ jobs:
         with:
           cache-targets: 'false'
           cache-directories: ~/.cache/ccache
-          cache-save-if: ${{ github.ref == 'refs/heads/main' || github.head_ref == 'ci/parallel-verify' }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install native storage test prerequisites
         run: |
           sudo apt-get update || exit 1
@@ -171,7 +171,7 @@ jobs:
           CCACHE_DIR: /home/runner/.cache/ccache
           CCACHE_NOHASHDIR: 'true'
       - run: ccache --show-stats
-      - run: python3 scripts/shard-tests.py --store /tmp/package-tests pack --shards 4 --output /tmp/package-shards
+      - run: python3 scripts/shard-tests.py --store /tmp/package-tests pack --shards 2 --output /tmp/package-shards
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: package-tests-1
@@ -186,29 +186,15 @@ jobs:
           compression-level: 0
           retention-days: 3
           if-no-files-found: error
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: package-tests-3
-          path: /tmp/package-shards/shard-3.tar.zst
-          compression-level: 0
-          retention-days: 3
-          if-no-files-found: error
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: package-tests-4
-          path: /tmp/package-shards/shard-4.tar.zst
-          compression-level: 0
-          retention-days: 3
-          if-no-files-found: error
 
   package-tests:
-    # Each program has one test thread, as in the shared action.
+    # Each program has one test thread, as in the shared action, and so uses one processor.
     needs: [prepare, package-build]
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -218,7 +204,7 @@ jobs:
           name: package-tests-${{ matrix.shard }}
           path: /tmp/package-shards
       - run: python3 scripts/shard-tests.py --store /tmp/package-tests unpack /tmp/package-shards/shard-${{ matrix.shard }}.tar.zst
-      - run: python3 scripts/shard-tests.py --store /tmp/package-tests run --shard ${{ matrix.shard }} --shards 4 --jobs 1
+      - run: python3 scripts/shard-tests.py --store /tmp/package-tests run --shard ${{ matrix.shard }} --shards 2 --jobs 4
 
   native-tests:
     # The tests of `cargo test --workspace`. Those of macOS run in the job `native`, because
@@ -276,7 +262,7 @@ jobs:
           python-version: '3.13'
       - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410
         with:
-          cache-save-if: ${{ github.ref == 'refs/heads/main' || github.head_ref == 'ci/parallel-verify' }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           version: '0.13.7'
@@ -290,6 +276,7 @@ jobs:
           if-no-files-found: error
 
   native:
+    name: native (${{ matrix.os }}, ${{ matrix.target }})
     needs: [prepare, sdist]
     runs-on: ${{ matrix.os }}
     strategy:
@@ -335,11 +322,14 @@ jobs:
         with:
           cache-shared-key: packages
           cache-workspaces: ${{ matrix.workspaces }}
-          cache-save-if: ${{ github.ref == 'refs/heads/main' || github.head_ref == 'ci/parallel-verify' }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           version: '0.13.7'
       - run: python3 scripts/build-node.py
+        env:
+          # The default of Rust, and what maturin sets. Cargo compiles everything again if it differs.
+          MACOSX_DEPLOYMENT_TARGET: '11.0'
       - run: npm test
       - run: python3 scripts/test-npm-package.py
       - name: Read the pinned Python build backend
@@ -394,7 +384,7 @@ jobs:
         run: cargo test --locked --workspace --doc
       - name: Test on macOS
         if: runner.os == 'macOS'
-        run: python3 scripts/shard-tests.py --store target/test-shards run --shard 1 --shards 1 --jobs 2
+        run: python3 scripts/shard-tests.py --store target/test-shards run --shard 1 --shards 1 --jobs 3
 
   test:
     if: always()
