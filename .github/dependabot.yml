@@ -6,9 +6,37 @@ updates:
       interval: cron
       cronjob: "42 13 * * *"
       timezone: Etc/UTC
+    # Our own crates do not wait the three days that others do. They come out so often that
+    # Dependabot otherwise never sees a version that is new enough.
+    cooldown:
+      default-days: 3
+      exclude:
+        - datalog-structural-model
+        - iri-rfc3987
+        - rdf-line-codec
+        - rdf-reasoning
+        - rdf-structural-model
+        - rdf-turtle-codec
+        - rhusky
+        - shacl-structural-model
+        - sort-governor
+        - xsd-datatypes
     commit-message:
       prefix: build(deps)
     groups:
+      own-crates:
+        applies-to: version-updates
+        patterns:
+          - datalog-structural-model
+          - iri-rfc3987
+          - rdf-line-codec
+          - rdf-reasoning
+          - rdf-structural-model
+          - rdf-turtle-codec
+          - rhusky
+          - shacl-structural-model
+          - sort-governor
+          - xsd-datatypes
       rust-updates:
         patterns: ["*"]
   - package-ecosystem: pip
