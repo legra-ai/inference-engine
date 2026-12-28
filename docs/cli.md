@@ -267,6 +267,7 @@ ex:AccountShape sh:targetClass ex:Account ;
 
 - In a shape without a path, the value is the node itself.
 - The result has to be exactly one `true`. Everything else is a result in the report: `false`, no value, and also two values.
+- A variable with any other name than `value` and `focusNode` gives nothing. The report has an `sh:Info` that says so.
 - An expression can fail, as when the country has two codes. Then there is no report: the message names the node, and
   `check` ends with status 2.
 - [A query](#queries-as-expressions) can take the place of the expression. It has the value as `$value`.
@@ -287,8 +288,9 @@ ex:ObservationShape sh:targetClass ex:Observation ;
 - Each result names the shape in `sh:sourceConstraint`.
 - The shape has to be in one of the files with shapes, and has to have a name. If the expression gives something else, there is
   no report, and `check` ends with status 2.
-- The shapes can have such expressions of their own, up to 64 deep. A shape that leads back to itself for the same data
-  has no end, and is refused in the same way.
+- The shapes can have such expressions of their own, up to 64 deep. A circle in the data has no end, and leaves no
+  report either. The same goes for a chain that is longer than that, such as a shape that checks a list step by step.
+- If the condition of [a rule](#rules-in-shacl) has such a shape, all shapes have to be usable, since the expression can give any of them.
 
 #### Targets and exceptions that a shape calculates
 

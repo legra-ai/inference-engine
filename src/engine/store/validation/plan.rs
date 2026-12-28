@@ -184,6 +184,9 @@ pub(super) struct Plan {
     /// The terms that are `true` or `false`.
     // bounded: two spellings of each, and what stands for them.
     pub truth: HashMap<u64, bool>,
+    /// Whether passes can ask the same again, as expressions say which shapes nodes have to
+    /// conform to.
+    pub keeps_decisions: bool,
     /// `rdf:reifies`, if the data has it.
     pub reifies: Option<Id>,
     /// `sh:shape`, if the data has it.
@@ -314,6 +317,7 @@ impl Plan {
             layer_of,
             layers: by_layer,
             decides,
+            keeps_decisions: shapes.calculate_shapes(),
             classes,
             lists: terms.lists,
             truth: terms

@@ -3,9 +3,10 @@
 //!
 //! This has to be known before the other shapes get their focus nodes, so it is a pass of its own.
 use super::{
-    Check, Output, Plan,
+    Check, Output,
     focus::Ends,
-    output::{FailingRow, FocusRow, Rows},
+    known::Decision,
+    output::{FocusRow, Rows},
     pass::{Decided, Pass},
     paths::Path,
     plan::Planned,
@@ -42,7 +43,7 @@ enum Candidates {
 impl Pass {
     /// Have shapes decide about nodes. The rows have the use of the shape and the node.
     // The calls are nested as deep as conditions are, which has a limit.
-    pub fn deciding<'a>(
+    fn deciding<'a>(
         self: &'a Arc<Self>,
         asked: Rows<3>,
         depth: usize,
@@ -62,6 +63,7 @@ impl Pass {
                 statements: self.statements.clone(),
                 storage: self.storage.clone(),
                 depth,
+                known: self.known.clone(),
             });
             let mut found = pass.found();
             let mut rows = asked.cursor();
@@ -75,6 +77,36 @@ impl Pass {
             drop(found);
             pass.decided().await
         })
+    }
+    /// Have shapes decide about nodes, unless another pass did. What it returns has more than what is
+    /// asked, if some of it was known.
+    pub async fn decided_about(
+        self: &Arc<Self>,
+        asked: Rows<3>,
+        depth: usize,
+    ) -> io::Result<Vec<Arc<Decision>>> {
+        let Some(known) = &self.known else {
+            let Decided { failing, .. } = self.deciding(asked.clone(), depth).await?;
+            return Ok(vec![Arc::new(Decision { asked, failing })]);
+        };
+        let mut all = known.all().await;
+        let asked = if all.is_empty() {
+            asked
+        } else {
+            let mut new: FocusSession = self.env.sort_few();
+            for decision in &all {
+                new = new.without(decision.asked.clone());
+            }
+            new.push_run(asked);
+            new.finish().await?
+        };
+        if !asked.is_empty() {
+            let Decided { failing, .. } = self.deciding(asked.clone(), depth).await?;
+            known.add(&self.env, Decision { asked, failing }).await?;
+            // The passes below have added theirs, which nobody needs here.
+            all = known.all().await;
+        }
+        Ok(all)
     }
     /// The focus nodes in a layer that do not meet the conditions of their shapes. `None` if there
     /// are no conditions.
@@ -105,15 +137,19 @@ impl Pass {
                 }
             }
         }
-        let decided = self.deciding(asked.finish().await?, self.depth).await?;
+        let asked = asked.finish().await?;
+        let decided = self.decided_about(asked, self.depth).await?;
         let mut unmet: NodeSession = self.env.sort_few();
         for shape in shapes {
             for condition in &self.plan.shape(shape).conditions {
-                let mut failing = decided.failing_of(&self.plan, ShapeUse::deciding(*condition));
-                while let Some(rows) = failing.next().await? {
-                    let rows = rows.iter().map(|[_, node]| [shape.number(), *node]);
-                    // bounded: one block of rows.
-                    unmet.extend(&rows.collect::<Vec<_>>()).await?;
+                for decision in &decided {
+                    let condition = ShapeUse::deciding(*condition);
+                    let mut failing = decision.failing_of(&self.plan, condition);
+                    while let Some(rows) = failing.next().await? {
+                        let rows = rows.iter().map(|[_, node]| [shape.number(), *node]);
+                        // bounded: one block of rows.
+                        unmet.extend(&rows.collect::<Vec<_>>()).await?;
+                    }
                 }
             }
         }
@@ -251,11 +287,5 @@ impl Planned {
                         _ => false,
                     }
             })
-    }
-}
-impl Decided {
-    pub fn failing_of(&self, plan: &Plan, shape: ShapeUse) -> ColumnCursor<FailingRow, 2, Env> {
-        let number = shape.number();
-        self.failing[plan.layer(shape)].range([number, 0]..=[number, u64::MAX])
     }
 }

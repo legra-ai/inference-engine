@@ -47,11 +47,6 @@ fn it_is_evaluated_once_for_each_value() {
                 shnex:focusNode [ shnex:var \"value\" ] ] ] ]",
             &[],
         ),
-        // Another name has no value.
-        (
-            "sh:property [ sh:path :p ; sh:expression [ shnex:exists [ shnex:var \"other\" ] ] ]",
-            &["a 1", "a 5", "b 7"],
-        ),
     ]);
 }
 #[test]
@@ -94,6 +89,11 @@ fn a_count_can_start_with_the_value() {
     };
     assert_eq!(check(&count(":code"), DATA), Vec::<String>::new());
     assert_eq!(check(&count(":none"), DATA), ["a de", "b ee"]);
+    // No statement has the value as its subject, and the path can be empty.
+    let shapes = ":S sh:targetNode :a ; sh:property [ sh:path :iban ; sh:expression [
+        sparql:equals ( [ shnex:count [ shnex:pathValues [ sh:zeroOrMorePath :next ] ;
+            shnex:focusNode [ shnex:var \"value\" ] ] ] 1 ) ] ] .";
+    assert_eq!(check(shapes, DATA), Vec::<String>::new());
 }
 #[test]
 fn a_query_can_be_the_expression() {
@@ -174,7 +174,23 @@ fn a_failure_leaves_no_report() {
 /// Only a constraint has a value node.
 #[test]
 fn other_expressions_have_no_value_node() {
-    let shapes = ":S sh:targetNode :a ; sh:property [ sh:path :len ;
-        sh:values [ shnex:var \"value\" ] ; sh:maxCount 0 ] .";
-    assert_eq!(check(shapes, DATA), Vec::<String>::new());
+    let shapes = ":S sh:targetNode :a ; sh:property :P . :P sh:path :len ;
+        sh:values [ shnex:var \"value\" ] ; sh:maxCount 0 .";
+    // This is only the note that the variable gives nothing.
+    assert_eq!(check(shapes, DATA), ["P http://www.w3.org/ns/shacl#values"]);
+}
+/// It gives nothing, as SHACL says, but is more likely to be a mistake.
+#[test]
+fn a_variable_without_a_value_is_mentioned() {
+    let text = |expression: &str| {
+        let shapes = format!(
+            ":S sh:targetNode :a ; sh:property [ sh:path :p ; sh:expression {expression} ] ."
+        );
+        let output = run(&shapes, DATA, "check data.ttl --shapes shapes.ttl");
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    let note = "no variable has this name here";
+    assert!(text("[ shnex:exists [ shnex:var \"valeu\" ] ]").contains(note));
+    let known = "[ shnex:concat ( [ shnex:var \"value\" ] [ shnex:var \"focusNode\" ] ) ]";
+    assert!(!text(known).contains(note));
 }

@@ -225,7 +225,8 @@ nodes there are. The expression is therefore read in parts that each have a node
 
 `sh:nodeByExpression` can ask for any shape with a name, and which one is only known once the expression has run. So the
 shapes have no order in which each comes after those that ask for it. A pass of its own decides about the
-values, as for `sh:condition`. Such passes can be 64 deep, and a deeper one is a failure, as SHACL does not define
+values, as for `sh:condition`. All these constraints of a pass share the next one,
+and it only looks at what no other pass has decided, as the number of ways to a node can double with each step. Such passes can be 64 deep, and a deeper one is a failure, as SHACL does not define
 shapes that refer to themselves.
 
 `sh:select` and `sh:sparqlExpr` run as they are written, with the evaluator of slice 4. Rules and the

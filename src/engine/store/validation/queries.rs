@@ -42,7 +42,7 @@ pub(super) struct PlannedQuery {
     pub shape: usize,
     place: usize,
     pub constraint: QueryConstraint,
-    prepared: Prepared,
+    pub prepared: Prepared,
     /// Whether the shape is about the values of a path.
     has_path: bool,
     /// The columns of the solutions with a meaning. The first one has the place of the start.
@@ -97,14 +97,14 @@ impl PlannedQuery {
     }
 }
 /// The nodes that one use of a shape asks a query about.
-struct Question {
+pub(super) struct Question {
     /// The place among the queries of the plan.
-    query: usize,
-    shape: ShapeUse,
+    pub query: usize,
+    pub shape: ShapeUse,
     rows: Rows<5>,
 }
 impl Question {
-    fn cursor(&self, query: &PlannedQuery) -> ColumnCursor<QueriedRow, 5, Env> {
+    pub fn cursor(&self, query: &PlannedQuery) -> ColumnCursor<QueriedRow, 5, Env> {
         let (shape, place) = (self.shape.number(), query.place as u64);
         self.rows
             .range([shape, place, 0, 0, 0]..[shape, place + 1, 0, 0, 0])
@@ -150,24 +150,22 @@ impl Pass {
             })
         });
         // bounded: by the constraints of the shapes.
-        let questions = questions.collect::<Vec<_>>().into_iter();
+        let (about_shapes, questions): (Vec<_>, Vec<_>) = questions.partition(|question| {
+            let query = &self.plan.queries[question.query];
+            query.constraint.body.kind() == QueryKind::NodeShapes
+        });
+        let questions = questions.into_iter();
         let mut tasks = Tasks::new(self.env.budget.workers(), questions, |question| {
             self.clone().answer_query(question)
         });
         while tasks.next().await?.is_some() {}
-        Ok(())
+        drop(tasks);
+        self.answer_about_shapes(about_shapes).await
     }
     async fn answer_query(self: Arc<Self>, question: Question) -> io::Result<()> {
         let query = &self.plan.queries[question.query];
         let statements = self.statements.as_ref();
         let statements = statements.ok_or_else(|| io::Error::other("no query was expected"))?;
-        if let Prepared::NodeShapes(nodes) = &query.prepared {
-            let mut answers = Answers::new(&self, statements, query);
-            self.other_shapes(query, nodes, question.cursor(query), &mut answers)
-                .await?;
-            let found = answers.finish().await?;
-            return self.report_answers(query, question.shape, &found).await;
-        }
         let Some(starts) = question.starts(query, statements).await? else {
             return Ok(());
         };
@@ -183,7 +181,7 @@ impl Pass {
                 let found = Solutions::answered(prepared, statements, starts).await?;
                 Self::others(Yes::Answers(Box::new(found.read())), places, &mut answers).await?;
             }
-            (Prepared::NodeShapes(_), _) => unreachable!("they are done"),
+            (Prepared::NodeShapes(_), _) => unreachable!("they are answered together"),
             (Prepared::Expression(list), _) => {
                 let yes = self.only_true(list, query, &question, statements).await?;
                 Self::others(Yes::Lists(Box::new(yes)), places, &mut answers).await?;
@@ -303,7 +301,7 @@ impl Pass {
         }
     }
     /// Equal answers are one result that is there several times.
-    async fn report_answers(
+    pub(super) async fn report_answers(
         &self,
         query: &PlannedQuery,
         shape: ShapeUse,

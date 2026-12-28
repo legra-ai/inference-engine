@@ -1,7 +1,11 @@
 //! Constraints whose expression gives the shapes of the values: `sh:nodeByExpression`.
 #![cfg(feature = "cli")]
 mod checked;
-use checked::{check, run};
+use checked::{PREFIXES, check, run};
+use std::{
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
 
 const DATA: &str = ":o1 a :O ; :set :d1 ; :time \"2010\" ; :next :o2 .
     :o2 a :O ; :set :d1 ; :time 2010 ; :next :o1 .
@@ -132,4 +136,148 @@ fn a_condition_of_a_rule_can_have_one() {
         [false, true, false, true],
         "{errors}"
     );
+}
+
+/// Each node is reached in twice as many ways as the one before, and decided about only once.
+#[test]
+fn several_ways_to_a_node_take_no_longer() {
+    let next = "[ sh:path :next ; sh:nodeByExpression :S ]";
+    let last = "sh:property [ sh:path :last ; sh:maxCount 0 ]";
+    let folder = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| {
+        std::fs::write(folder.path().join(name), format!("{PREFIXES}{text}")).unwrap();
+    };
+    let chain = |length: usize| {
+        let steps = (1..length).map(|n| format!(":n{n} :next :n{} .\n", n + 1));
+        format!("{}:n{length} :last 1 .", steps.collect::<String>())
+    };
+    for (shapes, length, status) in [
+        (
+            format!(":S sh:targetNode :n1 ; {last} ; sh:property {next} , {next} ."),
+            40,
+            1,
+        ),
+        (
+            format!(
+                ":S sh:targetNode :n1 ; sh:condition :C ; {last} ; sh:property {next} .
+                 :C a sh:NodeShape ; {last} ; sh:property {next} ."
+            ),
+            40,
+            // The last node does not meet the condition, so its shape is not for it.
+            0,
+        ),
+        // This is too deep, and has to end as well.
+        (
+            format!(":S sh:targetNode :n1 ; sh:property {next} , {next} ."),
+            80,
+            2,
+        ),
+    ] {
+        write("shapes.ttl", &shapes);
+        write("data.ttl", &chain(length));
+        let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
+            .current_dir(folder.path())
+            .args([
+                "check",
+                "data.ttl",
+                "--shapes",
+                "shapes.ttl",
+                "-o",
+                "out.nq",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let start = Instant::now();
+        let ended = loop {
+            if let Some(ended) = child.try_wait().unwrap() {
+                break ended;
+            }
+            if start.elapsed() > Duration::from_secs(100) {
+                child.kill().unwrap();
+                panic!("no end: {shapes}");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert_eq!(ended.code(), Some(status), "{shapes}");
+    }
+}
+/// What was found out for one constraint counts for the others, with their own values.
+#[test]
+fn constraints_that_ask_the_same_have_results_of_their_own() {
+    let shapes = format!(
+        "{SHAPES}:S sh:targetNode :x , :y ; sh:property
+            [ sh:path :has ; sh:nodeByExpression :NumberShape ] ,
+            [ sh:path ( :has :next ) ; sh:nodeByExpression :NumberShape ] ."
+    );
+    // Only `:x` reaches `:o1` over the longer path, too.
+    assert_eq!(check(&shapes, DATA), ["x o1", "x o1", "y o1"]);
+}
+#[test]
+fn a_bad_shape_that_a_condition_could_need_is_explained() {
+    let shapes = format!(
+        "{SHAPES}:Bad a sh:NodeShape ; sh:minCount \"x\" .
+        :S sh:targetClass :O ; sh:rule [ a sh:TripleRule ; sh:subject sh:this ;
+            sh:predicate :is ; sh:object :good ; sh:condition [ a sh:NodeShape ;
+                sh:nodeByExpression :NumberShape ] ] ."
+    );
+    let output = run(&shapes, DATA, "data.ttl shapes.ttl");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{errors}");
+    assert!(errors.contains("/Bad>"), "{errors}");
+    assert!(errors.contains("all shapes have to be usable"), "{errors}");
+}
+/// The condition is decided first, and then others ask the same.
+#[test]
+fn what_a_condition_found_out_counts_for_the_others() {
+    let data = ":m :before :good , :bad ; :next :good , :bad . :bad :wrong 1 .";
+    let by = "sh:nodeByExpression :Q";
+    let found = |constraint: &str| {
+        let shapes = format!(
+            ":Q a sh:NodeShape ; sh:property [ sh:path :wrong ; sh:maxCount 0 ] .
+            :S sh:targetNode :m ; sh:property [ sh:path :next ; {constraint} ] ; sh:condition [
+                sh:or ( [ sh:property [ sh:path :before ; {by} ] ] [ sh:nodeKind sh:IRI ] ) ] ."
+        );
+        check(&shapes, data)
+    };
+    assert_eq!(found(by), ["m bad"]);
+    assert_eq!(found(&format!("sh:not [ {by} ]")), ["m good"]);
+    let or = format!("sh:or ( [ {by} ] [ sh:class :None ] )");
+    assert_eq!(found(&or), ["m bad"]);
+    let condition = format!("sh:node [ sh:class :None ; sh:condition [ {by} ] ]");
+    assert_eq!(found(&condition), ["m good"]);
+}
+#[test]
+fn a_circle_ends_in_conditions_and_beside_what_is_known() {
+    let status = |shapes: &str, data: &str| run(shapes, data, ARGS).status.code();
+    let shapes = ":S sh:targetNode :o1 ; sh:condition :C .
+        :C a sh:NodeShape ; sh:property [ sh:path :next ; sh:nodeByExpression :S ] .";
+    assert_eq!(status(shapes, DATA), Some(2));
+    // The chain that starts at `:n1` is known when `:next` leads to a part of it.
+    let shapes = ":S sh:targetNode :m ;
+        sh:condition [ sh:property [ sh:path :before ; sh:nodeByExpression :S ] ] ;
+        sh:property [ sh:path :next ; sh:nodeByExpression :S ] .";
+    let chain = ":n1 :next :n2 . :n2 :next :n3 . :m :before :n1 ; :next :n2 .";
+    assert_eq!(status(shapes, chain), Some(0));
+    let circle = format!("{chain} :m :next :o1 . :o1 :next :o2 . :o2 :next :o1 .");
+    assert_eq!(status(shapes, &circle), Some(2));
+}
+/// Each step of the rules changes what the shape says about the next node.
+#[test]
+fn a_condition_of_a_rule_sees_what_rules_inferred() {
+    let shapes = ":Ok a sh:NodeShape ; sh:property [ sh:path :ok ; sh:minCount 1 ] .
+        :S sh:targetClass :O ; sh:rule [ a sh:TripleRule ; sh:subject sh:this ;
+            sh:predicate :ok ; sh:object 1 ; sh:condition [ a sh:NodeShape ; sh:property [
+                sh:path :next ; sh:minCount 1 ; sh:nodeByExpression :Ok ] ] ] .";
+    let data = ":n1 a :O ; :next :n2 . :n2 a :O ; :next :n3 . :n3 a :O ; :next :n4 .
+        :n4 :ok 1 . :x1 a :O ; :next :x2 . :x2 a :O .";
+    let output = run(shapes, data, "data.ttl --shapes shapes.ttl");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{errors}");
+    let has = |node: &str| text.contains(&format!("<http://e.org/{node}> <http://e.org/ok> "));
+    let found = ["n1", "n2", "n3", "n4", "x1", "x2"].map(has);
+    assert_eq!(found, [true, true, true, true, false, false], "{errors}");
 }

@@ -127,6 +127,8 @@ pub(crate) enum IgnoredReason {
     NoValidator,
     /// An expression for target nodes is a node without statements, and gives nothing.
     NoTarget,
+    /// An expression has a variable that has no value there, and gives nothing.
+    NoVariable(String),
 }
 /// A constraint component that a shape seems to use, or a property of the shape, without an effect.
 /// SHACL wants it to be ignored.
@@ -149,6 +151,12 @@ impl Ignored {
                 format!("there is no value for its parameter <{parameter}>")
             }
             IgnoredReason::NoValidator => "it has no validator for this kind of shape".to_owned(),
+            IgnoredReason::NoVariable(name) => {
+                return format!(
+                    "The variable \"{name}\" in a value of <{component}> for {shape} gives nothing, as \
+                     no variable has this name here."
+                );
+            }
             IgnoredReason::NoTarget => {
                 return format!(
                     "A value of <{component}> gives no target nodes for {shape}, as it is a blank \
@@ -162,7 +170,9 @@ impl Ignored {
     pub const fn missing(&self) -> Option<&Iri<String>> {
         match &self.reason {
             IgnoredReason::Incomplete(parameter) => Some(parameter),
-            IgnoredReason::NoValidator | IgnoredReason::NoTarget => None,
+            IgnoredReason::NoValidator | IgnoredReason::NoTarget | IgnoredReason::NoVariable(_) => {
+                None
+            }
         }
     }
 }

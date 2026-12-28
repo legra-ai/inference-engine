@@ -75,6 +75,8 @@ mod values;
 #[cfg_attr(not(feature = "engine"), allow(dead_code))]
 pub(crate) mod vocabulary;
 #[cfg(feature = "engine")]
+mod without_effect;
+#[cfg(feature = "engine")]
 mod written_path;
 
 #[cfg(feature = "engine")]

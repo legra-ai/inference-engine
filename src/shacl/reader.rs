@@ -12,7 +12,7 @@ use super::{
 #[cfg(feature = "engine")]
 use super::{
     rules::{CalculatedValues, Switched},
-    sparql::{Ignored, IgnoredReason, QueryReader},
+    sparql::{Ignored, QueryReader},
 };
 #[cfg(feature = "engine")]
 use iri_rfc3987::Iri;
@@ -29,6 +29,8 @@ pub(super) struct Reader<'g> {
     active: Vec<&'g Term>,
     places: HashMap<&'g Term, Option<ShapeIndex>>,
     entailments: Vec<Entailment>,
+    /// Whether it reads all shapes since an expression can give any.
+    needs_all: bool,
     annotations: Annotations<'g>,
     /// The shapes that have each property shape.
     parents: HashMap<&'g Term, Vec<&'g Term>>,
@@ -64,7 +66,8 @@ impl<'g> Reader<'g> {
         graph: &'g ShapesGraph,
         conditions: impl IntoIterator<Item = &'g Term>,
     ) -> Result<Self, ShapeError> {
-        Self::of(graph, |kinds| {
+        let mut needs_all = false;
+        let reader = Self::of(graph, |kinds| {
             // bounded: by the statements of the shapes graph.
             let mut found = Vec::new();
             let mut seen = HashSet::new();
@@ -81,11 +84,37 @@ impl<'g> Reader<'g> {
                 // An expression can give any shape.
                 #[cfg(feature = "engine")]
                 if graph.objects(shape, v::NODE_BY_EXPRESSION).next().is_some() {
+                    needs_all = true;
                     return kinds.shapes(graph);
                 }
             }
             found
-        })
+        });
+        match reader {
+            Ok(reader) => Ok(Self {
+                needs_all,
+                ..reader
+            }),
+            Err(error) => Err(Self::explained(error, needs_all)),
+        }
+    }
+    #[cfg_attr(not(feature = "engine"), allow(unused_variables))]
+    fn explained(error: ShapeError, needs_all: bool) -> ShapeError {
+        #[cfg(feature = "engine")]
+        if needs_all {
+            return error.can_be_needed();
+        }
+        error
+    }
+    /// The shapes, if all of them can be used.
+    pub fn read_all(&self) -> Result<Shapes, ShapeError> {
+        let read = || {
+            let shapes = self.read()?;
+            #[cfg(feature = "engine")]
+            shapes.check_queries()?;
+            Ok(shapes)
+        };
+        read().map_err(|error| Self::explained(error, self.needs_all))
     }
     fn of(
         graph: &'g ShapesGraph,
@@ -104,6 +133,7 @@ impl<'g> Reader<'g> {
             places: HashMap::new(),
             entailments: Vec::new(),
             annotations: Annotations::new(graph),
+            needs_all: false,
             parents: HashMap::new(),
         };
         reader.read_statements_about_the_graph()?;
@@ -192,8 +222,11 @@ impl<'g> Reader<'g> {
                         .expressions(values, &self.annotations, &self.derived)?;
                 shape.queries.extend(expressions);
                 ignored.extend(queries.ignored);
-                ignored.extend(Self::empty_targets(values));
-                shape.calculated = self.calculated(values, &shape)?;
+                ignored.extend(Ignored::empty_targets(values));
+                let switches = self.switches(values, &shape)?;
+                ignored.extend(Ignored::unknown_variables(values, &shape, &switches));
+                shape.calculated =
+                    CalculatedValues::read(values, &switches, &self.derived, &self.queries)?;
             }
             shapes.push(shape);
         }
@@ -306,13 +339,16 @@ impl<'g> Reader<'g> {
         }
         values.property_path(v::PATH, path).map(Some)
     }
-    /// What a shape calculates with node expressions.
+    /// The expressions of `sh:deactivated` for a shape and its parts.
     #[cfg(feature = "engine")]
-    fn calculated(
-        &self,
-        values: Values<'g>,
-        shape: &Shape,
-    ) -> Result<Option<CalculatedValues>, ShapeError> {
+    fn switches<'a>(
+        &'a self,
+        values: Values<'a>,
+        shape: &'a Shape,
+    ) -> Result<Vec<(Switched, &'a Term)>, ShapeError>
+    where
+        'g: 'a,
+    {
         // bounded: by the statements of the shape.
         let mut switches = Vec::new();
         if let Switch::Given(node) = values.switch()? {
@@ -328,19 +364,7 @@ impl<'g> Reader<'g> {
                 switches.push((Switched::Property(place), node));
             }
         }
-        CalculatedValues::read(values, &switches, &self.derived, &self.queries)
-    }
-    /// The expressions for target nodes that nothing is stated about. That is no mistake, but
-    /// it is likely to be one.
-    #[cfg(feature = "engine")]
-    fn empty_targets(values: Values<'g>) -> impl Iterator<Item = Ignored> {
-        let nodes = values.target_expressions();
-        let nodes = nodes.filter(move |node| values.is_empty_expression(node));
-        nodes.map(move |_| Ignored {
-            shape: values.id.clone(),
-            component: Iri::<String>::known(v::TARGET_NODE),
-            reason: IgnoredReason::NoTarget,
-        })
+        Ok(switches)
     }
     /// The property shapes that a shape has, without those that are always out of use.
     fn properties(&self, values: Values<'g>) -> Result<Vec<(ShapeIndex, Switch<'g>)>, ShapeError> {

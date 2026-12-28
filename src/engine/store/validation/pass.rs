@@ -4,6 +4,7 @@ use super::{
     calculated::Added,
     focus::{Aim, Aims},
     instances::Instances,
+    known::Known,
     node::Node,
     output::{Applied, FocusRow, Found, ResultSession, Rows},
     paths::{PairSession, Path, Values},
@@ -49,6 +50,8 @@ pub(super) struct Pass {
     pub storage: Handle,
     /// How many passes there are above this one because expressions give shapes.
     pub depth: usize,
+    /// What other passes found out, if expressions give shapes.
+    pub known: Option<Arc<Known>>,
 }
 /// What to validate, and how.
 pub(super) struct Opening<'a> {
@@ -107,6 +110,7 @@ impl Pass {
         let runs = statements.runs();
         let instances = Instances::find(env, &runs, hierarchy, &plan, names).await?;
         let reifiers = Reifiers::find(env, lexicon, &runs, &plan, classes).await?;
+        let known = plan.keeps_decisions.then(Arc::default);
         Ok(Arc::new(Self {
             env: env.clone(),
             reifiers,
@@ -120,6 +124,7 @@ impl Pass {
             statements: queried.map(Arc::new),
             storage: storage.clone(),
             depth: 0,
+            known,
         }))
     }
     /// `rdf:type` and `rdfs:subClassOf`, which get into the dictionary before any graph is handed
