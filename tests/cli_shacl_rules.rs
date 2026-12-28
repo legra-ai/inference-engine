@@ -467,7 +467,7 @@ fn layers_do_not_mix_what_their_rules_used() {
         { GRAPH <urn:graph:base> { ?x :p ?y FILTER NOT EXISTS { ?x :r ?z } } }";
     let count = |property: &str| {
         format!(
-            "{{ ?x :counts :{property} }} {{ GRAPH <urn:graph:base> {{
+            "{{ ?x :counts :{property} }} {{ GRAPH <urn:graph:base> {{ \
              {{ SELECT ?x (COUNT(?z) AS ?n) {{ ?x :{property} ?z }} GROUP BY ?x }} }} }}"
         )
     };
