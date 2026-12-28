@@ -9,6 +9,8 @@ use tempfile::TempDir;
 
 #[path = "cli_shacl_paths/equal.rs"]
 mod equal;
+#[path = "cli_shacl_paths/selects.rs"]
+mod selects;
 #[path = "cli_shacl_paths/starts.rs"]
 mod starts;
 

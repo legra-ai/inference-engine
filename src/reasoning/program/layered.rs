@@ -164,10 +164,15 @@ impl RuleProgram {
             let (mut over, mut on): (Vec<_>, Vec<_>) = rules
                 .into_iter()
                 .partition(|rule| step.is_about_groups(rule));
-            // The rules of paths read what others of the same stratum find.
-            let is_path = |rule: &Rule<usize>| matches!(rule.head.relation, Relation::Path(_));
-            if over.iter().any(is_path) {
-                let (paths, others) = on.into_iter().partition(is_path);
+            // The rules of paths read what others of the same stratum find, and so do those for
+            // what a `NOT` has inside.
+            let is_path = |relation| matches!(relation, Relation::Path(_));
+            let follows = |rule: &Rule<usize>| {
+                let mut premises = rule.premises.iter();
+                is_path(rule.head.relation) || premises.any(|premise| is_path(premise.relation))
+            };
+            if over.iter().any(|rule| is_path(rule.head.relation)) {
+                let (paths, others) = on.into_iter().partition(follows);
                 over = [paths, over].concat();
                 on = others;
             }
