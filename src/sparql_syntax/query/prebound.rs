@@ -2,7 +2,8 @@
 //! (SHACL 1.2 SPARQL Extensions, "Pre-binding of Variables in SPARQL Queries").
 use super::{ComputedKind, ElementKind, Group, Projection, Query, QueryForm, Select, Value};
 use crate::sparql_syntax::{
-    Expression, ParseOptions, Parser, Path, Position, SyntaxError, Variable, query::Table,
+    Expression, ParseOptions, Parser, Path, Position, SyntaxError, SyntaxErrorReason, Variable,
+    query::Table,
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
@@ -61,6 +62,14 @@ pub enum QueryError {
         /// The variable.
         variable: Variable,
     },
+    /// A variable with a value from outside stands in a `SELECT` with groups, outside of the
+    /// aggregates, and is no key. SPARQL allows that for no variable.
+    Ungrouped {
+        /// Where the result of the `SELECT` starts.
+        position: Position,
+        /// The variable, as in the text.
+        variable: String,
+    },
 }
 impl QueryError {
     /// Where the problem is.
@@ -68,7 +77,9 @@ impl QueryError {
     pub const fn position(&self) -> Position {
         match self {
             Self::Syntax(error) => error.position(),
-            Self::Minus(position) | Self::Prebound { position, .. } => *position,
+            Self::Minus(position)
+            | Self::Prebound { position, .. }
+            | Self::Ungrouped { position, .. } => *position,
         }
     }
 }
@@ -89,6 +100,11 @@ impl fmt::Display for QueryError {
             Self::Prebound { position, variable } => write!(
                 f,
                 "{position}: the query cannot give {variable} a value, since that comes from outside"
+            ),
+            Self::Ungrouped { position, variable } => write!(
+                f,
+                "{position}: SPARQL does not allow {variable} beside an aggregate; use it in a \
+                 BIND outside of this SELECT, or add it to GROUP BY"
             ),
         }
     }
@@ -128,7 +144,7 @@ impl Query {
         Self::checked(query, prebound)
     }
     fn checked(query: Self, prebound: &Prebound) -> Result<Self, QueryError> {
-        query.check()?;
+        query.check().map_err(|error| prebound.explained(error))?;
         if !prebound.is_empty() {
             prebound.check_select(&query.select)?;
         }
@@ -143,6 +159,23 @@ impl Query {
     }
 }
 impl Prebound {
+    /// The error with what helps for a variable that has one value.
+    fn explained(&self, error: SyntaxError) -> QueryError {
+        let mut names = self.columns.iter().chain(&self.unbound);
+        let mut constants = self.constants.iter();
+        match error.reason() {
+            SyntaxErrorReason::Ungrouped(name)
+                if names.any(|own| own.to_string() == *name)
+                    || constants.any(|(own, _)| own.to_string() == *name) =>
+            {
+                QueryError::Ungrouped {
+                    position: error.position(),
+                    variable: name.clone(),
+                }
+            }
+            _ => error.into(),
+        }
+    }
     fn refuse(&self, position: Position, variable: &Variable) -> Result<(), QueryError> {
         match self.has(variable) {
             true => Err(QueryError::Prebound {

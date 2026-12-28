@@ -411,12 +411,13 @@ Some things about queries can surprise:
 - **`$this`, `$value` and the parameters have their value everywhere in the query**, as if the value stood there. The draft
   gives it to patterns only. By its letter, the `FILTER` of
   `{ SELECT (COUNT(?x) AS ?n) { $this ex:p ?x } } FILTER (?n > $max)` has no `$max`, and the shape never finds anything.
-  Three things follow in which other validators can differ:
+  In four things other validators can differ:
   - `{ SELECT (COUNT(?x) AS ?n) { $this ex:p ?x } HAVING (COUNT(?x) < $min) }` also finds the nodes without any `ex:p`. SPARQL
     has one group with the count 0 for them, as it has with a number in the place of `$min`. With `GROUP BY $this` there is no group
     without solutions, and so no result.
   - A solution that does not have `$this`, because an inner `SELECT` left it out, is a result for the node that was checked.
   - `MINUS` is refused, as the draft asks. Some other validators accept it. `FILTER NOT EXISTS` usually says what is meant.
+  - `SELECT ($max + COUNT(?x) AS ?n)` without `GROUP BY` is refused, as SPARQL does not allow it. Some other validators accept it. Use `$max` in a `BIND` outside of that `SELECT`, or add it to `GROUP BY`.
 
 This follows the [draft of 19 November 2026](https://www.w3.org/TR/2026/WD-shacl12-sparql-20261119/).
 

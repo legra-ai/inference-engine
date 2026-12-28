@@ -173,6 +173,36 @@ fn a_value_from_outside_is_there_in_every_expression() {
         }
     }
 }
+/// It is no query of SPARQL.
+#[test]
+fn a_parameter_beside_an_aggregate_is_refused_with_what_helps() {
+    let pattern = "{ SELECT ($limit + COUNT(?x) AS ?k) { $this :v ?x } } FILTER (?k = 2)";
+    let repaired = "{ SELECT (COUNT(?x) AS ?n) { $this :v ?x } } BIND ($limit + ?n AS ?k) \
+                    FILTER (?k = 2)";
+    let this = "{ SELECT ($this AS ?t) (COUNT(?x) AS ?k) { ?y :v ?x } }";
+    for kind in Kind::ALL {
+        let mut refused = vec![(
+            this,
+            if matches!(kind, Kind::AskValidator) {
+                "?value"
+            } else {
+                "?this"
+            },
+        )];
+        if kind.has_parameter() {
+            refused.push((pattern, "?limit"));
+            assert_eq!(kind.found(repaired, ""), "c", "{kind:?}");
+        }
+        for (pattern, name) in refused {
+            let output = kind.run(pattern, "");
+            let errors = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.code(), Some(2), "{kind:?}: {errors}");
+            let reason =
+                format!("SPARQL does not allow {name} beside an aggregate; use it in a BIND");
+            assert!(errors.contains(&reason), "{kind:?}: {errors}");
+        }
+    }
+}
 /// SHACL does not allow it, also where nothing would be taken away.
 #[test]
 fn minus_is_refused_beside_values_from_outside() {
