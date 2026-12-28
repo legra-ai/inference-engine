@@ -849,6 +849,9 @@ Stdin is N-Quads, which includes N-Triples. For Turtle or TriG on stdin, add `--
 `--input-format trig`. The command does not guess. Use `-` only once. Folders, gzip files and other RDF
 formats do not work yet.
 
+A file, or stdin, can start with a UTF-8 byte order mark, which is skipped. Anywhere else between statements
+it is an error.
+
 A blank node belongs to its own file: `_:a` in two files is two different nodes. The output can have other
 labels for them, and the facts can come out in any order.
 

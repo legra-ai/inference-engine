@@ -7,6 +7,7 @@ mod codec_io;
 mod format;
 mod input;
 mod lines;
+mod mark;
 mod metadata;
 mod notes;
 mod output;

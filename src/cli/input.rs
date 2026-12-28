@@ -5,6 +5,7 @@ use super::{
     codec_io::{Blocking, complete},
     format::Format,
     lines::LineParser,
+    mark::after_mark,
     metadata::{DocumentKind, Fingerprint, Input, SourceFile},
     store::{Batch, EncodedTerm, Handle, LoadError},
     work::Work,
@@ -220,7 +221,7 @@ impl Loader {
                 batches,
                 runtime,
             };
-            parts.read(&mut reader)?;
+            parts.read(after_mark(&mut reader)?)?;
         }
         // The checksum covers every byte, also those after the last statement.
         io::copy(&mut reader, &mut io::sink())?;
@@ -336,7 +337,7 @@ struct Parts<'a> {
     runtime: &'a Runtime,
 }
 impl Parts<'_> {
-    fn read(&self, reader: &mut LimitedReader<'_>) -> anyhow::Result<()> {
+    fn read(&self, mut reader: impl Read) -> anyhow::Result<()> {
         let limit = self.loader.args.max_line_bytes().get();
         let is_end = |byte: &u8| matches!(byte, b'\n' | b'\r');
         // bounded: one part, or one line of at most `limit` bytes.

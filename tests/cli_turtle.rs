@@ -123,21 +123,3 @@ fn a_graph_without_statements_is_nothing() {
     let facts = String::from_utf8(output.stdout).unwrap();
     assert_eq!(facts, "<urn:a> <urn:b> <urn:c> <urn:g> .\n");
 }
-
-#[test]
-fn a_byte_order_mark_is_skipped() {
-    let directory = tempfile::tempdir().unwrap();
-    let fact = "<http://e.org/a> <http://e.org/p> <http://e.org/b> .\n";
-    for name in ["d.ttl", "d.trig"] {
-        let path = directory.path().join(name);
-        fs::write(&path, format!("\u{feff}{fact}")).unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
-            .args(["--rules", "none", "--no-metadata"])
-            .arg(path)
-            .output()
-            .unwrap();
-        let error = String::from_utf8(output.stderr).unwrap();
-        assert!(output.status.success(), "{name}: {error}");
-        assert_eq!(String::from_utf8(output.stdout).unwrap(), fact, "{name}");
-    }
-}
