@@ -456,9 +456,9 @@ dependencies = [
 
 [[package]]
 name = "datalog-structural-model"
-version = "3.2.52"
+version = "3.2.53"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b8f8aee1de88ebf950ceb0d792c3442f9ca59fc1a02c1f3012a9763c3840c096"
+checksum = "ed2ef2d5ffee7304e766029cbea530e6d95deebc9b87a83588a6186ecf01480c"
 dependencies = [
  "blake3",
  "rhusky",
@@ -1637,7 +1637,7 @@ dependencies = [
 
 [[package]]
 name = "inference-engine"
-version = "0.1.85"
+version = "0.1.86"
 dependencies = [
  "anyhow",
  "blake3",
@@ -1677,7 +1677,7 @@ dependencies = [
 
 [[package]]
 name = "inference-engine-node"
-version = "0.1.85"
+version = "0.1.86"
 dependencies = [
  "inference-engine",
  "napi",
@@ -1688,7 +1688,7 @@ dependencies = [
 
 [[package]]
 name = "inference-engine-python"
-version = "0.1.85"
+version = "0.1.86"
 dependencies = [
  "inference-engine",
  "pyo3",
@@ -1710,9 +1710,9 @@ dependencies = [
 
 [[package]]
 name = "iri-rfc3987"
-version = "0.3.26"
+version = "0.3.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b3686161b8149d5d934892ccf3974154217fa15c55517a6d95de6a2979f0498d"
+checksum = "df4a708d01eb77a7975ef7a3dc79b8041b9b31e759c8950a7ede29f2c8f5388f"
 dependencies = [
  "borrow-or-share",
  "ref-cast",
@@ -2590,9 +2590,9 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "rhusky"
-version = "2.0.23"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d98a7cae4fafc6ab960a20611a1d9272318ca9385df31a32654974616ee8516"
+checksum = "1214d1604515dc3f14efa2e2744bb99b45ba4dbd696bebfaf1039d8ea2589ae3"
 dependencies = [
  "async-fs-io",
  "tokio",
@@ -2732,9 +2732,9 @@ dependencies = [
 
 [[package]]
 name = "shacl-structural-model"
-version = "6.5.29"
+version = "6.5.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b55cd523c8063735e3a26b4f1b5574a40900d9e64abd4972b22bd30be3f7a6f"
+checksum = "22dee41fbec52e4ce0d3ba9a776385bac0b3b34a1426a901e8e5f8bae89fb5f6"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
