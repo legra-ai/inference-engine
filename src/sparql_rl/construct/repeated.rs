@@ -23,7 +23,8 @@ impl Shown {
                 }
                 PartKind::Path(path) => {
                     let mut path = path.clone();
-                    path.rename_blank_nodes(&mut |node| Self::number(node, nodes));
+                    path.pattern
+                        .rename_blank_nodes(&mut |node| Self::number(node, nodes));
                     self.0.push(PartKind::Path(path));
                 }
                 other => self.0.push(other.clone()),

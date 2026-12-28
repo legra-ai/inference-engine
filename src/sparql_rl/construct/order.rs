@@ -29,7 +29,9 @@ impl Part {
     pub(super) fn visit_given<'a>(&'a self, visitor: &mut dyn FnMut(&'a Variable)) {
         match &self.kind {
             PartKind::Triple(triple) => triple.visit_variables(&mut |variable| visitor(variable)),
-            PartKind::Path(path) => path.visit_variables(&mut |variable| visitor(variable)),
+            PartKind::Path(path) => path
+                .pattern
+                .visit_variables(&mut |variable| visitor(variable)),
             PartKind::Bind(bind) => visitor(&bind.variable),
             PartKind::Base(inner) | PartKind::Nested(inner) => inner.visit_given(visitor),
             PartKind::Select(select) => {

@@ -17,6 +17,8 @@ mod compile;
 mod condition;
 mod error;
 #[cfg(feature = "engine")]
+mod nodes;
+#[cfg(feature = "engine")]
 mod order;
 #[cfg(all(test, feature = "engine"))]
 mod path_tests;

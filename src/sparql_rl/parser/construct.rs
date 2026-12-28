@@ -141,7 +141,7 @@ impl RuleParser<'_> {
         if path.is_negated() {
             // What it becomes depends on the whole query, and can be a pattern and a filter.
             self.count(position)?;
-            let kind = PartKind::Path(path);
+            let kind = PartKind::Path(RepeatedPath::of_query(path));
             parts.push(Part { position, kind });
             return Ok(());
         }

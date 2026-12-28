@@ -5,15 +5,20 @@ use crate::{
     sparql_rl::RuleLimits,
 };
 
-fn read(shape: &str, query: &str) -> Result<InferenceRules, ShapeError> {
+fn read_as(evaluates_all: bool, shape: &str, query: &str) -> Result<InferenceRules, ShapeError> {
     let text = format!(
         ": a sh:ShapesGraph ; sh:declare
              [ sh:prefix \"\" ; sh:namespace \"http://example.org/\"^^xsd:anyURI ],
              [ sh:prefix \"sh\" ; sh:namespace \"http://www.w3.org/ns/shacl#\"^^xsd:anyURI ] .
          {shape} :R a sh:SPARQLRule ; sh:construct \"CONSTRUCT {query}\" ."
     );
-    let rules = InferenceRules::read(&graph(&text), Purpose::Inference, &RuleLimits::standard())?;
+    let mut graph = graph(&text);
+    graph.evaluates_all = evaluates_all;
+    let rules = InferenceRules::read(&graph, Purpose::Inference, &RuleLimits::standard())?;
     Ok(rules.unwrap())
+}
+fn read(shape: &str, query: &str) -> Result<InferenceRules, ShapeError> {
+    read_as(false, shape, query)
 }
 const SHAPE: &str = ":S sh:targetClass :C ; sh:rule :R .";
 
@@ -106,6 +111,12 @@ fn what_takes_more_time_is_what_the_guide_says() {
         let read = read("", &query).unwrap();
         assert_eq!(!read.queries.is_empty(), is_evaluated, "{query}");
     }
+}
+#[test]
+fn the_tests_of_both_ways_have_two() {
+    let query = "{ $this :q ?y } { $this :p ?y }";
+    let count = |evaluates_all| read_as(evaluates_all, SHAPE, query).unwrap().queries.len();
+    assert_eq!([false, true].map(count), [0, 1]);
 }
 #[test]
 fn a_query_can_make_temporary_facts() {
