@@ -1,5 +1,5 @@
 //! The terms that rule files name.
-use super::service::Handle;
+use super::{rule_queries::KnownQueries, service::Handle};
 use crate::{
     engine::{
         datatypes::Mentions,
@@ -88,12 +88,13 @@ impl Handle {
             let term = NamedTerm::new(constant)?.encoded(lexicon.limits())?;
             terms.insert(constant.clone(), lexicon.resolve_one(&term).await?);
         }
-        let queried = self.0.queries.get().map(|known| known.mentions);
+        let queries = self.0.queries.get();
+        let queried = queries.map(|known| known.mentions);
         let named = self.0.named.set(Named {
             terms,
             opens,
             groups: program.reads_groups(),
-            input: program.reads_input(),
+            input: program.reads_input() || queries.is_some_and(KnownQueries::reads_input),
             made: Made::of(program, queried.unwrap_or_default())?,
         });
         named.map_err(|_| io::Error::other("a run has one program"))

@@ -214,7 +214,11 @@ async fn the_last_table_is_joined_before_the_values_of_select() {
 fn what_cannot_be_evaluated_is_refused_with_its_place() {
     let prebound = people().prebound();
     for (query, position, text) in [
-        ("ASK { GRAPH ?g { ?a :p ?b } }", (1, 7), "GRAPH"),
+        (
+            "ASK { GRAPH ?g { ?a :p ?b } }",
+            (1, 7),
+            "GRAPH, but for GRAPH <urn:graph:base>,",
+        ),
         ("ASK { ?a :p ?b FILTER(NOW() > ?b) }", (1, 16), "NOW"),
         ("ASK {\n BIND(UUID() AS ?b) }", (2, 2), "UUID"),
         (

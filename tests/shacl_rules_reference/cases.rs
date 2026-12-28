@@ -4,6 +4,7 @@ use inference_engine::shacl::ShapesGraph;
 use rdf_structural_model::{Quad, Subject, Term};
 use std::collections::BTreeSet;
 
+mod base;
 pub mod condition;
 pub mod paths;
 mod solutions;
@@ -59,6 +60,8 @@ pub enum Extra {
     Values,
     /// What becomes no other rules.
     Solutions,
+    /// Any of them, with a part that reads the statements of the input alone.
+    Base,
 }
 /// The classes that are shapes, too. The second one is below the first one.
 pub const CLASSES: [&str; 2] = ["urn:C", "urn:D"];
@@ -121,10 +124,23 @@ impl Rule {
             // A new node for each solution.
             _ => format!("{{ {this} {a} _:new . _:new {c} ?y }} WHERE {{ {this} {b} ?y }}"),
         };
-        let query = match extra {
+        let kind = match extra {
+            Extra::Base => [
+                Extra::Nothing,
+                Extra::Paths,
+                Extra::Values,
+                Extra::Solutions,
+            ][choice.below(4)],
+            extra => extra,
+        };
+        let query = match kind {
             Extra::Paths if choice.below(3) > 0 => paths::query(choice, this),
             Extra::Values if choice.below(3) > 0 => values::query(choice, this, once),
             Extra::Solutions if choice.below(3) > 0 => solutions::query(choice, this, once),
+            _ => query,
+        };
+        let query = match extra {
+            Extra::Base if choice.below(4) > 0 => base::part(choice, &query),
             _ => query,
         };
         let query = format!("CONSTRUCT {query}");

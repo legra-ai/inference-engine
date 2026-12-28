@@ -31,6 +31,8 @@ pub(super) struct Plan {
     /// The datatypes that calculated values can have, unless a term here or in the data names
     /// them.
     pub datatypes: Vec<&'static str>,
+    /// Whether it asks what the input alone has.
+    pub reads_input: bool,
     /// Of a `CONSTRUCT`.
     pub template: Template,
 }
@@ -121,6 +123,8 @@ pub(super) enum Pattern {
     Union(Vec<Arc<Group>>),
     Table(Table),
     Select(Arc<Select>),
+    /// A group over the statements of the input alone.
+    OfInput(Arc<Group>),
 }
 
 /// A part of a basic graph pattern.

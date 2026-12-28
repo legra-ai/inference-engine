@@ -112,6 +112,13 @@ impl Names {
                 Step::Bind(value, self.assigned(position, variable)?)
             }
             Kind::Values(table) => Step::Join(Pattern::Table(self.table(table)?)),
+            Kind::Graph(name, group) if self.has_base && name.is_base() => {
+                self.reads_input = true;
+                Step::Join(Pattern::OfInput(Arc::new(self.group(position, group)?)))
+            }
+            Kind::Graph(..) if self.has_base => {
+                return Err(refused("GRAPH, but for GRAPH <urn:graph:base>,"));
+            }
             Kind::Graph(..) => return Err(refused("GRAPH")),
             Kind::Select(select) => {
                 // It does not see the solutions before an `OPTIONAL` that it is in.
@@ -192,7 +199,9 @@ impl Step {
 impl Pattern {
     fn slots(&self) -> (Slots, Slots) {
         match self {
-            Self::Group(group) => (group.provided.clone(), group.mentioned.clone()),
+            Self::Group(group) | Self::OfInput(group) => {
+                (group.provided.clone(), group.mentioned.clone())
+            }
             Self::Union(parts) => {
                 let provided = parts.iter().flat_map(|part| &part.provided);
                 let mentioned = parts.iter().flat_map(|part| &part.mentioned);

@@ -38,8 +38,11 @@ fn a_not_waits_for_a_path_that_starts_at_a_key() {
             }
         }
         let inside = "GRAPH <urn:graph:base> { ?s :p+ ?z }";
-        let query = format!("{{ ?s :is :out }} {{ {select} FILTER NOT EXISTS {{ {inside} }} }}");
-        assert_infers(DATA, &rule("R", "", &query), &["d is out"]);
+        for more in ["", STORE] {
+            let query =
+                format!("{{ ?s :is :out }} {{ {select} FILTER NOT EXISTS {{ {inside} }} {more} }}");
+            assert_infers(DATA, &rule("R", "", &query), &["d is out"]);
+        }
     }
 }
 #[test]

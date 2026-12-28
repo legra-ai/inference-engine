@@ -83,3 +83,7 @@ async fn both_ways_run_beside_queries_that_have_only_one() {
 async fn both_ways_go_on_without_a_value() {
     compare(&[], Extra::Values, 400).await;
 }
+#[tokio::test]
+async fn both_ways_read_what_is_stated() {
+    compare(&[], Extra::Base, 400).await;
+}

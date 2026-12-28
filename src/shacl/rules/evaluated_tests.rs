@@ -44,6 +44,13 @@ fn only_what_becomes_no_rules_is_evaluated() {
         ),
         ("{ ?x :q ?y } { ?x :p ?y } ORDER BY ?y OFFSET 2", 1, 1),
         ("{ ?x :q ?y } { SELECT * { ?x :p ?y } }", 1, 1),
+        // What the input states is the same in each round, so no order matters.
+        (
+            "{ $this :p ?z } { $this :p ?y . ?y :p ?z \
+                FILTER NOT EXISTS { GRAPH <urn:graph:base> { ?z :p $this } } }",
+            0,
+            2,
+        ),
         // The template needs a value that nothing gives.
         ("{ ?x :q ?none } { ?x :p ?y }", 1, 1),
     ] {

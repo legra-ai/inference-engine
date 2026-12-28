@@ -560,6 +560,7 @@ A query with one of these parts works, and can make its `sh:layer` much slower:
 - `MINUS`, in a rule without a shape
 - `ORDER BY`, `LIMIT`, `OFFSET` and `HAVING`
 - `FILTER EXISTS`, and a `FILTER NOT EXISTS` with more than patterns and `FILTER`
+- `GRAPH <urn:graph:base>`, unless it is around the whole pattern or around that of a `FILTER NOT EXISTS`
 - a `SELECT` inside of the query, unless it is `DISTINCT` or has a `COUNT` or the like, and the aggregates `AVG`, `SAMPLE` and `GROUP_CONCAT`
 - the paths and the missing values that the sections before this one send here
 
@@ -695,7 +696,7 @@ A rule that makes new target nodes for itself, or that counts its own results, s
 #### What is refused
 
 **All rules run or none.** If one of them needs something else, no SHACL rule runs. That is so for
-other node expressions, such as `shnex:sum`, and in queries for `GRAPH`, unless it is `GRAPH <urn:graph:base>` around the whole pattern,
+other node expressions, such as `shnex:sum`, and in queries for `GRAPH`, unless it is `GRAPH <urn:graph:base>`,
 for `SERVICE`, `NOW`, `RAND` and `BNODE` of a text, for `UUID` and `STRUUID` in a [query that takes more
 time](#queries-that-take-more-time), for hash functions such as `SHA256`, for functions that are not part of SPARQL, and
 for more than about 30 variables together. A run with `--shapes`, or a `check`

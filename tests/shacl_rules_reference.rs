@@ -307,6 +307,14 @@ async fn queries_that_become_no_rules_run_before_each_step() {
     compare(&[], Extra::Solutions, 1500).await;
 }
 #[tokio::test]
+async fn parts_of_queries_read_what_is_stated() {
+    compare(&[], Extra::Base, 1500).await;
+}
+#[tokio::test]
+async fn what_is_entailed_is_not_stated() {
+    compare(&["rdfs-core"], Extra::Base, 400).await;
+}
+#[tokio::test]
 async fn queries_see_what_is_entailed() {
     compare(&["rdfs-core"], Extra::Solutions, 400).await;
 }
