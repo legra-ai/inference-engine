@@ -15,6 +15,7 @@ impl BuiltInCall {
         Ok(match self.function {
             Function::Str => BindExpr::Str(next()?),
             Function::Lang => BindExpr::Lang(next()?),
+            Function::LangDir => BindExpr::LangDir(next()?),
             Function::Datatype => BindExpr::Datatype(next()?),
             Function::Iri | Function::Uri => {
                 let value = next()?;
@@ -67,6 +68,11 @@ impl BuiltInCall {
                 else_branch: next()?,
             },
             Function::StrLang => BindExpr::StrLang(next()?, next()?),
+            Function::StrLangDir => BindExpr::StrLangDir {
+                lexical: next()?,
+                language: next()?,
+                direction: next()?,
+            },
             Function::StrDt => BindExpr::StrDt(next()?, next()?),
             Function::Triple => {
                 let triple = TripleTermFunction::triple(*next()?, *next()?, *next()?);
@@ -88,10 +94,6 @@ impl BuiltInCall {
             Function::Now
             | Function::Rand
             | Function::BNode
-            | Function::LangDir
-            | Function::StrLangDir
-            | Function::HasLang
-            | Function::HasLangDir
             // A translation from SPARQL finds out where it is true.
             | Function::Bound
             // These are conditions.
@@ -106,7 +108,9 @@ impl BuiltInCall {
             | Function::IsLiteral
             | Function::IsNumeric
             | Function::Regex
-            | Function::IsTriple => return Err(LoweringErrorReason::Function(self.function)),
+            | Function::IsTriple
+            | Function::HasLang
+            | Function::HasLangDir => return Err(LoweringErrorReason::Function(self.function)),
         })
     }
 }

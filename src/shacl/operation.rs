@@ -27,17 +27,9 @@ impl Operation {
             F::UnaryPlus => Self::Unary(UnaryOperator::Plus),
             F::LogicalNot => Self::Unary(UnaryOperator::Not),
             // The first can have arguments without a value, and rules lack the others.
-            F::Bound
-            | F::Coalesce
-            | F::If
-            | F::LogicalAnd
-            | F::LogicalOr
-            | F::Now
-            | F::Rand
-            | F::Langdir
-            | F::Strlangdir
-            | F::HasLang
-            | F::HasLangdir => return None,
+            F::Bound | F::Coalesce | F::If | F::LogicalAnd | F::LogicalOr | F::Now | F::Rand => {
+                return None;
+            }
             F::Bnode if arguments == 1 => return None,
             _ => Self::Call(Self::named(function.local_name())?),
         })

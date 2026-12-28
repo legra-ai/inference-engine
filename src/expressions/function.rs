@@ -8,13 +8,17 @@ pub(crate) enum Function {
     IsLiteral,
     IsNumeric,
     IsTriple,
+    HasLang,
+    HasLangDir,
     Str,
     Lang,
+    LangDir,
     LangMatches,
     Datatype,
     /// The base is a second argument, if there is one.
     Iri,
     StrLang,
+    StrLangDir,
     StrDt,
     /// A new triple term of three terms.
     Triple,
@@ -82,6 +86,8 @@ impl Function {
                 | F::IsLiteral
                 | F::IsNumeric
                 | F::IsTriple
+                | F::HasLang
+                | F::HasLangDir
                 | F::LangMatches
                 | F::Contains
                 | F::StrStarts

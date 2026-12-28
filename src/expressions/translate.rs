@@ -56,6 +56,8 @@ impl<T, E, F: FnMut(&Term) -> Result<T, E>> Translator<F> {
             F::IsLiteral(a) => Expression::Call(Function::IsLiteral, vec![part(self, a)?]),
             F::IsNumeric(a) => Expression::Call(Function::IsNumeric, vec![part(self, a)?]),
             F::IsTriple(a) => Expression::Call(Function::IsTriple, vec![part(self, a)?]),
+            F::HasLang(a) => Expression::Call(Function::HasLang, vec![part(self, a)?]),
+            F::HasLangDir(a) => Expression::Call(Function::HasLangDir, vec![part(self, a)?]),
             F::RegexMatch {
                 value,
                 pattern,
@@ -155,6 +157,11 @@ impl<T, E, F: FnMut(&Term) -> Result<T, E>> Translator<F> {
             B::StrAfter(a, b) => (Function::StrAfter, &[a, b]),
             B::StrDt(a, b) => (Function::StrDt, &[a, b]),
             B::StrLang(a, b) => (Function::StrLang, &[a, b]),
+            B::StrLangDir {
+                lexical,
+                language,
+                direction,
+            } => (Function::StrLangDir, &[lexical, language, direction]),
             B::IriWithBase(a, b) => (Function::Iri, &[a, b]),
             B::TripleTermFunction(TripleTermFunction::Triple {
                 subject,
@@ -189,6 +196,7 @@ impl<T, E, F: FnMut(&Term) -> Result<T, E>> Translator<F> {
             B::Round(a) => (Function::Round, a),
             B::Str(a) => (Function::Str, a),
             B::Lang(a) => (Function::Lang, a),
+            B::LangDir(a) => (Function::LangDir, a),
             B::Datatype(a) => (Function::Datatype, a),
             B::Iri(a) => (Function::Iri, a),
             B::StrLen(a) => (Function::StrLen, a),

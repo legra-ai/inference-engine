@@ -7,6 +7,10 @@ use crate::{
 };
 use datalog_structural_model::{Literal, Term as DatalogTerm};
 use iri_rfc3987::Iri;
+use oxigraph::{
+    sparql::{QueryResults, SparqlEvaluator},
+    store::Store,
+};
 use rdf_structural_model::{Subject, Term, Triple};
 use std::convert::Infallible;
 
@@ -31,25 +35,41 @@ fn term(constant: &RuleConstant) -> Term {
 fn shown(term: &Term) -> String {
     match term {
         Term::Iri(iri) => format!("<{}>", iri.as_str()),
-        Term::Literal(literal) => {
-            let text = LiteralText(literal).to_string();
-            let xsd = "^^<http://www.w3.org/2001/XMLSchema#";
-            match text.split_once(xsd) {
-                Some((text, datatype)) => {
-                    format!(
-                        "{}:{}",
-                        datatype.trim_end_matches('>'),
-                        text.trim_matches('"')
-                    )
-                }
-                None => text,
-            }
-        }
+        Term::Literal(literal) => short(LiteralText(literal).to_string()),
         _ => panic!("no test shows this"),
     }
 }
-/// The value of an expression of SPARQL, or `none`.
-fn value(expression: &str) -> String {
+/// A term in N-Triples, with a short name for a datatype of XML Schema.
+fn short(text: String) -> String {
+    match text.split_once("^^<http://www.w3.org/2001/XMLSchema#") {
+        Some((text, datatype)) => {
+            format!(
+                "{}:{}",
+                datatype.trim_end_matches('>'),
+                text.trim_matches('"')
+            )
+        }
+        None => text,
+    }
+}
+/// The value that another SPARQL engine has for an expression, or `none`.
+fn reference(expression: &str) -> String {
+    let query = format!(
+        "PREFIX : <http://e/> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+         SELECT ({expression} AS ?v) {{}}"
+    );
+    let parsed = SparqlEvaluator::new().parse_query(&query);
+    let parsed = parsed.unwrap_or_else(|error| panic!("{expression}: {error}"));
+    let store = Store::new().unwrap();
+    let QueryResults::Solutions(mut found) = parsed.on_store(&store).execute().unwrap() else {
+        panic!("a SELECT")
+    };
+    let solution = found.next().unwrap().unwrap();
+    let value = solution.get("v");
+    value.map_or_else(|| "none".to_owned(), |term| short(term.to_string()))
+}
+/// An expression of SPARQL as the engine calculates it.
+fn translated(expression: &str) -> Expression<Term> {
     let text = format!(
         "PREFIX : <http://e/> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
          RULE {{ :s :p ?v }} WHERE {{ :s :q :o SET(?v := {expression}) }}"
@@ -71,9 +91,12 @@ fn value(expression: &str) -> String {
         };
         Ok::<_, Infallible>(term(&constant))
     });
-    let translated: Expression<Term> = translator
-        .value(bound.unwrap())
-        .unwrap_or_else(|_| panic!("{expression} is not supported"));
+    let translated = translator.value(bound.unwrap());
+    translated.unwrap_or_else(|_| panic!("{expression} is not supported"))
+}
+/// The value of an expression of SPARQL, or `none`.
+fn value(expression: &str) -> String {
+    let translated = translated(expression);
     let found = Evaluator::default().value(&translated, &|term| {
         // The operands live as long as the test.
         Some(Box::leak(Box::new(term.clone())))
@@ -223,9 +246,101 @@ fn functions_on_terms() {
         ("OBJECT(TRIPLE(:a, :b, 1 + 1))", "integer:2"),
         ("OBJECT(TRIPLE(1, :b, 1))", NONE),
         ("OBJECT(TRIPLE(:a, 1, 1))", NONE),
-        ("langMatches('en-GB', 'EN')", TRUE),
-        ("langMatches('eng', 'en')", FALSE),
+    ]);
+}
+/// SPARQL 1.2, 17.4.3.11.
+#[test]
+fn languages_match_ranges() {
+    let cases = [
         ("langMatches('', '*')", FALSE),
+        ("langMatches('en', '')", FALSE),
+        ("langMatches('en', '*')", TRUE),
+        ("langMatches('en-GB', 'en')", TRUE),
+        ("langMatches('en', 'en-GB')", FALSE),
+        ("langMatches('eng', 'en')", FALSE),
+        ("langMatches('en-GB', 'EN')", TRUE),
+        ("langMatches('EN-gb', 'en-GB')", TRUE),
+        ("langMatches('en'@en, 'en')", NONE),
+        ("langMatches(:en, 'en')", NONE),
+    ];
+    check(&cases);
+    for (expression, expected) in cases {
+        assert_eq!(reference(expression), expected, "{expression}");
+    }
+    // "If language-tag, language-range, or both are empty [...], the function returns false."
+    // The other engine says that nothing matches nothing.
+    check(&[("langMatches('', '')", FALSE)]);
+}
+/// A run learns from this that a rule can make a boolean.
+#[test]
+fn questions_about_languages_are_conditions() {
+    for call in ["hasLANG('a')", "hasLANGDIR('a')", "langMatches('a', 'a')"] {
+        let call = translated(call);
+        assert!(call.is_condition(), "{call:?}");
+        assert_eq!(call.datatypes().collect::<Vec<_>>(), ["boolean"]);
+    }
+    let call = translated("LANGDIR('a')");
+    assert!(!call.is_condition());
+    assert_eq!(call.datatypes().count(), 0);
+}
+/// The examples of SPARQL 1.2, 17.4.2, and more.
+#[test]
+fn functions_on_languages_and_directions() {
+    let datatype = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#dirLangString>";
+    let cases = [
+        ("LANG('a'@en--ltr)", "\"en\""),
+        ("LANGDIR('a'@en--ltr)", "\"ltr\""),
+        ("LANGDIR('a'@ar--rtl)", "\"rtl\""),
+        ("LANGDIR('a'@en)", "\"\""),
+        ("LANGDIR('a')", "\"\""),
+        ("LANGDIR(1)", "\"\""),
+        ("LANGDIR(:a)", NONE),
+        ("LANGDIR(<<( :a :b 'a'@en--ltr )>>)", NONE),
+        ("LANGDIR(1/0)", NONE),
+        ("hasLANG('a'@en)", TRUE),
+        ("hasLANG('a'@en--ltr)", TRUE),
+        ("hasLANG('a')", FALSE),
+        ("hasLANG(1)", FALSE),
+        ("hasLANG(:a)", FALSE),
+        ("hasLANG(<<( :a :b 'a'@en )>>)", FALSE),
+        ("hasLANG(1/0)", NONE),
+        ("hasLANGDIR('a'@ar--rtl)", TRUE),
+        ("hasLANGDIR('a'@en)", FALSE),
+        ("hasLANGDIR('a')", FALSE),
+        ("hasLANGDIR(1)", FALSE),
+        ("hasLANGDIR(:a)", FALSE),
+        ("hasLANGDIR(<<( :a :b 'a'@en--ltr )>>)", FALSE),
+        ("hasLANGDIR(1/0)", NONE),
+        ("STRLANGDIR('a', 'en', 'ltr')", "\"a\"@en--ltr"),
+        ("STRLANGDIR('a', 'ar', 'rtl')", "\"a\"@ar--rtl"),
+        ("STRLANGDIR('a', 'EN', 'ltr')", "\"a\"@en--ltr"),
+        ("STRLANGDIR('', 'en', 'ltr')", "\"\"@en--ltr"),
+        ("STRLANGDIR('a', 'en', 'LTR')", NONE),
+        ("STRLANGDIR('a', 'en', 'Rtl')", NONE),
+        ("STRLANGDIR('a', 'en', 'auto')", NONE),
+        ("STRLANGDIR('a', 'en', '')", NONE),
+        ("STRLANGDIR('a', '', 'ltr')", NONE),
+        ("STRLANGDIR('a', 'e n', 'ltr')", NONE),
+        ("STRLANGDIR(1, 'en', 'ltr')", NONE),
+        ("STRLANGDIR(:a, 'en', 'ltr')", NONE),
+        ("STRLANGDIR('a'@en, 'en', 'ltr')", NONE),
+        ("STRLANGDIR('a', 'en'@en, 'ltr')", NONE),
+        ("STRLANGDIR('a', 'en', 'ltr'@en)", NONE),
+        ("DATATYPE(STRLANGDIR('a', 'en', 'ltr'))", datatype),
+        ("LANGDIR(STRLANGDIR('a', 'en', 'rtl'))", "\"rtl\""),
+        ("hasLANGDIR(STRLANG('a', 'en'))", FALSE),
+    ];
+    check(&cases);
+    for (expression, expected) in cases {
+        assert_eq!(reference(expression), expected, "{expression}");
+    }
+    // The case of a tag means nothing. Only `LANG` shows it.
+    check(&[
+        ("STRLANGDIR('a', 'EN', 'ltr') = 'a'@en--ltr", TRUE),
+        ("sameTerm(STRLANGDIR('a', 'EN', 'ltr'), 'a'@en--ltr)", TRUE),
+        ("LANG(STRLANGDIR('a', 'en-GB', 'ltr'))", "\"en-GB\""),
+        ("STRLANGDIR('a', 'en', 'ltr') = 'a'@en--rtl", FALSE),
+        ("STRLANGDIR('a', 'en', 'ltr') = 'a'@en", FALSE),
     ]);
 }
 #[test]

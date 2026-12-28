@@ -31,15 +31,15 @@ anyhow = { version = "1", optional = true }
 chrono = { version = "0.4", default-features = false, features = ["std"], optional = true }
 clap = { version = "4.6", features = ["derive"], optional = true }
 iri-rfc3987 = "0.3.22"
-rdf-line-codec = { version = "0.0.28", optional = true }
-rdf-turtle-codec = { version = "0.0.26", optional = true }
+rdf-line-codec = { version = "0.0.38", optional = true }
+rdf-turtle-codec = { version = "0.0.59", optional = true }
 fs4 = { version = "1.1.1", default-features = false, optional = true }
 sha2 = { version = "0.11", optional = true }
 tempfile = { version = "3", optional = true }
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "sync", "time"], optional = true }
 url = { version = "2.5", optional = true }
 uuid = { version = "1", features = ["v7", "v8"], optional = true }
-datalog-structural-model = "3.2.43"
+datalog-structural-model = "3.2.59"
 blake3 = "1.8"
 num-bigint = "0.5.1"
 rdf-reasoning = "2.23.29"

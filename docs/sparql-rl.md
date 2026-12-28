@@ -199,6 +199,8 @@ SELECT ?x ?p WHERE { ?x <https://example.org/priority> ?p }
   error is left out. The run goes on, without a message.
 - `FILTER` and `SET` use the operators and functions of SPARQL, such as `REGEX`, `CONCAT`, `STRLEN` and
   `IF`. [Some are missing](#version-of-the-language).
+- `LANGDIR`, `STRLANGDIR`, `hasLANG` and `hasLANGDIR` of SPARQL 1.2 are there too. The direction for `STRLANGDIR`
+  has to be `"ltr"` or `"rtl"`, in lowercase. Anything else is an error, and the match is left out.
 - A variable of a `SET` can be used after it: in a pattern, a `NOT`, another `SET` and the head.
 - A rule with `SET` must not depend on its own conclusions. That is an error, as for `NOT`. RDFS and
   OWL can still lead a conclusion back to the rule, which can then go on without end.
@@ -418,7 +420,7 @@ These parts have no translation to Datalog yet:
 | Not supported yet | Reported by |
 | --- | --- |
 | `IMPORTS` | `check` |
-| `NOW()`, `BNODE` with an argument, `LANGDIR`, `STRLANGDIR`, `hasLANG`, `hasLANGDIR` | `lower` |
+| `NOW()`, and `BNODE` with an argument | `lower` |
 | Functions named by an IRI, except the casts to `xsd:boolean`, `xsd:double`, `xsd:float`, `xsd:decimal`, `xsd:integer`, `xsd:dateTime` and `xsd:string` | `lower` |
 | Triple terms nested deeper than four levels | `lower` |
 | A rule that depends on itself, with a `NOT` in it that reads a variable from outside only in a `FILTER` | `lower` |

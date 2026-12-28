@@ -464,7 +464,7 @@ fact for each combination. What RDF does not allow, such as a literal as subject
 
 The functions are those of [SPARQL 1.2 RL](sparql-rl.md), such as `sparql:plus`, `sparql:concat` and
 `sparql:less-than`. The other ones are refused: `bound`, `coalesce`, `if`, `logical-and`, `logical-or`, `now`, `rand`,
-`sameValue`, `hasLang`, hashes such as `sha256`, and those for the direction of a text.
+`sameValue`, and hashes such as `sha256`.
 
 **A function that fails ends the run**, as the standard says. It fails if an argument gives several nodes, or if there
 is no result, as when a text is multiplied. The error names the function and the node, and the exit status is not 0. By then a part
@@ -854,6 +854,9 @@ inference-engine schema.ttl - < facts.nt
 Stdin is N-Quads, which includes N-Triples. For Turtle or TriG on stdin, add `--input-format ttl` or
 `--input-format trig`. The command does not guess. Use `-` only once. Folders, gzip files and other RDF
 formats do not work yet.
+
+A file, or stdin, can start with a UTF-8 byte order mark, which is skipped. Anywhere else between statements
+it is an error.
 
 A blank node belongs to its own file: `_:a` in two files is two different nodes. The output can have other
 labels for them, and the facts can come out in any order.

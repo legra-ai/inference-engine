@@ -37,7 +37,7 @@ impl Error for LoweringError {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub enum LoweringErrorReason {
     /// A function that the Datalog model does not have, or not with the meaning that it
-    /// has here: `NOW`, `BNODE` with an argument, and those for base directions.
+    /// has here: `NOW`, and `BNODE` with an argument.
     Function(BuiltInFunction),
     /// A function named by an IRI that is no cast of SPARQL.
     CustomFunction(Iri<String>),

@@ -3,7 +3,7 @@ use super::{
     Shapes, ShapesGraph, ValueTest,
 };
 use oxttl::TurtleParser;
-use rdf_structural_model::{BlankNodeId, LanguageTag, Literal, Term, Triple};
+use rdf_structural_model::{BaseDirection, BlankNodeId, LanguageTag, Literal, Term, Triple};
 use shacl_structural_model::{Component, Severity};
 
 pub(crate) const PREFIXES: &str = "@prefix sh: <http://www.w3.org/ns/shacl#> .
@@ -26,10 +26,13 @@ pub(crate) fn term(node: oxrdf::Term) -> Term {
                 Literal::typed(literal.value(), datatype).unwrap()
             },
             |tag| {
-                Literal::language_tagged(
-                    literal.value(),
-                    LanguageTag::try_new(tag.to_owned()).unwrap(),
-                )
+                let tag = LanguageTag::try_new(tag.to_owned()).unwrap();
+                let direction = match literal.direction() {
+                    None => return Literal::language_tagged(literal.value(), tag),
+                    Some(oxrdf::BaseDirection::Ltr) => BaseDirection::Ltr,
+                    Some(oxrdf::BaseDirection::Rtl) => BaseDirection::Rtl,
+                };
+                Literal::directional(literal.value(), tag, direction)
             },
         )),
         oxrdf::Term::Triple(triple) => {
