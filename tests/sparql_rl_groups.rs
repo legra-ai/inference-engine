@@ -298,6 +298,8 @@ fn distinct_solutions_can_differ_in_a_node_without_a_name() {
         (":a :p ?m . ?m :s ?y", 2, 2),
         (":a :p [ :s ?y ]", 2, 2),
         (":a :p/:s :d", 2, 2),
+        // Inside of `^` a sequence has only its ends.
+        (":a ^(^:s/^:p) ?y", 2, 1),
         (":a :p/:s :absent", 0, 0),
     ] {
         let rules = format!(

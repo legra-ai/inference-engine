@@ -377,6 +377,12 @@ with such a query is [refused](#check-data-against-shapes) before the run, with 
 Some things about queries can surprise:
 
 - `LIMIT` and `COUNT` are about each node that is checked, not about all of them together.
+- `COUNT(DISTINCT *)` can be higher than the number of rows of `SELECT DISTINCT *`. It also compares the blank nodes of
+  the pattern and the nodes between the steps of a path such as `:p/:q`, which SPARQL replaces with variables (SPARQL 1.2,
+  sections 18.3.2.2 and 18.3.2.5) and which `SELECT *` does not show (18.3.4.4). So `^:q/^:p` and
+  `^(:p/:q)` find the same nodes, but only the first one has a node between its steps that counts: inside of `^`, `|`,
+  `*`, `+` and `?` a sequence has only its two ends (18.5). Use `COUNT(DISTINCT ?x)` to count the values of one
+  variable. The same holds in rules.
 - SPARQL does not say which solutions `LIMIT` keeps without an `ORDER BY` that decides. This command always keeps
   the same ones, the first in an order of its own. Other tools can keep others. Only blank nodes that a rule makes
   can come in another order in the next run.

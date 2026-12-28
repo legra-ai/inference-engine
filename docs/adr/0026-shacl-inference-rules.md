@@ -164,6 +164,9 @@ same sorted storage, and nothing else reads them.
   and in a query that makes a new term for each solution, with a blank node in its template, `UUID()` or `STRUUID()`.
   Everywhere else the pattern stays, as the facts are the same and there is nothing to store.
 - **`COUNT(DISTINCT *)`** does not compare the predicate that the pattern has for such a step, as SPARQL does not know it.
+  It compares the blank nodes of a pattern and the nodes between the steps of a sequence, which are variables in SPARQL
+  (SPARQL 1.2, 18.3.2.2 and 18.3.2.5). It does not if the sequence is inside of `^`, `|`, `*`, `+` or `?`: then the path has
+  only its two ends (18.5).
 - **`NOT EXISTS`.** If a path in it starts at a value from outside, the layer runs in steps.
 
 The relation grows one step of the path per round. Doubling the length in each round would need fewer rounds, but it

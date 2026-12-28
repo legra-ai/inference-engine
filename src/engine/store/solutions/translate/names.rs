@@ -15,7 +15,9 @@ pub(super) type Translated<T> = Result<T, UnsupportedQuery>;
 enum Name {
     Variable(Variable),
     BlankNode(BlankNode),
-    /// Between the steps of a path, for a triple term, or for a part of an expression.
+    /// Between two steps of a path that stand for patterns of their own.
+    Between(u16),
+    /// For a triple term, a part of an expression, or a node that a path does not give away.
     Made(u16),
 }
 
@@ -67,6 +69,17 @@ impl Names {
     pub fn fresh(&mut self) -> Slot {
         let number = u16::try_from(self.slots.len()).unwrap_or(u16::MAX);
         self.slot(Name::Made(number))
+    }
+    pub fn between(&mut self) -> Slot {
+        let number = u16::try_from(self.slots.len()).unwrap_or(u16::MAX);
+        self.slot(Name::Between(number))
+    }
+    /// The variables that SPARQL has in the place of the text. These are also blank nodes, and
+    /// nodes between two steps of a path (SPARQL 1.2, 18.3.2.2 and 18.3.2.5).
+    pub fn of_solutions(&self) -> impl Iterator<Item = Slot> {
+        let own = self.slots.iter();
+        own.filter(|(name, _)| !matches!(name, Name::Made(_)))
+            .map(|(_, slot)| *slot)
     }
     /// The variables that the query has itself.
     pub fn variables(&self) -> impl Iterator<Item = (&Variable, Slot)> {

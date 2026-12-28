@@ -58,7 +58,7 @@ impl Names {
         };
         let argument = match &aggregate.argument {
             None => {
-                let own = self.variables().map(|(_, slot)| slot);
+                let own = self.of_solutions();
                 Argument::Solutions(
                     own.filter(|slot| collected.pattern.contains(slot))
                         .collect(),

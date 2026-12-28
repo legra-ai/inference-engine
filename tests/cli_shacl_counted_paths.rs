@@ -14,10 +14,10 @@ const NAMES: &str = ":G a sh:ShapesGraph ; sh:declare [ sh:prefix \"\" ;
 fn rule(name: &str, query: &str) -> String {
     format!(":{name} a sh:SPARQLRule ; sh:construct \"CONSTRUCT {query}\" . ")
 }
-fn folder(shapes: &str) -> TempDir {
+fn folder(data: &str, shapes: &str) -> TempDir {
     let folder = tempfile::tempdir().unwrap();
     for (name, text) in [
-        ("data.ttl", TWICE),
+        ("data.ttl", data),
         ("shapes.ttl", &[NAMES, shapes].concat()),
     ] {
         std::fs::write(folder.path().join(name), format!("{PREFIXES}{text}")).unwrap();
@@ -94,7 +94,7 @@ fn a_solution_of_a_negated_path_counts_once() {
                 &format!("{{ :own :has ?u }} {{ {steps} BIND (UUID() AS ?u) }}"),
             ),
         ];
-        let folder = folder(&shapes.concat());
+        let folder = folder(TWICE, &shapes.concat());
         // Only these have another node for each solution.
         let nodes = match path {
             "(!:r)+" | "(!:p|!:p)?" => solutions,
@@ -144,9 +144,74 @@ fn a_negated_path_that_is_counted_has_what_the_others_have() {
             &format!("{{ ?y :to :e }} {{ $this !({made}) ?y . ?y :s ?z }}"),
         ),
     ];
-    let text = inferred(folder(&shapes.concat()).path(), &[]);
+    let text = inferred(folder(TWICE, &shapes.concat()).path(), &[]);
     let counted = ["<known>", "<of>", "<none>", "<each> \"1\"", "<each>"]
         .map(|part| text.matches(part).count());
     assert_eq!(counted, [3, 3, 1, 3, 3], "{text}");
     assert!(text.contains("<b> <to> <e>"), "{text}");
+}
+#[test]
+fn distinct_solutions_can_differ_in_a_node_without_a_name() {
+    // Two nodes lie between `:x` and `:z`.
+    let data = ":x :p :m1 , :m2 , :z ; :r :z . :m1 :q :z ; :i :x . :m2 :q :z ; :i :x . \
+        :z :h :m1 , :m2 .";
+    // How many solutions there are, how many of them differ, and in the variables with a name.
+    for (pattern, solutions, distinct, named) in [
+        (":x :p/:q ?z", 2, 2, 1),
+        (":x :p _:b . _:b :q ?z", 2, 2, 1),
+        (":x :p [ :q ?z ]", 2, 2, 1),
+        ("[] :q ?z", 2, 2, 1),
+        (":x (:p/^:p)/(:p/:q) ?z", 6, 6, 1),
+        (":x (:p/:q)/^:r ?z", 2, 2, 1),
+        (":x :p/(:q/^:r) ?z", 2, 2, 1),
+        (":x :p/^(^:q) ?z", 2, 2, 1),
+        (":x ^:i/^:h ?z", 2, 2, 1),
+        // The node is not in the solutions of a path that is more than a sequence.
+        (":x ^(^:q/^:p) ?z", 2, 1, 1),
+        (":x ^(^:q/^:p)/^:r ?z", 2, 1, 1),
+        (":x (:p/:q)|:r ?z", 3, 1, 1),
+        (":x (:p/:q)+ ?z", 1, 1, 1),
+        (":x (:p/:q)* ?z", 2, 2, 2),
+        (":x (:p/:q)? ?z", 2, 2, 2),
+        // There is no node between.
+        (":x :p|:r ?z", 4, 3, 3),
+        (":x :p/(:q|:q) ?z", 4, 2, 1),
+        (":x :p+ ?z", 3, 3, 3),
+        (":x :p* ?z", 4, 4, 4),
+    ] {
+        let count = |name: &str, aggregate: &str, pattern: &str| {
+            let select = format!("SELECT ({aggregate} AS ?n) {{ {pattern} }}");
+            rule(name, &format!("{{ :{name} :is ?n }} {{ {{ {select} }} }}"))
+        };
+        for more in ["", "OPTIONAL { ?none :none ?no }"] {
+            let pattern = format!("{pattern} {more}");
+            let shapes = [
+                count("All", "COUNT(*)", &pattern),
+                count("Distinct", "COUNT(DISTINCT *)", &pattern),
+                count(
+                    "Rows",
+                    "COUNT(*)",
+                    &format!("{{ SELECT DISTINCT * {{ {pattern} }} }}"),
+                ),
+                count(
+                    "Outside",
+                    "COUNT(DISTINCT *)",
+                    &format!("{{ SELECT ?z {{ {pattern} }} }}"),
+                ),
+            ];
+            let folder = folder(data, &shapes.concat());
+            for options in [&[][..], &["--max-memory", "1"]] {
+                let text = inferred(folder.path(), options);
+                for (name, number) in [
+                    ("All", solutions),
+                    ("Distinct", distinct),
+                    ("Rows", named),
+                    ("Outside", named),
+                ] {
+                    let fact = format!("<{name}> <is> \"{number}\"");
+                    assert!(text.contains(&fact), "{pattern}: {fact}\n{text}");
+                }
+            }
+        }
+    }
 }
