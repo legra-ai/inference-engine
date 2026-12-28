@@ -206,11 +206,13 @@ impl Engine {
     ///
     /// Results of shapes, and problems that the rules find, are results of the report. Findings
     /// of the kind [`FindingKind::WithoutEffect`] are notes about the check: no results, so that
-    /// they do not count for `sh:conforms`. A result is there as often as SHACL counts it. For
+    /// they do not count for `sh:conforms`. A result is there as often as SHACL counts it,
+    /// up to 1,000 times; then a note says how often that is: [`ShapeDetails::times`]. For
     /// the results of shapes and nothing else, use no rule set that checks something: see
     /// [`Self::rule_sets`].
     ///
     /// [`FindingKind::WithoutEffect`]: super::FindingKind::WithoutEffect
+    /// [`ShapeDetails::times`]: super::ShapeDetails::times
     ///
     /// The rules and shapes of this run do not see the report. A second run with the results
     /// of this one does. The report of a run that ends at a limit has no `sh:conforms`.

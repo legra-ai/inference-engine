@@ -1,20 +1,35 @@
 //! Writes the metadata of a run.
-use super::{describe::Metadata, report::Report};
+use super::{describe::Metadata, personal::PersonalKind, report::Report};
 use crate::cli::{
     output::{Output, Style},
     overturned::RuleOrigin,
     store::Results,
     writer::Writer,
 };
-use crate::engine::{RulesOutcome, ShaclOutcome, ShapesOutcome};
-use std::io;
+use crate::engine::{Repeats, RulesOutcome, ShaclOutcome, ShapesOutcome};
+use std::{collections::BTreeSet, io};
 
 /// What the metadata of a run says.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(in crate::cli) struct Described {
     pub statements: u64,
     /// What `sh:conforms` says, if there is a report.
     pub conforms: Option<bool>,
+    /// The kinds of personal data that the notes of the report warn about.
+    // bounded: by the kinds that there are.
+    personal: BTreeSet<PersonalKind>,
+}
+impl Described {
+    /// Tells people that the metadata has personal data, by kind only.
+    pub fn warning(&self) -> Option<String> {
+        let kinds: Vec<_> = self.personal.iter().map(|kind| kind.described()).collect();
+        (!kinds.is_empty()).then(|| {
+            format!(
+                "the metadata of this run holds {}: see the notes in the report",
+                kinds.join(", ")
+            )
+        })
+    }
 }
 impl Metadata {
     /// Returns how many statements there are, and what they say.
@@ -31,10 +46,12 @@ impl Metadata {
         self.describe(&mut statements)?;
         let sightings = statements.into_sightings();
         let mut conforms = None;
+        let mut personal = BTreeSet::new();
         if self.has_report() {
             let mut report = Report::start(self, &mut output)?;
             for sighting in &sightings {
                 report.personal(&mut output, sighting)?;
+                personal.insert(sighting.kind);
             }
             let mut findings = results.findings();
             while let Some(finding) = findings.next().await? {
@@ -60,10 +77,13 @@ impl Metadata {
                 ShapesOutcome::Checked(validated) => {
                     let mut found = validated.results.read();
                     while let Some(result) = found.next().await? {
-                        // One by one, as there can be more of them than memory has room for.
-                        for _ in 0..result.times() {
+                        let repeats = Repeats::new(result.times());
+                        for _ in 0..repeats.written() {
                             report.shape(&mut output, &result)?;
                             Self::pass_on(&mut output, writer).await?;
+                        }
+                        if let Some(message) = repeats.note() {
+                            report.repeated(&mut output, &result, message)?;
                         }
                     }
                     for links in &validated.unfollowed {
@@ -87,6 +107,7 @@ impl Metadata {
         Ok(Described {
             statements: output.metadata,
             conforms,
+            personal,
         })
     }
     /// Write what there is, once it is much.

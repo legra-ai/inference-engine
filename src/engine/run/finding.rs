@@ -214,6 +214,7 @@ pub struct ShapeDetails {
     pub messages: Vec<Literal>,
     /// How often SHACL counts this result: more than once if several nodes lead to the
     /// focus node through nested shapes, or as `sh:uniqueLang` counts each language. A report
-    /// has the result as often.
+    /// has the result as often, up to 1,000 times, and then a note with this number. The largest
+    /// `u64` stands for all numbers above it, too.
     pub times: u64,
 }

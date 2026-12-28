@@ -220,8 +220,8 @@ For disjoint properties and classes, complements, denied statements and maximum
 cardinalities, `sh:sourceConstraint` is what the statement contradicts: the other property
 or class, the negative property assertion, or the restriction.
 
-The severity is `sh:Violation`, or `sh:Warning` for an unchecked literal and for
-personal data. The
+The severity is `sh:Violation`, or `sh:Warning` for an unchecked literal. Personal data is a
+note and has none. The
 message names the datatypes. For a literal inside a triple term, the focus node
 and path are those of the asserted triple that contains the term. A result about
 a named graph has that graph as its `dcterms:source`.
@@ -238,19 +238,24 @@ data of four exact kinds:
 | an e-mail address | `local@domain.tld` |
 | a credential in a URL | a user or password in an `http`, `https` or `ssh` URL, or a query parameter `token`, `access_token`, `private_token`, `password`, `key`, `secret` or `sig` |
 
-There is no guessing. Each statement with such a subject or object adds a result
-to the validation report: severity `sh:Warning`, constraint component
+There is no guessing. Each statement with such a subject or object adds a note
+to the validation report ([ADR 0028](0028-shacl-reports.md)): constraint component
 `ekg-data-quality:UndeclaredPersonalData`, the statement's subject as focus
 node and its predicate as path, and a message that names the kind only. The
-result has no `sh:value`, so the report does not repeat the data. A report with
-such a result does not conform. The typical cause is `--record-paths=full`.
+note has no `sh:value`, so the report does not repeat the data. The typical cause is
+`--record-paths=full`. A line on stderr names the kinds as well, also with `--quiet`.
+
+At first this was a result with severity `sh:Warning`, so `sh:conforms` was `false`. But the metadata is
+about the run, and says nothing about the data that was checked. A check that accepts no warnings
+would refuse data without a mistake. The line on stderr is new, so that nobody has to look at the
+report before sharing it.
 
 The check is left out when the input marks a dataset as sensitive or personal:
 when any graph, data or earlier metadata, has a statement with
 `dprod:informationSensitivityClassification`
 (`https://ekgf.github.io/dprod/`) or `dpv:hasPersonalDataCategory`
 (`https://w3id.org/dpv#`). Only profiles with a report, `rdfs`, write these
-results, and `--no-quality` leaves them out. At most 1024 are reported.
+notes, and `--no-quality` leaves them out. At most 1024 are reported.
 
 ### Pipes
 

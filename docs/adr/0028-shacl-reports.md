@@ -71,7 +71,9 @@ What the engine has to say about its own check is a note, and no result:
 - It is in the same graph and there by default, as nobody switches on what they do not know about.
   `--no-quality` leaves it out with the report.
 - These are notes: statements that no rule uses, links that are not followed, constraint components and
-  terms of SHACL without an effect, and variables of a rule that have no value.
+  terms of SHACL without an effect, variables of a rule that have no value, and personal data in the
+  metadata of the run ([ADR 0013](0013-run-metadata.md)). The last was a result with `sh:Warning`. It is about
+  the run and not about the data, so perfect data did not conform. It has a line on stderr, also with `--quiet`.
 - In the library it is a finding of the kind `WithoutEffect`, as before.
 
 Contradictions and invalid literals that the rules find stay results: they are mistakes in the data. A run
@@ -80,10 +82,14 @@ that applies no such rules has exactly the report of SHACL: `--rules rdfs-core`,
 
 ### Results
 
-**Each result is there as often as SHACL counts it.** A finding of the library is still there once, with
-`ShapeDetails::times`, and so is a line on stderr. The report repeats the result, with a name for each. A
-nested shape can be reached in very many ways, so the results are written one after the other, and
-memory does not grow with their number.
+**Each result is there as often as SHACL counts it, up to 1,000 times.** A finding of the library is still there
+once, with `ShapeDetails::times`, and so is a line on stderr. The report repeats the result, with a name for
+each, and writes one after the other, so memory does not grow with their number.
+
+The number doubles with each level at which two shapes lead to the same nested one. After 40 levels it is
+more than 10^12, which no disk has room for. So the report stops at 1,000, and a note with the focus node, path,
+value, shape and component of the result says how often SHACL counts it. `ShapeDetails::times` always has that
+number. It stops at the largest one that 64 bits have, and the note then says "at least".
 
 **`sh:sourceConstraint` is the query** of a SPARQL constraint.
 
@@ -126,7 +132,8 @@ of targets and shapes that nothing here uses. What happens depends on the term a
 - The W3C suites for severities, and each of the five and an own one with several sets, in the command and in the
   library.
 - A nested shape and a condition of a rule with the same sets.
-- 20,000 equal results with 1 MiB of memory.
+- 20,000 equal results, and 40 levels with two shapes each: 1,000 results and one note.
+- Data without a mistake conforms, whatever the metadata of the run holds.
 - Functions, types of targets and unused shapes with `sh:js` next to shapes that work, and each way to use such a
   shape.
 

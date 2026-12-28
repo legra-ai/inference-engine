@@ -23,7 +23,32 @@ impl Report<'_> {
     pub fn shape(&mut self, output: &mut Output, found: &ShapeResult) -> io::Result<()> {
         let out = &mut Statements::new(self.run(), output);
         let result = self.add(out, found.severity())?;
-        out.state_text(&result, sh::FOCUS_NODE, &found.focus)?;
+        self.about(out, &result, found)?;
+        for message in found.messages() {
+            let message = EncodedTerm::text_of(&Term::Literal(message))?;
+            out.state_text(&result, sh::RESULT_MESSAGE, &message)?;
+        }
+        Ok(())
+    }
+    /// Note that SHACL counts a result more often than the report has it.
+    pub fn repeated(
+        &mut self,
+        output: &mut Output,
+        found: &ShapeResult,
+        message: String,
+    ) -> io::Result<()> {
+        let out = &mut Statements::new(self.run(), output);
+        let note = self.untyped_note(out, message)?;
+        self.about(out, &note, found)
+    }
+    /// What a result and a note about it have in common.
+    fn about(
+        &self,
+        out: &mut Statements<'_, '_>,
+        result: &NamedNode,
+        found: &ShapeResult,
+    ) -> io::Result<()> {
+        out.state_text(result, sh::FOCUS_NODE, &found.focus)?;
         if let Some(path) = found.path() {
             let written = PathStatements::of(&path);
             let number = self.latest();
@@ -33,27 +58,23 @@ impl Report<'_> {
                 PathNode::Known(iri) => format!("<{iri}>"),
                 PathNode::Blank(place) => format!("_:result{number}_path{place}"),
             };
-            out.state_text(&result, sh::RESULT_PATH, &shown(&written.path))?;
+            out.state_text(result, sh::RESULT_PATH, &shown(&written.path))?;
             for (node, property, value) in &written.statements {
                 let node = shown(&PathNode::Blank(*node));
                 out.state_about(&node, NamedNode::known(property), &shown(value))?;
             }
         }
         if let Some(value) = &found.value {
-            out.state_text(&result, sh::VALUE, value)?;
+            out.state_text(result, sh::VALUE, value)?;
         }
         let component = NamedNode::trusted(found.component().to_owned());
-        out.state(&result, sh::SOURCE_CONSTRAINT_COMPONENT, component)?;
-        out.state_text(&result, sh::SOURCE_SHAPE, &found.source()?)?;
+        out.state(result, sh::SOURCE_CONSTRAINT_COMPONENT, component)?;
+        out.state_text(result, sh::SOURCE_SHAPE, &found.source()?)?;
         if let Some(source) = found.source_constraint()? {
-            out.state_text(&result, sh::SOURCE_CONSTRAINT, &source)?;
-        }
-        for message in found.messages() {
-            let message = EncodedTerm::text_of(&Term::Literal(message))?;
-            out.state_text(&result, sh::RESULT_MESSAGE, &message)?;
+            out.state_text(result, sh::SOURCE_CONSTRAINT, &source)?;
         }
         if let Some(graph) = &found.graph {
-            out.state_text(&result, dcterms::SOURCE, graph)?;
+            out.state_text(result, dcterms::SOURCE, graph)?;
         }
         Ok(())
     }

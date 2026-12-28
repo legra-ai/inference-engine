@@ -88,12 +88,21 @@ impl<'m> Report<'m> {
         out: &mut Statements<'_, '_>,
         message: String,
     ) -> io::Result<NamedNode> {
+        let note = self.untyped_note(out, message)?;
+        let kind = issue::STATEMENT_WITHOUT_EFFECT;
+        out.state(&note, sh::SOURCE_CONSTRAINT_COMPONENT, kind)?;
+        Ok(note)
+    }
+    /// The next note, which gets another kind.
+    pub(super) fn untyped_note(
+        &mut self,
+        out: &mut Statements<'_, '_>,
+        message: String,
+    ) -> io::Result<NamedNode> {
         let note = self.metadata.part("note", self.results);
         self.results += 1;
         out.state(&self.report, issue::HAS_NOTE, note.clone())?;
         out.state(&note, rdf::TYPE, issue::NOTE)?;
-        let kind = issue::STATEMENT_WITHOUT_EFFECT;
-        out.state(&note, sh::SOURCE_CONSTRAINT_COMPONENT, kind)?;
         out.state(&note, sh::RESULT_MESSAGE, Literal::string(message))?;
         Ok(note)
     }
@@ -107,19 +116,16 @@ impl<'m> Report<'m> {
     pub(super) const fn node(&self) -> &NamedNode {
         &self.report
     }
-    /// Warn that the run's own metadata holds personal data, by kind only.
+    /// Note that the run's own metadata holds personal data, by kind only. The data that is
+    /// checked is not the cause, so this is no result.
     pub fn personal(&mut self, output: &mut Output, sighting: &Sighting) -> io::Result<()> {
         let out = &mut Statements::new(&self.metadata.run, output);
-        let result = self.add(out, &Severity::Warning)?;
-        out.state(&result, sh::FOCUS_NODE, sighting.focus.clone())?;
-        out.state(&result, sh::RESULT_PATH, sighting.path.clone())?;
-        out.state(
-            &result,
-            sh::SOURCE_CONSTRAINT_COMPONENT,
-            issue::UNDECLARED_PERSONAL_DATA,
-        )?;
-        let message = Literal::string(sighting.kind.message());
-        out.state(&result, sh::RESULT_MESSAGE, message)
+        let message = format!("The metadata holds {}.", sighting.kind.described());
+        let note = self.untyped_note(out, message)?;
+        out.state(&note, sh::FOCUS_NODE, sighting.focus.clone())?;
+        out.state(&note, sh::RESULT_PATH, sighting.path.clone())?;
+        let kind = issue::UNDECLARED_PERSONAL_DATA;
+        out.state(&note, sh::SOURCE_CONSTRAINT_COMPONENT, kind)
     }
     /// Add statements that the selected rules do not use.
     pub fn unused(&mut self, output: &mut Output, one: &ReportedUse) -> io::Result<()> {

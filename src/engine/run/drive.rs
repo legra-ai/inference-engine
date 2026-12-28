@@ -6,7 +6,10 @@ use super::{
     report::Report,
     traits::{ResultSink, StatementSource},
 };
-use crate::{engine::thread, shacl::Verdict};
+use crate::{
+    engine::{Repeats, thread},
+    shacl::Verdict,
+};
 use rdf_structural_model::{Quad, Subject, Term};
 use std::io;
 use tokio::sync::{mpsc, oneshot};
@@ -113,10 +116,15 @@ impl Drive {
                         counts.disallowed += u64::from(verdict.disallows(&severity));
                     }
                     if let Some(report) = &mut report {
-                        // One by one, as there can be more of them than memory has room for.
-                        for _ in 0..finding.times() {
+                        let repeats = Repeats::new(finding.times());
+                        for _ in 0..repeats.written() {
                             let result = report.add(&finding).map_err(EngineError::Storage)?;
                             sink.facts(result).await.map_err(EngineError::Sink)?;
+                        }
+                        if let Some(message) = repeats.note() {
+                            let note = report.repeated(&finding, message);
+                            let note = note.map_err(EngineError::Storage)?;
+                            sink.facts(note).await.map_err(EngineError::Sink)?;
                         }
                     }
                     sink.finding(*finding).await.map_err(EngineError::Sink)?;

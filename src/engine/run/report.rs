@@ -56,8 +56,24 @@ impl Report {
     }
     /// The statements for one more result, or for a note about the check.
     pub fn add(&mut self, finding: &Finding) -> io::Result<Vec<Quad>> {
+        let messages = match &finding.details {
+            FindingDetails::Shape(details) => details.messages.clone(),
+            _ => vec![Literal::string(finding.message.clone())],
+        };
+        self.entry(finding, finding.result_severity(), messages)
+    }
+    /// The statements that note how often SHACL counts a result, if the report has it less often.
+    pub fn repeated(&mut self, finding: &Finding, message: String) -> io::Result<Vec<Quad>> {
+        self.entry(finding, None, vec![Literal::string(message)])
+    }
+    /// A result, or a note if there is no severity.
+    fn entry(
+        &mut self,
+        finding: &Finding,
+        severity: Option<shacl_structural_model::Severity>,
+        messages: Vec<Literal>,
+    ) -> io::Result<Vec<Quad>> {
         let iri = |iri| Self::iri(iri).map(Term::Iri);
-        let severity = finding.result_severity();
         let (class, link) = match severity {
             Some(_) => (sh!("ValidationResult"), sh!("result")),
             None => (NOTE_CLASS, NOTE),
@@ -106,10 +122,8 @@ impl Report {
         let message = |message| (sh!("resultMessage"), Term::Literal(message));
         if let FindingDetails::Shape(details) = &finding.details {
             about.push((sh!("sourceShape"), details.shape.clone()));
-            about.extend(details.messages.iter().cloned().map(message));
-        } else {
-            about.push(message(Literal::string(finding.message.clone())));
         }
+        about.extend(messages.into_iter().map(message));
         statements.extend(self.about(&result, about)?);
         let link = vec![(link, Term::BlankNode(result))];
         statements.extend(self.about(&self.node("report")?, link)?);

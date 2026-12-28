@@ -267,7 +267,7 @@ async fn execute(
         statistics: &statistics,
         shacl: &outcome,
         without_rules,
-        conforms: described.conforms,
+        described: &described,
     };
     let summary = Summary::new(storage);
     origin.print(&results, &summary, without_rules).await?;

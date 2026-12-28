@@ -4,7 +4,7 @@
 mod engine_support;
 use engine_support::{Batches, Reader, command, written};
 use inference_engine::{
-    engine::{Collected, Engine, Finding, FindingDetails, FindingKind, RuleSet, RunEnd},
+    engine::{Collected, Engine, FindingDetails, FindingKind, RuleSet, RunEnd},
     shacl::DisallowedSeverities,
 };
 use rdf_structural_model::{GraphName, Quad, Subject, Term};
@@ -137,18 +137,20 @@ async fn checked(turtle: &str, disallows: Option<&str>) -> (Report, i32, String)
     assert_eq!(Report::of(&results.facts), report, "{turtle}");
     assert!(matches!(end, RunEnd::Complete(_)));
     assert_eq!(end.conforms(), Some(report.conforms));
-    let is_note = |finding: &&Finding| finding.kind == FindingKind::WithoutEffect;
-    let notes = results.findings.iter().filter(is_note);
-    assert_eq!(notes.count(), report.notes.len());
-    // A finding is there once, and says how often its result is.
-    let times = results
-        .findings
-        .iter()
-        .map(|finding| match &finding.details {
-            FindingDetails::Shape(details) => details.times as usize,
-            _ => 0,
-        });
-    assert_eq!(times.sum::<usize>(), report.results.len());
+    let mut results_told = 0;
+    let mut notes_told = 0;
+    for finding in &results.findings {
+        // A finding is there once, and says how often SHACL counts its result.
+        match &finding.details {
+            FindingDetails::Shape(details) => {
+                results_told += details.times.min(1_000) as usize;
+                notes_told += usize::from(details.times > 1_000);
+            }
+            _ => notes_told += usize::from(finding.kind == FindingKind::WithoutEffect),
+        }
+    }
+    let told = (results_told, notes_told);
+    assert_eq!(told, (report.results.len(), report.notes.len()));
     (report, output.status.code().unwrap(), errors)
 }
 
@@ -177,10 +179,49 @@ async fn a_result_is_there_as_often_as_shacl_counts_it() {
     assert_eq!(report.results, ["a UniqueLang Violation "; 2]);
 }
 
+/// Both shapes of a level lead to both of the next, so the count doubles each time.
+#[tokio::test]
+async fn a_count_that_doubles_does_not_fill_the_disk() {
+    for (levels, targets, told) in [
+        (40, 1, "SHACL counts this result 1099511627776 times."),
+        // More than any number of 64 bits.
+        (
+            62,
+            8,
+            "SHACL counts this result at least 18446744073709551615 times.",
+        ),
+    ] {
+        let mut shapes = ":S sh:property :A0, :B0 .\n".to_owned();
+        for n in 0..targets {
+            shapes.push_str(&format!(
+                ":S sh:targetNode :n{n} . :n{n} :p :a . :a :p :a .\n"
+            ));
+        }
+        for n in 0..levels {
+            let next = n + 1;
+            shapes.push_str(&format!(
+                ":A{n} sh:path :p ; sh:property :A{next}, :B{next} .
+                 :B{n} sh:path :p ; sh:property :A{next}, :B{next} .\n"
+            ));
+        }
+        shapes.push_str(&format!(
+            ":A{levels} sh:path :q ; sh:minCount 1 . :B{levels} sh:path :q ."
+        ));
+        let (report, status, _) = checked(&shapes, None).await;
+        assert_eq!(status, 1);
+        assert_eq!(report.results, vec!["a MinCount Violation "; 1_000]);
+        let [note] = &report.notes[..] else {
+            panic!("{:?}", report.notes);
+        };
+        assert_eq!(*note, format!("a q  {told} The report has it 1000 times."));
+    }
+}
+
 /// The results stream, so little memory is enough for many of them.
 #[test]
 fn many_equal_results_need_little_memory() {
     const MANY: usize = 20_000;
+    const MOST: usize = 1_000;
     let folder = tempfile::tempdir().unwrap();
     let mut data = format!(
         "{PREFIXES}:S sh:targetSubjectsOf :p ; sh:property [ sh:path :p ;
@@ -195,7 +236,9 @@ fn many_equal_results_need_little_memory() {
         &["check", "--rules", "none", "--max-memory", "1", "d.ttl"],
     );
     let text = String::from_utf8(output.stdout).unwrap();
-    assert_eq!(text.matches("shacl#ValidationResult> ").count(), MANY);
+    assert_eq!(text.matches("shacl#ValidationResult> ").count(), MOST);
+    let note = "SHACL counts this result 20000 times. The report has it 1000 times.";
+    assert_eq!(text.matches(note).count(), 1);
     // For people it is one finding.
     let errors = String::from_utf8(output.stderr).unwrap();
     assert!(errors.contains("1 data quality finding\n"), "{errors}");

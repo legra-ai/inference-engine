@@ -1,5 +1,5 @@
 //! Says on stderr what is wrong with the data.
-use super::{args::Args, check::Purpose, summary::Summary};
+use super::{args::Args, check::Purpose, metadata::Described, summary::Summary};
 use crate::{
     engine::{RulesOutcome, Seen, ShaclOutcome, ShapesOutcome, store::Statistics},
     shacl::Ignored,
@@ -13,15 +13,19 @@ pub(super) struct Problems<'a> {
     pub shacl: &'a ShaclOutcome,
     /// How many graphs have no conclusions of the user's rules.
     pub without_rules: u64,
-    /// What `sh:conforms` says, if there is a report.
-    pub conforms: Option<bool>,
+    /// What the report says.
+    pub described: &'a Described,
 }
 impl Problems<'_> {
     /// How many there are, by kind, and the first ones.
     pub async fn print(&self, summary: &Summary) -> io::Result<()> {
         self.print_found(summary).await?;
+        // Also with --quiet, as is each other warning.
+        if let Some(warning) = self.described.warning() {
+            eprintln!("{warning}");
+        }
         let is_check = self.args.purpose == Purpose::Check;
-        if is_check && self.conforms == Some(false) && !self.fail_a_check() {
+        if is_check && self.described.conforms == Some(false) && !self.fail_a_check() {
             eprintln!(
                 "sh:conforms is false in the report; the check passes, as there is no violation: \
                  see --conformance-disallows"
@@ -137,7 +141,7 @@ impl Problems<'_> {
     /// and otherwise by a violation.
     pub fn fail_a_check(&self) -> bool {
         if self.args.conformance_disallows.is_some()
-            && let Some(conforms) = self.conforms
+            && let Some(conforms) = self.described.conforms
         {
             return !conforms;
         }

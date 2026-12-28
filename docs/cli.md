@@ -408,7 +408,7 @@ Some things about queries can surprise:
 This follows the [draft of 19 November 2026](https://www.w3.org/TR/2026/WD-shacl12-sparql-20261119/).
 
 A result is in the report as often as SHACL counts it: once for each way in which nested shapes reach the
-node, for example. On stderr it is one line. `sh:uniqueLang`, `sh:closed` and `sh:qualifiedValueShapesDisjoint` are on with `true`, and not with
+node, for example. After 1,000 times a [note](#notes-in-the-report) says how many there are. On stderr it is one line. `sh:uniqueLang`, `sh:closed` and `sh:qualifiedValueShapesDisjoint` are on with `true`, and not with
 `"1"^^xsd:boolean`, as in the W3C tests.
 
 Nothing is loaded that you do not give: `owl:imports` in a shapes file and `sh:shapesGraph` in the
@@ -726,7 +726,8 @@ not where the statement has it, such as `owl:someValuesFrom` in a superclass.
 ### Notes in the report
 
 The report also says what a check did not do: statements that no rule uses, files that are not loaded, and terms of
-SHACL that have no effect where they are. These are notes. They are no mistakes in your data, so they are not among the
+SHACL that have no effect where they are. It also warns if the metadata of the run holds personal data, such as
+an account name in a path; stderr has a line about that, also with `--quiet`. These are notes. They are no mistakes in your data, so they are not among the
 results, have no severity, and change neither `sh:conforms` nor the exit status.
 
 A note is an `ekg-data-quality:Note` of the
