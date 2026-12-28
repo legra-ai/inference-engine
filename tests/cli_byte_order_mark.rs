@@ -1,4 +1,5 @@
 //! A document can start with one byte order mark, in every format.
+#![cfg(feature = "cli")]
 use std::{
     fs,
     io::Write,
