@@ -149,11 +149,30 @@ class ShardTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'No recorded tests'):
             self.package.run(1, 1)
 
+    def record_status(self, program, keep):
+        environment = {**os.environ, 'TEST_SHARDS': str(self.package.store), 'TEST_SHARDS_KEEP': keep}
+        return subprocess.run([sys.executable, str(SCRIPT), 'record', str(program), '--test-threads=1'],
+                              cwd=self.package.source, env=environment, capture_output=True, text=True)
+
     def test_examples_in_the_documentation_run_at_once(self):
-        program = self.package.root / 'rust_out'
+        program = self.package.root / 'rustdoctestAb12Cd/rust_out'
+        program.parent.mkdir()
         self.package.write(program, '#!/bin/sh\nexit 7\n')
-        status = subprocess.run([sys.executable, str(SCRIPT), 'record', str(program)]).returncode
-        self.assertEqual(status, 7)
+        self.assertEqual(self.record_status(program, 'true').returncode, 7)
+        self.assertFalse(self.package.store.exists())
+
+    def test_the_newer_layout_of_cargo_is_no_example(self):
+        self.package.set_command('one')
+        self.package.deps = self.package.root / f'build/inference-engine/{HASH}/out'
+        self.package.deps.mkdir(parents=True)
+        self.package.record('first', 'one', keep=False)
+        succeeded, output = self.package.run(1, 1)
+        self.assertTrue(succeeded, output)
+        self.assertIn('running it', output)
+        # The commands for another machine are not where they were, so that is an error.
+        kept = self.record_status(self.package.deps / f'first-{HASH}', 'true')
+        self.assertNotEqual(kept.returncode, 0)
+        self.assertIn('another layout of its build folder', kept.stderr)
 
 
 if __name__ == '__main__':

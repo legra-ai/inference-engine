@@ -37,6 +37,12 @@ def target_name(program):
     return re.sub(r'-[0-9a-f]{16}$', '', re.sub(r'\.exe$', '', Path(program).name))
 
 
+def is_documentation_example(program):
+    """Whether rustdoc made this program, as `rustdoctest<random>/rust_out` in a temporary folder."""
+    program = Path(program)
+    return program.stem == 'rust_out' and program.parent.name.startswith('rustdoctest')
+
+
 def digest(path):
     with path.open('rb') as source:
         return hashlib.file_digest(source, 'sha256').hexdigest()
@@ -81,7 +87,14 @@ class Store:
             json.dump(record, output)
 
     def keep(self, program):
-        """Keep the test program and the commands it starts, which a later build can replace."""
+        """Keep the test program and the commands it starts, which a later build can replace.
+
+        The commands are in the folder above `deps`. With a separate `build-dir`, newer versions of
+        Cargo put a program in `build/<package>/<hash>/out` instead, far away from the commands.
+        """
+        if program.parent.name != 'deps':
+            raise ValueError(f'Cannot find the commands that {program} starts: it is not in a folder `deps`, '
+                             'so Cargo has another layout of its build folder. Change `keep` and `place`.')
         commands = [path for path in program.parent.parent.iterdir()
                     if path.is_file() and os.access(path, os.X_OK)]
         kept = {}
@@ -255,8 +268,8 @@ def build(store, command):
 
 
 def record(command):
-    if Path(command[0]).resolve().parent.name != 'deps':
-        # An example in the documentation: rustdoc deletes it, so it runs now.
+    if is_documentation_example(command[0]):
+        # rustdoc deletes it, so it runs now.
         return subprocess.run(command).returncode
     Store(os.environ['TEST_SHARDS']).add(command, os.environ.get('TEST_SHARDS_KEEP') == 'true')
     return 0
