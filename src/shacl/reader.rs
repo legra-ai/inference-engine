@@ -66,6 +66,7 @@ impl<'g> Reader<'g> {
         graph: &'g ShapesGraph,
         conditions: impl IntoIterator<Item = &'g Term>,
     ) -> Result<Self, ShapeError> {
+        #[cfg_attr(not(feature = "engine"), allow(unused_mut))]
         let mut needs_all = false;
         let reader = Self::of(graph, |kinds| {
             // bounded: by the statements of the shapes graph.
