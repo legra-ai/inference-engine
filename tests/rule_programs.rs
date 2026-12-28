@@ -35,6 +35,22 @@ fn rule(head: &str, premises: &[&str]) -> Rule {
         premises.iter().map(|text| triple(text)).collect(),
     )
 }
+/// How many matches a pattern has, as `?count`.
+fn count_of(pattern: &str) -> Literal {
+    Literal::Aggregate(AggregateBody {
+        bindings: vec![AggregateBinding {
+            result_var: VariableSymbol::new("count"),
+            computation: AggregateComputation::CountRows {
+                multiplicity: AggregateMultiplicity::All,
+            },
+            mode: AggregateMode::Stable,
+        }],
+        grouping: AggregateGrouping::Global {
+            empty: EmptyGroupPolicy::Emit,
+        },
+        inner_body: vec![Literal::Positive(triple(pattern))],
+    })
+}
 fn program(rules: Vec<Rule>) -> Program {
     Program { rules }
 }
@@ -87,24 +103,19 @@ fn a_refusal_names_the_rule_and_the_feature() {
     };
     // Only the translation of a rule file can have groups.
     let mut counted = rule("?x p ?count", &["?x q ?y"]);
-    counted.body.push(Literal::Aggregate(AggregateBody {
-        bindings: vec![AggregateBinding {
-            result_var: VariableSymbol::new("count"),
-            computation: AggregateComputation::CountRows {
-                multiplicity: AggregateMultiplicity::All,
-            },
-            mode: AggregateMode::Stable,
-        }],
-        grouping: AggregateGrouping::Global {
-            empty: EmptyGroupPolicy::Emit,
-        },
-        inner_body: vec![Literal::Positive(triple("?z q ?w"))],
-    }));
+    counted.body.push(count_of("?z q ?w"));
+    let mut only_counted = rule("a p ?count", &[]);
+    only_counted.body.push(count_of("?z q ?w"));
+    // A group without matches is there too, so this one always concludes its fact.
+    let mut unread = rule("a p b", &[]);
+    unread.body.push(count_of("?z q ?w"));
     for (rule, feature) in [
         (negated, DatalogFeature::TripleTerms),
         (created, DatalogFeature::TripleTerms),
         (minted, DatalogFeature::SkolemGeneration),
         (counted, DatalogFeature::AggregateGroups),
+        (only_counted, DatalogFeature::AggregateGroups),
+        (unread, DatalogFeature::AggregateGroups),
     ] {
         let error = RuleProgram::try_new(&program(vec![known.clone(), rule])).unwrap_err();
         let expected = ProgramError::Unsupported {
