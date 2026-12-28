@@ -1,1 +1,0 @@
-temp-triples-example 5 ORDER BY with LIMIT

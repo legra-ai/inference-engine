@@ -103,6 +103,7 @@ impl Names {
         if let Some(known) = known.find(is_same) {
             return known.value;
         }
+        self.datatypes.extend(kind.datatypes());
         let value = self.fresh();
         collected.grouping.aggregates.push(Aggregate {
             kind: kind.clone(),
@@ -136,5 +137,16 @@ impl GroupKey {
     fn is_variable(&self) -> bool {
         matches!(&self.value.expression, crate::sparql_syntax::Expression::Variable(own)
             if Some(own) == self.variable.as_ref())
+    }
+}
+impl AggregateKind {
+    /// Those that a calculated result can have. The others are terms of the solutions.
+    const fn datatypes(&self) -> &'static [&'static str] {
+        match self {
+            Self::Count => &["integer"],
+            Self::Sum | Self::Avg => &["integer", "decimal", "float", "double"],
+            Self::GroupConcat { .. } => &["string"],
+            Self::Min | Self::Max | Self::Sample => &[],
+        }
     }
 }

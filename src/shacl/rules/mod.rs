@@ -12,6 +12,9 @@ mod calculation;
 mod checks;
 mod choice;
 mod derived;
+mod evaluated;
+#[cfg(test)]
+mod evaluated_tests;
 mod evaluation;
 mod functions;
 mod paths;
@@ -26,10 +29,13 @@ mod temporary;
 mod tests;
 mod translation;
 mod triple;
+mod unmade;
 
 #[cfg(feature = "engine")]
 pub(crate) use calculated::{CalculatedValues, Switched};
 #[cfg(feature = "engine")]
 pub(crate) use calculation::CalculatedNodes;
 pub(crate) use checks::KnownCheck;
+pub(crate) use evaluated::RuleQuery;
 pub(crate) use program::{InferenceRules, Purpose};
+pub(crate) use unmade::Unmade;

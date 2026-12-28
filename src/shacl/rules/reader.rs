@@ -3,9 +3,11 @@ use super::{
     InferenceRules, Purpose,
     checks::Checks,
     derived::DerivedReader,
+    evaluated::RuleQuery,
     rule::{RuleReader, ShapeRule},
     selection::{Selection, Selector},
     temporary::Temporary,
+    unmade::Unmade,
 };
 use crate::{
     reasoning::{Layer, LayeredProgram, RuleProgram},
@@ -14,7 +16,7 @@ use crate::{
         conditions::ConditionsReader, discovery::Kinds, error::Role, prefixes::Declarations,
         values::Values, vocabulary as v,
     },
-    sparql_rl::{ConstructError, Origin, Rule, RuleLimits, RuleSet},
+    sparql_rl::{ConstructError, Origin, Rule, RuleFocus, RuleLimits, RuleSet},
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::{Literal, Term};
@@ -25,6 +27,8 @@ struct Layered {
     // bounded: the rules of the shapes graph.
     layers: Vec<Layer<RuleProgram>>,
     checks: Checks,
+    // bounded: as the layers.
+    queries: Vec<RuleQuery>,
     temporary: Temporary,
 }
 pub(super) struct RulesReader<'g> {
@@ -49,7 +53,8 @@ impl<'g> RulesReader<'g> {
         // bounded: by the statements of the shapes graph.
         let mut rules = Vec::new();
         for id in &selection.rules {
-            rules.extend(self.reader.rule(id)?);
+            let is_ordered = selection.ordered_by.is_some() && selection.ordered.contains(id);
+            rules.extend(self.reader.rule(id, is_ordered)?);
         }
         if rules.is_empty() {
             return Ok(None);
@@ -57,8 +62,20 @@ impl<'g> RulesReader<'g> {
         let values = rules.iter().map(|rule: &ShapeRule<'_>| rule.values);
         let mut conditions = ConditionsReader::new(graph, kinds, values)?;
         for rule in &mut rules {
-            rule.condition = conditions.number(rule.values, &rule.owners)?;
+            rule.condition = match rule.evaluated() {
+                Some(_) if rule.owners.is_empty() => None,
+                Some(_) => Some(conditions.number_of_targets(rule.values, &rule.owners)?),
+                None => conditions.number(rule.values, &rule.owners)?,
+            };
         }
+        let unmade = rules.iter().flat_map(|rule| {
+            let missing = rule.evaluated().map(RuleQuery::without_value);
+            missing.into_iter().flatten().map(|variable| Unmade {
+                rule: rule.values.name(),
+                variable: variable.clone(),
+            })
+        });
+        let unmade = unmade.collect();
         let program = match selection.ordered_by {
             Some(set)
                 if rules
@@ -74,6 +91,7 @@ impl<'g> RulesReader<'g> {
             rules: rules.len(),
             hierarchy: graph.hierarchy(),
             conditions: conditions.finish(),
+            unmade,
             ..program
         }))
     }
@@ -94,6 +112,7 @@ impl<'g> RulesReader<'g> {
         let program = LayeredProgram::new(&read.layers);
         Ok(InferenceRules {
             checks: read.checks.0,
+            queries: read.queries,
             if_temporary,
             ..InferenceRules::new(
                 match takes_back {
@@ -110,6 +129,7 @@ impl<'g> RulesReader<'g> {
         let mut checks = Checks::default();
         let (mut temporary, mut makes_names) = (Temporary::Never, false);
         let mut layers = Vec::new();
+        let mut queries = Vec::new();
         let mut index = 0;
         for layer in Self::numbered(rules.iter(), |rule| rule.layer.as_ref()) {
             // bounded: the rules of the shapes graph, as all lists here.
@@ -122,7 +142,12 @@ impl<'g> RulesReader<'g> {
                 in_steps |= rule.runs_once;
                 let owner = index;
                 let mut programs = Vec::new();
-                let rules = rule.rules(None, limits, &mut checks)?;
+                let mut rules = rule.rules(None, limits, &mut checks)?;
+                if let Some(query) = rule.evaluated() {
+                    let own = rule.rules_of_query(queries.len()).into_iter();
+                    rules.extend(own.map(|rule| (rule, RuleFocus::Graph)));
+                    queries.push(query.of(owner, rule.condition));
+                }
                 Self::refuse_more_than(limits.rules(), index + rules.len(), rule)?;
                 for (one, focus) in rules {
                     in_steps |= one.depends_on_order();
@@ -158,6 +183,7 @@ impl<'g> RulesReader<'g> {
         Ok(Layered {
             layers,
             checks,
+            queries,
             temporary,
         })
     }

@@ -303,11 +303,7 @@ fn a_check_sees_what_rules_calculate() {
 fn rules_that_cannot_be_used_end_a_check_and_not_a_normal_run() {
     let good = [NAMES, &rule("Good", "", "{ ?a :q ?b } { ?a :p ?b }")].concat();
     for (rest, query, reason) in [
-        (
-            "",
-            "{ ?a :q ?b } { ?a :p ?b OPTIONAL { ?a :r ?c } }",
-            "OPTIONAL",
-        ),
+        ("", "{ ?a :q ?b } { GRAPH ?g { ?a :p ?b } }", "GRAPH"),
         ("", "{ ?a :q ?b }", "sh:construct"),
         ("; sh:runOnce 1", "{ ?a :q ?b } { ?a :p ?b }", "sh:runOnce"),
         ("; sh:layer \"x\"", "{ ?a :q ?b } { ?a :p ?b }", "sh:layer"),
@@ -940,4 +936,32 @@ fn sh_this_is_the_target_node_as_in_shacl_1_0() {
         "{}",
         errors(&output)
     );
+}
+
+#[test]
+fn a_misspelled_variable_of_a_template_is_told() {
+    let query = "{ $this :q ?nmae ; a :Named } { $this :p ?name }";
+    let shape = format!(
+        ":S sh:targetNode :a ; sh:rule [ a sh:SPARQLRule ; sh:construct \"CONSTRUCT {query}\" ] ."
+    );
+    let folder = folder(&[
+        ("data.ttl", ":a :p :b ."),
+        ("shapes.ttl", &[NAMES, &shape].concat()),
+    ]);
+    let told = "a rule of shape <http://e.org/S>: ?nmae is in the template, but no pattern gives \
+                it a value, so its triple is never made";
+    for among in ["", "--shapes "] {
+        let args = format!("data.ttl {among}shapes.ttl");
+        let output = run(folder.path(), &args);
+        assert_eq!(status(&output), 0, "{}", errors(&output));
+        assert_eq!(errors(&output).matches(told).count(), 1, "{args}");
+        let report = std::str::from_utf8(&output.stdout).unwrap();
+        assert!(report.contains(told) && report.contains("shacl#conforms> \"true\""));
+        assert!(
+            report.contains("<http://e.org/Named>"),
+            "the other triple is there"
+        );
+        let quiet = run(folder.path(), &format!("{args} --quiet"));
+        assert!(!errors(&quiet).contains("?nmae"));
+    }
 }

@@ -7,6 +7,7 @@ use super::super::{
     rows::RowSession,
     slot::{Slot, Slots},
 };
+use crate::engine::thread::boxed;
 use std::{io, pin::Pin};
 
 type Extended<'f> = Pin<Box<dyn Future<Output = io::Result<Bag>> + Send + 'f>>;
@@ -68,7 +69,7 @@ impl Evaluation {
     }
     /// Give solutions the variables of some links. Those that are there have values.
     // The calls are nested as deep as alternatives in a path, and by the parts that have
-    // nothing in common.
+    // nothing in common. So what they wait for is boxed.
     pub(super) fn extend<'f>(
         &'f self,
         frame: &'f Frame,
@@ -79,7 +80,8 @@ impl Evaluation {
         Box::pin(async move {
             while let Some((place, is_apart)) = self.next_link(frame, &links, &rows.slots()) {
                 if is_apart && !rows.columns.is_empty() {
-                    return self.beside_others(frame, rows, links, &needed).await;
+                    let others = || self.beside_others(frame, rows, links, &needed);
+                    return boxed(others).await;
                 }
                 let link = links.remove(place);
                 let mut wanted = needed.clone();
@@ -91,19 +93,19 @@ impl Evaluation {
                 let first = first.unwrap_or_default();
                 rows = match link {
                     Link::Triple(nodes) => {
-                        let found = self.statements(frame, &rows, *nodes, &wanted, &first);
-                        found.await?
+                        let found = || self.statements(frame, &rows, *nodes, &wanted, &first);
+                        boxed(found).await?
                     }
                     Link::Alternatives(parts) => {
-                        self.alternatives(frame, &rows, parts, &wanted).await?
+                        boxed(|| self.alternatives(frame, &rows, parts, &wanted)).await?
                     }
                     Link::Walk { from, path, to } => {
-                        let found = self.walked(frame, &rows, [*from, *to], path).await?;
-                        self.combined(frame, &rows, &found, &wanted, &first).await?
+                        let found = boxed(|| self.walked(frame, &rows, [*from, *to], path)).await?;
+                        boxed(|| self.combined(frame, &rows, &found, &wanted, &first)).await?
                     }
                     Link::Quoted(term, nodes) => {
-                        let found = self.quoted(frame, &rows, *term, *nodes).await?;
-                        self.combined(frame, &rows, &found, &wanted, &first).await?
+                        let found = boxed(|| self.quoted(frame, &rows, *term, *nodes)).await?;
+                        boxed(|| self.combined(frame, &rows, &found, &wanted, &first)).await?
                     }
                 };
             }
@@ -119,10 +121,10 @@ impl Evaluation {
         links: Vec<&Link>,
         needed: &Slots,
     ) -> io::Result<Bag> {
-        let one = Bag::one(&self.env).await?;
+        let one = boxed(|| Bag::one(&self.env)).await?;
         let wanted = needed | &rows.slots();
         let others = self.extend(frame, one, links, wanted).await?;
-        self.combined(frame, &rows, &others, needed, &[]).await
+        boxed(|| self.combined(frame, &rows, &others, needed, &[])).await
     }
     /// Join solutions with others whose values from outside were found in the data.
     async fn combined(
@@ -158,6 +160,6 @@ impl Evaluation {
                     .await?,
             );
         }
-        Bag::stacked(&self.env, &found).await
+        boxed(|| Bag::stacked(&self.env, &found)).await
     }
 }

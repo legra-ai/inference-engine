@@ -422,7 +422,7 @@ against the statements of the input and what these rules infer.
 | Rules | `sh:SPARQLRule` and [`sh:TripleRule`](#triple-rules), alone or with `sh:rule`; rule templates; `sh:RuleSet`; `sh:deactivated` |
 | Targets | The same as for shapes. A node that a rule makes an instance of the class is a target too. |
 | Order | `sh:layer`: a layer starts when the ones before it have nothing new. In a layer, `sh:order` and `sh:runOnce`, see [below](#the-order-of-rules-in-shacl). |
-| Queries | Patterns, [paths](#paths-in-rules), `FILTER`, `BIND`, `FILTER NOT EXISTS`, `SELECT` with `GROUP BY` and `COUNT` and the like, `GRAPH <urn:graph:base>` for the stated facts, new blank nodes |
+| Queries | Patterns, [paths](#paths-in-rules), `FILTER`, `BIND`, `FILTER NOT EXISTS`, `SELECT` with `GROUP BY` and `COUNT` and the like, `GRAPH <urn:graph:base>` for the stated facts, new blank nodes. [Almost everything else](#queries-that-take-more-time) of SPARQL works too, and takes more time. |
 | Names | `sh:prefixes` and `sh:declare`, also from other shapes graphs of the run |
 | Facts for the run only | [Values that shapes calculate, and temporary facts](#facts-that-are-not-in-the-result) |
 
@@ -489,8 +489,9 @@ A path in a query can repeat a property. This rule gives each person all descend
 query, and for the variables that a `NOT EXISTS` takes from outside. Any other variable stands for a subject or
 object of the graph.
 
-Inside `*`, `+` and `?` everything can be combined, as in `(:son|^:father)+`. Outside of them, `|` and `!` need
-different properties in one direction, so `:child|^:parent` is refused. In a triple rule, `sh:zeroOrMorePath`
+Inside `*`, `+` and `?` everything can be combined, as in `(:son|^:father)+`. Outside of them, a query with `|` or `!` is
+fast if it has different properties in one direction. Others, such as `:child|^:parent`, [take more
+time](#queries-that-take-more-time), and are refused in a triple rule. There, `sh:zeroOrMorePath`
 and `sh:oneOrMorePath` work the same way.
 
 **A path starts at an end that has a value.** So `$this :child+ ?d` for one target node reads only the descendants
@@ -515,8 +516,56 @@ value, and only the triples that need it are left out:
 An item with the price `"unknown"` is `:Checked`, and has no `:total`. With `FILTER (BOUND(?total))` in the query it would
 get neither. `BOUND` and `COALESCE` can also be used to give such an item something else.
 
-A query can have about four such variables. With more, it is refused if it stands for more than 16 rules.
-A value that can be missing inside a `SELECT`, such as the `SUM` of texts, is still refused, unless every triple needs it or a `FILTER` tests it.
+A variable of the template that nothing in the query can give a value is most often a spelling mistake. The rule runs
+without the triples that need it, and the command says which one it is:
+
+```text
+rule <https://example.org/NameRule>: ?nmae is in the template, but no pattern gives it a value, so its triple is never made
+```
+
+With more than about four such variables, or if a value can be missing inside a `SELECT`, such as the `SUM` of texts, the query
+[takes more time](#queries-that-take-more-time), unless every triple needs the value or a `FILTER` tests it.
+
+#### Queries that take more time
+
+A query with one of these parts works, and can make its `sh:layer` much slower:
+
+- `OPTIONAL`, `UNION` and `VALUES`
+- `MINUS`, in a rule without a shape
+- `ORDER BY`, `LIMIT`, `OFFSET` and `HAVING`
+- `FILTER EXISTS`, and a `FILTER NOT EXISTS` with more than patterns and `FILTER`
+- a `SELECT` inside of the query, unless it is `DISTINCT` or has a `COUNT` or the like, and the aggregates `AVG`, `SAMPLE` and `GROUP_CONCAT`
+- the paths and the missing values that the sections before this one send here
+
+This rule keeps the three lowest offers of each product:
+
+```turtle
+:ProductShape sh:targetClass :Product ;
+    sh:rule [
+        a sh:SPARQLRule ;
+        sh:construct """CONSTRUCT { $this :goodOffer ?offer }
+            WHERE { ?offer :product $this ; :price ?p } ORDER BY ?p LIMIT 3""" ;
+    ] .
+```
+
+**Why a run is slow.** Most rules read only the facts that are new since they last ran. A query with one of these parts is
+evaluated from the start in every round, over all facts and all target nodes. That is no problem if the layer needs few
+rounds. It is one in a rule that uses its own results step by step: along a chain of 10,000 nodes, an `OPTIONAL` made a run take
+113 seconds instead of 3.
+The other rules of its layer still read only what is new, but they [wait for each other](#the-order-of-rules-in-shacl), as
+the order counts then.
+
+What helps:
+
+- **Write a rule that uses its own results without these parts**: two rules in place of a `UNION`, or a second rule for
+  what an `OPTIONAL` adds.
+- **Give the slow rule a higher `sh:layer`** than the rules that it does not have to feed. Beside 20 ordinary rules, a rule with an
+  `OPTIONAL` made a run take 6.9 seconds instead of 1.1, and 1.7 in a layer of its own. `sh:order` does not help, as
+  the rules of a layer still wait for each other.
+
+`LIMIT` without a complete `ORDER BY` always leaves the same solutions for the same facts, and another engine can
+leave others. An inner `SELECT` has to name `$this` if the template uses it, as in
+`SELECT $this (COUNT(?y) AS ?n) { … } GROUP BY $this`; else the solutions have no value for it, and the triple is left out. In a query of a shape, `MINUS` cannot be used, nor can `VALUES` or `AS` give `$this` a value; the standard forbids both.
 
 #### Rules for valid nodes only
 
@@ -611,13 +660,17 @@ SHACL rule wrong. That is a violation in the report, and the graph gets no concl
 
 **A new blank node is made once** for a rule, a target node and a solution of its query, however often the
 rule runs. The draft makes another one each time, so that such a rule never ends without `sh:runOnce`.
+If an `OPTIONAL` finds a value only in a later round, that is another solution: it gets a second node, and the first one stays.
 A rule that makes new target nodes for itself, or that counts its own results, still never ends;
 `--max-rounds` stops it.
 
 #### What is refused
 
-**All rules run or none.** If one of them needs something else, such as
-`shnex:sum` or `OPTIONAL`, no SHACL rule runs. A run with `--shapes`, or a `check`
+**All rules run or none.** If one of them needs something else, no SHACL rule runs. That is so for
+other node expressions, such as `shnex:sum`, and in queries for `GRAPH`, unless it is `GRAPH <urn:graph:base>` around the whole pattern,
+for `SERVICE`, `NOW`, `RAND` and `BNODE` of a text, for `UUID` and `STRUUID` in a [query that takes more
+time](#queries-that-take-more-time), for hash functions such as `SHA256`, for functions that are not part of SPARQL, and
+for more than about 30 variables together. A run with `--shapes`, or a `check`
 that asks for the rules, ends with status 2. A normal run with such rules among its inputs writes its other
 facts, and its report has one warning that names the rule. SHACL rules and an `.srl` file
 do not run together, as nothing says which come first.

@@ -48,21 +48,11 @@ pub(super) fn known() -> String {
     nodes.collect()
 }
 /// A step with one of two properties. A solution comes twice if there are both.
-fn either(this: &str) -> String {
+pub fn either(this: &str) -> String {
     format!("{this} (<urn:p>|<urn:q>) ?v .")
 }
 /// A step with any property but two. A solution comes once, whatever properties there are.
-const OTHER: &str = "?v !(a|<urn:p>)/";
-/// The same query, with other words for these two steps that say the same by the standard.
-pub(super) fn for_reference(query: &str) -> String {
-    let set = "{ SELECT DISTINCT ?v ?other { ?v !(a|<urn:p>) ?other } } ?other ";
-    let query = query.replace(OTHER, set);
-    ["$this", "?x"].iter().fold(query, |query, this| {
-        let both = format!("{{ {this} <urn:p> ?v }} UNION {{ {this} <urn:q> ?v }}");
-        query.replace(&either(this), &both)
-    })
-}
-
+pub const OTHER: &str = "?v !(a|<urn:p>)/";
 pub(super) fn query(choice: &mut Choice, this: &str) -> String {
     let [a, b, c] = [(); 3].map(|()| choice.property());
     let path = repeated(choice, 2);

@@ -1,13 +1,14 @@
 //! One rule, and the rules of SPARQL RL that it stands for.
 use super::{
-    checks::Checks, place::Place, template::Arguments, translation::Translation, triple::TripleRule,
+    checks::Checks, evaluated::RuleQuery, place::Place, template::Arguments,
+    translation::Translation, triple::TripleRule,
 };
 use crate::shacl::{
     IllFormed, OrderedValue, ShapeError, ShapeProblem, ShapesGraph, discovery::Kinds, error::Role,
     expression::ExpressionReader, prefixes::Declarations, values::Values, vocabulary as v,
 };
 use crate::sparql_rl::{
-    Conforming, ConstructError, ConstructQuery, Element, PredicatePattern, Rule, RuleFocus,
+    Conforming, ConstructError, ConstructQuery, Element, Origin, PredicatePattern, Rule, RuleFocus,
     RuleLimits, Target, TermPattern, TriplePattern, UnsupportedSparql,
 };
 use iri_rfc3987::Iri;
@@ -42,12 +43,15 @@ pub(super) struct ShapeRule<'g> {
     places: Vec<Place>,
     /// The shapes that have it and are not deactivated.
     pub owners: Vec<Values<'g>>,
-    /// The number of what its target nodes have to conform to.
+    /// The number of what its target nodes have to conform to. For a query that the store
+    /// evaluates, that of its target nodes.
     pub condition: Option<usize>,
 }
 /// What a rule does.
 enum Body {
     Query(ConstructQuery),
+    /// The store evaluates it.
+    Evaluated(Box<RuleQuery>),
     Triple(Box<TripleRule>),
 }
 impl<'g> RuleReader<'g> {
@@ -72,8 +76,13 @@ impl<'g> RuleReader<'g> {
             role: Role::Rule,
         }
     }
-    /// `None` if the rule is deactivated.
-    pub fn rule(&self, id: &'g Term) -> Result<Option<ShapeRule<'g>>, ShapeError> {
+    /// `None` if the rule is deactivated. The store evaluates a query that becomes no other
+    /// rules, unless another processor orders them.
+    pub fn rule(
+        &self,
+        id: &'g Term,
+        is_ordered: bool,
+    ) -> Result<Option<ShapeRule<'g>>, ShapeError> {
         let values = self.rule_values(id);
         if values.deactivated()? {
             return Ok(None);
@@ -88,17 +97,52 @@ impl<'g> RuleReader<'g> {
         let once = values.one(v::RUN_ONCE)?;
         let runs_once = once.map(|once| values.boolean(v::RUN_ONCE, once));
         let (places, owners) = self.places(values)?;
-        Ok(Some(ShapeRule {
+        let expected = expected.collect::<Result<Vec<_>, _>>()?;
+        let runs_once = runs_once.transpose()?.unwrap_or(false);
+        let of = |body| ShapeRule {
             values,
-            layer,
-            order,
-            runs_once: runs_once.transpose()?.unwrap_or(false),
-            expected: expected.collect::<Result<_, _>>()?,
-            body: self.body(values)?,
-            places,
-            owners,
+            layer: layer.clone(),
+            order: order.clone(),
+            runs_once,
+            expected: expected.clone(),
+            body,
+            places: places.clone(),
+            owners: owners.clone(),
             condition: None,
-        }))
+        };
+        let rule = self.body(values).map(of);
+        if is_ordered || self.kinds.triple_rules.has(id) {
+            return rule.map(Some);
+        }
+        let checked = rule.and_then(|rule| rule.check(self.limits).map(|()| rule));
+        let has_focus_node = !places.contains(&Place::Global);
+        match checked {
+            Err(error) if matches!(error.problem(), ShapeProblem::Query(_)) => {
+                // Its error is the better one, as it knows all of SPARQL.
+                let query = self.evaluated(values, has_focus_node)?;
+                let query = query.map(|query| Body::Evaluated(Box::new(query)));
+                query.map(|query| Some(of(query))).ok_or(error)
+            }
+            #[cfg(test)]
+            Ok(rule) if self.graph.evaluates_all => {
+                let query = self.evaluated(values, has_focus_node).ok().flatten();
+                let query = query.map(|query| Body::Evaluated(Box::new(query)));
+                Ok(Some(query.map_or(rule, of)))
+            }
+            checked => checked.map(Some),
+        }
+    }
+    /// The query of a rule for the store. `None` if it has another form.
+    fn evaluated(
+        &self,
+        rule: Values<'g>,
+        has_focus_node: bool,
+    ) -> Result<Option<RuleQuery>, ShapeError> {
+        let (owner, arguments) = match self.kinds.sparql_rules.has(rule.id) {
+            true => (rule, Arguments::default()),
+            false => self.arguments(rule)?,
+        };
+        RuleQuery::read(owner, &self.prefixes, &arguments, has_focus_node)
     }
     fn body(&self, rule: Values<'g>) -> Result<Body, ShapeError> {
         let is_query = self.kinds.sparql_rules.has(rule.id);
@@ -120,6 +164,16 @@ impl<'g> RuleReader<'g> {
     }
     /// The query of a template, with the values of its parameters.
     fn template_query(&self, rule: Values<'g>) -> Result<ConstructQuery, ShapeError> {
+        let (template, arguments) = self.arguments(rule)?;
+        let mut query = self.construct(template)?;
+        for (variable, value) in &arguments.values {
+            let bound = query.bind(variable, value);
+            query = bound.map_err(|error| Self::refused(template, error))?;
+        }
+        Ok(query.without_values(&arguments.missing))
+    }
+    /// The template of a rule, and the values for its parameters.
+    fn arguments(&self, rule: Values<'g>) -> Result<(Values<'g>, Arguments), ShapeError> {
         for class in rule.all(v::TYPE) {
             let Some(template) = self.template(class) else {
                 continue;
@@ -128,13 +182,7 @@ impl<'g> RuleReader<'g> {
             if !declared {
                 return Err(template.ill_formed(v::SUBCLASS, IllFormed::NoRuleClass));
             }
-            let arguments = Arguments::of(rule, template)?;
-            let mut query = self.construct(template)?;
-            for (variable, value) in &arguments.values {
-                let bound = query.bind(variable, value);
-                query = bound.map_err(|error| Self::refused(template, error))?;
-            }
-            return Ok(query.without_values(&arguments.missing));
+            return Ok((template, Arguments::of(rule, template)?));
         }
         Err(rule.error(v::TYPE, ShapeProblem::RuleType))
     }
@@ -206,15 +254,30 @@ impl<'g> RuleReader<'g> {
     }
 }
 impl ShapeRule<'_> {
+    /// Whether its query becomes rules that can run.
+    fn check(&self, limits: &RuleLimits) -> Result<(), ShapeError> {
+        for (rule, focus) in self.rules(None, limits, &mut Checks::default())? {
+            let program = rule.compile(0, &Origin { owner: 0, focus }, limits);
+            program.map_err(|error| RuleReader::refused(self.values, error))?;
+        }
+        Ok(())
+    }
+    /// The query that the store evaluates, if there is one and it has something to run for.
+    pub fn evaluated(&self) -> Option<&RuleQuery> {
+        match &self.body {
+            Body::Evaluated(query) if !self.places.is_empty() => Some(query),
+            _ => None,
+        }
+    }
     /// The property for an error about the whole rule.
     pub const fn main_property(&self) -> &'static str {
         match self.body {
-            Body::Query(_) => v::CONSTRUCT,
+            Body::Query(_) | Body::Evaluated(_) => v::CONSTRUCT,
             Body::Triple(_) => v::OBJECT,
         }
     }
     pub const fn is_query(&self) -> bool {
-        matches!(self.body, Body::Query(_))
+        !matches!(self.body, Body::Triple(_))
     }
     /// How many rules it stands for at most, with this many subclasses of its classes. A
     /// triple rule can stand for more, as it says itself.
@@ -224,6 +287,13 @@ impl ShapeRule<'_> {
             _ => 1,
         });
         widths.sum()
+    }
+    /// The rules that its query becomes, if the store evaluates it as the one with a number.
+    pub fn rules_of_query(&self, number: usize) -> Vec<Rule> {
+        let query = self.evaluated().into_iter();
+        query
+            .flat_map(|query| query.rules(number, self.name().as_ref()))
+            .collect()
     }
     /// The rules and what each runs for, with the subclasses that `below` gives written out.
     pub fn rules(
@@ -256,6 +326,7 @@ impl ShapeRule<'_> {
     ) -> Result<Vec<(Rule, RuleFocus)>, ShapeError> {
         let body = match &self.body {
             Body::Query(query) => query,
+            Body::Evaluated(_) => return Ok(Vec::new()),
             Body::Triple(triple) => {
                 let mut rules = Vec::new();
                 for place in &self.places {

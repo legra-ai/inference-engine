@@ -93,7 +93,9 @@ pub use graph::{GraphTooLarge, ShapesGraph};
 pub use ill_formed::IllFormed;
 pub(crate) use ordered_value::OrderedValue;
 #[cfg(feature = "engine")]
-pub(crate) use rules::{CalculatedNodes, InferenceRules, KnownCheck, Purpose, Switched};
+pub(crate) use rules::{
+    CalculatedNodes, InferenceRules, KnownCheck, Purpose, RuleQuery, Switched, Unmade,
+};
 pub use shape::{Constraint, Nested, Shape, ShapeIndex, ShapeTarget};
 pub use shapes::Shapes;
 #[cfg(feature = "engine")]

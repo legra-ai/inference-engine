@@ -29,7 +29,21 @@ impl RuleProgram {
     /// The relations with the nodes that conform to a condition, and the number of each.
     #[cfg(feature = "engine")]
     pub(crate) fn conforming(&self) -> impl Iterator<Item = (usize, usize)> {
-        self.relations.conforming()
+        let all = self.relations.conforming();
+        all.filter(|(place, _)| self.reads_group(*place))
+    }
+    /// The relations with the triples of queries: the number of each query, and the place in its
+    /// template.
+    #[cfg(feature = "engine")]
+    pub(crate) fn constructed(&self) -> impl Iterator<Item = (usize, [usize; 2])> {
+        let all = self.relations.constructed();
+        all.filter(|(place, _)| self.reads_group(*place))
+    }
+    /// Whether a rule here reads it. A step knows the relations of all others, too.
+    #[cfg(feature = "engine")]
+    fn reads_group(&self, place: usize) -> bool {
+        let mut premises = self.strata.iter().flatten().flat_map(|rule| &rule.premises);
+        premises.any(|premise| premise.relation == Relation::Group(place))
     }
     /// The same programs with one numbering of constants and relations, and a program with all
     /// of their constants and relations, and all of their rules one after the other.
@@ -153,7 +167,8 @@ impl RuleProgram {
         let collected = aggregates.flat_map(|(aggregate, _)| aggregate.datatypes());
         calculated.chain(collected.copied())
     }
-    /// Whether a calculated literal can have a datatype that only the data names.
+    /// Whether a calculated literal can have a datatype that only the data names. A query can
+    /// have any expression.
     #[cfg(feature = "engine")]
     pub(crate) fn makes_any_datatype(&self) -> bool {
         let rules = self.strata.iter().flatten();
@@ -161,7 +176,7 @@ impl RuleProgram {
         calculations.any(|calculation| {
             let is_named = |slot: &Slot<usize>| matches!(slot, Slot::Constant(_));
             calculation.makes_terms() && calculation.expression().has_open_datatype(&is_named)
-        })
+        }) || self.relations.have_constructed()
     }
     /// Whether a rule can make a triple term that the graph does not have.
     #[cfg(feature = "engine")]
@@ -169,11 +184,12 @@ impl RuleProgram {
         let rules = self.strata.iter().flatten();
         let mut calculations = rules.flat_map(|rule| &rule.calculations);
         calculations.any(|step| step.makes_terms() && step.expression().makes_triple_terms())
+            || self.relations.have_constructed()
     }
     /// Whether a rule can make terms that the graph does not have.
     #[cfg(feature = "engine")]
     pub(crate) fn makes_terms(&self) -> bool {
-        self.strata.iter().flatten().any(Rule::makes_terms)
+        self.strata.iter().flatten().any(Rule::makes_terms) || self.relations.have_constructed()
     }
     /// Whether the program states facts of its own.
     pub(in crate::reasoning) const fn has_facts(&self) -> bool {

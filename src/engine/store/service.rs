@@ -14,6 +14,7 @@ use super::{
     overturned::OverturnedSession,
     owl_uses::OwlUseSession,
     results::{FindingReader, Results},
+    rule_queries::KnownQueries,
     subclasses::KnownSubclasses,
     term::EncodedTerm,
     validation::KnownConditions,
@@ -65,6 +66,8 @@ pub(super) struct Shared {
     pub subclasses: OnceLock<KnownSubclasses>,
     /// What the nodes of some rules have to conform to.
     pub conditions: OnceLock<KnownConditions>,
+    /// The queries that some rules have in place of premises.
+    pub queries: OnceLock<KnownQueries>,
     /// How the checks of node expressions report a failure, if there are any.
     pub checks: OnceLock<KnownChecks>,
     /// The check that ended an evaluation.
@@ -256,6 +259,7 @@ impl Handle {
             named: OnceLock::new(),
             subclasses: OnceLock::new(),
             conditions: OnceLock::new(),
+            queries: OnceLock::new(),
             checks: OnceLock::new(),
             failed: StdMutex::default(),
             loaded: Mutex::default(),

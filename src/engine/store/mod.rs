@@ -34,15 +34,9 @@ mod pattern;
 mod relation;
 mod results;
 mod rounds;
+mod rule_queries;
 mod run;
 mod service;
-#[cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "SPARQL constraints and rules of SHACL are built on it"
-    )
-)]
 mod solutions;
 mod stated;
 mod storage;
@@ -71,8 +65,9 @@ pub(crate) use pairs::Shared;
 pub(crate) use pattern::PatternCursor;
 pub(crate) use relation::View;
 pub(crate) use results::{ReportedFinding, ReportedUse, Results, Statistics};
+pub(crate) use rule_queries::KnownQueries;
 pub(crate) use service::Handle;
-pub(crate) use solutions::PreparedQuery;
+pub(crate) use solutions::{PreparedQuery, UnsupportedQuery};
 pub(crate) use stated::Stated;
 use storage::Env;
 pub(crate) use subclasses::KnownSubclasses;

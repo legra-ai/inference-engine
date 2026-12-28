@@ -3,14 +3,14 @@ use super::{
     Program, RuleNames,
     datatypes::Mentions,
     store::{
-        Handle, KnownChecks, KnownSubclasses,
+        Handle, KnownChecks, KnownQueries, KnownSubclasses,
         validation::{Hierarchy, KnownConditions},
     },
     unvalued::Unvalued,
     validation::{ShapesFailure, ShapesRefusal},
 };
 use crate::{
-    shacl::{InferenceRules, KnownCheck, Purpose, ShapesGraph, vocabulary as v},
+    shacl::{InferenceRules, KnownCheck, Purpose, ShapesGraph, Unmade, vocabulary as v},
     sparql_rl::RuleLimits,
 };
 use std::io;
@@ -58,6 +58,10 @@ impl ShaclRules {
     pub const fn count(&self) -> usize {
         self.rules.rules
     }
+    /// Variables of their templates that never have a value.
+    pub fn unmade(&self) -> &[Unmade] {
+        &self.rules.unmade
+    }
     /// Make the store ready for the rules. Everything is loaded, and nothing was handed out.
     pub async fn start(self, storage: &Handle) -> io::Result<Program> {
         let whole = self.rules.program.whole();
@@ -74,6 +78,9 @@ impl ShaclRules {
         if let Some(conditions) = self.rules.conditions {
             storage.know_conditions(KnownConditions::new(storage, conditions).await?)?;
         }
+        let queries = KnownQueries::new(&self.rules.queries)?;
+        let mentions = Mentions::of_program(whole)?.with(queries.mentions);
+        storage.know_queries(queries)?;
         storage.name_terms(whole).await?;
         let checks = self.rules.checks;
         if !checks.is_empty() {
@@ -89,7 +96,6 @@ impl ShaclRules {
                 subjects,
             })?;
         }
-        let mentions = Mentions::of_program(whole)?;
         let rules = match self.rules.if_temporary {
             Some(rules) if storage.has_iri(v::TEMPORARY).await? => rules,
             _ => self.rules.program,
@@ -108,6 +114,10 @@ pub(crate) enum RulesOutcome {
     None,
     /// Those of the input cannot be used, and the run went on without them.
     Refused(ShapesRefusal),
-    /// So many were applied.
-    Applied(usize),
+    /// So many were applied, and this is what their templates name in vain.
+    // bounded: written out in the shapes graph.
+    Applied(usize, Vec<Unmade>),
 }
+
+#[cfg(test)]
+mod tests;

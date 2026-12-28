@@ -82,7 +82,7 @@ impl Shacl {
             eprintln!("the shapes see inferred facts too, as sh:entailment asks for it");
         }
         if let Some(rules) = rules {
-            found.outcome.rules = RulesOutcome::Applied(rules.count());
+            found.outcome.rules = RulesOutcome::Applied(rules.count(), rules.unmade().to_vec());
             found.program = Some(rules.start(storage).await?);
         }
         Ok(found)

@@ -69,8 +69,7 @@ impl Mentions {
             mentions = mentions.with(NamedTerm::new(constant)?.mentions());
         }
         for name in program.calculated_datatypes() {
-            let iri = format!("http://www.w3.org/2001/XMLSchema#{name}");
-            mentions = mentions.with(Self::of_iri(&iri));
+            mentions = mentions.with(Self::of_xsd(name));
         }
         Ok(mentions)
     }

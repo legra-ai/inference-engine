@@ -11,6 +11,11 @@ pub(crate) const SUBCLASSES: &str = "urn:inference-engine:subclasses:";
 /// whose number is the rest. The executor finds them before each step.
 pub(crate) const CONFORMING: &str = "urn:inference-engine:conforming:";
 
+/// The start of the name of a relation with the triples that the query of a SHACL rule makes. The
+/// rest is the number of the query, a colon, and the place of the triple in its template. The
+/// executor finds these before each step, too.
+pub(crate) const CONSTRUCTED: &str = "urn:inference-engine:constructed:";
+
 /// The start of the name of a relation with the pairs of nodes that a property path connects.
 pub(crate) const PATHS: &str = "urn:inference-engine:sparql-rl:path:";
 
@@ -32,6 +37,8 @@ enum OwnName {
     Subclasses(String),
     /// See [`CONFORMING`].
     Conforming(String),
+    /// See [`CONSTRUCTED`].
+    Constructed(String),
     /// See [`PATHS`].
     Path(String),
 }
@@ -42,6 +49,7 @@ impl OwnName {
             | Self::Group(name)
             | Self::Subclasses(name)
             | Self::Conforming(name)
+            | Self::Constructed(name)
             | Self::Path(name) => name,
         }
     }
@@ -79,6 +87,9 @@ impl OwnRelations {
                 Literal::Positive(atom) if atom.predicate.as_str().starts_with(CONFORMING) => {
                     self.place(OwnName::Conforming(atom.predicate.as_str().to_owned()));
                 }
+                Literal::Positive(atom) if atom.predicate.as_str().starts_with(CONSTRUCTED) => {
+                    self.place(OwnName::Constructed(atom.predicate.as_str().to_owned()));
+                }
                 Literal::Aggregate(group) => self.read_by(&group.inner_body),
                 _ => {}
             }
@@ -89,12 +100,17 @@ impl OwnRelations {
     pub fn is_replaced(&self, place: usize) -> bool {
         matches!(
             self.names[place],
-            OwnName::Group(_) | OwnName::Conforming(_)
+            OwnName::Group(_) | OwnName::Conforming(_) | OwnName::Constructed(_)
         )
     }
-    pub fn have_conforming(&self) -> bool {
+    /// Whether the executor evaluates something for them before each step.
+    pub fn have_evaluated(&self) -> bool {
         let mut names = self.names.iter();
-        names.any(|name| matches!(name, OwnName::Conforming(_)))
+        names.any(|name| matches!(name, OwnName::Conforming(_))) || self.have_constructed()
+    }
+    pub fn have_constructed(&self) -> bool {
+        let mut names = self.names.iter();
+        names.any(|name| matches!(name, OwnName::Constructed(_)))
     }
     /// The relations with conforming nodes, and the number of each condition.
     #[cfg(feature = "engine")]
@@ -103,6 +119,19 @@ impl OwnRelations {
         places.filter_map(|(place, name)| match name {
             OwnName::Conforming(name) => {
                 Some((place, name.strip_prefix(CONFORMING)?.parse().ok()?))
+            }
+            _ => None,
+        })
+    }
+    /// The relations with the triples of queries: the number of each query, and the place in its
+    /// template.
+    #[cfg(feature = "engine")]
+    pub fn constructed(&self) -> impl Iterator<Item = (usize, [usize; 2])> {
+        let places = self.names.iter().enumerate();
+        places.filter_map(|(place, name)| match name {
+            OwnName::Constructed(name) => {
+                let (query, triple) = name.strip_prefix(CONSTRUCTED)?.split_once(':')?;
+                Some((place, [query.parse().ok()?, triple.parse().ok()?]))
             }
             _ => None,
         })
@@ -129,9 +158,10 @@ impl OwnRelations {
         Some(match self.names[place] {
             OwnName::Absent(_) => Relation::Own(place),
             OwnName::Path(_) => Relation::Path(place),
-            OwnName::Group(_) | OwnName::Subclasses(_) | OwnName::Conforming(_) => {
-                Relation::Group(place)
-            }
+            OwnName::Group(_)
+            | OwnName::Subclasses(_)
+            | OwnName::Conforming(_)
+            | OwnName::Constructed(_) => Relation::Group(place),
         })
     }
     fn place(&mut self, name: OwnName) -> usize {
@@ -148,6 +178,7 @@ impl OwnRelations {
             OwnName::Absent(_)
             | OwnName::Subclasses(_)
             | OwnName::Conforming(_)
+            | OwnName::Constructed(_)
             | OwnName::Path(_) => self.place(name.clone()),
             OwnName::Group(_) => self.add(name.clone()),
         });

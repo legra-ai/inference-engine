@@ -26,6 +26,10 @@ pub struct ShapesGraph {
     subjects: Vec<(Term, Vec<Statement>)>,
     /// Every statement, by the place of its subject.
     known: HashSet<(usize, Statement)>,
+    /// Whether the store evaluates every query of a rule that it can, also one that becomes
+    /// other rules. Both ways have to give the same facts.
+    #[cfg(all(test, feature = "engine"))]
+    pub(crate) evaluates_all: bool,
 }
 
 /// The shapes graph has more statements than a million.
@@ -71,7 +75,11 @@ impl ShapesGraph {
     /// The same statements, with other names for their nodes.
     #[cfg(feature = "engine")]
     pub(crate) fn renamed<E>(&self, name: impl Fn(&Term) -> Result<Term, E>) -> Result<Self, E> {
-        let mut renamed = Self::default();
+        let mut renamed = Self {
+            #[cfg(all(test, feature = "engine"))]
+            evaluates_all: self.evaluates_all,
+            ..Self::default()
+        };
         for (subject, about) in &self.subjects {
             let subject = name(subject)?;
             for (predicate, object) in about {

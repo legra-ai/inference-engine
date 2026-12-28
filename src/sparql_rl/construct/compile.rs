@@ -65,6 +65,8 @@ impl Rule {
                 }
                 // A node can conform before a fact comes and not after it, and the other way round.
                 Element::Conforming(_) => true,
+                // The query can have anything.
+                Element::Constructed(_) => true,
                 Element::Filter(_) => false,
                 Element::Set(set) => {
                     given.insert(&set.variable);

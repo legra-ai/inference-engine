@@ -40,6 +40,7 @@ impl Plan {
             template,
             terms: names.terms,
             properties: names.properties,
+            datatypes: names.datatypes,
             columns,
             fixed,
         })

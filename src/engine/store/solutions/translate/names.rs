@@ -35,6 +35,8 @@ pub(super) struct Names {
     slots: HashMap<Name, Slot>,
     pub terms: Vec<Term>,
     pub properties: Vec<Iri<String>>,
+    /// Those of calculated values.
+    pub datatypes: Vec<&'static str>,
     /// Those that can have a value in the solution that an `EXISTS` is about. `BIND` in it
     /// cannot give them one.
     pub outside: Slots,
@@ -102,7 +104,7 @@ impl Names {
 }
 impl TermPattern {
     /// The term, if there is nothing open in it and RDF has it.
-    pub(super) fn ground(&self) -> Option<Term> {
+    pub(crate) fn ground(&self) -> Option<Term> {
         Some(match self {
             Self::Iri(iri) => Term::Iri(iri.clone()),
             Self::Literal(literal) => Term::Literal(literal.clone()),

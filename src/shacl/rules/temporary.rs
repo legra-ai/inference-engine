@@ -42,6 +42,7 @@ impl Rule {
                     _ => false,
                 })
             }
+            Element::Constructed(_) => true,
             Element::Filter(_) | Element::Not(_) | Element::Conforming(_) => false,
         })
     }

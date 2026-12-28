@@ -246,10 +246,10 @@ impl ReasoningStore for Store {
     fn found_paths(&mut self) -> bool {
         self.graph.found_paths()
     }
-    async fn find_conforming(&mut self, program: &RuleProgram) -> io::Result<()> {
+    async fn evaluate_queries(&mut self, program: &RuleProgram) -> io::Result<()> {
         self.work.step()?;
         self.novel += self.graph.settle().await?;
-        Box::pin(self.graph.find_conforming(program)).await
+        Box::pin(self.graph.evaluate_queries(program)).await
     }
     fn record_conclusions(&mut self, conclusions: Option<Conclusions>) {
         self.graph.record(conclusions);

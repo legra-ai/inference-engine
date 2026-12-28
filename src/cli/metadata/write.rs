@@ -42,6 +42,11 @@ impl Metadata {
             if let RulesOutcome::Refused(refusal) = &shacl.rules {
                 report.refused(&mut output, "SHACL rule", refusal)?;
             }
+            if let RulesOutcome::Applied(_, unmade) = &shacl.rules {
+                for one in unmade {
+                    report.unmade(&mut output, one)?;
+                }
+            }
             match &shacl.shapes {
                 ShapesOutcome::None => {}
                 ShapesOutcome::Refused(refusal) => report.refused(&mut output, "shape", refusal)?,

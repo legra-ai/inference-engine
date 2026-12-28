@@ -63,8 +63,8 @@ pub(crate) use shacl_rules::{RulesOutcome, RulesWanted, ShaclRules};
 pub use shapes_on::ShapesOn;
 pub(crate) use shapes_on::{Seen, View as ShapesView};
 pub(crate) use short::Short;
-pub(crate) use store::PreparedQuery;
 pub(crate) use store::validation::{ShapeResult, Unfollowed};
+pub(crate) use store::{PreparedQuery, UnsupportedQuery};
 pub use unused::UnusedReason;
 pub use validation::ShapesRefusal;
 pub(crate) use validation::{
