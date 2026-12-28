@@ -64,6 +64,9 @@ inference-engine data.ttl --record-paths -o complete.nq
 `--record-paths=hash` adds a code instead of the path. Whoever knows the path can check that it
 matches, but others cannot read it. It is not a secret: a path that is easy to guess can be found.
 
+If the description of the run holds something like an account name in a path, a line on stderr says so, also
+with `--quiet`. The report then has a note about each such statement.
+
 ## What it cannot do
 
 It does not look for personal data in your own facts. Names and addresses in the input are in the output

@@ -43,7 +43,14 @@ fn results(output: &Output) -> Vec<[String; 4]> {
     for line in text.lines().filter(|line| line.contains(KIND)) {
         let result = line.split(' ').next().unwrap();
         let of = |name: &str| statements(result, &format!("{SHACL}{name}"));
-        assert_eq!(of("resultSeverity").unwrap(), format!("<{SHACL}Info>"));
+        // It is a note about the check, and not a result of a shape.
+        assert_eq!(of("resultSeverity"), None);
+        let note = "<https://ekgf.org/ontology/data-quality#Note>";
+        let types = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+        assert_eq!(statements(result, types).unwrap(), note);
+        assert!(text.contains(&format!(
+            "<https://ekgf.org/ontology/data-quality#note> {result} "
+        )));
         found.push([
             of("focusNode").unwrap(),
             of("value").unwrap(),
@@ -199,11 +206,21 @@ fn a_check_and_a_normal_run_say_the_same_and_the_status_does_not_change() {
 
 #[test]
 fn a_report_says_which_severities_make_it_fail() {
-    let output = of(&has_self("urn:s", ""), &["check"]);
-    let text = std::str::from_utf8(&output.stdout).unwrap();
-    for (severity, count) in [("Violation", 1), ("Warning", 1), ("Info", 0)] {
-        let statement = format!("<{SHACL}conformanceDisallows> <{SHACL}{severity}>");
-        assert_eq!(text.matches(&statement).count(), count, "{severity}");
+    // Those of SHACL need no statement.
+    for (options, stated) in [
+        (&["check"][..], &[][..]),
+        (
+            &["check", "--conformance-disallows", "violation,debug"],
+            &["Violation", "Debug"],
+        ),
+    ] {
+        let output = of(&has_self("urn:s", ""), options);
+        let text = std::str::from_utf8(&output.stdout).unwrap();
+        let disallows = format!("<{SHACL}conformanceDisallows>");
+        assert_eq!(text.matches(&disallows).count(), stated.len());
+        for severity in stated {
+            assert!(text.contains(&format!("{disallows} <{SHACL}{severity}>")));
+        }
     }
 }
 

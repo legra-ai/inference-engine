@@ -1,7 +1,7 @@
 //! The files that a run writes.
 use super::{
     args::Args,
-    metadata::Metadata,
+    metadata::{Described, Metadata},
     output::{Output, Style},
     overturned::RuleOrigin,
     store::{Handle, Results},
@@ -55,19 +55,19 @@ impl Outputs {
     pub async fn stopped(&self) -> io::Error {
         self.facts.writer.stopped().await
     }
-    /// Write the metadata, if any, and complete the files. Returns how many statements of
-    /// metadata there are.
+    /// Write the metadata, if any, and complete the files. Returns what the
+    /// metadata says.
     pub async fn finish(
         &self,
         metadata: Option<&Metadata>,
         results: &Results,
         shacl: &ShaclOutcome,
         origin: &RuleOrigin,
-    ) -> io::Result<u64> {
-        let mut statements = 0;
+    ) -> io::Result<Described> {
+        let mut described = Described::default();
         if let Some(metadata) = metadata {
             let FormattedFile { style, writer } = self.metadata.as_ref().unwrap_or(&self.facts);
-            statements = metadata
+            described = metadata
                 .write(results, shacl, origin, *style, writer)
                 .await?;
         }
@@ -75,7 +75,7 @@ impl Outputs {
             file.writer.finish().await?;
         }
         self.facts.writer.finish().await?;
-        Ok(statements)
+        Ok(described)
     }
     /// Wait until everything is written. Drop every handle of the store first.
     pub fn join(self) -> io::Result<()> {

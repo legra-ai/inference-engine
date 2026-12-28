@@ -164,7 +164,7 @@ fn only_a_violation_fails_a_check() {
     for (severity, conforms, code) in [
         ("sh:Violation", false, 1),
         ("sh:Warning", false, 0),
-        ("sh:Info", true, 0),
+        ("sh:Info", false, 0),
         ("sh:Debug", true, 0),
         (":Severity", true, 0),
     ] {
@@ -176,6 +176,9 @@ fn only_a_violation_fails_a_check() {
             let (results, conformance) = report(&output);
             assert_eq!((results.len(), conformance), (1, conforms), "{severity}");
             assert_eq!(status(&output), code, "{severity}");
+            let told = errors(&output).contains("sh:conforms is false in the report");
+            let is_check = args.starts_with("check");
+            assert_eq!(told, is_check && !conforms && code == 0, "{severity}");
         }
     }
 }
@@ -330,7 +333,11 @@ fn links_to_other_shapes_are_reported() {
         assert_eq!(count("shapesGraph>"), 1, "{args}: {results:?}");
         assert_eq!(count("There are 2 such statements."), 1);
         assert_eq!(count("owl#imports>"), 1, "{args}: {results:?}");
-        assert!(results.iter().all(|result| result.contains(" Info ")));
+        assert!(
+            results
+                .iter()
+                .all(|result| result.contains(" - StatementWithoutEffect "))
+        );
     }
 }
 

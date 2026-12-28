@@ -100,8 +100,8 @@ with the same checks and errors.
   targets of its rules against the shapes. A row for each value says which node it came from, and with
   these rows a failure goes from a nested shape back to the target. The nodes that conform are the rows of a
   relation, which the rule joins with. New facts can take nodes out of it as well, so it is made again each
-  time, and a layer with a condition always runs in steps. As in a report, results of `sh:Info` and lower do
-  not count. A rule set with `sh:ruleProcessor` cannot have conditions: the order that it finds is about the
+  time, and a layer with a condition always runs in steps. Results of the same
+  severities count as [in a report](0028-shacl-reports.md). A rule set with `sh:ruleProcessor` cannot have conditions: the order that it finds is about the
   patterns of the queries only.
 - **Triple rules** become patterns, one rule for each way in which their expressions give a triple. An
   expression gives a list, and what counts here is which nodes are in it. `shnex:count` counts the list,

@@ -37,7 +37,7 @@ fn expressions_give_target_nodes() {
             ":S sh:targetNode [ sh:sparqlExpr \"STR($this)\" ] ; sh:nodeKind sh:IRI .",
             &["S S"],
         ),
-        // The report has an `sh:Info` about a target that nothing states anything about.
+        // The report has a note about a target that nothing states anything about.
         (
             ":S sh:targetNode _:n , :a ; sh:class :D .",
             &["S http://www.w3.org/ns/shacl#targetNode", "a a"],

@@ -14,7 +14,7 @@ use crate::engine::{
     self, Limits, Program, ScratchFiles, Settings, ShapesOn, ShapesView, ShownTo,
     unvalued::Unvalued,
 };
-use crate::shacl;
+use crate::shacl::{self, DisallowedSeverities};
 use clap::Parser;
 use rdf_reasoning::{NumericIdentityPolicy, RdfMappedDatatypeSet};
 use std::{
@@ -81,6 +81,11 @@ pub(super) struct Args {
     /// sh:entailment in the shapes graph asks for.
     #[arg(long, value_enum, value_name = "FACTS", hide_possible_values = true)]
     pub shapes_on: Option<ShapesOn>,
+    /// The severities whose results make sh:conforms false, with commas in between: violation,
+    /// warning, info, debug, trace, IRIs of others, or "any" for all. The default is that of
+    /// SHACL 1.2, violation,warning,info; in SHACL 1.0 it is any.
+    #[arg(long, value_name = "SEVERITIES")]
+    pub conformance_disallows: Option<DisallowedSeverities>,
     /// Do not interpret a datatype, such as xsd:date, rdf:JSON or a full IRI, or all
     /// of them with "all". Repeat for more. Literals of the datatype stay as they
     /// are. xsd:string, rdf:langString and rdf:dirLangString cannot be ignored.
@@ -289,7 +294,12 @@ impl Args {
             },
             unvalued: closure.then(|| Unvalued::new(self.recognized_datatypes(), limits)),
             has_others: self.rule_files().next().is_some(),
+            disallowed: self.disallowed(),
         }
+    }
+    /// Which results make data not conform.
+    pub fn disallowed(&self) -> DisallowedSeverities {
+        self.conformance_disallows.clone().unwrap_or_default()
     }
     /// What decides which facts the shapes see.
     pub fn shapes_view(&self) -> ShapesView {

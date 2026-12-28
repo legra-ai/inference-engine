@@ -41,6 +41,22 @@ pub(in crate::shacl) struct Queries {
     pub constraints: Vec<QueryConstraint>,
     pub ignored: Vec<Ignored>,
 }
+impl Queries {
+    /// Note that the results lack what a query is to add to them.
+    fn without_annotations(&mut self, shape: Values<'_>, query: &Term) {
+        if shape
+            .graph
+            .objects(query, v::RESULT_ANNOTATION)
+            .next()
+            .is_some()
+        {
+            let term = Iri::parse_owned(v::RESULT_ANNOTATION.to_owned());
+            let term = term.expect("the vocabulary has only IRIs");
+            self.ignored
+                .push(Ignored::term(query, &term, IgnoredReason::NotSupported));
+        }
+    }
+}
 impl<'g> QueryReader<'g> {
     pub fn new(graph: &'g ShapesGraph, kinds: &Kinds<'g>) -> Self {
         Self {
@@ -61,7 +77,11 @@ impl<'g> QueryReader<'g> {
         };
         let mut found = Queries::default();
         for id in values.all(v::SPARQL) {
-            found.constraints.extend(self.constraint(&owner, id)?);
+            let constraint = self.constraint(&owner, id)?;
+            if constraint.is_some() {
+                found.without_annotations(values, id);
+            }
+            found.constraints.extend(constraint);
         }
         for component in self.components.of(values)? {
             self.uses(&owner, &component, &mut found)?;
@@ -195,6 +215,7 @@ impl<'g> QueryReader<'g> {
             ignore(IgnoredReason::NoValidator);
             return Ok(());
         };
+        found.without_annotations(owner.values, validator.id);
         if let [only] = &component.parameters[..] {
             // Each value of the only parameter is a constraint.
             for value in owner.values.all(only.path.as_str()) {

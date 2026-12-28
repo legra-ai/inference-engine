@@ -290,7 +290,7 @@ fn files() {
 #[test]
 fn check_data() {
     let (_, commands, checks) = follow("guides/check-data.md");
-    assert_eq!((commands, checks), (4, 3));
+    assert_eq!((commands, checks), (5, 3));
 }
 
 #[test]

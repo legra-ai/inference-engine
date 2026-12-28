@@ -1,16 +1,38 @@
 //! Writes the metadata of a run.
-use super::{describe::Metadata, report::Report};
+use super::{describe::Metadata, personal::PersonalKind, report::Report};
 use crate::cli::{
     output::{Output, Style},
     overturned::RuleOrigin,
     store::Results,
     writer::Writer,
 };
-use crate::engine::{RulesOutcome, ShaclOutcome, ShapesOutcome};
-use std::io;
+use crate::engine::{Repeats, RulesOutcome, ShaclOutcome, ShapesOutcome};
+use std::{collections::BTreeSet, io};
 
+/// What the metadata of a run says.
+#[derive(Clone, Debug, Default)]
+pub(in crate::cli) struct Described {
+    pub statements: u64,
+    /// What `sh:conforms` says, if there is a report.
+    pub conforms: Option<bool>,
+    /// The kinds of personal data that the notes of the report warn about.
+    // bounded: by the kinds that there are.
+    personal: BTreeSet<PersonalKind>,
+}
+impl Described {
+    /// Tells people that the metadata has personal data, by kind only.
+    pub fn warning(&self) -> Option<String> {
+        let kinds: Vec<_> = self.personal.iter().map(|kind| kind.described()).collect();
+        (!kinds.is_empty()).then(|| {
+            format!(
+                "the metadata of this run holds {}: see the notes in the report",
+                kinds.join(", ")
+            )
+        })
+    }
+}
 impl Metadata {
-    /// Returns how many statements there are.
+    /// Returns how many statements there are, and what they say.
     pub async fn write(
         &self,
         results: &Results,
@@ -18,16 +40,18 @@ impl Metadata {
         origin: &RuleOrigin,
         style: Style,
         writer: &Writer,
-    ) -> io::Result<u64> {
+    ) -> io::Result<Described> {
         let mut output = Output::new(style);
         let mut statements = self.statements(&mut output);
         self.describe(&mut statements)?;
         let sightings = statements.into_sightings();
+        let mut conforms = None;
+        let mut personal = BTreeSet::new();
         if self.has_report() {
-            let conforms = results.has_no_findings() && sightings.is_empty() && shacl.conforms();
-            let mut report = Report::start(self, &mut output, conforms)?;
+            let mut report = Report::start(self, &mut output)?;
             for sighting in &sightings {
                 report.personal(&mut output, sighting)?;
+                personal.insert(sighting.kind);
             }
             let mut findings = results.findings();
             while let Some(finding) = findings.next().await? {
@@ -53,8 +77,14 @@ impl Metadata {
                 ShapesOutcome::Checked(validated) => {
                     let mut found = validated.results.read();
                     while let Some(result) = found.next().await? {
-                        report.shape(&mut output, &result)?;
-                        Self::pass_on(&mut output, writer).await?;
+                        let repeats = Repeats::new(result.times());
+                        for _ in 0..repeats.written() {
+                            report.shape(&mut output, &result)?;
+                            Self::pass_on(&mut output, writer).await?;
+                        }
+                        if let Some(message) = repeats.note() {
+                            report.repeated(&mut output, &result, message)?;
+                        }
                     }
                     for links in &validated.unfollowed {
                         report.unfollowed(&mut output, links)?;
@@ -71,9 +101,14 @@ impl Metadata {
                 report.unused(&mut output, &one)?;
                 Self::pass_on(&mut output, writer).await?;
             }
+            conforms = Some(report.end(&mut output)?);
         }
         writer.write(output.bytes).await?;
-        Ok(output.metadata)
+        Ok(Described {
+            statements: output.metadata,
+            conforms,
+            personal,
+        })
     }
     /// Write what there is, once it is much.
     async fn pass_on(output: &mut Output, writer: &Writer) -> io::Result<()> {

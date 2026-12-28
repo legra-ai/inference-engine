@@ -10,6 +10,7 @@ use crate::{
             },
         },
     },
+    shacl::DisallowedSeverities,
     shacl::{Purpose, tests::graph},
 };
 
@@ -27,6 +28,7 @@ async fn a_relation_has_only_what_the_last_evaluation_found() {
         purpose: Purpose::Inference,
         unvalued: None,
         has_others: false,
+        disallowed: DisallowedSeverities::default(),
     };
     let rules = ShaclRules::read(&shapes, Hierarchy::default(), &wanted);
     let Ok(Some(rules)) = rules else {

@@ -160,6 +160,7 @@ async fn a_finding_has_the_shape_and_what_it_says() {
     assert_eq!(details.shape, Reader::new().term("_:name"));
     assert_eq!(details.messages.len(), 1);
     assert_eq!(details.times, 1);
+    assert_eq!(details.constraint, None);
 }
 
 #[tokio::test]
@@ -350,10 +351,11 @@ fn said(report: &[Quad]) -> Vec<BTreeSet<String>> {
     for quad in report {
         let triple = quad.triple();
         let predicate = triple.predicate().as_str();
-        let object = match predicate.ends_with("shacl#result") {
-            true => String::new(),
-            false => format!("{:?}", triple.object()),
-        };
+        let object =
+            match predicate.ends_with("shacl#result") || predicate.ends_with("quality#note") {
+                true => String::new(),
+                false => format!("{:?}", triple.object()),
+            };
         let about = nodes.entry(format!("{:?}", triple.subject())).or_default();
         about.insert(format!("{predicate} {object}"));
     }
@@ -363,7 +365,7 @@ fn said(report: &[Quad]) -> Vec<BTreeSet<String>> {
         .filter(|about| {
             about
                 .iter()
-                .any(|said| said.contains("/ns/shacl#Validation"))
+                .any(|said| said.contains("/ns/shacl#Validation") || said.contains("quality#Note"))
         })
         .collect();
     all.sort();
@@ -404,6 +406,7 @@ async fn findings_can_be_facts_too() {
             let end = end.unwrap();
             assert_eq!(end.counts().facts, facts.len() as u64);
             assert_eq!(end.is_clean(), conforms);
+            assert_eq!(end.conforms(), Some(conforms));
             let whole = report.iter().any(|quad| {
                 let is_verdict = quad.triple().predicate().as_str().ends_with("#conforms");
                 let verdict = format!("\"{conforms}\"^^<http://www.w3.org/2001/XMLSchema#boolean>");

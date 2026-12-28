@@ -82,9 +82,18 @@ pub(crate) enum IgnoredReason {
     NoValidator,
     /// An expression for target nodes is a node without statements, and gives nothing.
     NoTarget,
+    /// SHACL has the term for other things than shapes.
+    NoMeaning,
+    /// SHACL does not have the term, and the node is no shape.
+    Unknown,
+    /// This version does not support the term, and nothing uses the shape.
+    NotUsed,
+    /// This version does not support the term, and the results are the same without what it adds
+    /// to them.
+    NotSupported,
 }
-/// A constraint component that a shape seems to use, or a property of the shape, without an effect.
-/// SHACL wants it to be ignored.
+/// A constraint component that a shape seems to use, or a property of a node of the shapes graph,
+/// without an effect.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Ignored {
     pub shape: Term,
@@ -92,13 +101,22 @@ pub(crate) struct Ignored {
     pub reason: IgnoredReason,
 }
 impl Ignored {
+    /// A term of a node that has no effect.
+    pub fn term(node: &Term, term: &Iri<String>, reason: IgnoredReason) -> Self {
+        Self {
+            shape: node.clone(),
+            component: term.clone(),
+            reason,
+        }
+    }
     /// What it means for the shape.
     pub fn message(&self) -> String {
-        let shape = match &self.shape {
-            Term::Iri(iri) => format!("shape <{iri}>"),
-            _ => "a shape without a name".to_owned(),
-        };
         let component = &self.component;
+        let node = match &self.shape {
+            Term::Iri(iri) => format!("<{iri}>"),
+            _ => "a node without a name".to_owned(),
+        };
+        let shape = self.shape();
         let why = match &self.reason {
             IgnoredReason::Incomplete(parameter) => {
                 format!("there is no value for its parameter <{parameter}>")
@@ -110,14 +128,94 @@ impl Ignored {
                      node about which nothing is stated."
                 );
             }
+            IgnoredReason::NoMeaning => {
+                return format!(
+                    "The property <{component}> has no effect for {shape}, as SHACL has it for \
+                     other things than shapes."
+                );
+            }
+            IgnoredReason::Unknown => {
+                return format!(
+                    "The property <{component}> of {node} has no effect, as it is no term of \
+                     SHACL. It may be misspelled."
+                );
+            }
+            IgnoredReason::NotUsed => {
+                return format!(
+                    "The property <{component}> of {shape} is not supported yet. The check goes on, \
+                     as the shape has no target and no shape that is checked refers to it."
+                );
+            }
+            IgnoredReason::NotSupported => {
+                return format!(
+                    "The property <{component}> of {node} has no effect, as it is not supported \
+                     yet. The results do not have what it would add to them."
+                );
+            }
         };
         format!("The constraint component <{component}> has no effect for {shape}, as {why}.")
     }
-    /// The parameter that has no value.
-    pub const fn missing(&self) -> Option<&Iri<String>> {
+    /// What to tell people, who can read all of it in the report. An ontology can have hundreds of
+    /// shapes that nothing uses, so they are one line.
+    #[cfg_attr(not(feature = "cli"), allow(dead_code))]
+    pub fn summary(all: &[Self]) -> Vec<String> {
+        const NAMED: usize = 3;
+        let is_unused = |ignored: &&Self| ignored.reason == IgnoredReason::NotUsed;
+        let mut lines = Vec::new();
+        let mut others = all.iter().filter(|ignored| !is_unused(ignored));
+        if let Some(first) = others.next() {
+            let count = match others.count() {
+                0 => String::new(),
+                more => format!(" There are {} such cases.", more + 1),
+            };
+            lines.push(format!("{}{count}", first.message()));
+        }
+        let unused = || all.iter().filter(is_unused);
+        match unused().count() {
+            0 => {}
+            1 => lines.extend(unused().map(Self::message)),
+            count => {
+                let names = unused().take(NAMED);
+                let names = names.map(|one| format!("{} (<{}>)", one.shape(), one.component));
+                let names = names.collect::<Vec<_>>().join(", ");
+                let more = match count.saturating_sub(NAMED) {
+                    0 => String::new(),
+                    more => format!(", and {more} more"),
+                };
+                lines.push(format!(
+                    "{count} shapes that nothing uses have a property that is not supported yet: \
+                     {names}{more}. The report names all of them."
+                ));
+            }
+        }
+        lines
+    }
+    fn shape(&self) -> String {
+        match &self.shape {
+            Term::Iri(iri) => format!("shape <{iri}>"),
+            _ => "a shape without a name".to_owned(),
+        }
+    }
+    /// Whether it is about a property, and not about a component that has several.
+    pub const fn is_property(&self) -> bool {
+        matches!(
+            self.reason,
+            IgnoredReason::NoMeaning
+                | IgnoredReason::Unknown
+                | IgnoredReason::NotUsed
+                | IgnoredReason::NotSupported
+        )
+    }
+    /// The property that it is about: the parameter that has no value, or the one that has no
+    /// effect.
+    pub const fn property(&self) -> Option<&Iri<String>> {
         match &self.reason {
             IgnoredReason::Incomplete(parameter) => Some(parameter),
             IgnoredReason::NoValidator | IgnoredReason::NoTarget => None,
+            IgnoredReason::NoMeaning
+            | IgnoredReason::Unknown
+            | IgnoredReason::NotUsed
+            | IgnoredReason::NotSupported => Some(&self.component),
         }
     }
 }

@@ -820,7 +820,7 @@ fn a_rule_runs_for_nodes_that_conform() {
          :Good sh:property [ sh:path :p ; sh:minCount 1 ;
              sh:property [ sh:path :q ; sh:minCount 1 ; sh:class :D ] ] .
          :Few sh:property [ sh:path :p ; sh:maxCount 1 ], [ sh:path :r ; sh:minCount 1 ;
-             sh:severity sh:Info ] . "
+             sh:severity sh:Debug ] . "
     );
     let data = ":a a :C ; :p :a1 . :a1 :q :d . :d a :E . :E rdfs:subClassOf :D .
         :b a :C ; :p :b1 . :b1 :q :x .

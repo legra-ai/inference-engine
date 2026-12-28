@@ -129,7 +129,7 @@ impl ShapesApart {
     pub async fn read(storage: &Handle, wanted: &RulesWanted) -> Result<Self, ShapesFailure> {
         let graph = storage.only_shapes().await?;
         Ok(Self {
-            shapes: Arc::new(Shapes::read(&graph)?),
+            shapes: Arc::new(Shapes::read(&graph)?.disallowing(wanted.disallowed.clone())),
             rules: ShaclRules::read(&graph, Hierarchy::default(), wanted)?,
             unfollowed: storage.imports().await?,
         })
@@ -174,6 +174,7 @@ impl ShapesOfInput {
             Err(ShapesFailure::Storage(error)) => return Err(error),
         };
         let shapes = Shapes::read(&graph);
+        let shapes = shapes.map(|shapes| shapes.disallowing(wanted.disallowed.clone()));
         Ok(Self {
             shapes: ShapesInGraphs {
                 shapes: shapes.map(Arc::new).map_err(ShapesRefusal::Shape),
@@ -245,7 +246,8 @@ impl Validation {
         unfollowed: Vec<Unfollowed>,
         seen: Seen,
     ) -> io::Result<Option<Self>> {
-        if shapes.is_empty() {
+        // Without shapes there can still be something to say, such as that one is misspelled.
+        if shapes.is_empty() && shapes.ignored().is_empty() {
             return Ok(None);
         }
         Ok(Some(Self {
@@ -260,6 +262,11 @@ impl Validation {
             unfollowed,
             graphs: 0,
         }))
+    }
+    /// Whether something is checked, and not only noted.
+    #[cfg(feature = "cli")]
+    pub const fn has_shapes(&self) -> bool {
+        self.shapes > 0
     }
     pub const fn seen(&self) -> Seen {
         self.seen
@@ -369,15 +376,10 @@ impl ShaclOutcome {
             ShapesOutcome::None | ShapesOutcome::Refused(_) => None,
         }
     }
-    pub const fn conforms(&self) -> bool {
-        if matches!(self.rules, RulesOutcome::Refused(_)) {
-            return false;
-        }
-        match &self.shapes {
-            ShapesOutcome::None => true,
-            ShapesOutcome::Refused(_) => false,
-            ShapesOutcome::Checked(validated) => validated.counts.conforms(),
-        }
+    /// Whether shapes or rules of the input could not be used.
+    pub const fn is_refused(&self) -> bool {
+        matches!(self.rules, RulesOutcome::Refused(_))
+            || matches!(self.shapes, ShapesOutcome::Refused(_))
     }
     pub const fn violations(&self) -> bool {
         matches!(&self.shapes, ShapesOutcome::Checked(found) if found.counts.violations > 0)

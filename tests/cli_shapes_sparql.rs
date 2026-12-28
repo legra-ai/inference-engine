@@ -181,10 +181,7 @@ fn a_component_without_an_effect_is_reported() {
                    <http://e.org/S>, as there is no value for its parameter <http://e.org/most>.";
     assert!(errors(&output).contains(message), "{}", errors(&output));
     let message = message.replace("http://e.org/", "");
-    assert_eq!(
-        results(&output),
-        [format!("<S> <Most> <Info> \"{message}\"")]
-    );
+    assert_eq!(results(&output), [format!("<S> <Most> - \"{message}\"")]);
 }
 
 #[test]

@@ -11,6 +11,8 @@ use std::{error::Error, fmt, io};
 pub(super) enum Cause {
     /// The query of the constraint at this place says so.
     Constraint(usize),
+    /// The data asks for the shape, and it has a term that is not supported yet.
+    Unsupported,
     /// A node expression has no result.
     Expression {
         /// The property of the shape that has it.
@@ -32,6 +34,7 @@ impl QueryFailure {
     pub fn error(self, shapes: &Shapes) -> ShapeError {
         match self.cause {
             Cause::Constraint(place) => ShapeError::of_query(shapes, self.shape, place, self.focus),
+            Cause::Unsupported => shapes.unsupported_at(self.shape),
             Cause::Expression {
                 property,
                 part,

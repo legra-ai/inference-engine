@@ -18,7 +18,8 @@ impl Shape {
             }
         };
         let holds = |constraint: &Constraint| constraint.holds(&values, facts);
-        let own = self.severity == Some("Info") || self.constraints().all(holds);
+        // The other severities make a node not conform.
+        let own = self.severity == Some("Debug") || self.constraints().all(holds);
         let nested = |value| self.nested.iter().all(|shape| shape.conforms(value, facts));
         own && values.iter().all(nested)
     }
