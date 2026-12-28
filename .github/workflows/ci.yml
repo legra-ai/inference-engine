@@ -106,7 +106,7 @@ jobs:
               output.write('version=' + version + '\n')
           PYTHON
 
-  verify:
+  lint:
     needs: prepare
     runs-on: ubuntu-24.04
     steps:
@@ -120,9 +120,11 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410
         with:
           components: clippy
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: python3 scripts/test-release.py
       - run: python3 scripts/test-workflow.py
       - run: python3 scripts/test-standalone.py
+      - run: python3 scripts/test-shard-tests.py
       - run: python3 scripts/release-version.py
       - run: ./scripts/fmt.sh --check
       - name: Install native storage test prerequisites
@@ -138,7 +140,115 @@ jobs:
         run: cargo test --locked --features oxigraph-disk-tests --test schema_free_ground_disk --test ordinary_schema_disk --test ordinary_consistency_disk --test graph_analysis_disk --test rdfs_closure_disk
       - run: cargo test --locked --doc
       - run: cargo doc --locked --no-deps
+
+  package-build:
+    # The shared action packs the crate, checks the archive, and builds the tests of the unpacked
+    # archive with the default features and with all features. The runner of Cargo keeps each test
+    # program instead of starting it. The examples in the documentation run here.
+    needs: prepare
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.prepare.outputs.revision }}
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410
+        with:
+          cache-targets: 'false'
+          cache-directories: ~/.cache/ccache
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install native storage test prerequisites
+        run: |
+          sudo apt-get update || exit 1
+          sudo apt-get install -y clang libclang-dev ccache || exit 1
       - uses: legra-ai/github-actions/.github/actions/test-cargo-package@88a1d1907c06ac5365d12a3b97b0f2703c2f927e
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: python3 ${{ github.workspace }}/scripts/shard-tests.py record
+          TEST_SHARDS: /tmp/package-tests
+          TEST_SHARDS_KEEP: 'true'
+          # RocksDB is most of the compile time, and its source seldom changes.
+          CC: ccache cc
+          CXX: ccache c++
+          CCACHE_DIR: /home/runner/.cache/ccache
+          CCACHE_NOHASHDIR: 'true'
+      - run: ccache --show-stats
+      - run: python3 scripts/shard-tests.py --store /tmp/package-tests pack --shards 2 --output /tmp/package-shards
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: package-tests-1
+          path: /tmp/package-shards/shard-1.tar.zst
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: package-tests-2
+          path: /tmp/package-shards/shard-2.tar.zst
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+
+  package-tests:
+    # Each program has one test thread, as in the shared action, and so uses one processor.
+    needs: [prepare, package-build]
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.prepare.outputs.revision }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: package-tests-${{ matrix.shard }}
+          path: /tmp/package-shards
+      - run: python3 scripts/shard-tests.py --store /tmp/package-tests unpack /tmp/package-shards/shard-${{ matrix.shard }}.tar.zst
+      - run: python3 scripts/shard-tests.py --store /tmp/package-tests run --shard ${{ matrix.shard }} --shards 2 --jobs 4
+
+  native-tests:
+    # The tests of `cargo test --workspace`. Those of macOS run in the job `native`, because
+    # its runners are scarce.
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest]
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.prepare.outputs.revision }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410
+        with:
+          cache-shared-key: native
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
+      - run: python3 scripts/shard-tests.py --store target/test-shards build cargo test --locked --workspace --lib --bins --tests --examples
+      - name: Test the examples in the documentation
+        if: matrix.shard == 1
+        run: cargo test --locked --workspace --doc
+      - run: python3 scripts/shard-tests.py --store target/test-shards run --shard ${{ matrix.shard }} --shards 2 --jobs 2
+
+  verify:
+    # A part that failed, was cancelled or did not run is not a success.
+    if: always()
+    needs: [prepare, lint, package-build, package-tests, native-tests]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every part of the verification
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          failed = {name: value['result'] for name, value in json.loads(os.environ['RESULTS']).items() if value['result'] != 'success'}
+          if failed:
+              raise RuntimeError(f'Parts of the verification did not succeed: {failed}')
+          PY
 
   sdist:
     needs: prepare
@@ -151,6 +261,8 @@ jobs:
         with:
           python-version: '3.13'
       - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410
+        with:
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           version: '0.13.7'
@@ -164,6 +276,7 @@ jobs:
           if-no-files-found: error
 
   native:
+    name: native (${{ matrix.os }}, ${{ matrix.target }})
     needs: [prepare, sdist]
     runs-on: ${{ matrix.os }}
     strategy:
@@ -172,12 +285,20 @@ jobs:
         include:
           - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
+            workspaces: .
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
+            workspaces: .
           - os: macos-15
             target: aarch64-apple-darwin
+            workspaces: |-
+              .
+              source-build
           - os: windows-latest
             target: x86_64-pc-windows-msvc
+            workspaces: |-
+              .
+              source-build
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -188,22 +309,29 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
-        with:
-          version: '0.13.7'
-      - run: cargo test --locked --workspace
-      - run: python3 scripts/build-node.py
-      - run: npm test
-      - run: python3 scripts/test-npm-package.py
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: release-sdist
           path: source-dist
+      # Before the toolchain, whose cache also has the dependencies of this folder.
       - name: Extract verified source distribution
         run: |
           mkdir source-build || exit 1
           tar -xzf source-dist/*.tar.gz --strip-components=1 -C source-build || exit 1
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410
+        with:
+          cache-shared-key: packages
+          cache-workspaces: ${{ matrix.workspaces }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: '0.13.7'
+      - run: python3 scripts/build-node.py
+        env:
+          # The default of Rust, and what maturin sets. Cargo compiles everything again if it differs.
+          MACOSX_DEPLOYMENT_TARGET: '11.0'
+      - run: npm test
+      - run: python3 scripts/test-npm-package.py
       - name: Read the pinned Python build backend
         id: backend
         run: |
@@ -228,6 +356,9 @@ jobs:
           args: --release --locked --out ../dist --interpreter python3.13
       - name: Build macOS or Windows wheel from source distribution
         if: runner.os != 'Linux'
+        env:
+          # Share the compiled dependencies with the Node.js addon.
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
         run: uv build --wheel --out-dir dist -C 'maturin.build-args=--locked' source-dist/*.tar.gz
       - name: Build standalone macOS or Windows executable from the source distribution
         if: runner.os != 'Linux'
@@ -245,6 +376,15 @@ jobs:
           name: release-native-${{ matrix.target }}
           path: release-native/*
           if-no-files-found: error
+      - name: Build the tests on macOS
+        if: runner.os == 'macOS'
+        run: python3 scripts/shard-tests.py --store target/test-shards build cargo test --locked --workspace --lib --bins --tests --examples
+      - name: Test the examples in the documentation on macOS
+        if: runner.os == 'macOS'
+        run: cargo test --locked --workspace --doc
+      - name: Test on macOS
+        if: runner.os == 'macOS'
+        run: python3 scripts/shard-tests.py --store target/test-shards run --shard 1 --shards 1 --jobs 3
 
   test:
     if: always()
