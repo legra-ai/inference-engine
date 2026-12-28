@@ -45,14 +45,26 @@ impl RuleProgram {
         let mut premises = self.strata.iter().flatten().flat_map(|rule| &rule.premises);
         premises.any(|premise| premise.relation == Relation::Group(place))
     }
-    /// The same programs with one numbering of constants and relations, and a program with all
-    /// of their constants and relations, and all of their rules one after the other.
+    /// The same programs with one numbering of constants, relations and what a run watches, and a
+    /// program with all of their constants and relations, and all of their rules one after the
+    /// other.
     pub(crate) fn numbered_together<'a>(
         programs: impl Iterator<Item = &'a Self>,
     ) -> (Vec<Self>, Self) {
         let mut whole = Self::default();
+        let mut numbered = 0;
         let parts: Vec<_> = programs
-            .map(|program| (whole.take_in(program), program.goes_on))
+            .map(|program| {
+                let mut parts = whole.take_in(program);
+                // The store keeps what all of them used together.
+                let mut count = 0;
+                for watched in Self::revocable(&mut parts.strata) {
+                    *watched = watched.map(|number| numbered + number);
+                    count += 1;
+                }
+                numbered += count;
+                (parts, program.goes_on)
+            })
             .collect();
         let programs = parts.into_iter().map(|(parts, goes_on)| {
             whole.facts.extend(parts.facts.iter().cloned());
@@ -68,6 +80,15 @@ impl RuleProgram {
         // bounded: the layers of one rule set.
         let programs = programs.collect();
         (programs, whole)
+    }
+    /// The number of each `NOT` and `GROUP`, if a run watches it.
+    fn revocable(strata: &mut [Vec<Rule<usize>>]) -> impl Iterator<Item = &mut Option<usize>> {
+        let rules = strata.iter_mut().flatten();
+        rules.flat_map(|rule| {
+            let negations = rule.negations.iter_mut().map(|one| &mut one.watched);
+            let grouping = rule.grouping.iter_mut().map(|one| &mut one.watched);
+            negations.chain(grouping)
+        })
     }
     /// This program, and another one that starts when this one is complete.
     pub(crate) fn then(mut self, later: &Self) -> Self {
@@ -108,9 +129,20 @@ impl RuleProgram {
     ///
     /// A rule with one of these starts after the others of its stratum. What these conclude is
     /// then no surprise for it.
+    ///
+    /// Those here have the same numbers whatever the other program is, and those of the other
+    /// one follow in the order that they had. So no two layers have the same number.
     pub(crate) fn extended_by(&self, other: &Self) -> Self {
         let mut program = self.clone();
-        let moved = program.take_in(other);
+        let mut moved = program.take_in(other);
+        let mut own = 0;
+        for watched in Self::revocable(&mut program.strata) {
+            *watched = Some(own);
+            own += 1;
+        }
+        for (place, watched) in Self::revocable(&mut moved.strata).enumerate() {
+            *watched = Some(own + watched.unwrap_or(place));
+        }
         program.facts.extend(moved.facts);
         program.goes_on = true;
         for rules in moved.strata {
@@ -127,15 +159,6 @@ impl RuleProgram {
             if !revocable.is_empty() {
                 program.strata.push(revocable);
             }
-        }
-        let rules = program.strata.iter_mut().flatten();
-        let watched = rules.flat_map(|rule| {
-            let negations = rule.negations.iter_mut().map(|one| &mut one.watched);
-            let grouping = rule.grouping.iter_mut().map(|one| &mut one.watched);
-            negations.chain(grouping)
-        });
-        for (number, watched) in watched.enumerate() {
-            *watched = Some(number);
         }
         program
     }
