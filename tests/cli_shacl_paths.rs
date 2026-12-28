@@ -7,6 +7,11 @@ use std::{
 };
 use tempfile::TempDir;
 
+#[path = "cli_shacl_paths/equal.rs"]
+mod equal;
+#[path = "cli_shacl_paths/starts.rs"]
+mod starts;
+
 const PREFIXES: &str = "@prefix : <http://e.org/> .
 @prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
@@ -91,41 +96,6 @@ fn a_path_ends_also_if_the_data_has_a_cycle() {
         );
         assert_infers(data, &rules, expected);
     }
-}
-#[test]
-fn a_path_without_steps_leads_to_the_same_node() {
-    // A node that is in no statement, as a target node, a constant, and in a NOT EXISTS.
-    let data = ":a :p :b .";
-    assert_infers(
-        data,
-        &shape("sh:targetNode :alone", "{ $this :to ?y } { $this :p* ?y }"),
-        &["alone to alone"],
-    );
-    assert_infers(
-        data,
-        &rule("R", "", "{ ?y :is :it } { :alone :p? ?y }"),
-        &["alone is it"],
-    );
-    assert_infers(
-        data,
-        &rule(
-            "R",
-            "",
-            "{ ?x :is :it } { ?x :p ?z BIND (:alone AS ?y) FILTER (BOUND(?y)) FILTER NOT EXISTS { ?y :p* :alone } }",
-        ),
-        &[],
-    );
-    // A literal, too.
-    let both = shape(
-        "sh:targetNode 5",
-        "{ :l :to ?y . :m :from ?z } { $this :p* ?y . ?z :p* $this }",
-    );
-    let five = "\"5\"^^<http://www.w3.org/2001/XMLSchema#integer";
-    let folder = folder(data, &both);
-    let output = run(folder.path(), "--emit inferred --rules none");
-    let text = String::from_utf8(output.stdout).unwrap();
-    assert_eq!(text.lines().count(), 2, "{text}");
-    assert!(text.lines().all(|line| line.contains(five)), "{text}");
 }
 #[test]
 fn a_variable_stands_for_the_nodes_of_the_graph() {

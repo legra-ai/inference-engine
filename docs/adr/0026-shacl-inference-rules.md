@@ -136,9 +136,23 @@ same sorted storage, and nothing else reads them.
 - **The start.** A path starts at the end that has a value: a constant, then a variable that the patterns beside it give a
   value. These patterns are the first premises of the rules, so a path from one node does not cause the closure of the graph.
   A `NOT EXISTS` and a `SELECT` take the values from outside. If neither end has a value, the path starts at every node.
-- **No steps.** `*` and `?` lead from a value to itself. SPARQL makes a difference here: a term, `$this`, and a variable that
-  `NOT EXISTS` gets from outside lead to themselves even if no statement has them, and any other variable only stands for the
-  subjects and objects of the graph. A node expression has the values themselves as its start.
+- **No steps.** `*` and `?` lead from a value to itself. SPARQL makes a difference here (18.5): a term that the query names
+  leads to itself even if no statement has it, and between two variables "t in nodes(G)", so only the subjects and objects of the graph do.
+  A variable that has a value already is still a variable:
+    - `$this` and the parameters of a template. "Values Insertion" of SHACL 1.2 SPARQL Extensions replaces "each occurrence Y of a Basic
+      Graph Pattern, Property Path Expression, Graph(Var, pattern) in X with join(Y, Table(μ))", so the path itself does not have the value.
+      Constraints in SPARQL do the same.
+    - Those that `NOT EXISTS` takes from outside. SPARQL 1.2 starts each group in it with the solution outside: "Let G := ContextSolution",
+      and "eval( D(G), ContextSolution, μctx ) = multiset that contains only μctx". The path is joined with that one, too.
+
+  The value can become a node in a later round, and the path leads to it from then on. So a `NOT` with such a path
+  reads all facts, unless its rule shows that the value is a node, as with `$this a :C` or `sh:targetClass`, or that the path has a step, as it
+  leads to another IRI. A rule that reads all facts there has to wait for itself in a rule set for the order of SPARQL RL, and is refused.
+  A node expression has the values themselves as its start.
+- **No steps in a sequence.** SPARQL 1.2 (18.5) defines a sequence with a variable in the middle: "Let V be a fresh variable. ppeval(X, Seq(ppe1,
+  ppe2), Y) = ToMultiSet( Project(ToList(A), PV) ) where A = Join( ppeval(X, ppe1, V), ppeval(V, ppe2, Y) )". So `:alone (:p?/:q?)+ ?y` gives
+  nothing if no statement has `:alone`: `ppeval(:alone, :p?, V)` has `:alone` as V, as the query names it, but `ppeval(V, :q?, ?y)` is between two
+  variables and only has nodes of the graph. `:alone (:p?)+ ?y` has no sequence and gives `:alone`.
 - **Inside a repeated path** the number of ways does not matter. So `|` becomes one rule for each side, and `!` a filter.
   A path that stands for more than 1,000 sequences of properties is refused.
 - **Outside of one**, each way counts. A choice of different properties in one direction, and a negated set in one

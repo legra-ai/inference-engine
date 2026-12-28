@@ -1,5 +1,5 @@
-use crate::sparql_rl::{AggregateAssignment, Assignment};
-use crate::sparql_syntax::{Expression, PathPattern, Position, TriplePattern, Variable};
+use crate::sparql_rl::{AggregateAssignment, Assignment, RepeatedPath};
+use crate::sparql_syntax::{Expression, Position, TriplePattern, Variable};
 
 /// A `CONSTRUCT` query with only such parts as rules can have.
 #[derive(Clone, Debug, PartialEq)]
@@ -25,7 +25,7 @@ pub(in crate::sparql_rl) struct Part {
 pub(in crate::sparql_rl) enum PartKind {
     Triple(TriplePattern),
     /// A path with `*`, `+` or `?` around it, or one with `!` where solutions are counted.
-    Path(PathPattern),
+    Path(RepeatedPath),
     Filter(Expression),
     /// `FILTER NOT EXISTS { ... }`
     Absent(Pattern),

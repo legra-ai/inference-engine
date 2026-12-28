@@ -149,9 +149,26 @@ impl Path {
             path => Self::Inverse(Box::new(path)),
         }
     }
-    /// Whether `*` or `?` is around all of it.
-    pub(crate) const fn has_zero(&self) -> bool {
-        matches!(self, Self::Repeated(_, repetition) if repetition.has_zero())
+    /// Whether it can lead somewhere without a step.
+    pub(crate) fn can_be_empty(&self) -> bool {
+        match self {
+            Self::Predicate(_) | Self::Negated(_) => false,
+            Self::Inverse(path) => path.can_be_empty(),
+            Self::Sequence(parts) => parts.iter().all(Self::can_be_empty),
+            Self::Alternative(parts) => parts.iter().any(Self::can_be_empty),
+            Self::Repeated(path, repetition) => repetition.has_zero() || path.can_be_empty(),
+        }
+    }
+    /// Whether it does so from a term that is no node, if a query names that (SPARQL 1.2, 18.5).
+    /// In a sequence there is a variable between two steps, which only stands for nodes.
+    pub(crate) fn names_itself(&self) -> bool {
+        match self {
+            Self::Predicate(_) | Self::Negated(_) => false,
+            Self::Inverse(path) => path.names_itself(),
+            Self::Sequence(parts) => matches!(&parts[..], [part] if part.names_itself()),
+            Self::Alternative(parts) => parts.iter().any(Self::names_itself),
+            Self::Repeated(path, repetition) => repetition.has_zero() || path.names_itself(),
+        }
     }
     fn expand(
         self,

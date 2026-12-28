@@ -71,9 +71,10 @@ impl Binding<'_> {
                     part.kind = PartKind::Filter(Expression::truth(false));
                 }
             }
-            // A path without steps can also start at a literal.
+            // Its start stays as the query has it: a value from outside is that of a variable
+            // (SHACL 1.2 SPARQL Extensions, "Values Insertion"). It can also be a literal.
             PartKind::Path(path) => {
-                for end in [&mut path.subject, &mut path.object] {
+                for end in [&mut path.pattern.subject, &mut path.pattern.object] {
                     if *end == TermPattern::Variable(self.variable.clone()) {
                         *end = self.value.term();
                     }

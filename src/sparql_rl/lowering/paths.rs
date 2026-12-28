@@ -10,7 +10,7 @@ use super::expressions::Lowered;
 use super::rule::{RuleLowering, Step};
 use super::starts::Known;
 use super::symbols::Atoms;
-use super::walk::{Hop, Walk};
+use super::walk::{Hop, Walk, Way};
 use crate::sparql_rl::{Element, MatchedGraph, PathStart, RepeatedPath, RuleElement};
 use crate::sparql_syntax::{Expression, Path, Position, TermPattern};
 use datalog_structural_model::{Atom, BuiltinFilter, Literal, PredicateSymbol, Rule, Term};
@@ -23,8 +23,35 @@ struct Seed {
     literals: Vec<Literal>,
     /// `None` for every node.
     term: Option<Term>,
-    /// Whether it only leads to itself if it is a node of the graph.
-    needs_node: bool,
+    itself: Itself,
+}
+/// Whether a start leads to itself where a path has no steps.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Itself {
+    /// Whatever it is, however the path goes on.
+    Always,
+    /// Also if it is no node of the graph, as the query names it.
+    Named,
+    /// Only if it is a node of the graph.
+    IfNode,
+    /// It is a node of the graph, so it does.
+    Node,
+}
+impl Itself {
+    /// For a path that only starts at nodes.
+    const fn of_nodes(self) -> Self {
+        match self {
+            Self::Named => Self::IfNode,
+            other => other,
+        }
+    }
+    /// For what follows a hop.
+    const fn after(self) -> Self {
+        match self {
+            Self::Always => Self::Always,
+            _ => Self::Node,
+        }
+    }
 }
 /// Two terms with a relation of a path between them.
 struct Between<'a>(&'a PredicateSymbol);
@@ -106,8 +133,7 @@ impl RuleLowering {
     ) -> Lowered<()> {
         let [subject, object] = pattern.ends().map(|end| Atoms::pattern(graph).term(end, 0));
         let (subject, object) = (subject?, object?);
-        let is_value = *start == PathStart::Value;
-        let is_inverse = !is_value && body.known(&object) < body.known(&subject);
+        let is_inverse = *start != PathStart::Value && body.known(&object) < body.known(&subject);
         let [from, to] = match is_inverse {
             true => [object, subject],
             false => [subject, object],
@@ -122,66 +148,65 @@ impl RuleLowering {
         };
         let seed = match first {
             // Nothing can follow a literal, and no rule may say that it is a subject.
-            TermPattern::Literal(_) => self.calculated(&from, Vec::new(), false),
-            _ => self.seed(&from, is_value, body),
-        };
-        let leads_from_value = match &from {
-            Term::Variable(variable) => {
-                !seed.needs_node && seed.term.is_some() && !body.nodes.contains(variable)
-            }
-            _ => true,
+            TermPattern::Literal(_) => self.calculated(&from, Vec::new(), Self::constant(*start)),
+            _ => self.seed(&from, *start, body),
         };
         let relation = self.reached(seed, &walk, graph);
-        // Where a path without steps starts at a value, it also ends there.
-        if !walk.has_zero || !leads_from_value {
-            for end in [&from, &to] {
-                if let Term::Variable(variable) = end {
-                    body.nodes.insert(variable.clone());
-                }
-            }
-        }
         body.matches(Between(&relation).atom(from, to), || self.fresh());
         Ok(())
     }
+    /// How a term that is no variable leads to itself.
+    const fn constant(start: PathStart) -> Itself {
+        match start {
+            PathStart::Value => Itself::Always,
+            PathStart::Named => Itself::Named,
+            PathStart::Known => Itself::Node,
+            // It is the value that a variable has from outside.
+            PathStart::Node => Itself::IfNode,
+        }
+    }
     /// The values of the first end of a path.
-    fn seed(&mut self, from: &Term, is_value: bool, body: &Conjunction) -> Seed {
+    fn seed(&mut self, from: &Term, start: PathStart, body: &Conjunction) -> Seed {
         let Term::Variable(variable) = from else {
             return Seed {
                 literals: Vec::new(),
                 term: Some(from.clone()),
-                needs_node: false,
+                itself: Self::constant(start),
             };
         };
         let outside = body
             .outside
             .as_ref()
             .filter(|outside| outside.gives(variable));
-        let (giving, is_value) = match outside {
-            // `NOT EXISTS` puts the values of all variables in their places first.
-            Some(outside) => (&outside.body, is_value || outside.keys.is_none()),
-            None if body.is_bound(variable) => (body, is_value),
+        let giving = match outside {
+            Some(outside) => &outside.body,
+            None if body.is_bound(variable) => body,
             None => {
                 return Seed {
                     literals: Vec::new(),
                     term: None,
-                    needs_node: false,
+                    itself: Itself::Node,
                 };
             }
         };
         let literals = giving.values_of(variable);
-        let needs_node = !is_value && !giving.nodes.contains(variable);
+        let itself = match start {
+            PathStart::Value => Itself::Always,
+            PathStart::Known => Itself::Node,
+            _ => Itself::IfNode,
+        };
         if !giving.is_calculated(variable) {
             return Seed {
                 literals,
                 term: Some(from.clone()),
-                needs_node,
+                itself,
             };
         }
-        self.calculated(from, literals, needs_node)
+        self.calculated(from, literals, itself)
     }
     /// No pattern can have a value before it is calculated. So these get a relation, and the path
     /// starts from its rows.
-    fn calculated(&mut self, from: &Term, literals: Vec<Literal>, needs_node: bool) -> Seed {
+    fn calculated(&mut self, from: &Term, literals: Vec<Literal>, itself: Itself) -> Seed {
         let values = self.path_relation();
         let head = Between(&values).atom(from.clone(), from.clone());
         self.rules.push(Rule::new(head, literals));
@@ -191,7 +216,7 @@ impl RuleLowering {
                 Between(&values).atom(value.clone(), value.clone()),
             )],
             term: Some(value),
-            needs_node,
+            itself,
         }
     }
     fn path_relation(&mut self) -> PredicateSymbol {
@@ -213,15 +238,22 @@ impl RuleLowering {
     /// The relation with each start and the nodes to which a walk leads from it.
     fn reached(&mut self, seed: Seed, walk: &Walk, graph: MatchedGraph) -> PredicateSymbol {
         let reached = self.path_relation();
+        let itself = Seed {
+            itself: match walk.stays() {
+                true => seed.itself,
+                false => seed.itself.of_nodes(),
+            },
+            ..seed.clone()
+        };
         if walk.has_zero {
-            self.itself(&reached, &seed, graph);
+            self.itself(&reached, &itself, graph);
         }
         if walk.has_many && walk.has_zero {
             self.go_on(&reached, &reached, walk, graph);
         } else if walk.has_many && walk.is_nested() {
             // A second copy of the paths inside would double with each level.
             let before = self.path_relation();
-            self.itself(&before, &seed, graph);
+            self.itself(&before, &itself, graph);
             self.go_on(&before, &reached, walk, graph);
             let ends = [self.term(), self.term()];
             let [head, body] = [&before, &reached].map(|relation| {
@@ -244,7 +276,7 @@ impl RuleLowering {
     fn itself(&mut self, relation: &PredicateSymbol, seed: &Seed, graph: MatchedGraph) {
         let node = seed.term.clone().unwrap_or_else(|| self.term());
         let head = Between(relation).atom(node.clone(), node.clone());
-        if seed.term.is_some() && !seed.needs_node {
+        if seed.term.is_some() && seed.itself != Itself::IfNode {
             self.rules.push(Rule::new(head, seed.literals.clone()));
             return;
         }
@@ -270,7 +302,7 @@ impl RuleLowering {
             let seed = Seed {
                 literals: vec![Literal::Positive(known)],
                 term: Some(here),
-                needs_node: false,
+                itself: Itself::Node,
             };
             self.hops(after, way, seed, Some(from), graph);
         }
@@ -280,14 +312,17 @@ impl RuleLowering {
     fn hops(
         &mut self,
         relation: &PredicateSymbol,
-        way: &[Hop],
+        way: &Way,
         mut seed: Seed,
         from: Option<Term>,
         graph: MatchedGraph,
     ) {
         let mut here = seed.term.clone().unwrap_or_else(|| self.term());
         let from = from.unwrap_or_else(|| here.clone());
-        for hop in way {
+        if way.needs_node {
+            seed.itself = seed.itself.of_nodes();
+        }
+        for hop in &way.hops {
             let next = self.term();
             let to = next.clone();
             match hop {
@@ -320,7 +355,7 @@ impl RuleLowering {
                 }
             }
             seed.term = Some(next.clone());
-            seed.needs_node = false;
+            seed.itself = seed.itself.after();
             here = next;
         }
         let head = Between(relation).atom(from, here);

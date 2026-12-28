@@ -50,12 +50,14 @@ impl Pattern {
                 parts.append(&mut filters);
             }
             let kind = match kind {
-                PartKind::Path(path) if path.is_negated() && counts && path.has_triple_term() => {
+                PartKind::Path(path)
+                    if path.pattern.is_negated() && counts && path.pattern.has_triple_term() =>
+                {
                     let part = UnsupportedSparql::PathTerm;
                     return Err(ConstructError::unsupported(position, part));
                 }
-                PartKind::Path(path) if path.is_negated() && !counts => {
-                    let step = path.parts(predicate());
+                PartKind::Path(path) if path.pattern.is_negated() && !counts => {
+                    let step = path.pattern.parts(predicate());
                     let step = step.map_err(|part| ConstructError::unsupported(position, part))?;
                     for kind in step {
                         match kind {

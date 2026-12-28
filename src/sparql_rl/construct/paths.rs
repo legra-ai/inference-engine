@@ -1,5 +1,6 @@
 //! Property paths with `|` and `!` that are one step.
 use super::{PartKind, UnsupportedSparql};
+use crate::sparql_rl::RepeatedPath;
 use crate::sparql_syntax::{
     Expression, Path, PathPattern, PredicatePattern, TermPattern, TriplePattern, Variable,
 };
@@ -81,7 +82,7 @@ impl PathPattern {
         if matches!(self.path, Path::Repeated(..)) {
             return match self.has_triple_term() {
                 true => Err(UnsupportedSparql::PathTerm),
-                false => Ok(vec![PartKind::Path(self)]),
+                false => Ok(vec![PartKind::Path(RepeatedPath::of_query(self))]),
             };
         }
         let Some(choice) = Choice::of(self.path) else {
