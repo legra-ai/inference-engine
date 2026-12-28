@@ -115,7 +115,14 @@ pub(super) fn query(choice: &mut Choice, this: &str) -> String {
         20 => format!(
             "{{ {this} {a} ?n }} WHERE {{
                {{ SELECT {this} (COUNT(?v) AS ?n) WHERE {{ {this} {b} ?v }} GROUP BY {this} }}
-               FILTER NOT EXISTS {{ {this} {path} ?z . ?z {c} {node} }} }}"
+               FILTER NOT EXISTS {{ {} }} }}",
+            match choice.below(6) {
+                0 => format!("{{ {this} {path} ?z . ?z {c} {node} }} UNION {{ {this} {b} ?z . ?z {path} {node} }}"),
+                1 => format!("{this} {path} ?z FILTER NOT EXISTS {{ ?z {path} {node} }}"),
+                2 => format!("{this} {path} ?z OPTIONAL {{ ?z {c} ?u }} FILTER (!BOUND(?u))"),
+                3 => format!("{{ SELECT {this} ?z WHERE {{ {this} {path} ?z . ?z {c} ?u }} }} ?z {path} {node}"),
+                _ => format!("{this} {path} ?z . ?z {c} {node}"),
+            }
         ),
         _ => format!(
             "{{ {this} {a} ?y }} WHERE {{ {base} {{ {this} {b} ?v . {this} {path} ?y }} }}"

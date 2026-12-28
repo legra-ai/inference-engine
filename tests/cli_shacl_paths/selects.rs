@@ -21,6 +21,14 @@ fn a_not_waits_for_a_path_that_starts_at_a_key() {
             ("?s :p+ ?z . ?z :p+ ?y", &["d is out"]),
             ("?s (:p*/:q)+ ?z", &["a is out"]),
             ("?s :p* ?z FILTER (?z != ?s)", &["d is out"]),
+            // These are no rules, and must not become wrong ones.
+            ("{ ?s :p+ ?z . ?z :p ?y } UNION { ?s :q+ ?z }", &[]),
+            ("?s :p+ ?z FILTER NOT EXISTS { ?z :p+ ?y }", &["d is out"]),
+            (
+                "?s :p+ ?z OPTIONAL { ?z :p+ ?y } FILTER (!BOUND(?y))",
+                &["d is out"],
+            ),
+            ("{ SELECT DISTINCT ?s { ?s :p+ ?z } }", &["d is out"]),
         ] {
             for more in ["", STORE] {
                 let query = format!(

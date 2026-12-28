@@ -165,7 +165,12 @@ impl RuleProgram {
                 .into_iter()
                 .partition(|rule| step.is_about_groups(rule));
             // The rules of paths read what others of the same stratum find, and so do those for
-            // what a `NOT` has inside.
+            // what a `NOT` has inside. No rule reads the result of the latter but to negate it,
+            // which it does in a later stratum. So there is nothing else to move.
+            debug_assert!(
+                !over.iter().chain(&on).any(Rule::reads_own),
+                "a NOT was read"
+            );
             let is_path = |relation| matches!(relation, Relation::Path(_));
             let follows = |rule: &Rule<usize>| {
                 let mut premises = rule.premises.iter();
@@ -192,5 +197,12 @@ impl RuleProgram {
         let mut premises = rule.premises.iter();
         let is_group = |relation| matches!(relation, Relation::Group(place) if self.relations.is_replaced(place));
         rule.grouping.is_some() || premises.any(|premise| is_group(premise.relation))
+    }
+}
+impl<T> Rule<T> {
+    /// Whether a premise that has to match is what a `NOT` has inside. The compiler accepts none.
+    fn reads_own(&self) -> bool {
+        let mut premises = self.premises.iter();
+        premises.any(|premise| matches!(premise.relation, Relation::Own(_)))
     }
 }
