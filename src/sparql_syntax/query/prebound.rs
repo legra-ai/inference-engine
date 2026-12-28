@@ -48,6 +48,7 @@ impl Prebound {
 
 /// Why a query cannot run with these values.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum QueryError {
     /// It is no query.
     Syntax(SyntaxError),

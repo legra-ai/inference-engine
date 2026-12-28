@@ -96,6 +96,7 @@ impl OccurrenceLimits {
 
 /// Incomplete traversal; never interpret errors as absent terms or end of stream.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum OccurrenceError<E> {
     /// Root scan or authoritative term access failed.
     Storage(E),

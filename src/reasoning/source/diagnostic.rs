@@ -9,6 +9,7 @@ use std::{error::Error, future::Future, num::NonZeroU64};
 /// Non-RDF evidence about the selected source, never target augmentation.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub enum Rdf12SourceDiagnostic<T> {
     /// One member belongs to two disjoint recognized default datatype classes.
     DatatypeConflict(DatatypeConflict<T>),

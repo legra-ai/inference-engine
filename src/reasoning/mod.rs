@@ -88,7 +88,9 @@ pub use occurrence::{
 };
 pub use occurrence_typing::{OccurrenceTypingError, OccurrenceTypingReport, Rdf12OccurrenceTyper};
 pub use profile::{ExecutionProfile, ProfileError};
-pub use program::{BASE_TRIPLE_RELATION, ProgramError, RuleConstant, RuleProgram, RuleReference};
+pub use program::{
+    BASE_TRIPLE_RELATION, ProgramError, RuleConstant, RulePart, RuleProgram, RuleReference,
+};
 #[cfg(feature = "engine")]
 pub(crate) use program::{CONCLUDED_TRIPLE_RELATION, Focus, Layer};
 pub(crate) use program::{CONFORMING, CONSTRUCTED, LayeredProgram, SUBCLASSES};

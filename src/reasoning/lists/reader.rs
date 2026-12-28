@@ -5,6 +5,7 @@ use std::fmt;
 
 /// Why something that a rule expects to be a list is none.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Hash, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum MalformedList {
     /// A cell has no `rdf:first`, or no `rdf:rest` and is not `rdf:nil`.
     Incomplete,

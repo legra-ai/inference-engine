@@ -107,7 +107,7 @@ fn reported(violation: &OwlViolation<u64>) -> Finding {
         OwlInconsistencyRule::Pair(OwlPairRule::PrpAdp) => "DisjointPropertiesSharePair",
         OwlInconsistencyRule::Pair(OwlPairRule::CaxAdc) => "MemberOfDisjointClasses",
         OwlInconsistencyRule::Pair(_) => "SameAndDifferent",
-        OwlInconsistencyRule::Fixed(rule) => panic!("{rule:?} has nothing to find"),
+        rule => panic!("{rule:?} has nothing to find"),
     };
     let contradicted = violation.contradicted().copied();
     (kind.to_owned(), *violation.statement(), contradicted)

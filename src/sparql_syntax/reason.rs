@@ -4,6 +4,7 @@ use std::fmt;
 
 /// What is wrong with a text.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[non_exhaustive]
 pub enum SyntaxErrorReason {
     /// The text continues with something else than the grammar allows.
     Unexpected {

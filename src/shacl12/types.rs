@@ -78,6 +78,7 @@ impl fmt::Display for WorkExceeded {
 impl Error for WorkExceeded {}
 /// Controller limit preventing successful completion.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum Limit {
     /// A layer did not reach a fixed point within the allowed iterations.
     Iterations,
@@ -88,6 +89,7 @@ pub enum Limit {
 }
 /// The entire attempt failed; discard all staged output.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum ExecutionError<E> {
     /// A native read, query or staging operation failed.
     Backend(E),

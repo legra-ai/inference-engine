@@ -49,6 +49,7 @@ pub struct Rdfs12FragmentReport {
 
 /// A condition outside this proven fragment, not a non-entailment witness.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum Rdfs12FragmentRestriction {
     /// An asserted standard-predicate root is outside the selected source grammar.
     UnsupportedSourceSchema,
@@ -124,6 +125,7 @@ pub enum Rdfs12FragmentRefutation<T> {
 
 /// Incomplete admission/search; never convert these failures into semantic verdicts.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Rdfs12FragmentError<T, E> {
     /// Opening the selected immutable graph failed.
     Graph {

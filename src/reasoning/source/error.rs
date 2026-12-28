@@ -6,6 +6,7 @@ use std::{error::Error, fmt};
 
 /// Source preparation failed; all partial scratch output must remain unpublished.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Rdfs12SourceError<T, E> {
     /// Shared axiom, core, constructor, storage or cancellation failure.
     Reasoning(ReasoningError<E>),

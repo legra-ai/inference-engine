@@ -2,6 +2,7 @@ use std::fmt;
 
 /// How a value breaks the rules of SHACL.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum IllFormed {
     /// It can have only one value.
     SeveralValues,

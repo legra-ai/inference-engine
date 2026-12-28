@@ -60,6 +60,7 @@ impl<Id: Eq> Plan<Id> {
 
 /// A rejected rule programme, before graph execution starts.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum PlanError {
     /// The explicit finite rule-count cap was exceeded.
     TooManyRules,

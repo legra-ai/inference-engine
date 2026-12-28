@@ -51,6 +51,7 @@ pub trait LiteralTermAccess: EntailmentTerms {
 
 /// Failure to enumerate or open a selected literal; never successful EOF.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum LiteralCursorError<T, E> {
     /// Custom cursor/backend selection failed.
     Storage(E),

@@ -103,6 +103,7 @@ impl fmt::Display for ShapeName {
 
 /// Why shapes cannot be used.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum ShapeProblem {
     /// The shapes graph breaks a rule of SHACL.
     IllFormed(IllFormed),

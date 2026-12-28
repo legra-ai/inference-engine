@@ -35,6 +35,7 @@ impl Reading {
 
 /// A native value operation failed; it supplies no entailment or inconsistency verdict.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum ValueError<E> {
     /// The selected source, term metadata or payload could not be read.
     Storage(E),

@@ -4,6 +4,7 @@ use std::{error::Error, fmt};
 
 /// Failure of the entire attempt; any staged output must remain unpublished.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum RepresentativeError<T, E> {
     /// As for a run without representatives.
     Reasoning(ReasoningError<E>),

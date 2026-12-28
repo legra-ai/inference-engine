@@ -104,6 +104,7 @@ pub struct LiteralTypingReport {
 
 /// Aborted semantic phase; staged facts must remain unpublished.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum LiteralTypingError<T, E> {
     /// Cursor traversal/opening failed, retaining structural evidence when known.
     Cursor(LiteralCursorError<T, E>),

@@ -19,6 +19,7 @@ use std::num::NonZeroU64;
 /// One completely inspected lexical violation, with its original semantic phase.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub enum NumericLiteralDiagnostic<T> {
     /// A mandatory default literal has no prescribed value.
     DefaultLexical {

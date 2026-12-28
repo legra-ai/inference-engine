@@ -35,6 +35,7 @@ impl Error for LoweringError {
 
 /// What has no translation to Datalog yet.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[non_exhaustive]
 pub enum LoweringErrorReason {
     /// A function that the Datalog model does not have, or not with the meaning that it
     /// has here: `NOW`, and `BNODE` with an argument.

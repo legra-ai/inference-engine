@@ -82,6 +82,7 @@ pub enum Rdf12Refutation<T> {
 
 /// Input outside the graphs this procedure decides.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum Rdf12Restriction {
     /// RDF 1.2 triple terms are outside the admitted fragment.
     TripleTerm,

@@ -114,6 +114,7 @@ pub struct EntailmentReport {
 
 /// Incomplete entailment inspection; callers must not report `false` on error.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum EntailmentError<E> {
     /// Graph or term access failed.
     Storage(E),

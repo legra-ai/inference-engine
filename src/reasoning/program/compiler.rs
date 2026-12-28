@@ -1,7 +1,7 @@
 //! From one rule of portable Datalog to rules over numbered variables and constants.
 use super::{
     Atom, Calculation, Creation, Focus, Negation, OwnRelations, ProgramError, Relation, Rule,
-    RuleConstant, RuleReference, Slot,
+    RuleConstant, RulePart, RuleReference, Slot,
     signature::{Head, Signature},
     unfolded::Unfolded,
 };
@@ -101,6 +101,12 @@ impl<'a> Compiler<'a> {
             feature,
         }
     }
+    const fn unknown(&self, part: RulePart) -> ProgramError {
+        ProgramError::Unknown {
+            rule: self.rule,
+            part,
+        }
+    }
     const fn invalid(&self, constant: ConstantSymbol) -> ProgramError {
         ProgramError::InvalidConstant {
             rule: self.rule,
@@ -158,9 +164,12 @@ impl<'a> Compiler<'a> {
                     }
                     calculations.push(Calculation::Set(self.variable(var), value));
                 }
+                // Only the translation of a rule file can have groups.
                 Literal::Aggregate(_) => {
                     return Err(self.unsupported(DatalogFeature::AggregateGroups));
                 }
+                #[expect(unreachable_patterns, reason = "a newer model can have more kinds")]
+                _ => return Err(self.unknown(RulePart::Literal)),
             }
         }
         // A pattern can have the variable of a `SET` that stands before it.
@@ -379,6 +388,8 @@ impl<'a> Compiler<'a> {
             Term::Skolem { .. } => {
                 return Err(self.unsupported(DatalogFeature::SkolemGeneration));
             }
+            #[expect(unreachable_patterns, reason = "a newer model can have more kinds")]
+            _ => return Err(self.unknown(RulePart::Term)),
         };
         match constant.map_err(|constant| self.invalid(constant))? {
             Some(constant) => Ok(Slot::Constant(self.constants.position(constant))),

@@ -2,6 +2,7 @@ use std::fmt;
 
 /// Why a node expression has no result.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum EvaluationFailure {
     /// It is about the focus node, and a rule without a shape has none.
     NoFocusNode,

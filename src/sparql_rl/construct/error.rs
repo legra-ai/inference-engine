@@ -5,6 +5,7 @@ use std::{error::Error, fmt};
 
 /// Why a `CONSTRUCT` query is no rule.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[non_exhaustive]
 pub enum ConstructError {
     /// It is no query, or longer than the limits.
     Parse(ParseError),
