@@ -29,10 +29,12 @@ pub(super) trait SolutionVariable {
     fn is_of_solution(&self) -> bool;
 }
 impl SolutionVariable for VariableSymbol {
-    /// The predicate of a step with `!` or `|` is none (`Variable::for_step`). A blank node, and a
-    /// node in the middle of a path, are variables for SPARQL as well (SPARQL 1.2, 18.3.2).
+    /// The predicate of a step with `!` or `|` is none (`Variable::for_step`), nor is a node
+    /// between two steps with `^` around them. A blank node, and a node between two other steps, are
+    /// variables for SPARQL as well (SPARQL 1.2, 18.3.2).
     fn is_of_solution(&self) -> bool {
-        !self.as_str().starts_with(Variable::STEP)
+        let name = self.as_str();
+        !name.starts_with(Variable::STEP) && !name.contains(BlankNode::HIDDEN)
     }
 }
 /// A blank node of a body is a variable. No variable of the text has such a name.
@@ -42,11 +44,14 @@ impl From<&BlankNode> for VariableSymbol {
     }
 }
 impl BlankNode {
+    /// What the name of a hidden one has. No name in a text can contain it.
+    pub(in crate::sparql_rl) const HIDDEN: char = '^';
     fn symbol(&self) -> String {
         match self {
             Self::Labelled(label) => format!("_:{}", label.as_str()),
             // A label cannot contain this mark, so these stay apart.
             Self::Anonymous(number) => format!("_:#{number}"),
+            Self::Hidden(number) => format!("_:{}{number}", Self::HIDDEN),
         }
     }
     /// The variable for the new blank node that this one stands for in a head. The body

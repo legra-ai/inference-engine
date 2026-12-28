@@ -49,6 +49,28 @@ async fn each_start_has_groups_of_its_own() {
             "SELECT (COUNT(DISTINCT *) AS ?n) { $this :p|:q ?v }",
             &["4", "1", "0", "4"],
         ),
+        // SPARQL has a variable for a blank node, and for the node between two steps.
+        (
+            "SELECT (COUNT(DISTINCT *) AS ?n) { $this :p [] }",
+            &["3", "1", "0", "3"],
+        ),
+        (
+            "SELECT (COUNT(DISTINCT *) AS ?n) { $this :p _:b . ?x :p _:b }",
+            &["3", "1", "0", "3"],
+        ),
+        (
+            "SELECT (COUNT(DISTINCT *) AS ?n) { $this :p/^:p ?x }",
+            &["3", "1", "0", "3"],
+        ),
+        // Inside of `^` a sequence has only its ends.
+        (
+            "SELECT (COUNT(DISTINCT *) AS ?n) { $this ^(:p/^:p) ?x }",
+            &["1", "1", "0", "1"],
+        ),
+        (
+            "SELECT (COUNT(*) AS ?n) { SELECT DISTINCT * { $this :p/^:p ?x . $this :p [] } }",
+            &["1", "1", "0", "1"],
+        ),
         (
             "SELECT (COUNT(*) AS ?n) { ?x :s ?v }",
             &["1", "1", "1", "1"],

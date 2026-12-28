@@ -31,6 +31,7 @@ impl BlankNode {
         Self::Labelled(BlankNodeLabel::new(match self {
             Self::Labelled(label) => format!("{number}#{}", label.as_str()),
             Self::Anonymous(node) => format!("{number}##{node}"),
+            Self::Hidden(node) => format!("{number}#{}{node}", Self::HIDDEN),
         }))
     }
 }

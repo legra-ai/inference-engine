@@ -1,5 +1,8 @@
 use super::{
-    super::plan::{Link, Node},
+    super::{
+        plan::{Link, Node},
+        slot::Slot,
+    },
     names::Names,
 };
 use crate::sparql_syntax::{
@@ -19,7 +22,7 @@ impl Names {
                 TriplesItem::Path(path) => {
                     let from = self.node(&path.subject, &mut links);
                     let to = self.node(&path.object, &mut links);
-                    self.path(from, &path.path, to, &mut links);
+                    self.path(from, &path.path, to, Self::between, &mut links);
                 }
             }
         }
@@ -51,30 +54,38 @@ impl Names {
         })
     }
     /// Split a path where equal solutions can come from different ways, or where each step is
-    /// the same as a triple.
-    fn path(&mut self, from: Node, path: &Path, to: Node, links: &mut Vec<Link>) {
+    /// the same as a triple. `between` gives the variable between two steps: inside of `^` and `|`
+    /// a sequence has only its ends in its solutions (SPARQL 1.2, 18.5).
+    fn path(
+        &mut self,
+        from: Node,
+        path: &Path,
+        to: Node,
+        between: fn(&mut Self) -> Slot,
+        links: &mut Vec<Link>,
+    ) {
         match path {
             Path::Predicate(iri) => {
                 let property = self.constant(Term::Iri(iri.clone()));
                 links.push(Link::Triple([from, Node::Constant(property), to]));
             }
-            Path::Inverse(path) => self.path(to, path, from, links),
+            Path::Inverse(path) => self.path(to, path, from, Self::fresh, links),
             Path::Sequence(steps) => {
                 let mut at = from;
                 for (step, place) in steps.iter().zip(1..) {
                     let next = if place == steps.len() {
                         to
                     } else {
-                        Node::Slot(self.fresh())
+                        Node::Slot(between(self))
                     };
-                    self.path(at, step, next, links);
+                    self.path(at, step, next, between, links);
                     at = next;
                 }
             }
             Path::Alternative(parts) => {
                 let parts = parts.iter().map(|part| {
                     let mut links = Vec::new();
-                    self.path(from, part, to, &mut links);
+                    self.path(from, part, to, Self::fresh, &mut links);
                     links
                 });
                 let parts = parts.collect();
@@ -91,7 +102,7 @@ impl Names {
                     })
                 };
                 let both = [one(forwards, &None), one(&None, backwards)];
-                self.path(from, &Path::Alternative(both.into()), to, links);
+                self.path(from, &Path::Alternative(both.into()), to, between, links);
             }
             Path::Repeated(..) | Path::Negated(_) => {
                 path.visit_properties(&mut |iri| self.property(iri));

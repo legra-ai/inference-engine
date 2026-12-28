@@ -111,7 +111,8 @@ draft decides it:
    the draft evaluates rules over an RDF graph and RDF does not allow it. The same holds if a
    variable has a literal as its value, and for facts that `rdfs` or `owl2-rl` have about a literal.
 3. **`COUNT(DISTINCT *)`.** It is not said whether variables that stand for blank nodes and for
-   steps of a path count. They do here: solutions that differ only in such a variable are two.
+   steps of a path count. They do here, as in SPARQL: solutions that differ only in such a variable are two.
+   Inside of `^` they do not, as SPARQL 1.2, section 18.5, gives such a path only its two ends.
 4. **Annotations on a path.** An annotation is about a triple, and a path other than a single
    predicate has none. This is an error here.
 5. **Blank nodes of data blocks.** A label names one node in all `DATA` blocks of a text. In

@@ -94,9 +94,13 @@ pub(super) fn query(choice: &mut Choice, this: &str) -> String {
         14 => format!(
             "{{ {this} {a} <urn:few> }} WHERE {{
                {{ SELECT {this} (COUNT(DISTINCT {}) AS ?n) WHERE {{
-                    {this} !{b}/{path} ?z }} GROUP BY {this} }}
+                    {this} {} ?z }} GROUP BY {this} }}
                {this} {c} ?v FILTER (?n < 4) }}",
-            choice.of(&["?z", "*"])
+            choice.of(&["?z", "*"]),
+            match choice.below(2) {
+                0 => format!("!{b}/{path}"),
+                _ => format!("{b} _:b . _:b {path}"),
+            }
         ),
         // A value that is there already does not make a node of a term.
         17 => format!("{{ {this} {a} ?z }} WHERE {{ {this} {b} ?v BIND ({node} AS ?y) ?y {path} ?z }}"),

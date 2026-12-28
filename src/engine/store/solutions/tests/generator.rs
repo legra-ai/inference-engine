@@ -274,7 +274,13 @@ impl Generator<'_> {
             1 => format!("!BOUND({a})"),
             2 => format!("sameTerm({a}, {b})"),
             3 => format!("!sameTerm({a}, {term})"),
-            4 => format!("{a} < 2"),
+            4 => {
+                let operator = self.random.one(&["<", "<=", ">", ">="]);
+                format!(
+                    "{a} {operator} {}",
+                    self.random.one(&["2", "true", "false"])
+                )
+            }
             5 => format!("isIRI({a}) || {b} = 2"),
             6 => format!("isLITERAL({a}) && BOUND({b})"),
             _ => format!("!sameTerm({a}, {b})"),

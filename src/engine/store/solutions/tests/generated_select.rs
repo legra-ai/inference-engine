@@ -94,7 +94,7 @@ impl Random {
         let variable = self.one(all);
         let distinct = self.one(&["", "DISTINCT "]);
         match self.below(8) {
-            0 => "COUNT(*)".to_owned(),
+            0 => format!("COUNT({distinct}*)"),
             1 | 2 => format!("COUNT({distinct}{variable})"),
             3 => format!("SUM({distinct}{variable})"),
             4 => format!("SUM({distinct}IF(isNUMERIC({variable}), {variable}, 1))"),

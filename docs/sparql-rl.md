@@ -233,8 +233,11 @@ SELECT ?x ?n WHERE { ?x <https://example.org/problems> ?n }
 <https://example.org/shop> 1
 ```
 
-- The functions are `COUNT(*)`, `COUNT(?v)`, `COUNT(DISTINCT ?v)`, `SUM(?v)`, `MIN(?v)` and `MAX(?v)`. A
+- The functions are `COUNT(*)`, `COUNT(DISTINCT *)`, `COUNT(?v)`, `COUNT(DISTINCT ?v)`, `SUM(?v)`, `MIN(?v)` and `MAX(?v)`. A
   group can have several, with a comma between them: `[ ?n := COUNT(*), ?most := MAX(?v) ]`.
+- `COUNT(DISTINCT *)` also compares the blank nodes of the pattern and the nodes between the steps of a path such as
+  `ex:p/ex:q`, as in SPARQL (SPARQL 1.2, sections 18.3.2.2 and 18.3.2.5). So it can be higher than the number of
+  different values that you see.
 - After the group, a rule can use the variables after `BY` and the results: in a `FILTER`, a `SET`, a
   pattern, a `NOT`, another group and the head. It cannot use the others, such as `?v` here.
 - A component without a vulnerability has no group, and so no number. Without `BY` there is always
