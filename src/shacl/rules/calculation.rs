@@ -353,17 +353,3 @@ impl<'g> Translation<'g> {
         }))
     }
 }
-impl Path {
-    /// Whether it leads from every node to itself without a step.
-    fn can_be_empty(&self) -> bool {
-        match self {
-            Self::Repeated(_, Repetition::ZeroOrMore | Repetition::ZeroOrOne) => true,
-            Self::Repeated(path, Repetition::OneOrMore) | Self::Inverse(path) => {
-                path.can_be_empty()
-            }
-            Self::Sequence(parts) => parts.iter().all(Self::can_be_empty),
-            Self::Alternative(parts) => parts.iter().any(Self::can_be_empty),
-            _ => false,
-        }
-    }
-}

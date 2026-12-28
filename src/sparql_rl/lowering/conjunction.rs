@@ -1,6 +1,4 @@
-use crate::reasoning::BASE_TRIPLE_RELATION;
 use datalog_structural_model::{Atom, BuiltinFilter, Literal, Term, VariableSymbol};
-use rdf_reasoning::TRIPLE_RELATION;
 use std::collections::HashSet;
 
 /// The body of a Datalog rule while it is made.
@@ -16,8 +14,6 @@ pub(super) struct Conjunction {
     calculated: HashSet<VariableSymbol>,
     /// An atom with all variables that has a fact for each solution.
     pub solutions: Option<Atom>,
-    /// Those that are certainly nodes of the graph.
-    pub nodes: HashSet<VariableSymbol>,
     /// The body around this one, if it is that of a `NOT` or `GROUP` with a path.
     pub outside: Option<Box<Outside>>,
 }
@@ -74,13 +70,6 @@ impl Conjunction {
                 self.bind(variable.clone());
             }
         });
-        if [TRIPLE_RELATION, BASE_TRIPLE_RELATION].contains(&atom.predicate.as_str()) {
-            for term in [&atom.terms[0], &atom.terms[2]] {
-                if let Term::Variable(variable) = term {
-                    self.nodes.insert(variable.clone());
-                }
-            }
-        }
         self.literals.push(Literal::Positive(atom));
         for (left, right) in renamed {
             let same = BuiltinFilter::SameTerm(Term::Variable(left), Term::Variable(right));

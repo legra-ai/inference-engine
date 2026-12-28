@@ -52,20 +52,43 @@ pub enum Element {
 pub struct RepeatedPath {
     /// The path between two terms.
     pub pattern: PathPattern,
-    /// What counts as its subject.
+    /// From where it leads without a step.
     pub start: PathStart,
 }
 impl RepeatedPath {
     pub(crate) const fn new(pattern: PathPattern, start: PathStart) -> Self {
         Self { pattern, start }
     }
+    /// A path as a query has it, before anything has a value from outside.
+    pub(crate) fn of_query(pattern: PathPattern) -> Self {
+        let is_term =
+            |end: &TermPattern| matches!(end, TermPattern::Iri(_) | TermPattern::Literal(_));
+        let start = match pattern.ends().into_iter().any(is_term) {
+            true => PathStart::Named,
+            false => PathStart::Node,
+        };
+        Self::new(pattern, start)
+    }
+    /// Whether its solutions depend on which terms are nodes of the graph.
+    pub(crate) fn needs_nodes(&self) -> bool {
+        let path = &self.pattern.path;
+        match self.start {
+            PathStart::Known => false,
+            PathStart::Named => path.can_be_empty() && !path.names_itself(),
+            PathStart::Node | PathStart::Value => path.can_be_empty(),
+        }
+    }
 }
-/// What a variable at the start of a path without steps stands for.
+/// What leads to itself if a path has no steps.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PathStart {
-    /// As in SPARQL: only a node of the graph, unless the variable has its value before the
-    /// pattern is matched.
+    /// Between two variables of a query, only the nodes of the graph. It does not matter whether
+    /// one has a value already, such as `$this`.
     Node,
+    /// The same, and the rest of the rule shows that both ends are such nodes.
+    Known,
+    /// The query names an end, which leads to itself even if no statement has it.
+    Named,
     /// Whatever value it has, as in the node expressions of SHACL.
     Value,
 }

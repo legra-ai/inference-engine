@@ -111,7 +111,7 @@ impl<'a> UnboundCheck<'a> {
                 match &part.kind {
                     // It can give the variable a value, and the solution another meaning.
                     PartKind::Triple(triple) if Self::uses(triple, &unbound) => return false,
-                    PartKind::Path(path) if Self::has_end(path, &unbound) => return false,
+                    PartKind::Path(path) if Self::has_end(&path.pattern, &unbound) => return false,
                     PartKind::Select(select) => {
                         let mut given = select.projection.variables.iter();
                         if given.any(|one| unbound.contains(one)) {

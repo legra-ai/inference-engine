@@ -533,9 +533,10 @@ A path in a query can repeat a property. This rule gives each person all descend
 | `:child/:name`, `^:child` | One step after the other, and a step backwards |
 | `:son\|:daughter`, `!:child` | A step with one of several properties, or with any other property |
 
-`*` and `?` also lead from a node to itself, even if no statement has that node. This holds for `$this`, for a term in the
-query, and for the variables that a `NOT EXISTS` takes from outside. Any other variable stands for a subject or
-object of the graph.
+`*` and `?` also lead from a node to itself. A variable stands for a subject or object of the graph, and `$this` and the
+parameters of a rule template are variables too. So `$this :child* ?d` gives nothing for a target node that no statement has.
+A term that the query names at an end of the path leads to itself, even if no statement has it. In a sequence such as `:child*/:friend?` that
+is not so, as there is a variable between its steps.
 
 Inside `*`, `+` and `?` everything can be combined, as in `(:son|^:father)+`. Outside of them, a query with `|` or `!` is
 fast if it has different properties in one direction. Others, such as `:child|^:parent`, [take more
@@ -702,7 +703,9 @@ there, give the rule a higher `sh:layer`:
 The rules of `--rules` have nothing new to add when the rules of an `sh:order` start.
 
 A rule set with `sh:ruleProcessor "SRL"` finds that order itself, as [SPARQL 1.2 RL](sparql-rl.md) does, and is
-refused if there is none. Facts that RDFS or OWL 2 RL infers later can make a `NOT EXISTS` of a
+refused if there is none. So it refuses `CONSTRUCT { $this a :Alone } WHERE { FILTER NOT EXISTS { $this :next* ?y } }`
+with `sh:targetNode :a`, as its own result makes `:a` a node of the graph, from which `:next*` leads to itself; without `"SRL"` this rule runs.
+Facts that RDFS or OWL 2 RL infers later can make a `NOT EXISTS` of a
 SHACL rule wrong. That is a violation in the report, and the graph gets no conclusions of the SHACL rules,
 [as with a rule file](sparql-rl.md#not-together-with-rdfs-and-owl-2-rl).
 

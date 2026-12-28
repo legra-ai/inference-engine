@@ -3,8 +3,8 @@ use super::{
     UnsupportedSparql as Unsupported, repeated::Shown,
 };
 use crate::sparql_rl::{
-    AggregateAssignment, Assignment, Element, Group, Negation, PathStart, RepeatedPath, Rule,
-    RuleElement, RuleLimits, Target, parser::RuleParser,
+    AggregateAssignment, Assignment, Element, Group, Negation, Rule, RuleElement, RuleLimits,
+    Target, parser::RuleParser,
 };
 use crate::sparql_syntax::{
     AggregateArgument, AggregateCall, AggregateFunction, BinaryOperator, Expression, ParseOptions,
@@ -92,14 +92,16 @@ impl ConstructQuery {
         });
         let mut body: Vec<_> = target.into_iter().collect();
         translation.elements(pattern, Within::Rule, &mut body)?;
-        Ok(Rule {
+        let mut rule = Rule {
             position,
             source: None,
             name,
             head: self.head,
             graph,
             body,
-        })
+        };
+        rule.find_nodes();
+        Ok(rule)
     }
 }
 impl Translation {
@@ -130,10 +132,10 @@ impl Translation {
                     Element::Triple(triple)
                 }
                 PartKind::Path(path) => {
-                    path.visit_variables(&mut |variable| {
+                    path.pattern.visit_variables(&mut |variable| {
                         self.known.insert(variable.clone());
                     });
-                    Element::Path(RepeatedPath::new(path, PathStart::Node))
+                    Element::Path(path)
                 }
                 PartKind::Filter(condition) => {
                     let condition = self.settled(condition);

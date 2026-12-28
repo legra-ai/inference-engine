@@ -40,12 +40,12 @@ fn repeated(choice: &mut Choice, depth: usize) -> String {
     format!("({path}{})", choice.of(&["*", "+", "?", "*", "+"]))
 }
 
-/// Each node has a statement with this property, so that none is missing in the graph. The tests of
-/// the command have terms without a statement.
-const KNOWN: &str = "<urn:known>";
+/// A node that has a statement in each case. Other terms that a query names have none in some: the
+/// other engine does not lead from those to themselves, as SPARQL does. The tests of the command
+/// have them.
+const KNOWN: &str = "<urn:n0>";
 pub(super) fn known() -> String {
-    let nodes = (0..5).map(|node| format!("<urn:n{node}> {KNOWN} <urn:n{node}> .\n"));
-    nodes.collect()
+    format!("{KNOWN} <urn:known> {KNOWN} .\n")
 }
 /// A step with one of two properties. A solution comes twice if there are both.
 pub fn either(this: &str) -> String {
@@ -56,14 +56,14 @@ pub const OTHER: &str = "?v !(a|<urn:p>)/";
 pub(super) fn query(choice: &mut Choice, this: &str) -> String {
     let [a, b, c] = [(); 3].map(|()| choice.property());
     let path = repeated(choice, 2);
-    let node = choice.node();
+    let node = choice.any_node();
     let base = format!("GRAPH <{BASE}>");
-    match choice.below(17) {
+    match choice.below(20) {
         0 => format!("{{ {this} {a} ?y }} WHERE {{ {this} {path} ?y }}"),
         1 => format!("{{ {this} {a} ?y }} WHERE {{ ?y {path} {this} }}"),
         2 => format!("{{ {this} {a} ?z }} WHERE {{ {this} {b}/{path}/{c} ?z }}"),
         3 => format!("{{ {this} {a} ?z }} WHERE {{ ?z {path} ?y . {this} {b} ?y }}"),
-        4 => format!("{{ {this} a <urn:C> }} WHERE {{ {this} {path} {node} }}"),
+        4 => format!("{{ {this} a <urn:C> }} WHERE {{ {this} {path} {KNOWN} }}"),
         5 => format!("{{ {this} a <urn:D> }} WHERE {{ {this} {path} {this} }}"),
         // Neither end has a value.
         6 => format!("{{ ?y {a} {this} }} WHERE {{ {this} {b} ?v . ?y {path} ?z . ?z {c} ?v }}"),
@@ -79,7 +79,7 @@ pub(super) fn query(choice: &mut Choice, this: &str) -> String {
                FILTER NOT EXISTS {{ ?y {path} {this} }} }}"
         ),
         11 => format!(
-            "{{ {this} {a} ?y }} WHERE {{ {this} {b} ?y ; {KNOWN} ?k
+            "{{ {this} {a} ?y }} WHERE {{ {this} {b} ?y
                FILTER NOT EXISTS {{ {base} {{ {this} {path} ?z FILTER (?z != ?y) }} }} }}"
         ),
         // How often each solution comes counts.
@@ -98,6 +98,13 @@ pub(super) fn query(choice: &mut Choice, this: &str) -> String {
                {this} {c} ?v FILTER (?n < 4) }}",
             choice.of(&["?z", "*"])
         ),
+        // A value that is there already does not make a node of a term.
+        17 => format!("{{ {this} {a} ?z }} WHERE {{ {this} {b} ?v BIND ({node} AS ?y) ?y {path} ?z }}"),
+        18 => format!(
+            "{{ {this} {a} ?y }} WHERE {{ {this} {b} ?v BIND ({node} AS ?y)
+               FILTER NOT EXISTS {{ ?y {path} ?z }} }}"
+        ),
+        19 => format!("{{ {this} {a} ?y }} WHERE {{ {base} {{ {this} {path} ?y }} }}"),
         15 => format!(
             "{{ {this} {a} ?n }} WHERE {{
                {{ SELECT {this} (COUNT(?z) AS ?n) WHERE {{

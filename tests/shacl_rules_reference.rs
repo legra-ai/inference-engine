@@ -288,7 +288,7 @@ async fn conditions_see_what_is_entailed() {
 }
 #[tokio::test]
 async fn paths_lead_where_sparql_says() {
-    compare(&[], Extra::Paths, 400).await;
+    compare(&[], Extra::Paths, 800).await;
 }
 #[tokio::test]
 async fn paths_follow_what_is_entailed() {

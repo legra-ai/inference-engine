@@ -20,6 +20,8 @@ pub const BASE: &str = "urn:graph:base";
 trait Parts {
     fn property(&mut self) -> &'static str;
     fn node(&mut self) -> String;
+    /// Some of them are in no statement of the data.
+    fn any_node(&mut self) -> String;
     fn class(&mut self) -> &'static str;
 }
 impl Parts for Choice {
@@ -28,6 +30,9 @@ impl Parts for Choice {
     }
     fn node(&mut self) -> String {
         format!("<urn:n{}>", self.below(5))
+    }
+    fn any_node(&mut self) -> String {
+        format!("<urn:n{}>", self.below(7))
     }
     fn class(&mut self) -> &'static str {
         self.of(&["<urn:C>", "<urn:D>", "<urn:E>"])
@@ -73,7 +78,7 @@ impl Rule {
                     0 => Target::SubjectsOf("<urn:p>"),
                     _ => Target::ObjectsOf("<urn:q>"),
                 },
-                _ => Target::Node(choice.node()),
+                _ => Target::Node(choice.any_node()),
             });
             targets.collect()
         });
