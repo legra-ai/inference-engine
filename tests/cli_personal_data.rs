@@ -74,10 +74,7 @@ fn an_account_folder_in_the_full_record_is_a_warning() {
         &["--record-paths", "--quiet"],
         &["--record-paths"],
     ] {
-        let output = Run::checked(home.path())
-            .args(args)
-            .arg_path(&path)
-            .output();
+        let output = Run::plain(home.path()).args(args).arg_path(&path).output();
         let errors = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{errors}");
         let told = "the metadata of this run holds a local account name in a path: see the notes";

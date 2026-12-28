@@ -37,7 +37,7 @@ impl Shape {
             path,
             constraints: constraints.collect(),
             nested,
-            severity: [None, None, Some("Warning"), Some("Info")][choice.below(4)],
+            severity: [None, Some("Info"), Some("Warning"), Some("Debug")][choice.below(4)],
             deactivated: choice.below(12) == 0,
         }
     }

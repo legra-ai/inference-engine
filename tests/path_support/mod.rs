@@ -45,11 +45,12 @@ impl Run {
     }
     /// A run with the `rdfs` profile, which writes the quality report.
     pub fn checked(home: &Path) -> Self {
+        Self::plain(home).args(["--quiet"])
+    }
+    /// A run with no arguments yet.
+    pub fn plain(home: &Path) -> Self {
         let mut command = Command::new(env!("CARGO_BIN_EXE_inference-engine"));
-        command
-            .env("HOME", home)
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .arg("--quiet");
+        command.env("HOME", home).env("GIT_CONFIG_NOSYSTEM", "1");
         Self {
             command,
             stdin: Vec::new(),
