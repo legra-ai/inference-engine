@@ -80,6 +80,11 @@ async fn an_exists_gives_its_values_to_a_select_in_it() {
         ("{ SELECT ?w { FILTER(?v = :c) } }", &[1][..]),
         ("{ SELECT ?w { ?v :p ?w FILTER(BOUND(?v)) } }", &[0, 1]),
         ("{ SELECT (1 AS ?one) { FILTER(isIRI(?v)) } }", &[0, 1]),
+        // `?v` is no key, so it is `SAMPLE(?v)`, and all solutions of the group have the same one.
+        (
+            "{ SELECT $this (COUNT(?w) AS ?n) { ?z :p ?w } GROUP BY $this HAVING(?v = :c) }",
+            &[1],
+        ),
         (
             "{ SELECT DISTINCT ?u { ?u :p ?any FILTER(?u = ?v) } }",
             &[0, 1],
