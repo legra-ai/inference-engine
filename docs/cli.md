@@ -408,6 +408,10 @@ Some things about queries can surprise:
   the same ones, the first in an order of its own. Other tools can keep others. Only blank nodes that a rule makes
   can come in another order in the next run.
 - A path with `*` also reaches the node where it starts, but only if some statement has that node.
+- A subquery in an `EXISTS` can use the variables of the row outside, also those that it does not return, as the SPARQL 1.2
+  draft says (18.3.2.7 and 18.6.2). That is still [under discussion](https://github.com/w3c/sparql-query/issues/475), and
+  in other tools such a variable can have no value in the subquery. To get the same everywhere, put the condition after the subquery:
+  `EXISTS { { SELECT $this ?y { ?z ex:q ?y } } FILTER (?s = ex:a) }`.
 - **`$this`, `$value` and the parameters have their value everywhere in the query**, as if the value stood there. The draft
   gives it to patterns only. By its letter, the `FILTER` of
   `{ SELECT (COUNT(?x) AS ?n) { $this ex:p ?x } } FILTER (?n > $max)` has no `$max`, and the shape never finds anything.

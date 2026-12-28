@@ -85,6 +85,8 @@ async fn an_exists_gives_its_values_to_a_select_in_it() {
             "{ SELECT $this (COUNT(?w) AS ?n) { ?z :p ?w } GROUP BY $this HAVING(?v = :c) }",
             &[1],
         ),
+        // The same with the condition outside of the `SELECT`, as the docs recommend.
+        ("{ { SELECT $this ?w { ?z :p ?w } } FILTER(?v = :c) }", &[1]),
         (
             "{ SELECT DISTINCT ?u { ?u :p ?any FILTER(?u = ?v) } }",
             &[0, 1],
