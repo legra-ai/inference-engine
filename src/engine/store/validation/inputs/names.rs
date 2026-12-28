@@ -168,6 +168,9 @@ impl Names {
             &v::DERIVED,
             &Self::CAN_CALCULATE,
             &v::DECLARING,
+            &v::TO_SHAPE,
+            &v::TO_SHAPES,
+            &[v::PROPERTY],
         ]
         .concat();
         let ids = Self::ids(handle, names.iter().map(|name| (*name).to_owned())).await?;

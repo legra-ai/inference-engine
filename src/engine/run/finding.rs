@@ -182,7 +182,8 @@ pub enum FindingDetails {
     },
     /// A property of a node of the shapes graph has no effect: the path of the finding. SHACL has
     /// it for other things, or not at all, or it is not supported yet: on a shape that nothing
-    /// uses, or as something that would only add to the results.
+    /// uses, or as something that would only add to the results. Or it names a shape, the value
+    /// of the finding, about which the shapes graph says nothing.
     IgnoredProperty,
     /// A variable in the template of a SHACL rule that no pattern of its query gives a value, so
     /// that the triples with it are never made.

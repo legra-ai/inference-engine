@@ -145,7 +145,7 @@ impl Pass {
                     let named = named.into_iter().flatten();
                     let named = named.filter_map(|place| Some((*place, aims.0.get(place)?)));
                     for (place, aims) in named {
-                        if self.plan.unsupported.contains(&place) {
+                        if self.plan.unusable.unsupported.contains(&place) {
                             return Err(self.failure(place, Cause::Unsupported, node).await);
                         }
                         found.aimed(aims, node);

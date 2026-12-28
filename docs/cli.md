@@ -736,6 +736,11 @@ SHACL that have no effect where they are. It also warns if the metadata of the r
 an account name in a path; stderr has a line about that, also with `--quiet`. These are notes. They are no mistakes in your data, so they are not among the
 results, have no severity, and change neither `sh:conforms` nor the exit status.
 
+If a shape refers to another one, and nothing is stated about that one, a note names both. The name may be
+misspelled, or the shapes import a vocabulary that you have to add. Such a value of `sh:property` ends the run with
+an error once a node has to be checked with the shape. Other references are to a shape that every node conforms to, as
+SHACL says. [ADR 0028](adr/0028-shacl-reports.md#shapes-that-nobody-describes) has the details.
+
 A note is an `ekg-data-quality:Note` of the
 [Data Quality Ontology](https://github.com/EKGF/ekg-ontologies/blob/main/docs/data-quality.md), and
 `ekg-data-quality:note` leads to it from the report. This query lists them:

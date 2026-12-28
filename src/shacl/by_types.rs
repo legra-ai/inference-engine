@@ -20,10 +20,16 @@ pub(crate) struct ByTypes(
     // bounded: by the statements of the shapes graph.
     pub Vec<Allowing>,
 );
+impl ShapesGraph {
+    /// Whether any shape is closed by the types of a node.
+    pub(super) fn closes_by_types(&self) -> bool {
+        let mut closing = self.subjects().flat_map(|id| self.objects(id, v::CLOSED));
+        closing.any(|value| v::is(value, v::BY_TYPES))
+    }
+}
 impl ByTypes {
     pub(super) fn new(graph: &ShapesGraph, kinds: &Kinds<'_>) -> Self {
-        let mut closing = graph.subjects().flat_map(|id| graph.objects(id, v::CLOSED));
-        if !closing.any(|value| v::is(value, v::BY_TYPES)) {
+        if !graph.closes_by_types() {
             return Self::default();
         }
         // bounded: by the statements of the shapes graph, as is the other one.

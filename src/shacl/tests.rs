@@ -337,7 +337,10 @@ fn what_is_not_well_formed_is_refused() {
             ":S a sh:NodeShape ; sh:path :p .",
             IllFormed::PathOfNodeShape,
         ),
-        (":S sh:property :T .", IllFormed::OnlyForProperties),
+        (
+            ":S sh:property :T . :T :p :a .",
+            IllFormed::OnlyForProperties,
+        ),
         (":S sh:property \"T\" .", IllFormed::NoShape),
         (
             "[] a sh:NodeShape, rdfs:Class .",

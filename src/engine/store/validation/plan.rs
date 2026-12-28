@@ -3,6 +3,7 @@ use super::{
     TermTest,
     by_types::TypeProperties,
     expressions::PlannedExpressions,
+    failure::Unusable,
     lists::ListTerms,
     paths::Path,
     queries::PlannedQuery,
@@ -188,9 +189,9 @@ pub(super) struct Plan {
     pub reifies: Option<Id>,
     /// `sh:shape`, if the data has it.
     pub link: Option<Id>,
-    /// The places of the shapes that the data can name, and which ones cannot be used yet.
+    /// The places of the shapes that the data can name, and which ones cannot be used.
     pub names: HashMap<Id, Vec<usize>>,
-    pub unsupported: HashSet<usize>,
+    pub unusable: Unusable,
     /// Subclasses and their superclasses that the shapes graph has, by superclass.
     pub hierarchy: Vec<[Id; 2]>,
 }
@@ -319,7 +320,7 @@ impl Plan {
             reifies: terms.known.get(&reifies()).copied(),
             link: terms.known.get(&link()).copied(),
             names,
-            unsupported: shapes.unsupported_places().collect(),
+            unusable: Unusable::of(shapes),
             hierarchy,
         })
     }
