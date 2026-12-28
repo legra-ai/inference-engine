@@ -18,6 +18,9 @@ pub(super) struct Evaluation {
     pub env: Arc<Env>,
     // bounded: the runs of a view.
     pub runs: Vec<Arc<Run>>,
+    /// Those of the input alone.
+    // bounded: as the others.
+    pub input: Option<Vec<Arc<Run>>>,
     /// The identifiers of the terms of the plan.
     // bounded: by the text of one query, as the properties.
     pub terms: Arc<[u64]>,
@@ -31,6 +34,7 @@ impl Evaluation {
         Self {
             env: self.env.clone(),
             runs: self.runs.clone(),
+            input: self.input.clone(),
             terms: self.terms.clone(),
             properties: self.properties.clone(),
             calculator: self.calculator.fork(),
@@ -148,6 +152,12 @@ impl Evaluation {
     ) -> io::Result<Bag> {
         match pattern {
             Pattern::Group(group) => self.group(frame, group, wanted).await,
+            Pattern::OfInput(group) => {
+                let mut inner = self.fork();
+                let input = inner.input.clone();
+                inner.runs = input.ok_or_else(|| io::Error::other("nobody kept the input"))?;
+                inner.group(frame, group, wanted).await
+            }
             Pattern::Union(parts) => {
                 let mut found = Vec::with_capacity(parts.len());
                 for part in parts {

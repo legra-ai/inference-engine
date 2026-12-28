@@ -5,16 +5,14 @@ use crate::sparql_rl::construct::{
 };
 use crate::sparql_rl::{AggregateAssignment, Assignment, Element, RepeatedPath, RuleElement};
 use crate::sparql_syntax::{
-    PathPattern, Position, Punctuation, SyntaxError, SyntaxErrorReason, TriplesForm, Variable,
+    BASE_GRAPH, PathPattern, Position, Punctuation, SyntaxError, SyntaxErrorReason, TriplesForm,
+    Variable,
 };
 
 type Parsed<T> = Result<T, ConstructError>;
 
 /// How deep groups can nest. Reading one needs some of the stack.
 const MOST_LEVELS: usize = 32;
-
-/// The graph with the statements of the input alone.
-const BASE_GRAPH: &str = "urn:graph:base";
 
 impl RuleParser<'_> {
     /// Reads the whole text as one `CONSTRUCT` query.

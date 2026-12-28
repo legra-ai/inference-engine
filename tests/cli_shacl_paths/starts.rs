@@ -98,11 +98,14 @@ fn a_rule_can_make_the_start_of_a_path_a_node() {
 #[test]
 fn a_node_that_was_inferred_is_none_of_the_base_graph() {
     let make = rule("Make", "", "{ ?y :new ?x } { ?x :p ?z BIND (:made AS ?y) }");
-    let query = "{ $this :to ?y } { GRAPH <urn:graph:base> { $this :p* ?y } }";
-    let rules = make + &shape("sh:targetSubjectsOf :new", query);
-    assert_infers(":a :p :b .", &rules, &["made new a"]);
-    let everywhere = rules.replace("GRAPH <urn:graph:base> ", "");
-    assert_infers(":a :p :b .", &everywhere, &["made new a", "made to made"]);
+    for more in BOTH_WAYS {
+        let query =
+            format!("{{ $this :to ?y }} {{ GRAPH <urn:graph:base> {{ $this :p* ?y }} {more} }}");
+        let rules = make.clone() + &shape("sh:targetSubjectsOf :new", &query);
+        assert_infers(":a :p :b .", &rules, &["made new a"]);
+        let everywhere = rules.replace("GRAPH <urn:graph:base> ", "");
+        assert_infers(":a :p :b .", &everywhere, &["made new a", "made to made"]);
+    }
 }
 /// Rules in the order of SPARQL RL, and what a second rule makes a node.
 fn in_order(target: &str, query: &str) -> String {

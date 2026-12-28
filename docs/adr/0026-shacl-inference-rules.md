@@ -121,8 +121,9 @@ with the same checks and errors.
   would. Nothing is split if every triple needs the value, if a `FILTER` drops the solution, or if the expression always has a value. Each further variable
   can double the rules. A query for more than 16 is one for [the store](#queries-that-become-no-rules).
 - **Rule templates** are filled in before anything else and are then SPARQL rules.
-- **`GRAPH <urn:graph:base>`** is `GROUND` of SPARQL RL. The targets are still those of the whole
-  graph.
+- **`GRAPH <urn:graph:base>`** around the whole pattern is `GROUND` of SPARQL RL. The targets are still those of the whole
+  graph. Around another part, the query is one for [the store](#queries-that-become-no-rules), which evaluates that part over
+  the facts that `GROUND` reads.
 - **Temporary triples and expected derived triples** take part in the run, and are left out of what
   it writes. [The next section](#facts-that-are-no-result) says how.
 
@@ -290,7 +291,7 @@ The W3C has 49 tests for this, and all of them pass.
 | 2 | The second way to run a layer: `sh:order`, `sh:runOnce`, `NOT`, aggregates and new terms |
 | 3 | Triple rules, and `sh:condition` with the constraints that the validation has |
 | 4 | Expected derived triples and temporary triples |
-| 5 | The other node expressions, and the rest of SPARQL, such as `OPTIONAL`, `UNION` and `ORDER BY`, with the evaluator of ADR 0025, slice 4. The queries are done, but for `GRAPH` inside of a larger pattern. |
+| 5 | The other node expressions, and the rest of SPARQL, such as `OPTIONAL`, `UNION` and `ORDER BY`, with the evaluator of ADR 0025, slice 4. The queries are done. |
 
 After slices 1 and 2 most published rules run. The documentation does not claim conformance before
 slice 5 is done, and says which parts are missing until then.

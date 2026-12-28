@@ -51,6 +51,10 @@ pub(super) struct Names {
     /// The rule that new terms belong to, and how many expressions for them there are.
     pub rule: usize,
     pub made: usize,
+    /// Whether the statements of the input have a name, as they have for rules, and whether the
+    /// query uses it.
+    pub has_base: bool,
+    pub reads_input: bool,
     /// What the aggregates of a query are put into, while its expressions are read.
     pub collected: Option<Collected>,
 }
