@@ -37,8 +37,7 @@ impl Error for LoweringError {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[non_exhaustive]
 pub enum LoweringErrorReason {
-    /// A function that the Datalog model does not have, or not with the meaning that it
-    /// has here: `NOW`, and `BNODE` with an argument.
+    /// A function that rules cannot calculate: `RAND`, which gives another value each time.
     Function(BuiltInFunction),
     /// A function named by an IRI that is no cast of SPARQL.
     CustomFunction(Iri<String>),
@@ -76,9 +75,6 @@ pub enum LoweringErrorReason {
 impl fmt::Display for LoweringErrorReason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Function(BuiltInFunction::BNode) => {
-                f.write_str("BNODE with an argument is not supported yet; BNODE() is")
-            }
             Self::Function(function) => write!(f, "{function} is not supported yet"),
             Self::CustomFunction(name) => {
                 write!(f, "the function <{}> is not supported", name.as_str())

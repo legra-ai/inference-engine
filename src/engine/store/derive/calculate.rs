@@ -51,9 +51,10 @@ impl Graph {
                 .to_owned(),
             None => String::new(),
         };
-        let run = self.handle.0.number;
+        let origin = &self.handle.0.origin;
+        let (run, now) = (origin.number, origin.now.clone());
         Ok(Calculating {
-            scope: Arc::new(Scope { graph, run }),
+            scope: Arc::new(Scope { graph, run, now }),
             handle: self.handle.clone(),
             standing: self.standing(view).await?,
         })

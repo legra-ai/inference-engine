@@ -392,7 +392,7 @@ that is not `sh:optional`, the component does nothing there, and the report has 
 
 Queries have patterns, paths, `FILTER`, `BIND`, `OPTIONAL`, `UNION`, `VALUES`, `EXISTS`, a `SELECT` inside of the query,
 `DISTINCT`, `GROUP BY`, `HAVING`, `COUNT` and the other aggregates, `ORDER BY`, `LIMIT` and `OFFSET`. Not there yet
-are `GRAPH`, and functions such as `NOW` and `RAND`. SHACL does not allow `MINUS` and `SERVICE`. A shape
+are `GRAPH`, and the functions `RAND`, `UUID` and `STRUUID`. SHACL does not allow `MINUS` and `SERVICE`. A shape
 with such a query is [refused](#check-data-against-shapes) before the run, with the line and the column.
 
 Some things about queries can surprise:
@@ -482,8 +482,10 @@ fact for each combination. What RDF does not allow, such as a literal as subject
 | `[ sparql:multiply ( … … ) ]` | The result of an operator or function of SPARQL, in the namespace `http://www.w3.org/ns/sparql#`. If an argument gives no node, there is no result. |
 
 The functions are those of [SPARQL 1.2 RL](sparql-rl.md), such as `sparql:plus`, `sparql:concat` and
-`sparql:less-than`. The other ones are refused: `bound`, `coalesce`, `if`, `logical-and`, `logical-or`, `now`, `rand`,
-`sameValue`, and hashes such as `sha256`.
+`sparql:less-than`, also `sparql:sameValue` and hashes such as `sparql:sha256`. The other ones are refused: `bound`,
+`coalesce`, `if`, `logical-and`, `logical-or` and `rand`.
+`sparql:sameValue` is like `=`, but `NaN` has the same value as itself. In a query, where SPARQL does not have
+`sameValue`, use `=`.
 
 **A function that fails ends the run**, as the standard says. It fails if an argument gives several nodes, or if there
 is no result, as when a text is multiplied. The error names the function and the node, and the exit status is not 0. By then a part
@@ -693,12 +695,18 @@ If an `OPTIONAL` finds a value only in a later round, that is another solution: 
 A rule that makes new target nodes for itself, or that counts its own results, still never ends;
 `--max-rounds` stops it.
 
+**`NOW()` is one time for the whole run**, so every rule and every solution has the same value. That is also so in
+queries of shapes. `BNODE("x")` gives one new blank node for each text and solution.
+Expressions that follow each other are for the same solutions, and so are those of a `SELECT` without groups and the end of its
+pattern. A pattern in between makes other solutions, also if it gives no variable a value. So
+`BIND(BNODE("x") AS ?a) $this ex:p ?y BIND(BNODE("x") AS ?b)` makes one node for `?a`, and another one for each value of `?y`.
+
 #### What is refused
 
 **All rules run or none.** If one of them needs something else, no SHACL rule runs. That is so for
 other node expressions, such as `shnex:sum`, and in queries for `GRAPH`, unless it is `GRAPH <urn:graph:base>`,
-for `SERVICE`, `NOW`, `RAND` and `BNODE` of a text, for `UUID` and `STRUUID` in a [query that takes more
-time](#queries-that-take-more-time), for hash functions such as `SHA256`, for functions that are not part of SPARQL, and
+for `SERVICE` and `RAND`, for `UUID` and `STRUUID` in a [query that takes more
+time](#queries-that-take-more-time), for functions that are not part of SPARQL, and
 for more than about 30 variables together. A run with `--shapes`, or a `check`
 that asks for the rules, ends with status 2. A normal run with such rules among its inputs writes its other
 facts, and its report has one warning that names the rule. SHACL rules and an `.srl` file

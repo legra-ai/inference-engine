@@ -166,5 +166,6 @@ unsupported! {
     Select "a SELECT without aggregates, DISTINCT or GROUP BY";
     Aggregate "an aggregate other than COUNT, MIN, MAX and SUM of a variable";
     Temporary "sh:tempTriple";
+    NewNode "BNODE in a FILTER";
     SelectPart "anything but triple patterns, FILTER and BIND inside a SELECT";
 }

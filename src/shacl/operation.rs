@@ -7,10 +7,11 @@ pub(super) enum Operation {
     Call(BuiltInFunction),
     Unary(UnaryOperator),
     Binary(BinaryOperator),
+    SameValue,
 }
 impl Operation {
-    /// `None` if the engine does not have it, at least not with so many arguments.
-    pub fn of(function: SparqlFunction, arguments: usize) -> Option<Self> {
+    /// `None` if the engine does not have it.
+    pub fn of(function: SparqlFunction) -> Option<Self> {
         type F = SparqlFunction;
         Some(match function {
             F::Plus => Self::Binary(BinaryOperator::Add),
@@ -25,12 +26,10 @@ impl Operation {
             F::GreaterThanOrEqual => Self::Binary(BinaryOperator::GreaterOrEqual),
             F::UnaryMinus => Self::Unary(UnaryOperator::Minus),
             F::UnaryPlus => Self::Unary(UnaryOperator::Plus),
+            F::SameValue => Self::SameValue,
             F::LogicalNot => Self::Unary(UnaryOperator::Not),
             // The first can have arguments without a value, and rules lack the others.
-            F::Bound | F::Coalesce | F::If | F::LogicalAnd | F::LogicalOr | F::Now | F::Rand => {
-                return None;
-            }
-            F::Bnode if arguments == 1 => return None,
+            F::Bound | F::Coalesce | F::If | F::LogicalAnd | F::LogicalOr | F::Rand => return None,
             _ => Self::Call(Self::named(function.local_name())?),
         })
     }
@@ -47,7 +46,7 @@ impl Operation {
     pub fn takes(self, arguments: usize) -> bool {
         match self {
             Self::Unary(_) => arguments == 1,
-            Self::Binary(_) => arguments == 2,
+            Self::Binary(_) | Self::SameValue => arguments == 2,
             Self::Call(function) => {
                 let most = function.most_arguments();
                 arguments >= function.least_arguments() && most.is_none_or(|most| arguments <= most)
@@ -58,6 +57,7 @@ impl Operation {
     pub fn call(self, arguments: Vec<Expression>) -> Expression {
         let function = match self {
             Self::Call(function) => function,
+            Self::SameValue => return Self::same_value(Self::exactly(arguments)),
             Self::Unary(operator) => {
                 let [operand] = Self::exactly(arguments);
                 return Expression::Unary { operator, operand };
@@ -76,6 +76,25 @@ impl Operation {
             arguments,
             base: None,
         })
+    }
+    /// SPARQL 1.2, 17.4.2.2: what `=` says, but that `NaN` has the same value as `NaN`. No other
+    /// number differs from itself. The arguments are terms or variables, so they stay short.
+    fn same_value(pair: [Box<Expression>; 2]) -> Expression {
+        let compare = |operator, [left, right]: [Box<Expression>; 2]| Expression::Binary {
+            operator,
+            left,
+            right,
+        };
+        let [is_nan, other_is_nan] = pair.clone().map(|value| {
+            Expression::And(vec![
+                Self::Call(BuiltInFunction::IsNumeric).call(vec![(*value).clone()]),
+                compare(BinaryOperator::NotEqual, [value.clone(), value]),
+            ])
+        });
+        Expression::Or(vec![
+            compare(BinaryOperator::Equal, pair),
+            Expression::And(vec![is_nan, other_is_nan]),
+        ])
     }
     fn exactly<const N: usize>(arguments: Vec<Expression>) -> [Box<Expression>; N] {
         let arguments: Vec<_> = arguments.into_iter().map(Box::new).collect();

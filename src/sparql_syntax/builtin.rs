@@ -88,17 +88,31 @@ functions! {
     Object "OBJECT" 1 Some(1);
     Bound "BOUND" 1 Some(1);
     Coalesce "COALESCE" 1 None;
+    Md5 "MD5" 1 Some(1);
+    Sha1 "SHA1" 1 Some(1);
+    Sha256 "SHA256" 1 Some(1);
+    Sha384 "SHA384" 1 Some(1);
+    Sha512 "SHA512" 1 Some(1);
 }
 impl BuiltInFunction {
     pub(super) fn named(word: &str) -> Option<Self> {
         let mut all = Self::ALL.iter().copied();
         all.find(|function| function.keyword().eq_ignore_ascii_case(word))
     }
-    /// Whether SPARQL queries have it, and rules of SPARQL RL do not. There every variable has
-    /// a value, and no value is random.
+    /// Whether SPARQL queries have it, and the grammar of SPARQL RL does not.
     #[must_use]
     pub const fn is_for_queries(self) -> bool {
-        matches!(self, Self::Bound | Self::Coalesce | Self::Rand)
+        matches!(
+            self,
+            Self::Bound
+                | Self::Coalesce
+                | Self::Rand
+                | Self::Md5
+                | Self::Sha1
+                | Self::Sha256
+                | Self::Sha384
+                | Self::Sha512
+        )
     }
     pub(super) fn takes(self, arguments: usize) -> bool {
         arguments >= self.least_arguments()

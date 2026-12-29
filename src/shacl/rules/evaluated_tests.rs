@@ -137,7 +137,6 @@ fn a_query_can_make_temporary_facts() {
 fn what_neither_way_can_run_is_refused_by_name() {
     for (query, reason) in [
         ("{ $this :q ?y } { GRAPH ?g { $this :p ?y } }", "GRAPH"),
-        ("{ $this :q ?y } { BIND(NOW() AS ?y) }", "NOW"),
         ("{ $this :q ?y } { BIND(RAND() AS ?y) }", "RAND"),
         (
             "{ $this :q ?y } { BIND(UUID() AS ?y) OPTIONAL { ?x :p ?z } }",
@@ -147,8 +146,10 @@ fn what_neither_way_can_run_is_refused_by_name() {
             "{ $this :q ?y } { BIND(STRUUID() AS ?y) OPTIONAL { ?x :p ?z } }",
             "STRUUID",
         ),
-        ("{ $this :q ?y } { BIND(BNODE(STR(?x)) AS ?y) }", "BNODE"),
-        ("{ $this :q ?y } { BIND(SHA256(STR(?x)) AS ?y) }", "SHA256"),
+        (
+            "{ $this :q ?y } { $this :p ?y FILTER(sameValue(?y, 1)) }",
+            "sameValue is not supported in expressions; use = instead",
+        ),
         ("{ $this :q ?y } { SERVICE :s { $this :p ?y } }", "SERVICE"),
         // These cannot have a value for `$this`.
         (

@@ -5,7 +5,7 @@ use super::{
 };
 use crate::reasoning::RuleSelection;
 use rdf_reasoning::{NumericIdentityPolicy, RdfMappedDatatypeSet};
-use std::{num::NonZeroUsize, path::PathBuf};
+use std::{num::NonZeroUsize, path::PathBuf, time::SystemTime};
 
 /// Where a run puts what memory has no room for.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -41,6 +41,8 @@ pub(crate) struct Settings {
     pub hides_axioms: bool,
     /// Whether a malformed list ends the run.
     pub strict: bool,
+    /// What `NOW()` is.
+    pub now: SystemTime,
 }
 #[cfg(test)]
 impl Default for Settings {
@@ -65,6 +67,7 @@ impl Default for Settings {
             checked: Some(RuleSelection::owl2_rl()),
             hides_axioms: true,
             strict: false,
+            now: SystemTime::now(),
         }
     }
 }

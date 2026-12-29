@@ -89,11 +89,11 @@ they find nothing new. A rule becomes one Datalog rule with all its head triples
 If a `NOT` or `GROUP` reads a variable that only the rest of the body gives a value, the
 solutions so far become a relation of their own, which both continue from.
 
-What the Datalog model cannot say, or says with another meaning, is an error:
+Two functions of the Datalog model have the meaning of SPARQL when the engine calculates them. `NOW` is one instant
+for the whole run. `BNODE` with an argument gives one node for each text and solution, and not one for the whole run.
 
-- its `NOW` can differ between solutions, but here it is one instant for the whole run;
-- its `BNODE` with an argument gives one node for the whole run, but here one for each
-  solution;
+What the Datalog model cannot say is an error:
+
 - a `NOT` becomes a rule of its own, which can make a rule that depends on itself
   impossible to order although the specification allows it.
 

@@ -130,6 +130,8 @@ impl Evaluator {
         let second = || values.get(1).map(AsRef::as_ref);
         match function {
             Function::Concat => Joined::of(values),
+            Function::Now => self.scope.now.clone(),
+            Function::Digest(digest) => Some(digest.of(first()?.plain_text()?)),
             Function::Str => match first()? {
                 Term::Iri(iri) => Some(Make::text(iri.as_str())),
                 Term::Literal(literal) => Some(Make::text(literal.lexical())),

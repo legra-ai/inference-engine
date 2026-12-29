@@ -181,10 +181,18 @@ impl fmt::Display for SyntaxErrorReason {
                  predicate of a triple pattern",
             ),
             Self::NotSupported(part) => write!(f, "{part} is not supported"),
-            Self::UnknownFunction(name) => write!(
-                f,
-                "{name} is not a function here; functions of your own are called by IRI"
-            ),
+            Self::UnknownFunction(name) if name.eq_ignore_ascii_case("sameValue") => {
+                write!(f, "{name} is not supported in expressions; use = instead")
+            }
+            Self::UnknownFunction(name) => match BuiltInFunction::named(name) {
+                Some(function) => {
+                    write!(f, "{function} is not supported in rules of SPARQL RL")
+                }
+                None => write!(
+                    f,
+                    "{name} is not a function of SPARQL; functions of your own are called by IRI"
+                ),
+            },
             Self::ArgumentCount { function, found } => write!(
                 f,
                 "{function} takes {}, but has {found}",

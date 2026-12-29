@@ -1,9 +1,11 @@
 use super::super::{
     plan::Constant,
+    plan_construct::Naming,
     plan_grouping::Grouping,
     slot::{Slot, Slots},
     unsupported::{Construct, UnsupportedQuery},
 };
+use crate::expressions::Places;
 use crate::sparql_syntax::{BlankNode, Position, TermPattern, Variable};
 use iri_rfc3987::Iri;
 use rdf_structural_model::{Subject, Term, Triple};
@@ -48,13 +50,17 @@ pub(super) struct Names {
     pub given: Slots,
     /// The columns of the starts.
     pub columns: Slots,
-    /// The rule that new terms belong to, and how many expressions for them there are.
+    /// The rule that new terms belong to, and the numbers of what makes them.
     pub rule: usize,
-    pub made: usize,
+    pub made: Places,
     /// Whether the statements of the input have a name, as they have for rules, and whether the
     /// query uses it.
     pub has_base: bool,
     pub reads_input: bool,
+    /// What new terms belong to, until the solutions become others. The variable of a `BIND`
+    /// makes no other solution, so that `BNODE` of a text gives the same node after it. Neither
+    /// do braces around the first part of a group, nor `SELECT` without groups.
+    pub same_solution: Option<Naming>,
     /// What the aggregates of a query are put into, while its expressions are read.
     pub collected: Option<Collected>,
 }
