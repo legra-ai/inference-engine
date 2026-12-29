@@ -160,11 +160,14 @@ engine evaluates it once, for all focus nodes together. Each solution has the nu
 the values of its variables, and `OPTIONAL`, `UNION`, `EXISTS`, `MINUS` and paths are joins of sorted runs, as
 in the rest of the engine. So solutions go to disk like facts do.
 
-- **Values from outside go into every part.** As the draft of SHACL 1.2 SPARQL Extensions says, `$this` and the
-  other pre-bound variables have their value in each basic graph pattern and each path, also inside `EXISTS`.
-  This is not the same as one `VALUES` at the start of the query.
-  A `SELECT` inside of the query has them in its patterns too, also if it does not project them. Then the
-  variable outside of it is another one.
+- **Values from outside go into every part.** `$this` and the other pre-bound variables have their value in each
+  pattern, path, expression and template, also inside `EXISTS` and in a `SELECT` that does not project them.
+  This is not the same as one `VALUES` at the start of the query. It is more than the draft of SHACL 1.2 SPARQL Extensions
+  says, which joins the values with each basic graph pattern and each path. SPARQL has no such pattern in a group that
+  starts with `VALUES` or a `SELECT` (SPARQL 1.2, 18.3.2.9). So a `FILTER` there would have no value for a parameter,
+  its error would drop the solution, and a shape would pass data that it was written to find. Here a
+  parameter gives the same solutions as the same constant in its place. That also decides about `HAVING`: without
+  `GROUP BY` there is one group, also for a node without matches. Values are not joined anywhere, so there are as many solutions as without them.
 - **`DISTINCT`, `LIMIT`, `OFFSET`, `ORDER BY` and aggregates count for each focus node**, also in a `SELECT`
   inside of the query. An aggregate without `GROUP BY` has a solution for a focus node without matches too:
   `COUNT` is 0 there.

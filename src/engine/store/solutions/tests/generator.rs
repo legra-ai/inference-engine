@@ -85,28 +85,26 @@ impl Element {
 }
 /// Writes a pattern.
 pub(super) struct Writer<'v> {
-    /// `VALUES` that stand wherever the draft joins values from outside.
+    /// `VALUES` that stand wherever values from outside are, so at the begin of each group and in
+    /// each pattern.
     pub values: Option<&'v str>,
+    /// Their terms, for the places where groups are the solutions.
+    pub constants: Vec<(&'v str, &'v str)>,
     /// Whether paths can have alternatives.
     pub has_alternatives: bool,
 }
 impl Writer<'_> {
+    /// A text in which some variables stand as [`Random::given`] writes them.
+    pub fn text(&self, text: &str) -> String {
+        let mut text = text.to_owned();
+        for (name, value) in &self.constants {
+            text = text.replace(&Random::given(name), value);
+        }
+        text.replace(['«', '»'], "")
+    }
     pub fn group(&self, elements: &[Element], out: &mut String) {
         out.push_str("{ ");
-        let first = elements.iter().find(|e| !matches!(e, Element::Filter(..)));
-        let is_joined = matches!(
-            first,
-            Some(
-                Element::Triples(..)
-                    | Element::Group(_)
-                    | Element::Union(_)
-                    | Element::Values(_)
-                    | Element::Select(_)
-            )
-        );
-        if !is_joined {
-            out.push_str(self.values.unwrap_or_default());
-        }
+        out.push_str(self.values.unwrap_or_default());
         for element in elements {
             self.element(element, out);
         }
@@ -167,11 +165,11 @@ impl Writer<'_> {
                 };
                 out.push_str(&variables.join(" "));
                 for (value, variable) in &select.values {
-                    write!(out, " ({value} AS {variable})").unwrap();
+                    write!(out, " ({} AS {variable})", self.text(value)).unwrap();
                 }
                 out.push(' ');
                 self.group(&select.group, out);
-                out.push_str(&select.tail);
+                out.push_str(&self.text(&select.tail));
                 out.push_str("} ");
             }
         }

@@ -85,11 +85,24 @@ impl Groups {
         }
         if random.is_one_of(3) {
             write!(tail, "HAVING({} >= 2) ", random.aggregate(all)).unwrap();
+        } else if let Some(given) = random.one_given(all) {
+            // Also for a group without solutions.
+            write!(tail, "HAVING(COUNT(*) > 1 || {given} = :a) ").unwrap();
         }
         Self { keys, values, tail }
     }
 }
 impl Random {
+    /// How a variable with a value from outside is written in a `HAVING`, where it needs no
+    /// aggregate. [`super::generator::Writer::text`] puts the name or the value there.
+    pub fn given(name: &str) -> String {
+        format!("«{name}»")
+    }
+    fn one_given(&mut self, all: &[String]) -> Option<String> {
+        let given = all.iter().filter(|name| name.starts_with("?t"));
+        let given: Vec<_> = given.map(|name| Self::given(name)).collect();
+        (!given.is_empty() && self.is_one_of(3)).then(|| self.one(&given))
+    }
     fn aggregate(&mut self, all: &[String]) -> String {
         let variable = self.one(all);
         let distinct = self.one(&["", "DISTINCT "]);

@@ -408,8 +408,20 @@ Some things about queries can surprise:
   the same ones, the first in an order of its own. Other tools can keep others. Only blank nodes that a rule makes
   can come in another order in the next run.
 - A path with `*` also reaches the node where it starts, but only if some statement has that node.
-- In a group that starts with `VALUES` or with a `SELECT` of its own, `$this` has no value for a `FILTER` or `BIND`
-  until a pattern of that group has it. A `FILTER` in braces of its own always has it: `{ FILTER ($this = ex:a) }`.
+- A subquery in an `EXISTS` can use the variables of the row outside, also those that it does not return, as the SPARQL 1.2
+  draft says (18.3.2.7 and 18.6.2). That is still [under discussion](https://github.com/w3c/sparql-query/issues/475), and
+  in other tools such a variable can have no value in the subquery. To get the same everywhere, put the condition after the subquery:
+  `EXISTS { { SELECT $this ?y { ?z ex:q ?y } } FILTER (?s = ex:a) }`.
+- **`$this`, `$value` and the parameters have their value everywhere in the query**, as if the value stood there. The draft
+  gives it to patterns only. By its letter, the `FILTER` of
+  `{ SELECT (COUNT(?x) AS ?n) { $this ex:p ?x } } FILTER (?n > $max)` has no `$max`, and the shape never finds anything.
+  In four things other validators can differ:
+  - `{ SELECT (COUNT(?x) AS ?n) { $this ex:p ?x } HAVING (COUNT(?x) < $min) }` also finds the nodes without any `ex:p`. SPARQL
+    has one group with the count 0 for them, as it has with a number in the place of `$min`. With `GROUP BY $this` there is no group
+    without solutions, and so no result.
+  - A solution that does not have `$this`, because an inner `SELECT` left it out, is a result for the node that was checked.
+  - `MINUS` is refused, as the draft asks. Some other validators accept it in rules. `FILTER NOT EXISTS` usually says what is meant.
+  - `SELECT ($max + COUNT(?x) AS ?n)` without `GROUP BY` is refused, as SPARQL does not allow it. Some other validators accept it. Use `$max` in a `BIND` outside of that `SELECT`, or add it to `GROUP BY`.
 
 This follows the [draft of 19 November 2026](https://www.w3.org/TR/2026/WD-shacl12-sparql-20261119/).
 
@@ -593,8 +605,8 @@ What helps:
   the rules of a layer still wait for each other.
 
 `LIMIT` without a complete `ORDER BY` always leaves the same solutions for the same facts, and another engine can
-leave others. An inner `SELECT` has to name `$this` if the template uses it, as in
-`SELECT $this (COUNT(?y) AS ?n) { … } GROUP BY $this`; else the solutions have no value for it, and the triple is left out. In a query of a shape, `MINUS` cannot be used, nor can `VALUES` or `AS` give `$this` a value; the standard forbids both.
+leave others. `$this` and the parameters of a template [have their value everywhere](#sparql-in-shapes), also if an
+inner `SELECT` leaves them out. In a query of a shape, `MINUS` cannot be used, nor can `VALUES` or `AS` give `$this` a value; the standard forbids both.
 
 #### Rules for valid nodes only
 

@@ -91,9 +91,9 @@ fn a_query_runs_for_each_focus_node() {
     let targets = "sh:targetSubjectsOf :p ; sh:targetNode :a, :c ; sh:targetClass :C";
     let data = "a p 1 . a a: D . D sub: C . d a: C . e shape: S";
     Asked::of(targets, count).check(data, "a n 1 . c n 0 . d n 0 . e n 0");
-    // Without its name in the inner `SELECT`, the solutions have no `$this`.
+    // The template has the value of `$this`, also if the inner `SELECT` leaves out its name.
     let without = "{ $this :n ?n } { SELECT (COUNT(?y) AS ?n) { $this :p ?y } }";
-    Asked::of(targets, without).check(data, "");
+    Asked::of(targets, without).check(data, "a n 1 . c n 0 . d n 0 . e n 0");
     // A shape without targets.
     Asked::of("a sh:NodeShape", first).check("a p 1", "");
 }

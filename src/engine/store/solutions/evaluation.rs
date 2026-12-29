@@ -67,11 +67,7 @@ impl Evaluation {
                 needed.append(&mut step.mentioned());
             }
             let mut found = Bag::one(&self.env).await?;
-            found.certain = if group.is_empty_first {
-                frame.given.clone()
-            } else {
-                frame.from_group.clone()
-            };
+            found.certain.clone_from(&frame.given);
             for (step, needed) in group.steps.iter().zip(later.iter().rev()) {
                 found = self.step(frame, found, step, needed).await?;
             }
@@ -163,7 +159,7 @@ impl Evaluation {
                 for part in parts {
                     found.push(self.group(frame, part, wanted.clone()).await?);
                 }
-                self.union(frame, found, &wanted).await
+                self.union(frame, found).await
             }
             Pattern::Table(table) => self.table(frame, table).await,
             Pattern::Select(select) => {
@@ -173,28 +169,13 @@ impl Evaluation {
         }
     }
     /// All solutions of some patterns.
-    async fn union(&self, frame: &Frame, parts: Vec<Bag>, wanted: &Slots) -> io::Result<Bag> {
-        let certain = parts.iter().map(|part| part.certain.clone());
-        let certain = certain.reduce(|all, part| &all & &part).unwrap_or_default();
-        let is_somewhere = |slot: &Slot| parts.iter().any(|part| part.certain.contains(slot));
-        // A value from outside that only some parts have needs a column.
-        let mixed: Slots = wanted
-            .iter()
-            .copied()
-            .filter(|slot| frame.given.contains(slot))
-            .filter(|slot| !certain.contains(slot) && is_somewhere(slot))
-            .collect();
-        // bounded: by the text of one query.
-        let mut provided = Vec::with_capacity(parts.len());
-        for part in parts {
-            provided.push(frame.provide(&self.env, part, &mixed).await?);
-        }
-        if provided.iter().any(|part| part.has(Slot::Start)) {
-            for part in &mut provided {
+    async fn union(&self, frame: &Frame, mut parts: Vec<Bag>) -> io::Result<Bag> {
+        if parts.iter().any(|part| part.has(Slot::Start)) {
+            for part in &mut parts {
                 *part = frame.per_start(&self.env, part.clone()).await?;
             }
         }
-        Bag::stacked(&self.env, &provided).await
+        Bag::stacked(&self.env, &parts).await
     }
     /// The solutions of `VALUES`.
     pub async fn table(&self, frame: &Frame, table: &Table) -> io::Result<Bag> {

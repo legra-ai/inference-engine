@@ -2,7 +2,7 @@
 use super::{
     bag::{Bag, Mask},
     evaluation::Evaluation,
-    frame::{Frame, Given},
+    frame::Frame,
     plan::{Exists, Group},
     rows::{RowSession, Rows},
     slot::{Slot, Slots},
@@ -16,35 +16,26 @@ struct Asked {
     columns: Vec<Slot>,
     /// Those that only some solutions have.
     open: Vec<Slot>,
-    /// Those from outside of the query that no solution has.
-    absent: Vec<Slot>,
 }
 impl Evaluation {
     /// Add a column with whether a pattern has a solution that fits.
     pub async fn ask(&self, frame: &Frame, bag: Bag, exists: &Exists) -> io::Result<Bag> {
         let mentioned = &exists.group.mentioned;
         let bag = frame.provide(&self.env, bag, mentioned).await?;
-        // A variable that the query dropped still has its value for the patterns.
-        let given = mentioned & &frame.given;
-        let (bag, outside) = self.with_outside(frame, bag, &given).await?;
         let mut asked = Asked {
             columns: mentioned.iter().copied().filter(|s| bag.has(*s)).collect(),
             open: Vec::new(),
-            absent: given.iter().copied().filter(|s| !bag.has(*s)).collect(),
         };
         let open = asked.columns.iter().copied();
         asked.open = open.filter(|slot| !bag.certain.contains(slot)).collect();
-        let mut keys = asked.columns.clone();
-        keys.extend(outside.iter().map(|(_, column)| *column));
+        let keys = &asked.columns;
 
         // Solutions that are the same for the pattern are next to each other, and ask once.
-        let sorted = bag.sorted(&self.env, &keys).await?;
-        let contexts = self.contexts(&sorted, &keys).await?;
+        let sorted = bag.sorted(&self.env, keys).await?;
+        let contexts = self.contexts(&sorted, keys).await?;
         let mut answered = RowSession::distinct(&self.env, 1);
         for mask in contexts.masks(&asked.open).await? {
-            let inner = self
-                .context(frame, &contexts, &asked, &outside, mask)
-                .await?;
+            let inner = self.context(frame, &contexts, &asked, mask).await?;
             let found = self.answered(&inner, &exists.group).await?;
             let sources = found.sources(&[Slot::Start]);
             found.copy_to(&mut answered, &sources, |_| true).await?;
@@ -68,28 +59,6 @@ impl Evaluation {
         let is_answered = !found.rows.is_empty();
         let columns = vec![Slot::Start];
         frame.starts.copied(session, columns, |_| is_answered).await
-    }
-    /// Columns for the values that variables have outside, where some solutions lack them.
-    async fn with_outside(
-        &self,
-        frame: &Frame,
-        bag: Bag,
-        given: &Slots,
-    ) -> io::Result<(Bag, Vec<(Slot, Slot)>)> {
-        let varying = given.iter().filter(|slot| frame.varies(**slot));
-        let lacking: Slots = varying
-            .filter(|slot| !bag.certain.contains(slot))
-            .copied()
-            .collect();
-        if lacking.is_empty() {
-            return Ok((bag, Vec::new()));
-        }
-        let bag = frame.with_outside(&self.env, &bag, &lacking).await?;
-        // bounded: by the text of one query.
-        let outside = lacking
-            .iter()
-            .filter_map(|slot| Some((*slot, slot.outside()?)));
-        Ok((bag, outside.collect()))
     }
     /// The different values of some columns that the rows start with, with their places.
     async fn contexts(&self, sorted: &Bag, keys: &[Slot]) -> io::Result<Bag> {
@@ -118,7 +87,6 @@ impl Evaluation {
         frame: &Frame,
         contexts: &Bag,
         asked: &Asked,
-        outside: &[(Slot, Slot)],
         mask: Mask,
     ) -> io::Result<Arc<Frame>> {
         let lacks = |slot: &Slot| {
@@ -131,34 +99,21 @@ impl Evaluation {
         let mut starts = contexts
             .copied(session, contexts.columns.clone(), keep)
             .await?;
-        let mut inner = Vec::new();
+        // bounded: by the text of one query.
+        let mut given = Vec::new();
         for column in &mut starts.columns {
-            let own = outside.iter().find(|(_, own)| own == column);
-            if let Some((slot, _)) = own {
-                if asked.absent.contains(slot) || lacks(slot) {
-                    *column = *slot;
-                    inner.push((*slot, Given::Patterns, None));
-                }
-            } else if lacks(column) {
+            if lacks(column) {
                 // Inside it is a variable like any other.
-                if let Some(value) = frame.fixed.get(column) {
-                    inner.push((*column, Given::Patterns, Some(*value)));
-                }
                 *column = column.outside().unwrap_or(*column);
             } else if matches!(column, Slot::Variable(_)) {
-                inner.push((*column, Given::Groups, frame.fixed.get(column).copied()));
+                given.push(*column);
             }
         }
-        for slot in &asked.absent {
-            if let Some(value) = frame.fixed.get(slot) {
-                inner.push((*slot, Given::Patterns, Some(*value)));
-            }
+        let mut inner = Frame::new(starts);
+        for slot in given {
+            inner.give(slot, frame.fixed.get(&slot).copied());
         }
-        let mut frame = Frame::new(starts);
-        for (slot, given, fixed) in inner {
-            frame.give(slot, given, fixed);
-        }
-        Ok(Arc::new(frame))
+        Ok(Arc::new(inner))
     }
     /// Add the answers to rows that are sorted by what they ask.
     async fn answer(
