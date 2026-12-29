@@ -53,20 +53,22 @@ inference-engine data.ttl --rules my-rules.srl --profile no-reasoning
 
 ### Names
 
-**The name of a standard or a product has its version.** Whoever reads a command knows what it means, and an upgrade of this
-engine never gives a name another meaning. These are the names, with their tokens in
+**The name of a standard or a product has its version, and there is a short name without it.** `shacl` stands for the
+version that this engine follows today, so it can mean a newer one after an upgrade. `shacl12` never means anything else. These are the names, with their tokens in
 [conformance-profiles](https://ekgf.org/conformance-profiles/), which the metadata of a run has:
 
-| Name | Tokens |
-| --- | --- |
-| `rdfs12` | `rdfs12` |
-| `owl2-rl` | `owl2-rl-rdf-rules-rdfs`. There, `owl2-rl` is the language, which says what an ontology can have |
-| `shacl12` | One for each part that this engine has, such as `shacl12-core`. `shacl12-union` stands for all six, and would claim too much |
-| `pyshacl-0.40.2` | `compat-pyshacl-0.40.2` |
+| Name | Short | Tokens |
+| --- | --- | --- |
+| `rdfs12` | `rdfs` | `rdfs12` |
+| `owl2-rl` | | `owl2-rl-rdf-rules-rdfs`. There, `owl2-rl` is the language, which says what an ontology can have |
+| `shacl12` | `shacl` | One for each part that this engine has, such as `shacl12-core`. `shacl12-union` stands for all six, and would claim too much |
+| `pyshacl-0.40.2` | `pyshacl` | `compat-pyshacl-0.40.2` |
 
 - **There is one version of each at a time.** When this engine follows a newer one, the new name takes the place of the old one.
-- **A name without its version, or with another one, is an error that says which name there is.** So a script
-  does not get other results after an upgrade without anybody noticing.
+- **A version that this engine does not have is an error that says which one there is.** So a script with the full name
+  stops after an upgrade, and does not get other results without anybody noticing. The guides use short names at the
+  prompt and full names in scripts.
+- A short name and its full name are the same, so both together are no error. The metadata always has the version.
 - `guarded`, `unguarded`, `no-reasoning` and the parts of rule sets, such as `rdfs-core`, are names of this engine. They have
   no version of their own. The metadata has the version of the engine.
 - The table is in one place of the code, and moves to conformance-profiles once that has short names, too. The tokens of
