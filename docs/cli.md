@@ -293,10 +293,12 @@ ex:ObservationShape sh:targetClass ex:Observation ;
 - If there are several shapes, the value has to conform to all of them. If there is none, nothing is checked.
 - Each result names the shape in `sh:sourceConstraint`.
 - The shape has to be in one of the files with shapes, and has to have a name. If the expression gives something else, there is
-  no report, and `check` ends with status 2.
+  no report, `check` ends with status 2, and the message says what it gives.
 - The shapes can have such expressions of their own, up to 64 deep. A circle in the data has no end, and leaves no
   report either. The same goes for a chain that is longer than that, such as a shape that checks a list step by step.
-- If the condition of [a rule](#rules-in-shacl) has such a shape, all shapes have to be usable, since the expression can give any of them.
+- If the condition of [a rule](#rules-in-shacl) has such a shape, all shapes are read, since the expression can give any of them.
+  So no SHACL rule runs if one of them is ill-formed, or has a query that is not supported. A shape with a
+  term that is not supported yet, such as `sh:js`, is only a problem if the condition gets to it.
 
 #### Targets and exceptions that a shape calculates
 

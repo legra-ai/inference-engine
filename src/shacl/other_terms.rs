@@ -29,9 +29,9 @@ const NOT_HERE: &[&str] = if cfg!(feature = "engine") {
 /// is no reason to refuse the other shapes, so it depends on which shapes take part.
 #[derive(Default)]
 pub(super) struct OtherTerms {
-    /// Whether all shapes take part, as each is one that somebody asked for.
-    all_take_part: bool,
+    /// The shapes that somebody asked for. If there is no such list, those with targets count.
     // bounded: by the statements of the shapes graph, as all below.
+    asked: Option<Vec<usize>>,
     unsupported: Vec<(ShapeIndex, ShapeError)>,
     /// Shapes whose targets are not among those of [`Shape::targets`].
     targeted: Vec<ShapeIndex>,
@@ -39,9 +39,9 @@ pub(super) struct OtherTerms {
     pub ignored: Vec<Ignored>,
 }
 impl OtherTerms {
-    pub fn new(all_take_part: bool) -> Self {
+    pub fn new(asked: Option<Vec<usize>>) -> Self {
         Self {
-            all_take_part,
+            asked,
             ..Self::default()
         }
     }
@@ -116,7 +116,7 @@ impl OtherTerms {
         }
     }
     /// The shapes that cannot be used although nothing refers to them but the data, which can do
-    /// so with `sh:shape`. Each has the first term that is not supported. With the engine, a
+    /// so with `sh:shape`, and expressions. Each has the first term that is not supported. With the engine, a
     /// note says so.
     ///
     /// # Errors
@@ -126,11 +126,14 @@ impl OtherTerms {
             return Ok(HashMap::new());
         }
         // bounded: by the statements of the shapes graph, as all below.
-        let mut takes_part = vec![self.all_take_part; shapes.len()];
-        let targeted = shapes.iter().enumerate();
-        let targeted = targeted.filter(|(_, shape)| !shape.targets.is_empty());
-        let mut open: Vec<_> = targeted.map(|(place, _)| place).collect();
-        open.extend(self.targeted.iter().map(|shape| shape.0));
+        let mut takes_part = vec![false; shapes.len()];
+        let mut open = self.asked.take().unwrap_or_else(|| {
+            let targeted = shapes.iter().enumerate();
+            let targeted = targeted.filter(|(_, shape)| !shape.targets.is_empty());
+            let targeted = targeted.map(|(place, _)| place);
+            let calculated = self.targeted.iter().map(|shape| shape.0);
+            targeted.chain(calculated).collect()
+        });
         while let Some(place) = open.pop() {
             if !std::mem::replace(&mut takes_part[place], true) {
                 open.extend(shapes[place].references().map(|shape| shape.0));
