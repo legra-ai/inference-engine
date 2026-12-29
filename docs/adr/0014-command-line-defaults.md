@@ -7,8 +7,6 @@ grapharch:
 ---
 # ADR 0014: Command-line defaults
 
-Status: Accepted
-
 ## Context
 
 The command should give the most useful result without options. It is an exception

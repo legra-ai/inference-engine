@@ -7,8 +7,6 @@ grapharch:
 ---
 # ADR 0003: Complete RDF isomorphism search
 
-Status: Accepted
-
 ## Decision
 
 The engine finds [graph and dataset isomorphism](https://www.w3.org/TR/2026/CRD-rdf12-concepts-20261116/#graph-isomorphism)

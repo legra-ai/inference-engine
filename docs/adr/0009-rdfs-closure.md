@@ -7,8 +7,6 @@ grapharch:
 ---
 # ADR 0009: RDFS closure
 
-Status: Accepted
-
 ## Context
 
 `rdfs-core` runs the fourteen structural rules of RDFS. The axioms, datatype

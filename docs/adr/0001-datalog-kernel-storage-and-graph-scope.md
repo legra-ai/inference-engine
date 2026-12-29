@@ -7,8 +7,6 @@ grapharch:
 ---
 # ADR 0001: Datalog kernel, storage and graph scope
 
-Status: Accepted
-
 ## Decision
 
 `inference-engine` owns a reusable, storage-independent

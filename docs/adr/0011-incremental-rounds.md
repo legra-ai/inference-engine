@@ -7,8 +7,6 @@ grapharch:
 ---
 # ADR 0011: Rounds over added triples
 
-Status: Accepted
-
 ## Context
 
 A `Reasoner` repeats its rules until a round adds nothing. Each round applied

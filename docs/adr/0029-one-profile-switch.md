@@ -7,9 +7,6 @@ grapharch:
 ---
 # ADR 0029: One switch for profiles
 
-Status: Accepted. Nothing is implemented yet. Changes [ADR 0014](0014-command-line-defaults.md), [ADR 0023](0023-running-sparql-rl-rules.md),
-[ADR 0025](0025-shacl-validation.md) and [ADR 0026](0026-shacl-inference-rules.md).
-
 ## Context
 
 `--rules` takes two kinds of values: names, such as `rdfs`, and files with rules of the user. A file switches the

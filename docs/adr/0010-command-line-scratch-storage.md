@@ -7,7 +7,8 @@ grapharch:
 ---
 # ADR 0010: Command-line scratch storage
 
-Status: Superseded by [ADR 0015](0015-sorted-column-runs.md)
+[ADR 0015](0015-sorted-column-runs.md) decides how the command stores terms and triples. This page has the design with a
+database, and why it was too slow.
 
 ## Context
 

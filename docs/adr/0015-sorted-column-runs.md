@@ -7,8 +7,6 @@ grapharch:
 ---
 # ADR 0015: Sorted column runs
 
-Status: Accepted. Replaces [ADR 0010](0010-command-line-scratch-storage.md).
-
 ## Context
 
 The command kept its terms and triples in an embedded database. Each new triple was

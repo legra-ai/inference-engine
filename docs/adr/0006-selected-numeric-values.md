@@ -7,8 +7,7 @@ grapharch:
 ---
 # ADR 0006: Selected numeric values
 
-Status: Accepted. The selection catalogue is superseded by
-[ADR 0008](0008-selected-datatype-catalogue.md).
+[ADR 0008](0008-selected-datatype-catalogue.md) has the catalogue of the datatypes that can be selected.
 
 ## Decision
 

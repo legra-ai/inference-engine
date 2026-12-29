@@ -7,8 +7,6 @@ grapharch:
 ---
 # ADR 0027: N3 rules
 
-Status: Accepted. Nothing is implemented yet.
-
 ## Context
 
 [Notation3](https://w3c-cg.github.io/N3/spec/) (N3) is Turtle with rules. Here is one with the facts

@@ -7,8 +7,6 @@ grapharch:
 ---
 # ADR 0013: Run metadata
 
-Status: Accepted
-
 ## Context
 
 A file with inferred facts does not say what it was made from, by which version,

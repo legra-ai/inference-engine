@@ -7,8 +7,6 @@ grapharch:
 ---
 # ADR 0004: RDF graph-set and dataset-name admission
 
-Status: Accepted
-
 ## Decision
 
 `graph_analysis::admission` constructs isolated RDF dataset candidates from one

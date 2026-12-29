@@ -7,8 +7,6 @@ grapharch:
 ---
 # ADR 0016: One rule program form
 
-Status: Accepted.
-
 ## Context
 
 The engine had a clause type for each family of shared rules: structural rules,

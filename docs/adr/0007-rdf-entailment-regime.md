@@ -7,8 +7,6 @@ grapharch:
 ---
 # ADR 0007: RDF entailment regime
 
-Status: Accepted
-
 ## Decision
 
 `Rdf12Entailment` decides

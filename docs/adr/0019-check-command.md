@@ -7,8 +7,6 @@ grapharch:
 ---
 # ADR 0019: The check command
 
-Status: Accepted. Leaving out rules that no finding depends on is not implemented.
-
 ## Context
 
 A normal run reports the contradictions it finds, but its purpose is the facts.

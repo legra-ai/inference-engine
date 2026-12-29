@@ -7,8 +7,6 @@ grapharch:
 ---
 # ADR 0005: Default-map source consistency
 
-Status: Accepted
-
 ## Decision
 
 The ordinary-schema consistency controller establishes the existence of an

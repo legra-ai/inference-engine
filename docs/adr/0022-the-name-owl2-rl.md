@@ -7,8 +7,6 @@ grapharch:
 ---
 # ADR 0022: The name `owl2-rl`
 
-Status: Accepted. Implemented.
-
 ## Context
 
 [ADR 0017](0017-owl2-rl-beyond-the-relational-core.md) refuses the name `owl2-rl` until every

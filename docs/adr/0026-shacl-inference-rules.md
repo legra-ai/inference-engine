@@ -7,8 +7,6 @@ grapharch:
 ---
 # ADR 0026: SHACL Inference Rules
 
-Status: Accepted. [Slices 1 to 4](#slices), and the paths and queries of slice 5, are implemented.
-
 ## Context
 
 SHACL 1.2 has rules that infer facts, in a document of its own:

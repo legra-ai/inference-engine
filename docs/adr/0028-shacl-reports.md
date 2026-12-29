@@ -7,9 +7,6 @@ grapharch:
 ---
 # ADR 0028: What a SHACL report says
 
-Status: Accepted. Implemented. Changes [ADR 0020](0020-statements-without-effect.md) and
-[ADR 0025](0025-shacl-validation.md).
-
 ## Context
 
 The conformance suites of the W3C and others compare whole reports. They showed where the report of

@@ -7,8 +7,6 @@ grapharch:
 ---
 # ADR 0008: Selected datatype catalogue
 
-Status: Accepted
-
 ## Context
 
 ADR 0006 selected integer, decimal, float, double, int and XMLLiteral through

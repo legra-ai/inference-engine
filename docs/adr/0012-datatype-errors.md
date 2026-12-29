@@ -7,8 +7,6 @@ grapharch:
 ---
 # ADR 0012: Datatype errors
 
-Status: Accepted
-
 ## Context
 
 One literal such as `"abc"^^xsd:integer` makes a graph inconsistent when

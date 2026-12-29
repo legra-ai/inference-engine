@@ -7,8 +7,6 @@ grapharch:
 ---
 # ADR 0025: SHACL validation
 
-Status: Accepted. Slices 1 to 3 are implemented.
-
 ## Context
 
 `inference-engine check` finds contradictions by the rules of RDFS and OWL 2 RL. It cannot

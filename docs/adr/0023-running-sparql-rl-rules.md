@@ -7,8 +7,6 @@ grapharch:
 ---
 # ADR 0023: Running SPARQL 1.2 RL rules
 
-Status: Accepted. Slices 1 to 4 are implemented; the table below has the others.
-
 ## Context
 
 [ADR 0018](0018-sparql-rl-front-end.md) reads a rule file, orders its rules into layers and

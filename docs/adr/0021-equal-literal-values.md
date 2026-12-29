@@ -7,8 +7,6 @@ grapharch:
 ---
 # ADR 0021: Equal literal values
 
-Status: Accepted. Implemented.
-
 ## Context
 
 `"1"^^xsd:integer`, `"01"^^xsd:integer` and `"1.0"^^xsd:decimal` are three terms with one

@@ -7,9 +7,6 @@ grapharch:
 ---
 # ADR 0017: OWL 2 RL beyond the relational core
 
-Status: Accepted for sections 1 to 3, which the command and the library implement: all rules of
-OWL 2 RL are built. The other sections are proposed.
-
 ## Context
 
 The blocks `rdfs-core`, `owl-relational` and `owl-equality` run the sixty positive flat clauses of

@@ -7,8 +7,6 @@ grapharch:
 ---
 # ADR 0024: The engine as a library
 
-Status: Accepted. Steps 1 to 4 are done.
-
 ## Context
 
 The command has the complete engine: the store that spills to disk, the bulk joins, equality

@@ -7,9 +7,6 @@ grapharch:
 ---
 # ADR 0020: Statements without effect
 
-Status: Accepted. Implemented. [ADR 0028](0028-shacl-reports.md) changed the form in the report: these
-are notes, and no longer results.
-
 ## Context
 
 The rules read only part of OWL. A statement such as

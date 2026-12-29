@@ -7,8 +7,6 @@ grapharch:
 ---
 # ADR 0002: Snapshot-bound RDF graph inspection
 
-Status: Accepted
-
 ## Decision
 
 `graph_analysis` implements asynchronous inspection over caller-owned immutable
