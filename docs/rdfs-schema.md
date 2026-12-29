@@ -112,7 +112,7 @@ see [Values of datatypes](numeric-datatypes.md#find-contradictions).
 In RDFS something can be a property and a class at the same time. That is not a contradiction.
 
 `Consistent` is only about contradictions. It does not tell you what follows.
-[ADR 0005](adr/0005-default-map-source-consistency.md) has the proof.
+[Why the model exists](design/numeric-values.md#why-the-model-exists) has the proof.
 
 ## Value cases
 
@@ -287,7 +287,7 @@ standard memberships.
 A used declaration types resources of the closure by datatypes. Each such
 resource is reinterpreted as a fresh literal value, distinct from every other
 element: a value of the profile region holding exactly the datatypes that
-contain all values its typing allows (ADR 0007). Those typings are entailed and
+contain all values its typing allows ([RDF entailment](design/rdf-entailment.md#resources-denoting-literal-values)). Those typings are entailed and
 staged, and the closure is completed again, so superclasses follow. The
 reinterpretation is injective, so every other relation of the model is
 unchanged, and ordinary classes, being universal, contain the value. Typings

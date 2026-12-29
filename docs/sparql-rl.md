@@ -351,7 +351,7 @@ SELECT ?x WHERE {
 | `IMPORTS` | Read only | No |
 
 Nothing is left out silently. If a file has something that cannot run, the command stops before it
-writes anything, and says what and where. [ADR 0023](adr/0023-running-sparql-rl-rules.md) explains
+writes anything, and says what and where. [The design page](design/sparql-rl.md) explains
 how rules run. A few functions and combinations are missing as well: see the
 [list](#version-of-the-language).
 
@@ -414,7 +414,7 @@ The grammar is that of the
 [Working Draft of 14 December 2026](https://www.w3.org/TR/2026/WD-sparql12-rl-20261214/),
 at revision `4b7656a19d161089b94f31fe66eaf0519ac6ba9b` of the
 [editor's draft](https://github.com/w3c/data-shapes).
-[ADR 0018](adr/0018-sparql-rl-front-end.md#where-the-draft-is-not-clear) lists the points where that
+[The design page](design/sparql-rl.md#where-the-draft-is-not-clear) lists the points where that
 draft is not clear, and how they are read here.
 
 These parts have no translation to Datalog yet:
@@ -459,5 +459,5 @@ patterns states one for each pair of matches. `--max-inferred` and `--max-steps`
 - `tests/sparql_rl_not.rs`, `tests/sparql_rl_groups.rs` and `tests/sparql_rl_ground.rs` have cases for
   `NOT`, `GROUP` and `GROUND`, also with equal terms, named graphs and named rules.
 
-[ADR 0018](adr/0018-sparql-rl-front-end.md) has the design of the reader, and
-[ADR 0023](adr/0023-running-sparql-rl-rules.md) that of the execution.
+[ADR 0018](adr/0018-sparql-rl-front-end.md) decides how rules are read, and
+[ADR 0023](adr/0023-running-sparql-rl-rules.md) how they run. The [design page](design/sparql-rl.md) explains both.

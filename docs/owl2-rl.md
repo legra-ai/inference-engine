@@ -240,4 +240,5 @@ Web Consortium, under the
 [W3C Document License](https://www.w3.org/copyright/document-license-2023/).
 
 [ADR 0017](adr/0017-owl2-rl-beyond-the-relational-core.md) and
-[ADR 0022](adr/0022-the-name-owl2-rl.md) explain the design.
+[ADR 0022](adr/0022-the-name-owl2-rl.md) have the decisions. [Equal terms and values](design/equality.md) and
+[Rules about lists and contradictions](design/owl-rules.md) explain how it works.

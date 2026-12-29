@@ -7,70 +7,44 @@ grapharch:
 ---
 # ADR 0005: Default-map source consistency
 
+## Context
+
+A source is consistent if an
+[RDF 1.2 RDFS interpretation](https://www.w3.org/TR/2026/CRD-rdf12-semantics-20260924/) satisfies it. Finding no contradiction does not
+prove that. A proof needs a model. The [ordinary-schema model](../rdfs-schema.md) is one for sources without literals.
+
 ## Decision
 
-The ordinary-schema consistency controller establishes the existence of an
-[RDF 1.2 RDFS interpretation](https://www.w3.org/TR/2026/CRD-rdf12-semantics-20260924/)
-by complete source admission and streamed literal inspection. Its datatype map
-contains the mandatory `xsd:string`, `rdf:langString` and `rdf:dirLangString`
-datatypes. Additional recognized datatypes require an explicit map and procedure.
+The consistency check for sources with an ordinary schema proves that a model exists, by complete admission of the source and
+inspection of its literals as a stream.
 
-The [ordinary-schema model](../rdfs-schema.md) admits literals in normative object
-positions, including objects inside triple terms. Literal predicates and literal
-subjects are generalized positions and are excluded. Root schema admission uses
-the same checked ordinary-name boundaries as structural decisions. Literal datatype
-metadata does not assert a triple, declare a datatype, or enlarge the selected map.
+- **The claim.** Every completely admitted source whose recognized literals are well-typed has a model, so it is consistent. A
+  recognized ill-typed literal, also inside a triple term, makes the source inconsistent.
+- **The scope.** The datatype map has the mandatory `xsd:string`, `rdf:langString` and `rdf:dirLangString`. More datatypes need
+  an explicit map and a procedure of their own ([ADR 0006](0006-selected-numeric-values.md)). Literals are admitted as
+  objects, also inside triple terms. Literals as subject or predicate are excluded. The schema has the same boundaries as for
+  structural decisions. A source outside this grammar gets no verdict.
+- **Other datatypes.** A literal of an unrecognized datatype has an unknown value, and its lexical form is not checked. The
+  datatype of a literal declares nothing and does not enlarge the map.
+- **No conclusion about entailment.** Two terms can have one value, so a model with literals does not justify a "does not
+  follow" that compares terms. Those procedures keep their own conditions for literals.
+- **Complete reads.** Both verdicts need the source and every inspected literal read to the end, and a last check for
+  cancellation. A later failure invalidates what was found before.
+- **Limits.** Memory is bounded, and one budget of bytes covers all literals, also repeated and unrecognized ones. The check
+  runs no rules, needs no scratch and publishes nothing.
 
-`rdf-reasoning` owns the recognized datatype and lexical semantics; shared XSD
-helpers supply the underlying character/value rules. The engine reuses
-`Rdf12LiteralValidator` and caller-owned `LiteralReader` handles. It does not
-implement another datatype parser or normalize asserted RDF term identities.
+`rdf-reasoning` owns the recognized datatypes and their lexical semantics, on the character and value rules of the shared XSD
+helpers. The engine reuses the shared validator. It has no second parser for datatypes and does not normalize asserted terms.
+The caller owns the immutability of the snapshots and keeps the identity of the graph and the implementation with a report.
 
-## Model obligation
+## Alternatives
 
-Prescribed values interpret valid recognized literals. Each distinct opaque
-literal can denote a fresh literal-value atom outside the three prescribed value
-spaces. Equal opaque literals share an atom. Invalid lexical forms for an
-unrecognized datatype impose no recognized-datatype constraint.
+- **Compute the closure and look for contradictions.** Finding none is no proof of consistency.
 
-These values extend the ordinary-schema model's resource domain and literal-value
-set. Ordinary class extensions contain the resource domain. Ordinary property
-extensions contain the asserted pairs propagated along admitted subproperty paths,
-with literal denotations substituted for object terms. The fixed default datatype
-class extensions retain their prescribed value spaces. Free triple-term
-construction is defined over the extended domain. Asserted schema pairs are
-included in their relations; extension inclusion alone does not assert a pair.
-The admitted root grammar excludes schema paths imposing additional restrictions
-on fixed datatype classes. This supplies a model of every completely admitted
-source whose recognized literals are well-typed.
+## Consequences
 
-A recognized ill-typed appearing literal has no prescribed denotation and prevents
-an interpretation of its source, including when it appears inside a triple term.
-The controller retains the first complete lexical diagnostic as its witness.
+- A user gets a proof of consistency from one pass over the source, but only for the admitted grammar.
+- A report that is stored and read back is an observation, not an independently verified proof.
 
-Literal value identification can collapse distinct RDF terms. Model existence
-therefore supplies no justification for syntactic negative-entailment tests on
-literal-bearing graphs. Target matching and countermodel procedures retain their
-independent literal-free admission conditions.
-
-## Execution and failure contract
-
-One bounded recursive occurrence cursor reads the immutable selected graph. Literal
-inspection opens exactly the authoritative appearing key and consumes its payload
-through EOF before continuing. No graph, dictionary or whole lexical form is
-collected. The controller retains its bounded traversal stack, the validator's
-fixed buffer, counters and one diagnostic.
-
-Traversal and metadata limits bound structural work. One aggregate lexical-byte
-budget includes recognized and opaque literal appearances, including repetitions.
-A zero-byte budget permits empty lexical forms only after successful EOF probes.
-Caller adapters enforce their dictionary, metadata, storage and I/O bounds.
-
-Both consistency and inconsistency results require complete admitted source EOF
-and final cancellation checks. Later cursor, reader, metadata, UTF-8, cancellation
-or budget failures invalidate pending semantic observations. A missing reader for
-an admitted literal is an access-contract error. Unsupported source schema gives
-no consistency verdict. Source, dictionary and payload snapshots retain the same
-meaning throughout; callers retain their graph/snapshot and implementation identity.
-Serialized counters and diagnostics are observations, not independently verified
-proofs. The controller does not run a rule closure, allocate scratch, or publish RDF.
+[Design](../design/numeric-values.md#consistency-under-the-default-map) explains how it works, with the argument
+[why the model exists](../design/numeric-values.md#why-the-model-exists).

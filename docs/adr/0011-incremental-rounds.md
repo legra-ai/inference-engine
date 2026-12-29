@@ -9,72 +9,38 @@ grapharch:
 
 ## Context
 
-A `Reasoner` repeats its rules until a round adds nothing. Each round applied
-every rule to the whole store, so the last round, which only proves that nothing
-is missing, repeated all the work of the earlier ones. The `rdfs` profile runs the
-rules several times, each time from the start.
+A `Reasoner` repeats its rules until a round adds nothing. If each round applied every rule to the whole store, the last
+round, which only proves that nothing is missing, would repeat all the work of the earlier ones. The RDFS closure runs
+the rules several times, so it would pay for this each time.
 
 ## Decision
 
-Evaluation is semi-naive. A consequence that a round can add needs at least one
-premise that the previous round added; any other was derived before.
+- **Evaluation is semi-naive.** The first round applies every rule to the whole view. A later round looks only for
+  matches that have at least one fact that the previous round added.
+- **A round derives the same new facts as one over the whole store**, and a closure needs the same number of rounds. The
+  way of evaluation never changes a result.
+- **The RDFS closure continues from the fixpoint of its previous run of the rules**, and does not start again.
+- **The store decides whether it can tell what was added.** `TripleSource::scan_added` gives the facts that an earlier
+  snapshot does not have. Its default answer is that the source cannot tell, and the round then reads the whole view.
+  A store that does answer has to be exact.
+- **Added facts stay in storage.** The engine never collects them in memory.
+- **A rule is left out only by an exact test.** There are two: a premise has no row among those that it reads, or the
+  conclusion is equal to one of the premises. Neither remembers anything between rounds, and neither looks at the kind
+  of a graph, because data can change the schema.
+- **A proof has its premises in the order of the shared rule definition**, and uses only facts of earlier rounds. If a
+  fact has several proofs, which one is recorded is not promised.
 
-- The first round applies every rule to the whole view.
-- A later round reads, for each premise of a rule in turn, only the *added* rows
-  for that premise, and joins them with the other one. For the first premise the
-  other one reads the current view. For the second it reads the previous view,
-  so that a pair of two added rows is not derived twice.
-- The `rdfs` profile continues from the fixpoint of its previous run of the rules
-  instead of starting again.
+These rules hold for the joins of the library, over a store of any kind, and for the command, which applies whole
+rounds to its own sorted runs ([ADR 0015](0015-sorted-column-runs.md)).
 
-The rounds themselves are unchanged: each one derives the same new triples as
-before, and needs the same number of rounds.
+## Alternatives
 
-### Stores decide whether they can tell
+- **Every rule over the whole store in each round.** It is simpler, and repeats all earlier work in every round.
 
-`TripleSource::scan_added` opens a scan over the rows that an earlier snapshot
-does not have. Its default answer is that the source cannot tell, and the round
-then applies the rule to the whole view. Existing stores therefore stay correct
-without a change. The added rows stay in storage; the engine never collects them.
+## Consequences
 
-### Joins
+- A long chain of consequences costs work for what each round adds, and not for all facts in each round.
+- A caller's store works without `scan_added`, and gets much faster with it.
+- A store has to keep its rows apart by when they were added, for as long as a round needs that.
 
-This is how the library joins over any store. The command applies whole rounds to its
-own sorted runs instead ([ADR 0015](0015-sorted-column-runs.md)), with the same result.
-
-The rows that drive a join are read once. Consecutive rows that lead to the same
-probe of the other premise share it, up to 256 rows. Up to 64 probes are open at a
-time, for at most 4,096 driving rows, so that storage can work ahead. A
-consequence equal to one of its own premises is not offered to the store.
-
-### Rules without work
-
-The rules of OWL are always there, and most graphs give them nothing to do. Two tests
-keep the command from reading facts for them. Both are exact.
-
-- **A premise without a row.** Before a rule is applied for the added rows of one of
-  its premises, the command looks whether each premise has a row with its constants
-  among the rows that this premise reads. If one has none, there is no match. Nothing
-  is remembered: every round asks again, so the rule applies in the round in which the
-  missing row is among those that it reads.
-- **A conclusion that is a premise.** With `c ≡ c`, the rule `c ≡ d, x a c → x a d`
-  derives `x a c` from `x a c`. A partial match is dropped as soon as its values make
-  the conclusion equal to one of the premises, whatever the open ones are. That row
-  is in the graph already.
-
-Neither looks at the kind of a graph, so data can still change the schema. These are
-the only ways in which a rule is left out.
-
-The proof of an inference still has its premises in the order of the shared rule
-definition, and uses only triples stored in earlier rounds. With several proofs of
-one triple, the recorded one can differ from that of earlier versions.
-
-## Evidence
-
-- `tests/semi_naive.rs` compares both ways of evaluation on 300 generated graphs,
-  in which schema terms are also subjects and objects, for both rule profiles:
-  equal closures and equal numbers of rounds.
-- `tests/owl_activation.rs` gives each rule each of its premises late, by inference,
-  and compares the command with a plain evaluation, also for graphs in which the
-  vocabulary has every position.
-- [ADR 0015](0015-sorted-column-runs.md) has measurements of the command.
+[Design](../design/rounds.md) explains how it works, and why nothing is missed.

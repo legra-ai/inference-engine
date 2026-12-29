@@ -7,55 +7,46 @@ grapharch:
 ---
 # ADR 0003: Complete RDF isomorphism search
 
+## Context
+
+Two graphs, or two datasets, can differ only in their blank nodes.
+[Isomorphism](https://www.w3.org/TR/2026/CRD-rdf12-concepts-20261116/#graph-isomorphism) says that a one-to-one mapping of blank nodes
+makes them equal. The two sides can come from different storage, with different identifiers for the same term. In the worst
+case the number of mappings is factorial in the number of blank nodes.
+
 ## Decision
 
-The engine finds [graph and dataset isomorphism](https://www.w3.org/TR/2026/CRD-rdf12-concepts-20261116/#graph-isomorphism)
-by complete finite blank-node bijection search over caller-owned immutable
-`DatasetSnapshot` inputs. This execution follows ADR 0001 and reuses ADR 0002's
-catalog and per-graph scans. A supplied certificate or noninjective entailment
-match is not the existential isomorphism finder.
+The engine decides isomorphism by a complete search for a bijection between the blank nodes of two immutable snapshots of the
+caller. It follows [ADR 0001](0001-datalog-kernel-storage-and-graph-scope.md) and reads through the snapshots of
+[ADR 0002](0002-rdf-graph-inspection.md).
 
-Source and target native identities are independent. A three-operation bridge
-projects their checked graph-name keys to their respective term domains and
-compares fixed atomic RDF identities exactly. The selected RDF 1.1 or RDF 1.2
-identity contract is explicit; no revision coercion occurs. Literal identity
-includes lexical spelling, datatype, abstract language-tag identity and direction,
-not datatype value equality. Bridge comparisons stream the requested identity
-through EOF within the remaining byte budget and report exact bytes charged.
-Unsupported or incomplete comparisons fail rather than supply partial equality.
+- **The claim.** A successful mapping proves isomorphism. "Not isomorphic" is returned only when all finite bijections are
+  exhausted or the numbers of blank nodes differ. The claim relies on the contracts of the snapshots, the bridge and the
+  scratch storage.
+- **One mapping** covers the whole dataset: blank nodes in graph names, the default graph, named graphs and nested terms.
+  The existence of graphs, also of empty ones, and the membership of triples are checked in both directions.
+- **Identity.** The caller selects the RDF 1.1 or RDF 1.2 identity contract, and nothing is converted between them. A literal
+  is its lexical spelling, datatype, language tag and direction, never its value. Fixed terms stay fixed. Triple terms map by
+  component and do not become assertions.
+- **The bridge** of the caller compares terms of the two sides exactly and completely, within the byte budget that is left. A
+  comparison that is unsupported or incomplete is an error, never partial equality.
+- **Scratch.** All state of the size of a graph is in indexed storage of the caller. The search is iterative, and has no cap on
+  the number of blank nodes. An error makes the attempt unusable.
+- **Limits.** Explicit budgets bound the work. Exhausted work, bytes, depth or counters, a storage failure and cancellation
+  are typed errors, never "not isomorphic".
+- **Cleanup.** Finalization has its work reserved before the start. If it fails there is no answer, and the error keeps the
+  earlier one. A caller that drops the future must abort its transaction. The engine does not assume an asynchronous drop.
 
-Caller-owned indexed scratch stores deduplicated blank ordinals, forward/inverse
-bindings and candidate positions per search depth. Bind/unbind are atomic; errors
-poison the exclusive attempt. Backtracking is iterative, with no graph-sized
-in-memory frame stack or target cardinality cap. The procedure may require
-factorial time. An explicit global work budget bounds execution, without a
-polynomial-time or throughput claim.
+## Alternatives
 
-Complete preflight consumes both selected inputs, including nested terms and
-empty graph declarations. One mapping covers all dataset graph-name, default,
-named and nested blanks. Every complete candidate preserves catalog existence
-and triple membership in both directions; duplicates and order do not matter.
-Fixed atomics remain fixed, and nested triples map componentwise without becoming
-assertions. Exhausting all finite bijections proves false; exhausted work, bytes,
-depth, counters, storage or cancellation produces a typed error.
+- **Accept a supplied certificate, or a match as for entailment.** Neither finds an isomorphism: a certificate has to be found
+  first, and a match for entailment can map two blank nodes to one term.
 
-Scratch begin/finalize are explicit. The controller reserves finalization work
-before beginning, and finalization failure suppresses any Boolean while retaining
-prior failure context. Dropping the operation future requires caller transaction
-abort, following the storage transaction contract; async Drop is not assumed.
-Open cursors consume successful EOF and final epoch checks before a verdict.
-Per-literal traversal stacks are bounded by the configured term-depth limit;
-all graph-sized state belongs to indexed/spillable caller storage.
+## Consequences
 
-## Completeness argument
+- The answer is always right, but a search can take factorial time. The engine makes no claim of polynomial time or of
+  throughput.
+- Tests with finite fixtures are evidence for the search, not a proof about every adapter.
 
-Preflight indexes precisely the finite appearing blank sets, including dataset
-graph-name blanks and nested components, with exact-key deduplication. Different
-cardinalities preclude a bijection. Indexed depth frames enumerate each injective
-assignment of n source blanks to n target blanks exactly once, hence every n!
-bijection. Fixed atomic identity and componentwise nested identity uniquely extend
-that assignment. Two-direction catalog and triple membership are the defining
-isomorphism conditions: a successful candidate proves isomorphism; exhaustive
-rejection proves non-isomorphism. Incomplete execution supplies neither verdict.
-This argument relies on admitted immutable snapshot and scratch/bridge contracts;
-finite fixtures are evidence for the controller, not a proof of arbitrary adapters.
+[Design](../design/graph-analysis.md#isomorphism-search) explains how it works, with the
+[completeness argument](../design/graph-analysis.md#completeness).

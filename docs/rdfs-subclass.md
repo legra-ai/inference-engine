@@ -102,7 +102,7 @@ lists. If you implement `ReasoningStore::begin_pairs`, your store can find the p
 
 **Equal terms.** Normally `owl:sameAs` works as plain rules. With `n` equal terms you then get `n²` links, and each fact
 `n` times. If you implement `ReasoningStore::begin_equality`, the store can keep one name for each group instead, as the
-command does. See [ADR 0017](adr/0017-owl2-rl-beyond-the-relational-core.md).
+command does. See [Equal terms and values](design/equality.md).
 
 **Equal values.** To take `1` and `01` as the same, implement `ReasoningStore::next_equal_values`. It gives pairs of
 literals with the same value. `rdf_reasoning::RdfSelectedValue::into_identity` compares them, with a
@@ -126,7 +126,7 @@ It does not store that a triple term is an `rdfs:Proposition`. `Rdfs12Propositio
 closure.
 
 Your store also implements `Rdf12WitnessStore`, and access to its terms needs `LiteralTermAccess` and
-`Rdf12ContainerAccess`. [ADR 0009](adr/0009-rdfs-closure.md) says exactly what it gives and when that is complete.
+`Rdf12ContainerAccess`. [RDFS closure](design/rdfs-closure.md) says exactly what it gives and when that is complete.
 
 ## The parts it is made of
 
@@ -171,7 +171,7 @@ example, which is not meant for real use.
   a rule can have up to 65 cursors open.
 - `next` gives one triple. Return `None` only when there really are no more, and an error if reading failed.
 - `scan_added` gives only the facts that were added since an earlier view. It is optional, and makes later rounds much
-  faster. It must be exact. See [ADR 0011](adr/0011-incremental-rounds.md).
+  faster. It must be exact. See [Rounds of rules](design/rounds.md).
 - `contains` looks in all facts, also those added since the last `snapshot`.
 
 **Writing**
