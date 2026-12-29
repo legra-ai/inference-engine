@@ -128,11 +128,10 @@ impl<'g> DerivedReader<'_, 'g> {
                 if let Some(default) = &default
                     && !calculated.iter().any(is_always_there)
                 {
-                    let before = translation.evaluation.checks.len();
-                    let defaults = translation.evaluation.nodes(default)?;
                     let missing = self.missing(&mut translation, path, &calculated)?;
                     let conditions = std::slice::from_ref(&missing);
-                    translation.evaluation.only_under(conditions, before)?;
+                    let evaluation = &mut translation.evaluation;
+                    let defaults = evaluation.under(conditions, |one| one.nodes(default))?;
                     for choice in &defaults {
                         if let Some(head) = head(&translation, &choice.node)? {
                             let parts = [&missing, &choice.elements];

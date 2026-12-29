@@ -72,6 +72,8 @@ impl CalculatedNodes {
         };
         let expression = reader.expression(property, node)?;
         let mut translation = Translation::new(shape, known);
+        // Only nodes without a value need the default.
+        translation.evaluation.is_conditional = property == v::DERIVED[1];
         let choices = translation.evaluation.nodes(&expression)?;
         Ok(CalculatedNodes {
             failures: translation.failures()?,
@@ -159,6 +161,7 @@ impl<'g> Translation<'g> {
                 arguments: Vec::new(),
                 bound: HashSet::new(),
                 called: 0,
+                is_conditional: false,
             },
             tests: 0,
         }

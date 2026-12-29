@@ -65,6 +65,10 @@ with the same checks and errors.
   expression gives a list, and what counts here is which nodes are in it. `shnex:count` counts the list,
   so it is only for expressions that give each node once. A path that starts from the nodes of another path
   is refused. An expression that always fails is refused before the run.
+- **A branch without a use** is not evaluated, as the draft wants, so it cannot fail. For a `shnex:if` whose condition
+  no data can change, the other branch is not translated at all. If the data decides, an expression in a branch that always
+  fails does not refuse the rule. It gives no node, and brings a check that matches where the condition holds. A `sh:defaultValue`
+  is such a branch too: nodes with a value do not need it.
 - **Functions of SPARQL** in expressions are those of the rules, so nothing is calculated in a second way. An
   argument with several nodes and a function without a result are failures in the draft, and the data
   decides whether that happens. So such an expression brings a check with it: a rule that concludes
