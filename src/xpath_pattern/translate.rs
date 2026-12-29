@@ -26,8 +26,8 @@ pub(super) struct Translation<'a> {
     // bounded: one pattern.
     open: Vec<Option<usize>>,
     pub refers_back: bool,
-    /// Whether it has a `$` that means the end of a line.
-    pub ends_lines: bool,
+    /// Whether it has a `^` or `$` for lines.
+    pub has_lines: bool,
     /// Whether the pattern may use look-around, which only the backtracking matcher has.
     looks_around: bool,
 }
@@ -57,7 +57,7 @@ impl<'a> Translation<'a> {
             groups: Vec::new(),
             open: Vec::new(),
             refers_back: false,
-            ends_lines: false,
+            has_lines: false,
             looks_around,
         };
         if flags.quoted {
@@ -117,12 +117,13 @@ impl<'a> Translation<'a> {
         self.output.push_str(match sign {
             '^' if !self.flags.lines => r"(?:\A)",
             '^' if self.looks_around => r"(?:\A|(?<=\n)(?!\z))",
-            '^' => "(?m:^)",
+            // Neither `\b` nor `\B` is there before a byte that is in no character. See `Matcher`.
+            '^' => r"(?:(?m:^)(?:\b|\B))",
             _ if !self.flags.lines => r"(?:\z)",
             _ if self.looks_around => r"(?:(?=\n)|(?<!\n)\z)",
             _ => "(?m:$)",
         });
-        self.ends_lines |= sign == '$' && self.flags.lines;
+        self.has_lines |= self.flags.lines;
     }
     fn open_group(&mut self) -> Result<(), InvalidPattern> {
         if self.source.take('?') {

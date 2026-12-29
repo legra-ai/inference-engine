@@ -33,7 +33,7 @@ impl XPathPattern {
         let parsed = Flags::parse(flags, options.edition)?;
         let translated = Translation::of(pattern, &parsed, options, false)?;
         let matcher = if !translated.refers_back {
-            Matcher::linear(&translated.output, translated.ends_lines)?
+            Matcher::linear(&translated.output, translated.has_lines)?
         } else if options.linear {
             return Err(PatternError::BackReference);
         } else {

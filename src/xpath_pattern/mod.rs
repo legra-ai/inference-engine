@@ -19,10 +19,6 @@
 //! The time of a match grows linearly with the text. Only a back-reference such as `\1` needs
 //! another way of matching, which stops with an error after a fixed number of steps. It takes the
 //! feature `xpath-back-references`.
-//!
-//! # One difference
-//! With the flag `m`, XPath starts no line after a line end that ends the text. A `^` that comes
-//! after a part that takes that line end matches there nevertheless, as in `a\n^`.
 mod blocks;
 mod class;
 mod error;

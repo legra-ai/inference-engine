@@ -16,8 +16,8 @@ const MOST: usize = 10 << 20;
 pub(super) enum Matcher {
     Linear {
         pattern: Regex,
-        /// Whether it has a `$` that means the end of a line.
-        ends_lines: bool,
+        /// Whether it has a `^` or `$` for lines.
+        has_lines: bool,
     },
     /// It tries one way after the other, as only that can compare with an earlier match.
     #[cfg(feature = "xpath-back-references")]
@@ -29,22 +29,20 @@ pub(super) enum Matcher {
 pub(super) type Found = Vec<Option<std::ops::Range<usize>>>;
 
 impl Matcher {
-    pub fn linear(translated: &str, ends_lines: bool) -> Result<Self, PatternError> {
+    pub fn linear(translated: &str, has_lines: bool) -> Result<Self, PatternError> {
         let config = Config::new().nfa_size_limit(Some(MOST));
         // The syntax was checked before, so nothing but the size can be wrong.
         let compiled = Regex::builder().configure(config).build(translated);
         compiled
-            .map(|pattern| Self::Linear {
-                pattern,
-                ends_lines,
-            })
+            .map(|pattern| Self::Linear { pattern, has_lines })
             .map_err(|_| PatternError::TooLarge)
     }
-    /// The text for a pattern that looks for the end of a line. There is none after a line end
-    /// that ends the text, so another character follows it. It takes no part in a match.
-    fn followed(text: &str, ends_lines: bool) -> Cow<'_, str> {
-        if ends_lines && text.ends_with('\n') {
-            Cow::Owned([text, " "].concat())
+    /// The text for a pattern that looks for lines. None starts or ends after a line end that ends
+    /// the text. So another byte follows it, which is in no character and takes no part in a match.
+    fn followed(text: &str, has_lines: bool) -> Cow<'_, [u8]> {
+        let text = text.as_bytes();
+        if has_lines && text.ends_with(b"\n") {
+            Cow::Owned([text, b"\xFF"].concat())
         } else {
             Cow::Borrowed(text)
         }
@@ -61,11 +59,8 @@ impl Matcher {
     }
     pub fn matches(&self, text: &str) -> Result<bool, MatchError> {
         match self {
-            Self::Linear {
-                pattern,
-                ends_lines,
-            } => {
-                let followed = Self::followed(text, *ends_lines);
+            Self::Linear { pattern, has_lines } => {
+                let followed = Self::followed(text, *has_lines);
                 Ok(pattern.is_match(Input::new(followed.as_ref()).range(..text.len())))
             }
             #[cfg(feature = "xpath-back-references")]
@@ -77,11 +72,8 @@ impl Matcher {
     /// Every match, from the first to the last.
     pub fn each(&self, text: &str, mut take: impl FnMut(Found)) -> Result<(), MatchError> {
         match self {
-            Self::Linear {
-                pattern,
-                ends_lines,
-            } => {
-                let followed = Self::followed(text, *ends_lines);
+            Self::Linear { pattern, has_lines } => {
+                let followed = Self::followed(text, *has_lines);
                 let input = Input::new(followed.as_ref()).range(..text.len());
                 let places = |found: Captures| {
                     let groups = found.iter();
