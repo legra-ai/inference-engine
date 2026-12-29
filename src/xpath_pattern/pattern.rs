@@ -1,6 +1,8 @@
 use super::{
-    MatchError, PatternError, PatternOptions, flags::Flags, matcher::Matcher,
-    translate::Translation,
+    MatchError, PatternError, PatternOptions,
+    flags::Flags,
+    matcher::Matcher,
+    translate::{Target, Translation},
 };
 
 /// A regular expression of XPath with its flags, ready to match.
@@ -31,9 +33,11 @@ impl XPathPattern {
         options: PatternOptions,
     ) -> Result<Self, PatternError> {
         let parsed = Flags::parse(flags, options.edition)?;
-        let translated = Translation::of(pattern, &parsed, options, false)?;
+        let translated = Translation::of(pattern, &parsed, options, Target::Linear)?;
         let matcher = if !translated.refers_back {
-            Matcher::linear(&translated.output, translated.ends_lines)?
+            let exact = translated.starts_lines;
+            let exact = exact.then(|| Translation::of(pattern, &parsed, options, Target::Exact));
+            Matcher::linear(&translated, exact.transpose()?.as_ref())?
         } else if options.linear {
             return Err(PatternError::BackReference);
         } else {
@@ -41,7 +45,7 @@ impl XPathPattern {
             return Err(PatternError::BackReference);
             #[cfg(feature = "xpath-back-references")]
             {
-                let exact = Translation::of(pattern, &parsed, options, true)?;
+                let exact = Translation::of(pattern, &parsed, options, Target::Backtracking)?;
                 Matcher::backtracking(&exact.output, parsed.ignore_case)?
             }
         };

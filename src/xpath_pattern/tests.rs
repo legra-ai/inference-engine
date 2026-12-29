@@ -132,9 +132,72 @@ fn flags_change_the_match() {
 }
 
 #[test]
-#[ignore = "known gap: XPath starts no line after a line end that ends the text"]
 fn a_start_of_a_line_after_the_last_line_end() {
-    all(r"a\n^", "m", &["a\nb"], &["a\n"]);
+    all(r"a\n^", "m", &["a\nb", "a\n\n"], &["a\n"]);
+    all(r"\n^", "m", &["\né", "\n-", "\n\r"], &["\n", "é\n"]);
+    all(r"\n^$", "m", &["\n\n"], &["\n", "a\n", "\na"]);
+    all("^", "m", &["", "\n", "a\n"], &[]);
+    let pattern = XPathPattern::try_new(r"\n^", "m").unwrap();
+    assert_eq!(pattern.replace("a\né\n", "-"), Ok("a-é\n".to_owned()));
+    // Without a line at the end, the match starts later.
+    let pattern = XPathPattern::try_new(r"a\n^|\n", "m").unwrap();
+    assert_eq!(pattern.replace("a\na\n", "-"), Ok("-a-".to_owned()));
+}
+
+/// The matcher that can look ahead does so, and the other one has to find the same.
+#[test]
+#[cfg(feature = "xpath-back-references")]
+fn lines_are_the_same_for_both_matchers() {
+    let parts = [
+        "^",
+        "$",
+        "a",
+        "é",
+        r"\n",
+        r"\s",
+        "^?",
+        "(^|a)",
+        "(a|^)",
+        r"\n*",
+        r"\n*?",
+        r"([\s\S]*?)",
+        "|",
+    ];
+    let of = |parts: &[&str], length: u32| {
+        let all = (0..=length).flat_map(|length| {
+            let count = parts.len().pow(length);
+            (0..count).map(move |number| (length, number))
+        });
+        let text = |(length, mut number): (u32, usize)| {
+            let mut text = String::new();
+            for _ in 0..length {
+                text.push_str(parts[number % parts.len()]);
+                number /= parts.len();
+            }
+            text
+        };
+        all.map(text).collect::<Vec<_>>()
+    };
+    let texts = of(&["a", "é", "\n"], 3);
+    for pattern in of(&parts, 3) {
+        // `()\1` matches the empty text, and only this matcher can compare with a group.
+        let linear = XPathPattern::try_new(&pattern, "m").unwrap();
+        let other = XPathPattern::try_new(&format!(r"()\1(?:{pattern})"), "m").unwrap();
+        for text in &texts {
+            let found = [&linear, &other].map(|one| one.matches(text).unwrap());
+            assert_eq!(found[0], found[1], "{pattern} {text:?}");
+            let places = |one: &XPathPattern| {
+                let mut all = Vec::new();
+                one.matcher.each(text, |found| all.push(found)).unwrap();
+                all
+            };
+            let mut others = places(&other);
+            for found in &mut others {
+                found.remove(1);
+            }
+            assert_eq!(places(&linear), others, "{pattern} {text:?}");
+        }
+    }
 }
 
 #[test]
