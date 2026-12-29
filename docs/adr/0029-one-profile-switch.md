@@ -24,7 +24,7 @@ one more thing to learn each time.
 | --- | --- | --- | --- |
 | What to infer | `owl2-rl`, `rdfs12`, and the sets they consist of, such as `owl-equality` | They add up | `owl2-rl` |
 | | `no-reasoning`: none of these rules | Alone in its group | |
-| How to read SHACL | `shacl12`, `pyshacl-0.40.2` | One of them | `shacl12` |
+| How to read SHACL | `shacl12`, `pyshacl-0.40.2`, or `no-shacl`: not at all | One of them | `shacl12` |
 | Likely mistakes in shapes, with `shacl12` | `guarded`, `unguarded` | One of them | `guarded` |
 
 - **Without `--profile`, everything that adds something is on**: all reasoning, the shapes and rules among the inputs, the guards and the
@@ -57,6 +57,16 @@ one more thing to learn each time.
   version of the engine.
 - **One table in the code owns the names**, until conformance-profiles has short names.
 
+### Without SHACL
+
+**`no-shacl` switches SHACL off.** Shapes and SHACL rules in the inputs are then only data, and `sh:entailment` asks for nothing. The other
+rules still check the data.
+
+- **Nobody can take the data for checked.** The summary and the metadata say that SHACL was off, and the report has no `sh:conforms`.
+- `--shapes`, `--shapes-on`, `--conformance-disallows`, `guarded` and `unguarded` contradict it and are an error.
+- `check` with `no-shacl` and `no-reasoning` has nothing to check, and ends with status 2.
+- `--shapes` with files that have no shapes is no way to switch SHACL off, and the run says that they have none.
+
 ### Likely mistakes
 
 SHACL gives these a meaning, and hardly anyone writes them on purpose:
@@ -87,6 +97,7 @@ Whether an ontology is within an OWL profile is a question about the input. `owl
 
 ## Alternatives
 
+- **An option of its own to switch SHACL off.** It would be a second way to say how SHACL is read, and could contradict the first.
 - **`--rules` for names and files, and `--shacl-profile` for SHACL.** The next standard would need a third switch.
 - **A list that replaces all defaults.** `--profile pyshacl-0.40.2` would switch reasoning off, which nobody expects.
 - **`strict` for the letter of the standard.** `--strict` is about contradictions in the data.

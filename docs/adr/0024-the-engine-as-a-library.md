@@ -11,7 +11,7 @@ grapharch:
 
 The complete engine is a store that spills to disk, bulk joins, equality with representatives, and findings
 with names and messages. Programs need it inside their own process: GraphArch checks the RDF that it documents
-during a build, a Python API gives facts and findings for a graph, and rdflib-turbo adds facts to its store.
+during a build, a [Python API](0030-python-api.md) gives facts and findings for a graph, and rdflib-turbo adds facts to its store.
 
 A program that has only the rules and brings a store of its own would have a second evaluation, slower than that of
 the command and with findings that can differ.
