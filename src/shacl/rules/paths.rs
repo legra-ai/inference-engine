@@ -79,17 +79,19 @@ impl Evaluation<'_> {
     ) -> Evaluated<Vec<Choice>> {
         let starts = match start {
             None => self.start()?,
-            Some(start) => match self.length(start) {
-                Some(0) => return Ok(Vec::new()),
-                // Each choice is for other cases.
-                Some(1) => self.nodes(start)?,
-                Some(_) => {
-                    let failure = EvaluationFailure::SeveralFocusNodes;
+            Some(start) => {
+                let failure = EvaluationFailure::SeveralFocusNodes;
+                if self.length(start).is_some_and(|length| length > 1) {
                     return self.failing(PartName::Known(v::FOCUS_NODE), failure);
                 }
-                // Whether it fails depends on the data.
-                None => return self.unsupported(v::FOCUS_NODE),
-            },
+                // Each choice is for other cases, or else the check finds two nodes.
+                let starts = self.nodes(start)?;
+                self.check(&PartName::Known(v::FOCUS_NODE), start, &starts, failure)?;
+                // No statement has to have what is calculated. A path without a step ends there.
+                self.bound
+                    .extend(starts.iter().filter_map(Choice::calculated));
+                starts
+            }
         };
         let ways = self.ways(path, false)?;
         self.refuse_too_many(starts.len().saturating_mul(ways.len()))?;

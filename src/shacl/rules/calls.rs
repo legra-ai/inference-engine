@@ -7,7 +7,7 @@ use super::{
     choice::Choice,
     evaluation::{Evaluated, Evaluation},
 };
-use crate::shacl::{ShapeProblem, expression::Expression, vocabulary as v};
+use crate::shacl::{EvaluationFailure, ShapeProblem, expression::Expression, vocabulary as v};
 use crate::sparql_rl::{RuleElement, RuleLimits, TermPattern};
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
@@ -33,7 +33,8 @@ impl Evaluation<'_> {
         let mut calls = vec![Call::default()];
         for argument in arguments {
             let choices = self.nodes(argument)?;
-            self.check(part, argument, &choices)?;
+            let failure = EvaluationFailure::SeveralValues;
+            self.check(part, argument, &choices, failure)?;
             self.refuse_too_many(calls.len().saturating_mul(choices.len()))?;
             let longer = calls.iter().flat_map(|call| {
                 choices.iter().map(|choice| Call {
@@ -75,7 +76,7 @@ impl Evaluation<'_> {
             let nodes = self.under(std::slice::from_ref(&elements), |evaluation| {
                 let nodes = evaluation.nodes(body)?;
                 // It is a result only if there is no other one.
-                evaluation.check(&part, body, &nodes)?;
+                evaluation.check(&part, body, &nodes, EvaluationFailure::SeveralValues)?;
                 Ok(nodes)
             });
             self.arguments = around;

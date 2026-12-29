@@ -12,8 +12,9 @@ use crate::shacl::{
     vocabulary as v,
 };
 use crate::sparql_rl::{
-    AggregateArgument, Element as Part, Expression, Group as Counted, Path, PathPattern, Position,
-    Repetition, RuleElement, RuleLimits, Target, TermPattern, TriplesItem, UnaryOperator, Variable,
+    AggregateArgument, BuiltInCall, BuiltInFunction, Element as Part, Expression, Group as Counted,
+    Path, PathPattern, Position, Repetition, RuleElement, RuleLimits, Target, TermPattern,
+    TriplesItem, UnaryOperator, Variable,
 };
 use crate::sparql_syntax::query::{
     Aggregate, AggregateKind, Computed, ComputedKind, Duplicates, Element, ElementKind, Group,
@@ -144,7 +145,7 @@ impl CalculatedList {
 /// Writes the patterns for one expression as queries.
 struct Translation<'g> {
     evaluation: Evaluation<'g>,
-    /// How many variables stand for an `EXISTS` or a count.
+    /// How many variables stand for an `EXISTS`, a count or the end of a path.
     tests: usize,
 }
 impl<'g> Translation<'g> {
@@ -215,7 +216,11 @@ impl<'g> Translation<'g> {
                 Part::Triple(pattern) => {
                     ElementKind::Triples(vec![TriplesItem::Triple(pattern.clone())])
                 }
-                Part::Path(path) => self.path(self.whole_path(&path.pattern, &mut parts)),
+                Part::Path(path) => {
+                    let path = self.whole_path(&path.pattern, &mut parts);
+                    elements.extend(self.path(path).into_iter().map(Self::here));
+                    continue;
+                }
                 Part::Filter(expression) => ElementKind::Filter(Self::plain(expression.clone())),
                 Part::Not(negation) => self.absence(&negation.body)?,
                 Part::Set(set) => {
@@ -238,28 +243,48 @@ impl<'g> Translation<'g> {
         }
     }
     /// A path that can be empty leads from a node to itself. In SPARQL that needs a statement
-    /// with the node, and a focus node, a value node or a constant can be in none.
-    fn path(&self, pattern: PathPattern) -> ElementKind {
-        let is_start = match &pattern.subject {
-            TermPattern::Variable(variable) => {
-                let given = [Target::node(), Evaluation::value_node()];
-                given.contains(variable) || self.evaluation.bound.contains(variable)
+    /// with the node, and a focus node, a value node, a constant or what is calculated can be in
+    /// none.
+    fn path(&mut self, mut pattern: PathPattern) -> Vec<ElementKind> {
+        let TermPattern::Variable(end) = pattern.object.clone() else {
+            return vec![Self::steps(pattern)];
+        };
+        if !pattern.path.can_be_empty() {
+            return vec![Self::steps(pattern)];
+        }
+        let start = Expression::from(pattern.subject.clone());
+        let given = [Target::node(), Evaluation::value_node()];
+        match &pattern.subject {
+            TermPattern::Variable(variable) if !given.contains(variable) => {
+                if !self.evaluation.bound.contains(variable) {
+                    return vec![Self::steps(pattern)];
+                }
+                // A part of a `UNION` cannot see what is calculated before it.
+                self.tests += 1;
+                let other = Variable::new(format!("test {}", self.tests));
+                pattern.object = TermPattern::Variable(other.clone());
+                let end_or_start = Expression::BuiltIn(BuiltInCall {
+                    function: BuiltInFunction::Coalesce,
+                    arguments: vec![Expression::Variable(other), start],
+                    base: None,
+                });
+                vec![
+                    Self::either([Vec::new(), vec![Self::steps(pattern)]]),
+                    ElementKind::Bind(Self::plain(end_or_start), end),
+                ]
             }
-            _ => true,
-        };
-        let itself = match &pattern.object {
-            TermPattern::Variable(end) if is_start && pattern.path.can_be_empty() => {
-                let start = Self::plain(pattern.subject.clone().into());
-                Some(ElementKind::Bind(start, end.clone()))
+            _ => {
+                let itself = ElementKind::Bind(Self::plain(start), end);
+                vec![Self::either([vec![itself], vec![Self::steps(pattern)]])]
             }
-            _ => None,
-        };
-        let steps = ElementKind::Triples(vec![TriplesItem::Path(pattern)]);
-        let Some(itself) = itself else {
-            return steps;
-        };
-        let parts = [itself, steps].map(|kind| Group {
-            elements: vec![Self::here(kind)],
+        }
+    }
+    fn steps(pattern: PathPattern) -> ElementKind {
+        ElementKind::Triples(vec![TriplesItem::Path(pattern)])
+    }
+    fn either(parts: [Vec<ElementKind>; 2]) -> ElementKind {
+        let parts = parts.map(|kinds| Group {
+            elements: kinds.into_iter().map(Self::here).collect(),
         });
         ElementKind::Union(parts.into())
     }

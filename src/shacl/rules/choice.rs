@@ -20,6 +20,15 @@ impl Choice {
             node,
         }
     }
+    /// The variable of the node, if it is calculated or counted, so that no pattern has it.
+    pub fn calculated(&self) -> Option<Variable> {
+        match &self.node {
+            TermPattern::Variable(node) if !self.elements.iter().any(|part| part.has(node)) => {
+                Some(node.clone())
+            }
+            _ => None,
+        }
+    }
     /// What has to match for the node to be there. A function has a result, or the run fails.
     pub fn presence(&self) -> Vec<RuleElement> {
         let elements = self.elements.iter();

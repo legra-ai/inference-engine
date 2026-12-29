@@ -537,7 +537,7 @@ fact for each combination. What RDF does not allow, such as a literal as subject
 | --- | --- |
 | An IRI, a literal, or a list such as `( :a :b )` | These nodes |
 | `[ shnex:var "focusNode" ]`, or `sh:this` as in SHACL 1.0 | The target node |
-| `[ shnex:pathValues :child ]` | The values of a property of the target node, or of another node with `shnex:focusNode`. All [paths](#paths-in-rules) of SHACL are possible. |
+| `[ shnex:pathValues :child ]` | The values of a property of the target node, or of another node with `shnex:focusNode`, such as `[ shnex:pathValues :name ; shnex:focusNode [ shnex:pathValues :boss ] ]`. Without a start there are no values, and several starts end the run with an error. All [paths](#paths-in-rules) of SHACL are possible. |
 | `[ shnex:instancesOf :Person ]` | The instances of a class and its subclasses |
 | `[ shnex:count … ]` | How many nodes a path or a class gives, or `0` |
 | `[ shnex:exists … ]` | `true` or `false` |

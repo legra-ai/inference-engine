@@ -40,7 +40,7 @@ pub(super) struct Evaluation<'g> {
     /// Those of the function whose body it is now.
     // bounded: by the size of one expression.
     pub arguments: Vec<TermPattern>,
-    /// The variables that are an argument of any function.
+    /// The variables that are an argument of any function, or a calculated start of a path.
     // bounded: `Evaluation::CALLED`.
     pub bound: HashSet<Variable>,
     /// How many parts the bodies of all calls had.
