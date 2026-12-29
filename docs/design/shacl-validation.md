@@ -69,6 +69,10 @@ rows that are good, and the others are results. Results with the same node, path
   Basic Graph Pattern, Property Path Expression, Graph(Var, pattern)" by a join with the values. By that text, a `FILTER` outside of a
   `SELECT` that does not return the variable has no value for it. pySHACL refuses such a query. The engine has one behavior for every
   [profile](../adr/0029-one-profile-switch.md) until there is an answer.
+- **A `FILTER` is tested as soon as each of its variables has a value**, so the patterns after it are read only for the solutions
+  that are left. SPARQL tests it at the end of its group, and the solutions are the same: a value stays as it is in all later steps.
+  A filter waits if `OPTIONAL`, `UNION` or a failing `BIND` can leave one of its variables without a value, and it never leaves its
+  group. One with `EXISTS` is tested at the end, as it is more work.
 - **`DISTINCT`, `LIMIT`, `OFFSET`, `ORDER BY` and aggregates count for each focus node**, also in a `SELECT` inside of the query. An
   aggregate without `GROUP BY` has a solution for a focus node without matches too: `COUNT` is 0 there.
 - **All terms have one order.** SPARQL leaves open how some terms are ordered. The engine always takes no value, blank nodes, IRIs,

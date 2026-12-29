@@ -91,31 +91,33 @@ impl Evaluation {
         &mut self,
         frame: &Frame,
         bag: Bag,
-        conditions: &[Calculation],
+        conditions: &[&Calculation],
         wanted: &Slots,
     ) -> io::Result<Bag> {
         // Those that ask about patterns are more work, so they come last.
         let asks = |condition: &&Calculation| !condition.exists.is_empty();
-        let (last, first): (Vec<_>, Vec<_>) = conditions.iter().partition(asks);
+        let (last, first): (Vec<&Calculation>, Vec<_>) = conditions.iter().copied().partition(asks);
         let mut needed = wanted.clone();
         for condition in &last {
             needed.append(&mut condition.mentioned());
         }
-        let mut bag = self.keep_all(frame, bag, &first, &needed).await?;
+        let mut bag = self.keep_all(frame, bag, &first, &needed, &[]).await?;
         if last.is_empty() {
             return Ok(bag);
         }
         for exists in last.iter().flat_map(|condition| &condition.exists) {
             bag = Box::pin(self.ask(frame, bag, exists)).await?;
         }
-        self.keep_all(frame, bag, &last, wanted).await
+        self.keep_all(frame, bag, &last, wanted, &[]).await
     }
-    async fn keep_all(
+    /// `first` are the columns that the rows are then sorted by.
+    pub async fn keep_all(
         &mut self,
         frame: &Frame,
         bag: Bag,
         conditions: &[&Calculation],
         wanted: &Slots,
+        first: &[Slot],
     ) -> io::Result<Bag> {
         if conditions.is_empty() {
             return Ok(bag);
@@ -125,7 +127,7 @@ impl Evaluation {
         // bounded: by the text of one query, as the columns.
         let readers: Vec<_> = conditions.iter().map(|c| Reader::new(c, &bag)).collect();
         let is_wanted = |slot: Slot| slot.is_left(&own) || wanted.contains(&slot);
-        let columns = Bag::arranged(bag.columns.iter().copied(), is_wanted, &[]);
+        let columns = Bag::arranged(bag.columns.iter().copied(), is_wanted, first);
         let sources = bag.sources(&columns);
         let mut session = RowSession::new(&self.env, columns.len());
         let size = self.together(&readers);

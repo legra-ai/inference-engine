@@ -269,7 +269,7 @@ impl Generator<'_> {
     fn condition(&mut self) -> String {
         let (a, b) = (self.variable(), self.variable());
         let term = self.random.one(&TERMS);
-        match self.random.below(8) {
+        match self.random.below(11) {
             0 => format!("BOUND({a})"),
             1 => format!("!BOUND({a})"),
             2 => format!("sameTerm({a}, {b})"),
@@ -283,8 +283,36 @@ impl Generator<'_> {
             }
             5 => format!("isIRI({a}) || {b} = 2"),
             6 => format!("isLITERAL({a}) && BOUND({b})"),
+            7 => format!("COALESCE({a}, 2) = 2"),
+            8 => format!("{a} + 1 = 2"),
+            9 => "COALESCE(?never, true)".to_owned(),
             _ => format!("!sameTerm({a}, {b})"),
         }
+    }
+    /// A group with more filters, at any place in each group that is in it.
+    pub fn filtered(&mut self, mut group: Vec<Element>) -> Vec<Element> {
+        for element in &mut group {
+            match element {
+                Element::Group(inner) | Element::Optional(inner) | Element::Minus(inner) => {
+                    *inner = self.filtered(std::mem::take(inner));
+                }
+                Element::Union(parts) => {
+                    for part in parts {
+                        *part = self.filtered(std::mem::take(part));
+                    }
+                }
+                Element::Select(select) => {
+                    select.group = self.filtered(std::mem::take(&mut select.group));
+                }
+                _ => {}
+            }
+        }
+        for _ in 0..self.random.below(3) {
+            let filter = Element::Filter(self.condition(), None);
+            let place = self.random.below(group.len() + 1);
+            group.insert(place, filter);
+        }
+        group
     }
     pub fn group(&mut self, depth: usize) -> Vec<Element> {
         let mut elements = Vec::new();

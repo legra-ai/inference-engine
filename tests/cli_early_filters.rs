@@ -96,6 +96,19 @@ fn filters_that_have_to_wait() {
     ]);
     assert_eq!(found, set([":a :s \"3\""]));
 }
+/// `VALUES` and `OPTIONAL` make a query that becomes no rule.
+#[test]
+fn filters_of_a_query_that_becomes_no_rule() {
+    let patterns = each(|p| format!("?x :p{p} ?v{p} . "));
+    let filters = each(|p| format!("FILTER (?v{p} + 1 = {}) ", p + 1));
+    for body in [
+        format!("VALUES ?y {{ 5 }} {patterns} {filters}"),
+        format!("{patterns} OPTIONAL {{ ?x :none ?none }} {filters} BIND (?v0 + ?v5 AS ?y)"),
+    ] {
+        let rule = shape_rule(&format!("{{ ?x :sum ?y }} {{ {body} }}"));
+        assert_few_steps(&data(), ("s.ttl", &rule), &[":a :sum \"5\""]);
+    }
+}
 /// A term over the size limit ends the run, unless a filter drops its match before.
 #[test]
 fn long_values_of_matches_that_a_filter_drops() {
@@ -105,9 +118,16 @@ fn long_values_of_matches_that_a_filter_drops() {
     let files = [
         "--rules", "none", "--emit", "inferred", "--shapes", "s.ttl", "d.ttl",
     ];
-    for (least, is_kept) in [(1, true), (2, false)] {
-        let body =
-            format!("?x :text ?t . ?x :n ?n . BIND (CONCAT(?t, ?t) AS ?y) FILTER (?n >= {least})");
+    let optional = "OPTIONAL { ?x :none ?none }";
+    for (least, is_kept, more) in [
+        (1, true, ""),
+        (2, false, ""),
+        (1, true, optional),
+        (2, false, optional),
+    ] {
+        let body = format!(
+            "?x :text ?t . ?x :n ?n . {more} BIND (CONCAT(?t, ?t) AS ?y) FILTER (?n >= {least})"
+        );
         let rule = shape_rule(&format!("{{ ?x :twice ?y }} {{ {body} }}"));
         let scene = Scene::new(&[("d.ttl", &data), ("s.ttl", &rule)]);
         let arguments = [&limit[..], &files].concat();

@@ -1,6 +1,7 @@
 use super::super::{
     bag::Bag,
     evaluation::Evaluation,
+    filters::Filters,
     frame::Frame,
     join::Join,
     plan::Link,
@@ -12,13 +13,15 @@ use std::{io, pin::Pin};
 type Extended<'f> = Pin<Box<dyn Future<Output = io::Result<Bag>> + Send + 'f>>;
 
 impl Evaluation {
-    /// Join solutions with a basic graph pattern.
+    /// Join solutions with a basic graph pattern. It also tests the filters whose value is known,
+    /// and has the columns of the others. `needed` are those for what comes later.
     pub async fn links(
         &self,
         frame: &Frame,
         before: Bag,
         links: &[Link],
         needed: &Slots,
+        filters: &mut Filters<'_>,
     ) -> io::Result<Bag> {
         let slots = Link::slots(links);
         let links: Vec<_> = links.iter().collect();
@@ -26,16 +29,19 @@ impl Evaluation {
         let varying: Slots = slots.iter().copied().filter(|s| frame.varies(*s)).collect();
         let mut found = if before.is_one() {
             let seed = self.seed(frame, &varying).await?;
-            self.extend(frame, seed, links, needed.clone()).await?
+            self.extend(frame, seed, links, needed.clone(), filters)
+                .await?
         } else if self.can_extend(&before, &slots, &varying) {
             let before = frame.provide(&self.env, before, &varying).await?;
-            self.extend(frame, before, links, needed.clone()).await?
+            self.extend(frame, before, links, needed.clone(), filters)
+                .await?
         } else {
             let seed = self.seed(frame, &varying).await?;
             let wanted = needed | &before.slots();
-            let mut found = self.extend(frame, seed, links, wanted).await?;
+            let mut found = self.extend(frame, seed, links, wanted, filters).await?;
             found.certain.extend(&frame.given);
-            self.join(frame, &before, &found, needed).inner().await?
+            let needed = filters.with_mentioned(needed.clone());
+            self.join(frame, &before, &found, &needed).inner().await?
         };
         found.certain.extend(&frame.given);
         Ok(found)
@@ -67,16 +73,18 @@ impl Evaluation {
         mut rows: Bag,
         mut links: Vec<&'f Link>,
         needed: Slots,
+        filters: &'f mut Filters<'_>,
     ) -> Extended<'f> {
         Box::pin(async move {
             while let Some((place, is_apart)) = self.next_link(frame, &links, &rows.slots()) {
                 if is_apart && !rows.columns.is_empty() {
-                    let others = || self.beside_others(frame, rows, links, &needed);
+                    let others = || self.beside_others(frame, rows, links, &needed, filters);
                     return boxed(others).await;
                 }
                 let link = links.remove(place);
-                let mut wanted = needed.clone();
-                wanted.append(&mut Link::slots(links.iter().copied()));
+                let mut later = needed.clone();
+                later.append(&mut Link::slots(links.iter().copied()));
+                let wanted = filters.with_mentioned(later.clone());
                 let mut bound = rows.slots();
                 bound.append(&mut Link::slots([link]));
                 let next = self.next_link(frame, &links, &bound);
@@ -99,6 +107,7 @@ impl Evaluation {
                         boxed(|| self.combined(frame, &rows, &found, &wanted, &first)).await?
                     }
                 };
+                rows = boxed(|| self.keep_early(frame, rows, filters, &later)).await?;
             }
             Ok(rows)
         })
@@ -111,11 +120,13 @@ impl Evaluation {
         rows: Bag,
         links: Vec<&Link>,
         needed: &Slots,
+        filters: &mut Filters<'_>,
     ) -> io::Result<Bag> {
         let one = boxed(|| Bag::one(&self.env)).await?;
         let wanted = needed | &rows.slots();
-        let others = self.extend(frame, one, links, wanted).await?;
-        boxed(|| self.combined(frame, &rows, &others, needed, &[])).await
+        let others = self.extend(frame, one, links, wanted, filters).await?;
+        let needed = filters.with_mentioned(needed.clone());
+        boxed(|| self.combined(frame, &rows, &others, &needed, &[])).await
     }
     /// Join solutions with others whose values from outside were found in the data.
     async fn combined(
@@ -146,10 +157,9 @@ impl Evaluation {
         let mut found = Vec::with_capacity(parts.len());
         for part in parts {
             let part = part.iter().collect();
-            found.push(
-                self.extend(frame, rows.clone(), part, wanted.clone())
-                    .await?,
-            );
+            let mut none = Filters::none();
+            let part = self.extend(frame, rows.clone(), part, wanted.clone(), &mut none);
+            found.push(part.await?);
         }
         boxed(|| Bag::stacked(&self.env, &found)).await
     }

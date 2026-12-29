@@ -85,8 +85,8 @@ impl Shape {
         }
     }
 }
-/// Whether values come from outside, and whether there are paths.
-async fn compare(seeds: std::ops::Range<u64>, has_values: bool, has_paths: bool) {
+/// Whether values come from outside, whether there are paths, and whether there are many filters.
+async fn compare(seeds: std::ops::Range<u64>, [has_values, has_paths, has_filters]: [bool; 3]) {
     let mut nonempty = 0;
     for seed in seeds {
         let mut random = Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
@@ -125,7 +125,10 @@ async fn compare(seeds: std::ops::Range<u64>, has_values: bool, has_paths: bool)
                 is_asked: false,
                 nodes: &nodes,
             };
-            let pattern = generator.group(2);
+            let mut pattern = generator.group(2);
+            if has_filters {
+                pattern = generator.filtered(pattern);
+            }
             let shape = Shape::new(&mut random, &pattern);
             let head = &shape.head;
             let writer = Writer {
@@ -183,13 +186,18 @@ async fn compare(seeds: std::ops::Range<u64>, has_values: bool, has_paths: bool)
 }
 #[tokio::test]
 async fn patterns_have_the_solutions_of_another_engine() {
-    compare(1..80, false, false).await;
+    compare(1..80, [false, false, false]).await;
 }
 #[tokio::test]
 async fn patterns_with_values_have_the_solutions_of_one_evaluation_for_each_start() {
-    compare(100..200, true, false).await;
+    compare(100..200, [true, false, false]).await;
 }
 #[tokio::test]
 async fn paths_have_the_solutions_of_one_evaluation_for_each_start() {
-    compare(200..300, true, true).await;
+    compare(200..300, [true, true, false]).await;
+}
+#[tokio::test]
+async fn filters_give_the_same_wherever_they_are_tested() {
+    compare(300..600, [false, false, true]).await;
+    compare(600..900, [true, true, true]).await;
 }
