@@ -27,8 +27,6 @@ impl Solutions {
         let mut found = evaluation
             .select(&frame, &plan.select, &projected, false)
             .await?;
-        // The template has them too, also where the query dropped them.
-        found.certain.extend(&frame.given);
         let mut needed = template.read();
         for (value, _) in &template.calculated {
             needed.append(&mut value.mentioned());

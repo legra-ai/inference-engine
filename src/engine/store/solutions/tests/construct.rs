@@ -78,6 +78,15 @@ async fn a_template_leaves_out_what_is_no_triple() {
             ],
         ),
         ("CONSTRUCT WHERE { $this :q ?v }", &[":a :q 1"]),
+        // `$this` has its value, also where the solutions dropped it.
+        (
+            "CONSTRUCT { $this :n ?v } { $this :p ?v } GROUP BY ?v",
+            &[":a :n 1", ":a :n 2", ":b :n 1"],
+        ),
+        (
+            "CONSTRUCT { $this :n ?v } { { SELECT ?v { $this :p ?v } } }",
+            &[":a :n 1", ":a :n 2", ":b :n 1"],
+        ),
         // The solutions that are left, for each start.
         (
             "CONSTRUCT { $this :n ?v } { $this :p ?v } ORDER BY DESC(?v) LIMIT 1",

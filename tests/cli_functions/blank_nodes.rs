@@ -177,6 +177,13 @@ fn only_a_pattern_makes_other_solutions() {
             [3, 3],
             &[],
         ),
+        // Each group has one solution of the pattern, with the same values, and is another one.
+        (
+            "{ SELECT $this ?x ?m0 (BNODE('x') AS ?m1) { $this :p ?x BIND(BNODE('x') AS ?m0) } \
+             GROUP BY $this ?x ?m0 }",
+            [3, 3],
+            &[],
+        ),
         // A filter is for the solutions at the end of its group.
         (
             "$this :p ?x BIND(BNODE('x') AS ?m0) FILTER(?m0 != BNODE('x')) $this a :T \
