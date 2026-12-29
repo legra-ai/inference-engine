@@ -66,8 +66,9 @@ version that this engine follows today, so it can mean a newer one after an upgr
 
 - **There is one version of each at a time.** When this engine follows a newer one, the new name takes the place of the old one.
 - **A version that this engine does not have is an error that says which one there is.** So a script with the full name
-  stops after an upgrade, and does not get other results without anybody noticing. The guides use short names at the
-  prompt and full names in scripts.
+  stops after an upgrade, and does not get other results without anybody noticing.
+- **The full names are recommended**, and the guides use them. The short ones are for those who want upgrades by themselves, or do
+  not mind which version it is. They give no warning.
 - A short name and its full name are the same, so both together are no error. The metadata always has the version.
 - `guarded`, `unguarded`, `no-reasoning` and the parts of rule sets, such as `rdfs-core`, are names of this engine. They have
   no version of their own. The metadata has the version of the engine.
