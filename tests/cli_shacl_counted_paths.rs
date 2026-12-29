@@ -122,6 +122,70 @@ fn a_solution_of_a_negated_path_counts_once() {
     }
 }
 #[test]
+fn a_choice_counts_for_each_side_whatever_is_known_of_its_ends() {
+    let data = ":a a :C ; :q :b , :c ; :r :b ; :p :a , :d . :d :q :b ; :p :a . :b :q :a .";
+    // The solutions and the different ends: from `:a`, from `:a` to `:b`, from `:a` to itself, and
+    // between all nodes. They are counted by hand, by section 18.4 of SPARQL 1.2.
+    for (path, from, to, own, all) in [
+        ("(:q|:r)", (3, 2), (2, 1), (0, 0), (5, 3)),
+        ("^(:q|:r)", (1, 1), (1, 1), (0, 0), (5, 3)),
+        ("(:p|^:p)", (4, 2), (0, 0), (2, 1), (6, 2)),
+        ("((:p/:q)|(:q|:r))", (6, 2), (4, 1), (0, 0), (10, 3)),
+        ("(:p/(:q|:r))", (4, 2), (3, 1), (0, 0), (7, 2)),
+        ("((:q|:r)/^(:q|:r))", (7, 2), (0, 0), (5, 1), (11, 3)),
+        ("(:q|:r)+", (3, 3), (1, 1), (1, 1), (9, 3)),
+        // One solution for each direction, and not for each property. This is our choice: the draft
+        // says for which nodes there is a solution, but not how often it comes.
+        ("!(:p|:is|a|^:p|^:is)", (3, 2), (2, 1), (0, 0), (8, 4)),
+        ("(:p/:q)", (3, 2), (2, 1), (0, 0), (5, 2)),
+    ] {
+        let patterns = [
+            (format!("$this {path} ?o"), from),
+            (format!(":a {path} ?o"), from),
+            (format!("$this {path} ?o FILTER (?o = :b)"), to),
+            (format!("?o :q :a . $this {path} ?o"), to),
+            (format!("$this {path} :b BIND (:b AS ?o)"), to),
+            (format!("$this {path} $this BIND ($this AS ?o)"), own),
+            // Without the nodes of the shapes, which `!` finds too.
+            (format!("?s {path} ?o FILTER (?s IN (:a, :b, :c, :d))"), all),
+        ];
+        // The second has every query evaluated by itself.
+        for more in ["", "OPTIONAL { ?none :none ?no }"] {
+            let mut shapes = vec![":S sh:targetClass :C . ".to_owned()];
+            let mut facts = Vec::new();
+            for (at, (pattern, (solutions, ends))) in patterns.iter().enumerate() {
+                for (name, aggregate, number) in [
+                    ("rows", "COUNT(*)", solutions),
+                    ("values", "COUNT(?o)", solutions),
+                    ("ends", "COUNT(DISTINCT ?o)", ends),
+                ] {
+                    let name = format!("{name}{at}");
+                    let select = format!(
+                        "SELECT $this ({aggregate} AS ?n) {{ {pattern} {more} }} GROUP BY $this"
+                    );
+                    shapes.push(format!(":S sh:rule :{name} . "));
+                    shapes.push(rule(
+                        &name,
+                        &format!("{{ :{name} :is ?n }} {{ {{ {select} }} }}"),
+                    ));
+                    // Without a solution there is no group.
+                    if *number > 0 {
+                        facts.push(format!("<{name}> <is> \"{number}\""));
+                    }
+                }
+            }
+            let folder = folder(data, &shapes.concat());
+            for options in [&[][..], &["--max-memory", "1"]] {
+                let text = inferred(folder.path(), options);
+                for fact in &facts {
+                    assert!(text.contains(fact), "{path}: {fact}\n{text}");
+                }
+                assert_eq!(text.matches("<is>").count(), facts.len(), "{path}\n{text}");
+            }
+        }
+    }
+}
+#[test]
 fn a_negated_path_that_is_counted_has_what_the_others_have() {
     // From a target, in the stated facts, in a `NOT EXISTS`, and with new facts in each round.
     let made = ":v|:to|:each|:known|:none";
