@@ -88,7 +88,8 @@ impl Names {
                 let constant = RuleConstant::quoted(atom).ok().flatten();
                 constant.and_then(|c| c.term()).ok_or(())
             }
-            SharedTerm::Skolem { .. } => Err(()),
+            // Skolem terms, and kinds that a newer model adds.
+            _ => Err(()),
         });
         let mut expression = translator.value(&shared).map_err(|error| {
             refused(match error {
