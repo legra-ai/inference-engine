@@ -28,8 +28,22 @@ pub(super) struct Translation<'a> {
     pub refers_back: bool,
     /// Whether it has a `^` or `$` for lines.
     pub has_lines: bool,
-    /// Whether the pattern may use look-around, which only the backtracking matcher has.
-    looks_around: bool,
+    /// Whether it has a `^` for lines.
+    pub starts_lines: bool,
+    target: Target,
+}
+
+/// What a translated pattern is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Target {
+    /// The linear matcher. A line can also start at the end of the text.
+    Linear,
+    /// The linear matcher, for a text with a byte behind it that is in no character. No line starts
+    /// there, and the search is slower in many texts.
+    Exact,
+    /// The backtracking matcher, which can look around.
+    #[cfg(feature = "xpath-back-references")]
+    Backtracking,
 }
 
 /// What stands after a backslash.
@@ -44,7 +58,7 @@ impl<'a> Translation<'a> {
         pattern: &str,
         flags: &'a Flags,
         options: PatternOptions,
-        looks_around: bool,
+        target: Target,
     ) -> Result<Self, InvalidPattern> {
         let mut translation = Self {
             source: Source::new(pattern, flags.spaced && !flags.quoted),
@@ -58,7 +72,8 @@ impl<'a> Translation<'a> {
             open: Vec::new(),
             refers_back: false,
             has_lines: false,
-            looks_around,
+            starts_lines: false,
+            target,
         };
         if flags.quoted {
             pattern.chars().for_each(|c| translation.character(c));
@@ -114,16 +129,21 @@ impl<'a> Translation<'a> {
     /// The start or end of the text, or with the flag `m` of a line. A line end that ends the
     /// text starts no other line. Each is a group, so that it can be repeated.
     fn anchor(&mut self, sign: char) {
-        self.output.push_str(match sign {
-            '^' if !self.flags.lines => r"(?:\A)",
-            '^' if self.looks_around => r"(?:\A|(?<=\n)(?!\z))",
-            // Neither `\b` nor `\B` is there before a byte that is in no character. See `Matcher`.
-            '^' => r"(?:(?m:^)(?:\b|\B))",
-            _ if !self.flags.lines => r"(?:\z)",
-            _ if self.looks_around => r"(?:(?=\n)|(?<!\n)\z)",
-            _ => "(?m:$)",
+        let is_start = sign == '^';
+        self.output.push_str(match (is_start, self.target) {
+            (true, _) if !self.flags.lines => r"(?:\A)",
+            (false, _) if !self.flags.lines => r"(?:\z)",
+            (true, Target::Linear) => "(?m:^)",
+            // Neither `\b` nor `\B` is there before a byte that is in no character.
+            (true, Target::Exact) => r"(?:(?m:^)(?:\b|\B))",
+            (false, Target::Linear | Target::Exact) => "(?m:$)",
+            #[cfg(feature = "xpath-back-references")]
+            (true, Target::Backtracking) => r"(?:\A|(?<=\n)(?!\z))",
+            #[cfg(feature = "xpath-back-references")]
+            (false, Target::Backtracking) => r"(?:(?=\n)|(?<!\n)\z)",
         });
         self.has_lines |= self.flags.lines;
+        self.starts_lines |= self.flags.lines && is_start;
     }
     fn open_group(&mut self) -> Result<(), InvalidPattern> {
         if self.source.take('?') {
