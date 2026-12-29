@@ -50,7 +50,7 @@ pub(crate) use closure::ClosureNotes;
 pub(crate) use contradictions::Announce;
 pub(crate) use delivery::Delivery;
 pub(crate) use evaluation::{Evaluation, Limits, Program, RuleNames, Rules};
-pub use finding::FindingKind as ProblemKind;
+pub use finding::{FindingKind as ProblemKind, HiddenTerms};
 pub use limit::Limit;
 pub use profile::RuleSet;
 pub(crate) use repeats::Repeats;

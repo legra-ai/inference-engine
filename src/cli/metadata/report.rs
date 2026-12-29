@@ -9,6 +9,7 @@ use crate::cli::{
     finding::{FindingKind, FindingPath},
     output::Output,
     store::{ReportedFinding, ReportedUse},
+    summary::ShownTerms,
 };
 use crate::shacl::Verdict;
 use rdf_reasoning::RdfMappedDatatypeSet;
@@ -42,6 +43,8 @@ pub(super) struct Report<'m> {
     /// Results and notes together.
     results: u64,
     verdict: Verdict,
+    /// Terms as the messages can have them.
+    terms: ShownTerms,
 }
 impl<'m> Report<'m> {
     pub fn start(metadata: &'m Metadata, output: &mut Output) -> io::Result<Self> {
@@ -54,6 +57,7 @@ impl<'m> Report<'m> {
             report,
             results: 0,
             verdict: Verdict::new(metadata.disallowed.clone()),
+            terms: ShownTerms::new(),
         })
     }
     /// State whether the data conforms, once the report has all results.
@@ -163,7 +167,13 @@ impl<'m> Report<'m> {
         if let Some(contradicted) = finding.contradicted() {
             out.state_text(&result, sh::SOURCE_CONSTRAINT, text(contradicted))?;
         }
-        let message = Literal::string(finding.kind.message(finding.datatypes));
+        let mut message = finding.kind.message(finding.datatypes);
+        if let Some(hidden) = finding.hidden() {
+            let shown = |term| Ok::<_, io::Error>(self.terms.shown(text(term)));
+            message.push(' ');
+            message.push_str(&hidden.try_map(shown)?.sentence());
+        }
+        let message = Literal::string(message);
         out.state(&result, sh::RESULT_MESSAGE, message)?;
         if let Some(graph) = finding.graph.name() {
             out.state_text(&result, dcterms::SOURCE, text(graph))?;

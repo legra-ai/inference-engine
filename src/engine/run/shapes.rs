@@ -152,6 +152,7 @@ impl Task {
             value: value.transpose()?,
             contradicts: None,
             statement: None,
+            hidden: None,
             graph: self.graph_name(found.graph.as_deref())?,
         })
     }
@@ -182,6 +183,7 @@ impl Task {
             value: None,
             contradicts: None,
             statement: None,
+            hidden: None,
             graph: GraphName::Default,
         })
     }
@@ -217,6 +219,7 @@ impl Task {
             value: None,
             contradicts: None,
             statement: None,
+            hidden: None,
             graph: GraphName::Default,
         })
     }
@@ -236,6 +239,7 @@ impl Task {
             value: ignored.value().cloned().map(Term::Iri),
             contradicts: None,
             statement: None,
+            hidden: None,
             graph: GraphName::Default,
         })
     }
@@ -252,6 +256,7 @@ impl Task {
             value: Some(self.decoder.term(&links.object)?),
             contradicts: None,
             statement: None,
+            hidden: None,
             graph: self.graph_name(links.graph.as_deref())?,
         })
     }
