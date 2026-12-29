@@ -127,7 +127,7 @@ impl Pass {
                     if self.plan.deactivated.contains(&id) {
                         continue;
                     }
-                    let cause = Self::cause(EvaluationFailure::NoShape);
+                    let cause = Cause::GivesNoShape(*name);
                     return Err(self.failure(query.shape, cause, *value).await);
                 };
                 first.get_or_insert(*value);

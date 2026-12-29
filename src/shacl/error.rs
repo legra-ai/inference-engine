@@ -137,6 +137,14 @@ pub enum ShapeProblem {
     /// A solution of the query says that the constraint fails for this node.
     #[cfg(feature = "engine")]
     FailsFor(String),
+    /// The expression that says which shapes a node has to conform to gives something else.
+    #[cfg(feature = "engine")]
+    GivesNoShape {
+        /// What it gives, in N-Triples syntax.
+        given: String,
+        /// The node, in the same syntax.
+        node: String,
+    },
     /// The node expression fails for this node.
     #[cfg(feature = "engine")]
     ExpressionFails {
@@ -178,7 +186,7 @@ struct Details {
     /// The property that it is about.
     property: Iri<String>,
     problem: ShapeProblem,
-    /// Whether it is only read since the condition of a rule can need any shape.
+    /// Whether the shape is only read since the condition of a rule can need any.
     can_be_needed: bool,
 }
 impl ShapeError {
@@ -224,6 +232,12 @@ impl ShapeError {
             node,
         };
         Self::of_shape(shape, property, problem)
+    }
+    /// What says which shapes a node has to conform to gives something else.
+    #[cfg(feature = "engine")]
+    pub(crate) fn of_given(shape: &Shape, given: String, node: String) -> Self {
+        let problem = ShapeProblem::GivesNoShape { given, node };
+        Self::of_shape(shape, super::vocabulary::NODE_BY_EXPRESSION, problem)
     }
     /// The shapes graph says nothing about a property shape of a shape.
     #[cfg(feature = "engine")]
@@ -295,6 +309,11 @@ impl fmt::Display for ShapeError {
                 None => write!(f, " fails for {node}: {failure}"),
             },
             #[cfg(feature = "engine")]
+            ShapeProblem::GivesNoShape { given, node } => write!(
+                f,
+                " fails for {node}: it gives {given}, which is not the IRI of a shape"
+            ),
+            #[cfg(feature = "engine")]
             ShapeProblem::Undescribed {
                 shape,
                 import,
@@ -336,7 +355,7 @@ impl fmt::Display for ShapeError {
         if self.0.can_be_needed {
             f.write_str(
                 ". The condition of a rule has sh:nodeByExpression, which can give any shape, so \
-                 all shapes have to be usable",
+                 all shapes are read",
             )?;
         }
         Ok(())

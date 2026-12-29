@@ -2,59 +2,74 @@
 use super::Reader;
 #[cfg(feature = "engine")]
 use crate::shacl::vocabulary as v;
-use crate::shacl::{ShapeError, Shapes, ShapesGraph};
+use crate::shacl::{ShapeError, Shapes, ShapesGraph, discovery::Kinds};
 use rdf_structural_model::Term;
 use std::collections::HashSet;
 
+/// The shapes that somebody asked for, and those that they refer to.
+#[derive(Default)]
+pub(super) struct Asked<'g> {
+    // bounded: by the statements of the shapes graph.
+    pub shapes: HashSet<&'g Term>,
+    /// Whether an expression of one of them can give any shape, so that all are read.
+    needs_all: bool,
+}
+impl<'g> Asked<'g> {
+    /// Find them, and give all shapes that have to be read.
+    fn find(
+        &mut self,
+        graph: &'g ShapesGraph,
+        kinds: &Kinds<'g>,
+        conditions: impl IntoIterator<Item = &'g Term>,
+    ) -> Vec<&'g Term> {
+        // bounded: by the statements of the shapes graph.
+        let mut found = Vec::new();
+        let shapes = conditions.into_iter();
+        let shapes = shapes.flat_map(|shape| kinds.of_condition(graph, shape));
+        found.extend(shapes.filter(|shape| self.shapes.insert(*shape)));
+        let mut place = 0;
+        while let Some(shape) = found.get(place).copied() {
+            place += 1;
+            let nested = graph.referred_by(shape).into_iter();
+            // Any of them can be a condition.
+            let nested = nested.flat_map(|shape| kinds.of_condition(graph, shape));
+            found.extend(nested.filter(|shape| self.shapes.insert(*shape)));
+            #[cfg(feature = "engine")]
+            if graph.objects(shape, v::NODE_BY_EXPRESSION).next().is_some() {
+                self.needs_all = true;
+            }
+        }
+        if self.needs_all {
+            let others = kinds.shapes(graph).into_iter();
+            found.extend(others.filter(|shape| !self.shapes.contains(shape)));
+        }
+        found
+    }
+    /// The error, with the reason why this shape is read if nobody asked for it.
+    fn explained(&self, error: ShapeError) -> ShapeError {
+        #[cfg(feature = "engine")]
+        if self.needs_all && !self.shapes.contains(error.shape().id()) {
+            return error.can_be_needed();
+        }
+        error
+    }
+}
 impl<'g> Reader<'g> {
     /// For the shapes that these conditions stand for, and those that they refer to.
     pub fn from(
         graph: &'g ShapesGraph,
         conditions: impl IntoIterator<Item = &'g Term>,
     ) -> Result<Self, ShapeError> {
-        #[cfg_attr(not(feature = "engine"), allow(unused_mut))]
-        let mut needs_all = false;
-        let reader = Self::of(graph, |kinds| {
-            // bounded: by the statements of the shapes graph.
-            let mut found = Vec::new();
-            let mut seen = HashSet::new();
-            let shapes = conditions.into_iter();
-            let shapes = shapes.flat_map(|shape| kinds.of_condition(graph, shape));
-            found.extend(shapes.filter(|shape| seen.insert(*shape)));
-            let mut place = 0;
-            while let Some(shape) = found.get(place).copied() {
-                place += 1;
-                let nested = graph.referred_by(shape).into_iter();
-                // Any of them can be a condition.
-                let nested = nested.flat_map(|shape| kinds.of_condition(graph, shape));
-                found.extend(nested.filter(|shape| seen.insert(*shape)));
-                // An expression can give any shape.
-                #[cfg(feature = "engine")]
-                if graph.objects(shape, v::NODE_BY_EXPRESSION).next().is_some() {
-                    needs_all = true;
-                    return kinds.shapes(graph);
-                }
-            }
-            found
-        });
-        match reader {
+        let mut asked = Asked::default();
+        match Self::of(graph, |kinds| asked.find(graph, kinds, conditions)) {
             Ok(reader) => Ok(Self {
-                all_take_part: true,
-                needs_all,
+                asked: Some(asked),
                 ..reader
             }),
-            Err(error) => Err(Self::explained(error, needs_all)),
+            Err(error) => Err(asked.explained(error)),
         }
     }
-    #[cfg_attr(not(feature = "engine"), allow(unused_variables))]
-    fn explained(error: ShapeError, needs_all: bool) -> ShapeError {
-        #[cfg(feature = "engine")]
-        if needs_all {
-            return error.can_be_needed();
-        }
-        error
-    }
-    /// The shapes, if all of them can be used.
+    /// The shapes, if those that somebody asked for can be used, and all others are well-formed.
     pub fn read_all(&self) -> Result<Shapes, ShapeError> {
         let read = || {
             let shapes = self.read()?;
@@ -62,6 +77,9 @@ impl<'g> Reader<'g> {
             shapes.check_queries()?;
             Ok(shapes)
         };
-        read().map_err(|error| Self::explained(error, self.needs_all))
+        read().map_err(|error| match &self.asked {
+            Some(asked) => asked.explained(error),
+            None => error,
+        })
     }
 }

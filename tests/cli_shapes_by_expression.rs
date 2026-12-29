@@ -90,8 +90,11 @@ fn it_works_in_nested_shapes() {
 #[test]
 fn what_is_no_shape_leaves_no_report() {
     for (by, reason) in [
-        (":Nowhere", "the IRI of a shape"),
-        ("[ shnex:pathValues :time ]", "the IRI of a shape"),
+        (
+            ":Nowhere",
+            "gives <http://e.org/Nowhere>, which is not the IRI of a shape",
+        ),
+        ("[ shnex:pathValues :time ]", "gives \"2010\", which is not"),
         (":S", "refer to themselves"),
     ] {
         let shapes = format!("{SHAPES}:S sh:targetNode :o1 ; sh:nodeByExpression {by} .");
@@ -215,6 +218,61 @@ fn constraints_that_ask_the_same_have_results_of_their_own() {
     // Only `:x` reaches `:o1` over the longer path, too.
     assert_eq!(check(&shapes, DATA), ["x o1", "x o1", "y o1"]);
 }
+/// Which nodes a rule has marked as good, if its condition has this constraint.
+fn good(others: &str, constraint: &str) -> (Option<i32>, String, Vec<String>) {
+    let shapes = format!(
+        "{SHAPES}{others}:S sh:targetClass :O ; sh:rule [ a sh:TripleRule ; sh:subject sh:this ;
+            sh:predicate :is ; sh:object :good ; sh:condition [ a sh:NodeShape ;
+                {constraint} ] ] ."
+    );
+    let output = run(&shapes, DATA, "data.ttl --shapes shapes.ttl");
+    let text = String::from_utf8_lossy(&output.stdout);
+    let end = " <http://e.org/is> <http://e.org/good>";
+    let lines = text.lines().filter(|line| line.contains(end));
+    let nodes = lines.filter_map(|line| line.strip_prefix("<http://e.org/")?.split('>').next());
+    // bounded: by the small data here.
+    let mut nodes: Vec<_> = nodes.map(str::to_owned).collect();
+    nodes.sort();
+    nodes.dedup();
+    let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+    (output.status.code(), errors, nodes)
+}
+/// The condition could need every shape, but does not get to this one.
+#[test]
+fn an_unsupported_shape_that_no_condition_gets_to_stops_no_rule() {
+    let by = "sh:nodeByExpression :NumberShape";
+    for other in [
+        ":Script a sh:NodeShape ; sh:js [ sh:jsFunctionName \"f\" ] . ",
+        // Another shape needs it.
+        ":Script a sh:NodeShape ; sh:js [ sh:jsFunctionName \"f\" ] .
+         :User a sh:NodeShape ; sh:node :Script . ",
+    ] {
+        let (status, errors, nodes) = good(other, by);
+        assert_eq!(status, Some(0), "{errors}");
+        assert_eq!(nodes, ["o2", "o4"], "{errors}");
+    }
+}
+#[test]
+fn an_unsupported_shape_that_a_condition_gets_to_is_refused() {
+    let script = ":Script a sh:NodeShape ; sh:js [ sh:jsFunctionName \"f\" ] . ";
+    // The expression gives it in the run, which has facts by then.
+    for given in [":Script", ":User"] {
+        let others = format!("{script}:User a sh:NodeShape ; sh:node :Script . ");
+        let (status, errors, _) = good(&others, &format!("sh:nodeByExpression {given}"));
+        // As for each run that fails. `check` would end with 2.
+        assert_eq!(status, Some(1), "{given}: {errors}");
+        assert!(
+            errors.contains("/Script>") && errors.contains("sh:js"),
+            "{errors}"
+        );
+    }
+    // The condition itself needs it, whatever the expression gives. No rule can run.
+    let both = "sh:node :Script ; sh:nodeByExpression :NumberShape";
+    let (_, errors, nodes) = good(script, both);
+    assert_eq!(nodes, Vec::<String>::new(), "{errors}");
+    assert!(errors.contains("sh:js"), "{errors}");
+    assert!(!errors.contains("can give any shape"), "{errors}");
+}
 #[test]
 fn a_bad_shape_that_a_condition_could_need_is_explained() {
     let shapes = format!(
@@ -227,7 +285,7 @@ fn a_bad_shape_that_a_condition_could_need_is_explained() {
     let errors = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{errors}");
     assert!(errors.contains("/Bad>"), "{errors}");
-    assert!(errors.contains("all shapes have to be usable"), "{errors}");
+    assert!(errors.contains("all shapes are read"), "{errors}");
 }
 /// The condition is decided first, and then others ask the same.
 #[test]
