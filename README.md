@@ -7,9 +7,9 @@
 [![Documentation](https://img.shields.io/badge/docs-GraphArch-blue)](https://legra-ai.github.io/inference-engine/)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](LICENSE-MIT)
 
-inference-engine reads RDF data and adds the facts that follow from it. Give it your
-suppliers, a company register and a sanctions list, and it can tell you that a sanctioned
-person controls one of your suppliers, although
+inference-engine reads RDF data, adds the facts that follow from it, and finds what is
+wrong with it. Give it your suppliers, a company register and a sanctions list, and it can
+tell you that a sanctioned person controls one of your suppliers, although
 [none of the three says so](docs/guides/hidden-connection.md).
 
 It is one command, for files and pipes, on macOS, Linux and Windows. It is also a
@@ -37,6 +37,7 @@ The rest of SHACL 1.2 follows.
 - [Rule sets](docs/rdfs-subclass.md) — what is in each set of rules.
 - [OWL 2 RL](docs/owl2-rl.md) — its 78 rules, what they do and do not find, and the W3C test results.
 - [Rules of your own](docs/sparql-rl.md) — write them in SPARQL 1.2 RL, with conditions, calculations, groups and defaults.
+- [Supported profiles](docs/profiles.md) — each part and version of a standard, and what is missing.
 - [Conformance and testing](docs/conformance.md) — what is tested, and the results.
 - [Rust library](docs/library.md) — use the engine in your own application.
 - [Publication](docs/publication.md) — how releases are made.
