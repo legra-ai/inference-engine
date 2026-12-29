@@ -157,6 +157,7 @@ taking the results.
 | `title`, `severity`, `message` | For people, and `Severity.VIOLATION`, `WARNING` or `INFORMATION` |
 | `focus`, `path`, `value`, `contradicts` | Terms, or `None`. A path of several steps is a `Path` that can be written as SPARQL does |
 | `statement`, `is_stated` | The triple that shows the problem, and whether the input has it |
+| `hidden` | Terms with the problem that the statement does not show: `EqualTerms` with the two that it makes equal, `HiddenLiteral` with a literal inside a triple term, or `None` |
 | `graph` | The name of the graph, or `None` for the default graph |
 | `details` | What the message is made of, in a class for each sort: `ShapeDetails` has the shape, its messages and how often it counts |
 
