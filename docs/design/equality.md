@@ -199,6 +199,7 @@ premises. The rules with one of these names in the conclusion are `eq-ref`, whic
 makes a term equal to itself, and `eq-sym`, `eq-trans`, `prp-fp`, `prp-ifp`, `cls-maxc2`,
 `cls-maxqc3`, `cls-maxqc4` and `prp-key`, whose premises have one of the names too. So no first row between two different terms can
 exist. Rule files can tell any two terms apart, and the names in them count as names of the input.
+The lists of [different terms](owl-rules.md#different-terms-and-equality) that have one term twice are found without this work.
 
 Only the linked form does this: the others also say of terms that they equal
 themselves, or have to be chosen.

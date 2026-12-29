@@ -58,7 +58,7 @@ pub(super) use spellings::Spelled;
 use spellings::Spellings;
 pub(super) use standing::Standing;
 pub(crate) use step::Equated;
-pub(super) use values::Identity;
+pub(super) use values::{Identity, Values};
 
 /// Two terms, sorted by the first.
 pub(super) type Pairs = ColumnRun<[u64; 2], 2, Env>;

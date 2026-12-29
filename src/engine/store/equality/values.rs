@@ -111,7 +111,7 @@ impl<'a> Digits<'a> {
 }
 
 /// Compares literals of recognized datatypes. The value of the last one is kept.
-pub(super) struct Values {
+pub(in crate::engine::store) struct Values {
     identity: Identity,
     reader: TextReader,
     syntax: TermSyntax,
@@ -162,7 +162,7 @@ impl Values {
     }
     /// `None` if the literal is ill-typed, too long to interpret, or of a datatype that is
     /// not recognized.
-    pub async fn read(&mut self, literal: u64) -> io::Result<Option<Value>> {
+    pub(super) async fn read(&mut self, literal: u64) -> io::Result<Option<Value>> {
         let id = Id::from_number(literal);
         if self.datatype(id).is_none() {
             return Ok(None);

@@ -331,6 +331,59 @@ fn members_of_a_list_of_different_terms_stay_apart() {
     }
 }
 
+/// A term is the same as itself, and a literal as another one with its value. So a list of
+/// different terms cannot have one twice, also if nothing else in the graph is equal.
+#[test]
+fn a_list_of_different_terms_cannot_have_one_twice() {
+    for list in ["members", "distinctMembers"] {
+        for (members, count) in [
+            (":a :a", 1),
+            (":a :b :a", 1),
+            ("1 01", 1),
+            (":a 1 :b 01", 1),
+            ("1 01 1", 2),
+            ("1 01 2 001 02", 3),
+            ("\"x\" \"x\"", 1),
+            (":a :b", 0),
+            ("1 2", 0),
+            ("1 \"1\"", 0),
+            (":a", 0),
+            ("", 0),
+        ] {
+            let text = format!("[] a owl:AllDifferent ; owl:{list} ( {members} ) .");
+            // The second is a reason to look for equal terms, but not for equal values.
+            for other in ["", ":x owl:differentFrom :y .", ":x owl:sameAs :y ."] {
+                for options in OPTIONS {
+                    let (output, report) = turtle(&format!("{text} {other}"), options);
+                    let found = report.matches("SameAndDifferent").count();
+                    assert_eq!(found, count, "{members} {other} {options:?}: {output:?}");
+                }
+            }
+            let (strict, _) = turtle(&text, &["--strict"]);
+            assert_eq!(strict.status.success(), count == 0, "{members}: {strict:?}");
+        }
+    }
+}
+
+/// A class or property that is twice in a list excludes itself, which is no contradiction
+/// until it has a member or a statement.
+#[test]
+fn a_repeated_class_or_property_has_no_member() {
+    let classes = "[] a owl:AllDisjointClasses ; owl:members ( :A :B :A ) .";
+    let properties = "[] a owl:AllDisjointProperties ; owl:members ( :p :q :p ) .";
+    for (list, fact, kind) in [
+        (classes, ":x a :A .", "MemberOfDisjointClasses"),
+        (properties, ":x :p :y .", "DisjointPropertiesSharePair"),
+    ] {
+        for options in OPTIONS {
+            let (output, report) = turtle(list, options);
+            assert!(!report.contains(kind), "{output:?}");
+            let (output, report) = turtle(&format!("{list} {fact}"), options);
+            assert_eq!(report.matches(kind).count(), 1, "{output:?}");
+        }
+    }
+}
+
 /// No pair is written down, so a long list takes as long as its members.
 #[test]
 fn long_lists_are_compared_without_pairs() {
