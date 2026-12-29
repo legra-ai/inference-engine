@@ -35,7 +35,8 @@ impl Evaluation {
         let before = before.numbered(&self.env).await?;
         read.extend(wanted);
         let joined = self.join(frame, &before, &found, &read).inner().await?;
-        let matched = self.keep(frame, joined, filters, wanted).await?;
+        let filters: Vec<_> = filters.iter().collect();
+        let matched = self.keep(frame, joined, &filters, wanted).await?;
         let rest = self.others(frame, &before, &matched, wanted).await?;
 
         Bag::stacked(&self.env, &[matched, rest]).await

@@ -1,13 +1,14 @@
 use super::{
     super::{Env, derive::Calculator, lexicon::Lexicon, run::Run, tasks::Running},
     bag::Bag,
+    filters::Filters,
     frame::Frame,
     join::Join,
     plan::{Group, Pattern, Step, Table},
     rows::RowSession,
     slot::{Slot, Slots},
 };
-use crate::engine::id::Id;
+use crate::engine::{id::Id, thread::boxed};
 use iri_rfc3987::Iri;
 use std::{collections::HashMap, io, pin::Pin, sync::Arc};
 
@@ -30,7 +31,7 @@ pub(super) struct Evaluation {
 type Evaluating = Pin<Box<dyn Future<Output = io::Result<Bag>> + Send>>;
 
 impl Evaluation {
-    fn fork(&self) -> Self {
+    pub fn fork(&self) -> Self {
         Self {
             env: self.env.clone(),
             runs: self.runs.clone(),
@@ -55,23 +56,22 @@ impl Evaluation {
     fn solutions(mut self, frame: Arc<Frame>, group: Arc<Group>, wanted: Slots) -> Evaluating {
         Box::pin(async move {
             let frame = &frame;
-            // What is needed after each step.
+            // What is needed after each step, but for the filters.
             // bounded: by the text of one query.
             let mut later = Vec::with_capacity(group.steps.len());
             let mut needed = wanted.clone();
-            for filter in &group.filters {
-                needed.append(&mut filter.mentioned());
-            }
             for step in group.steps.iter().rev() {
                 later.push(needed.clone());
                 needed.append(&mut step.mentioned());
             }
             let mut found = Bag::one(&self.env).await?;
             found.certain.clone_from(&frame.given);
+            let mut filters = Filters::of(&group);
             for (step, needed) in group.steps.iter().zip(later.iter().rev()) {
-                found = self.step(frame, found, step, needed).await?;
+                found = self.step(frame, found, step, needed, &mut filters).await?;
+                found = boxed(|| self.keep_early(frame, found, &mut filters, needed)).await?;
             }
-            self.keep(frame, found, &group.filters, &wanted).await
+            self.keep(frame, found, filters.left(), &wanted).await
         })
     }
     async fn step(
@@ -80,20 +80,22 @@ impl Evaluation {
         before: Bag,
         step: &Step,
         needed: &Slots,
+        filters: &mut Filters<'_>,
     ) -> io::Result<Bag> {
+        let columns = &filters.with_mentioned(needed.clone());
         match step {
-            Step::Links(links) => Box::pin(self.links(frame, before, links, needed)).await,
+            Step::Links(links) => Box::pin(self.links(frame, before, links, needed, filters)).await,
             Step::Join(pattern) => {
-                let wanted = needed | &before.slots();
+                let wanted = columns | &before.slots();
                 let mut found = self.pattern(frame, pattern, wanted).await?;
                 if before.is_one() && !found.is_open(&before.certain) {
                     found.certain.extend(&before.certain);
                     return Ok(found);
                 }
-                self.join(frame, &before, &found, needed).inner().await
+                self.join(frame, &before, &found, columns).inner().await
             }
             Step::Optional(group, filters) => {
-                let mut read = needed.clone();
+                let mut read = columns.clone();
                 for filter in filters {
                     read.append(&mut filter.mentioned());
                 }
@@ -103,16 +105,16 @@ impl Evaluation {
                 let new: Slots = &(&read & &found.certain) - &before.certain;
                 let found = frame.provide(&self.env, found, &new).await?;
                 let before = self.beside(frame, before, &found).await?;
-                let optional = Box::pin(self.optional(frame, before, found, filters, needed));
+                let optional = Box::pin(self.optional(frame, before, found, filters, columns));
                 optional.await
             }
             Step::Minus(group) => {
                 let found = self.group(frame, group, before.slots()).await?;
                 let before = self.beside(frame, before, &found).await?;
-                self.minus(frame, &before, &found, needed).await
+                self.minus(frame, &before, &found, columns).await
             }
             Step::Bind(value, slot) => {
-                Box::pin(self.bind(frame, before, value, *slot, needed)).await
+                Box::pin(self.bind(frame, before, value, *slot, columns)).await
             }
         }
     }

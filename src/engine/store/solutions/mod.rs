@@ -8,6 +8,7 @@ mod bag;
 mod calculate;
 mod construct;
 mod evaluation;
+mod filters;
 mod frame;
 mod grouping;
 mod join;

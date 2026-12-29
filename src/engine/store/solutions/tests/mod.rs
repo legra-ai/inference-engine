@@ -4,6 +4,7 @@ mod construct;
 mod depth;
 mod drafts;
 mod equality;
+mod filters;
 mod functions;
 mod generated_construct;
 mod generated_select;

@@ -105,7 +105,8 @@ impl Evaluation {
                 self.group(frame, &select.group, read).await?
             }
         };
-        let found = self.keep(frame, found, &select.having, &compared).await?;
+        let having: Vec<_> = select.having.iter().collect();
+        let found = self.keep(frame, found, &having, &compared).await?;
         let Some(table) = &select.table else {
             return Ok(found);
         };
