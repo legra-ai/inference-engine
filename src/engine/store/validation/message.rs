@@ -17,7 +17,12 @@ impl ShapeResult {
         };
         let constraint = match self.constraint() {
             Violation::Core(constraint) => constraint,
-            Violation::Query(query) => return Self::of_query(query.kind).to_owned(),
+            Violation::Query(query) => {
+                return match self.calculated_shape() {
+                    Some(shape) => format!("The value does not conform to the shape <{shape}>."),
+                    None => Self::of_query(query.body.kind()).to_owned(),
+                };
+            }
         };
         match constraint {
             Component::Class(classes) => {
@@ -170,6 +175,8 @@ impl ShapeResult {
         match kind {
             QueryKind::Solutions => "The query of the constraint has a solution for the node.",
             QueryKind::Values => "The query of the constraint says no for the value.",
+            QueryKind::Expression => "The expression does not give true for the value.",
+            QueryKind::NodeShapes => "The value does not conform to a shape of the expression.",
         }
     }
     fn not_before(relation: &str, path: &ShaclPath) -> String {

@@ -2,6 +2,7 @@ use super::MessageTemplate;
 use crate::shacl::{
     Shape, ShapeError, ShapeName, ShapeProblem, Shapes, Undescribed,
     error::{Hint, Role},
+    rules::{CalculatedList, CalculatedNodes},
     vocabulary as v,
 };
 use crate::sparql_syntax::query::{Prebound, Query};
@@ -16,17 +17,58 @@ pub(crate) enum QueryKind {
     Solutions,
     /// `ASK`, once for each value node. `false` is a result.
     Values,
+    /// A node expression, once for each value node. Anything but one `true` is a result.
+    Expression,
+    /// A node expression, once for each different value node, which is its focus node. It gives the
+    /// shapes that the value has to conform to.
+    NodeShapes,
 }
-/// A constraint of a shape that is a query.
+impl QueryKind {
+    /// The property of the shape that has the expression, if it is one.
+    pub const fn of_expression(self) -> Option<&'static str> {
+        match self {
+            Self::Expression => Some(v::EXPRESSION),
+            Self::NodeShapes => Some(v::NODE_BY_EXPRESSION),
+            Self::Solutions | Self::Values => None,
+        }
+    }
+}
+/// What runs to check a constraint.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum QueryBody {
+    Solutions(Query),
+    Values(Query),
+    Expression(CalculatedList),
+    NodeShapes(CalculatedNodes),
+}
+impl QueryBody {
+    pub const fn kind(&self) -> QueryKind {
+        match self {
+            Self::Solutions(_) => QueryKind::Solutions,
+            Self::Values(_) => QueryKind::Values,
+            Self::Expression(_) => QueryKind::Expression,
+            Self::NodeShapes(_) => QueryKind::NodeShapes,
+        }
+    }
+    // bounded: by the shapes graph.
+    pub fn queries(&self) -> Vec<&Query> {
+        match self {
+            Self::Solutions(query) | Self::Values(query) => vec![query],
+            Self::Expression(list) => list.queries().collect(),
+            Self::NodeShapes(nodes) => nodes.queries().collect(),
+        }
+    }
+}
+/// A constraint of a shape that is a query, or an expression that is some queries.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct QueryConstraint {
-    /// `sh:SPARQLConstraintComponent`, or one that the shapes graph declares.
+    /// `sh:SPARQLConstraintComponent`, one of the components for expressions, or one that the shapes graph declares.
     pub component: Iri<String>,
-    /// The value of `sh:sparql`.
+    /// The value of `sh:sparql`, `sh:expression` or `sh:nodeByExpression`.
     pub source: Option<Term>,
-    pub kind: QueryKind,
-    pub query: Query,
-    /// What the query starts with. The columns are the focus node and, for `ASK`, the value node.
+    pub body: QueryBody,
+    /// What the query starts with. The columns are the focus node and, unless it is a
+    /// `SELECT`, the value node.
     pub prebound: Prebound,
     /// In place of the one of the shape.
     pub severity: Option<Severity>,
@@ -40,6 +82,9 @@ pub(crate) struct QueryConstraint {
 impl QueryConstraint {
     /// A problem with the query for a shape.
     pub fn error(&self, shape: &Shape, problem: ShapeProblem) -> ShapeError {
+        if let Some(property) = self.body.kind().of_expression() {
+            return ShapeError::of_shape(shape, property, problem);
+        }
         let (name, property) = match &self.source {
             Some(source) => {
                 let property = match shape.path() {
@@ -52,10 +97,10 @@ impl QueryConstraint {
             }
             None => {
                 let component = Term::Iri(self.component.clone());
-                let validator = match (self.kind, shape.path()) {
-                    (QueryKind::Values, _) => v::VALIDATOR,
+                let validator = match (self.body.kind(), shape.path()) {
                     (QueryKind::Solutions, Some(_)) => v::PROPERTY_VALIDATOR,
                     (QueryKind::Solutions, None) => v::NODE_VALIDATOR,
+                    _ => v::VALIDATOR,
                 };
                 (ShapeName::new(Role::Component, component, None), validator)
             }
@@ -82,6 +127,8 @@ pub(crate) enum IgnoredReason {
     NoValidator,
     /// An expression for target nodes is a node without statements, and gives nothing.
     NoTarget,
+    /// An expression has a variable that has no value there, and gives nothing.
+    NoVariable(String),
     /// SHACL has the term for other things than shapes.
     NoMeaning,
     /// SHACL does not have the term, and the node is no shape.
@@ -128,6 +175,12 @@ impl Ignored {
                 format!("there is no value for its parameter <{parameter}>")
             }
             IgnoredReason::NoValidator => "it has no validator for this kind of shape".to_owned(),
+            IgnoredReason::NoVariable(name) => {
+                return format!(
+                    "The variable \"{name}\" in a value of <{component}> for {shape} gives nothing, as \
+                     no variable has this name here."
+                );
+            }
             IgnoredReason::NoTarget => {
                 return format!(
                     "A value of <{component}> gives no target nodes for {shape}, as it is a blank \
@@ -249,7 +302,9 @@ impl Ignored {
     pub const fn property(&self) -> Option<&Iri<String>> {
         match &self.reason {
             IgnoredReason::Incomplete(parameter) => Some(parameter),
-            IgnoredReason::NoValidator | IgnoredReason::NoTarget => None,
+            IgnoredReason::NoValidator | IgnoredReason::NoTarget | IgnoredReason::NoVariable(_) => {
+                None
+            }
             IgnoredReason::NoMeaning
             | IgnoredReason::Unknown
             | IgnoredReason::NotUsed

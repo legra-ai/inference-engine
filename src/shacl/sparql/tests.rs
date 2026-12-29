@@ -77,7 +77,7 @@ fn a_constraint_of_a_shape() {
             .as_str()
             .ends_with("#SPARQLConstraintComponent")
     );
-    assert_eq!(only.kind, QueryKind::Solutions);
+    assert_eq!(only.body.kind(), QueryKind::Solutions);
     assert_eq!(only.severity, Some(Severity::Warning));
     assert_eq!(messages(only), ["{?type}"]);
     assert_eq!(only.prebound.path, PathVariable::Predicate);
@@ -121,7 +121,7 @@ fn the_path_of_a_property_shape_is_in_its_queries() {
 #[test]
 fn the_kind_of_shape_decides_the_validator() {
     let node = queries(&format!("{COMPONENT} :S sh:targetNode :a ; :most 3 ."));
-    assert_eq!((node.len(), node[0].kind), (1, QueryKind::Solutions));
+    assert_eq!((node.len(), node[0].body.kind()), (1, QueryKind::Solutions));
     assert_eq!(messages(&node[0]), ["node"]);
     let [columns, constants, unbound] = names(&node[0]);
     assert_eq!((&*columns, &*unbound), ("this", "lang"));
@@ -136,7 +136,7 @@ fn the_kind_of_shape_decides_the_validator() {
     let general = COMPONENT.replace("nodeValidator", "other");
     let general = general.replace("sh:other", ":other");
     let general = queries(&format!("{general} :S sh:targetNode :a ; :most 3 ."));
-    assert_eq!(general[0].kind, QueryKind::Values);
+    assert_eq!(general[0].body.kind(), QueryKind::Values);
     assert_eq!(names(&general[0])[0], "this value");
 }
 #[test]

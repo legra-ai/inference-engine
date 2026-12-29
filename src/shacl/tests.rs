@@ -264,7 +264,7 @@ fn only_the_engine_has_constraints_that_are_queries() {
 #[test]
 fn what_is_not_supported_is_refused() {
     for shape in [
-        ":S sh:targetNode :a ; sh:expression [] .",
+        ":S sh:targetNode :a ; sh:js [] .",
         ":S sh:targetNode [ sh:nodes :a ] .",
         #[cfg(not(feature = "engine"))]
         ":S sh:targetNode :a ; sh:deactivated [] .",
@@ -410,12 +410,12 @@ fn conditions_count_for_what_leads_to_itself_and_have_a_depth() {
 fn messages_name_the_shape_and_the_property() {
     let shown = |turtle: &str| error(turtle).to_string();
     assert_eq!(
-        shown(":S sh:targetNode :a ; sh:expression :T ."),
-        "shape <http://example.org/S>: sh:expression is not supported yet"
+        shown(":S sh:targetNode :a ; sh:js :T ."),
+        "shape <http://example.org/S>: sh:js is not supported yet"
     );
     assert_eq!(
-        shown(":S sh:targetNode :a ; sh:property [ sh:path :p ; sh:nodeByExpression :T ] ."),
-        "a shape for the property <http://example.org/p>: sh:nodeByExpression is not supported yet"
+        shown(":S sh:targetNode :a ; sh:property [ sh:path :p ; sh:js :T ] ."),
+        "a shape for the property <http://example.org/p>: sh:js is not supported yet"
     );
     assert_eq!(
         shown(":S sh:property [ sh:path :p ; sh:pattern \"(a\" ] ."),

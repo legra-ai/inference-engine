@@ -13,8 +13,8 @@ use crate::{
         store::{Batch, EncodedTerm, lexicon::Lexicon},
     },
     shacl::{
-        Borrowed as _, Constraint, Count, DisallowedSeverities, Nested, Shape, ShapeIndex,
-        ShapeTarget, Shapes, ValueTest, vocabulary as v,
+        Borrowed as _, Constraint, Count, DisallowedSeverities, Nested, QueryKind, Shape,
+        ShapeIndex, ShapeTarget, Shapes, ValueTest, vocabulary as v,
     },
 };
 use iri_rfc3987::Iri;
@@ -66,6 +66,7 @@ impl<'s> Terms<'s> {
             wanted.insert(allowing.id.borrowed());
             wanted.extend(allowing.properties.iter().map(named));
         }
+        wanted.extend(shapes.deactivated().iter().map(named));
         for shape in shapes.iter() {
             wanted.extend(matches!(shape.id(), Term::Iri(_)).then(|| shape.id().borrowed()));
             // It is the focus node of the expressions for its target nodes.
@@ -120,7 +121,10 @@ impl<'s> Terms<'s> {
         known.extend(terms.filter_map(|(term, place)| Some((term, ids[place as usize]?))));
         known.extend(Self::enter(lexicon, needed).await?);
         let mut calculated = shapes.iter().filter_map(Shape::calculated);
-        let truth = if calculated.any(|calculated| !calculated.switches.is_empty()) {
+        let mut queries = shapes.iter().flat_map(Shape::queries);
+        let truth = if calculated.any(|calculated| !calculated.switches.is_empty())
+            || queries.any(|query| query.body.kind() == QueryKind::Expression)
+        {
             let spellings = [("true", true), ("1", true), ("false", false), ("0", false)];
             // bounded: four.
             let mut truth = Vec::new();
@@ -247,7 +251,10 @@ impl<'s> Terms<'s> {
             }
             other => self.check(other, nested),
         });
-        let queries = shape.queries().iter().map(|query| Check::Query(query.kind));
+        let queries = shape
+            .queries()
+            .iter()
+            .map(|query| Check::Query(query.body.kind()));
         let others = shape.constraints().iter().enumerate();
         let others =
             others.filter_map(|(place, other)| Some((place, self.path(Shape::other_path(other)?))));

@@ -91,7 +91,8 @@ more than 10^12, which no disk has room for. So the report stops at 1,000, and a
 value, shape and component of the result says how often SHACL counts it. `ShapeDetails::times` always has that
 number. It stops at the largest one that 64 bits have, and the note then says "at least".
 
-**`sh:sourceConstraint` is the query** of a SPARQL constraint.
+**`sh:sourceConstraint` is the query** of a SPARQL constraint, or the value of `sh:expression`. For
+`sh:nodeByExpression` it is the shape that the expression gives and the value does not conform to.
 
 ### Terms that are not used
 
@@ -106,7 +107,7 @@ of targets and shapes that nothing here uses. What happens depends on the term a
 | It says nothing that changes a result, such as `sh:name` | Nothing | Nothing |
 
 - **A shape takes part** if it has a target, or if one that takes part refers to it. The data can ask for a
-  shape too, with `sh:shape`: it then takes part as well. This is known only during the run, which then ends as with other shapes that
+  shape too, with `sh:shape`, and so can an expression, with `sh:nodeByExpression`: it then takes part as well. This is known only during the run, which then ends as with other shapes that
   cannot be used.
 - An unknown term is refused on any shape. If `sh:targetClass` is misspelled, the shape has no target, and
   would look like one that nothing uses.

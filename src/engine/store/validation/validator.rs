@@ -22,7 +22,7 @@ use tokio::sync::Mutex;
 pub(crate) struct Validator {
     storage: Handle,
     shapes: Arc<Shapes>,
-    plan: Arc<Plan>,
+    pub(super) plan: Arc<Plan>,
     hierarchy: Hierarchy,
     results: Arc<Mutex<ResultSession>>,
     /// Why the results are of no use. Nothing is checked after that.

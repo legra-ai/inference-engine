@@ -1,5 +1,6 @@
 //! Validation of small graphs, and of random ones against a plain evaluation.
 mod inputs;
+mod known;
 mod lists;
 mod matching;
 mod plain;
@@ -95,9 +96,10 @@ async fn try_validate_all(
     hierarchy: Hierarchy,
 ) -> Result<ShapeResults, ShapeError> {
     let shapes = Arc::new(shapes.clone());
-    let validator = Validator::new(storage.clone(), shapes, hierarchy, Basis::Stated)
-        .await
-        .unwrap();
+    let validator = Validator::new(storage.clone(), shapes, hierarchy, Basis::Stated);
+    validate_with(storage, validator.await.unwrap()).await
+}
+async fn validate_with(storage: &Handle, validator: Validator) -> Result<ShapeResults, ShapeError> {
     let mut last: Option<GraphId> = None;
     while let Some(mut graph) = storage.next_graph(last).await.unwrap() {
         let (view, _) = graph.view().await.unwrap();
@@ -116,6 +118,9 @@ async fn validate(
 ) -> BTreeMap<Found, u64> {
     let storage = load(settings, graphs).await;
     let results = validate_all(&storage, shapes, Hierarchy::default()).await;
+    found_in(&results).await
+}
+async fn found_in(results: &ShapeResults) -> BTreeMap<Found, u64> {
     let mut reader = results.read();
     let mut found = BTreeMap::new();
     while let Some(result) = reader.next().await.unwrap() {

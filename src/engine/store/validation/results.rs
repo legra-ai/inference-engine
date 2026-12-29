@@ -6,7 +6,7 @@ use crate::{
         id::{GraphId, Id},
         store::{EncodedTerm, Env, Handle, texts::TextReader},
     },
-    shacl::{Constraint, QueryConstraint, Shape, Shapes},
+    shacl::{Constraint, QueryConstraint, QueryKind, Shape, Shapes},
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::Literal;
@@ -21,7 +21,7 @@ pub(crate) struct Violated {
     constraint: usize,
     pub graph: GraphId,
     pub focus: Id,
-    /// A property that is not that of the shape.
+    /// A property that is not that of the shape, or a shape that an expression gives.
     property: Option<Id>,
     /// `None` if the constraint is about all values together.
     pub value: Option<Id>,
@@ -181,8 +181,18 @@ impl ShapeResult {
             None => Violation::Core(&shape.constraints()[place]),
         }
     }
-    /// The node of the shapes graph that has the query, in N-Triples syntax.
+    /// The shape that an expression gives, and to which the value does not conform.
+    pub(super) fn calculated_shape(&self) -> Option<&Iri<String>> {
+        let is_calculated = matches!(self.constraint(), Violation::Query(query)
+            if query.body.kind() == QueryKind::NodeShapes);
+        self.property.as_ref().filter(|_| is_calculated)
+    }
+    /// The node of the shapes graph that has the query, or the shape that an expression gives, in
+    /// N-Triples syntax.
     pub fn source_constraint(&self) -> io::Result<Option<String>> {
+        if let Some(shape) = self.calculated_shape() {
+            return Ok(Some(format!("<{shape}>")));
+        }
         match self.constraint() {
             Violation::Query(query) => query.source.as_ref().map(EncodedTerm::text_of).transpose(),
             Violation::Core(_) => Ok(None),
@@ -196,7 +206,10 @@ impl ShapeResult {
     /// The path of the shape, or the property of a value that must not have it. `None` for
     /// other results of a node shape.
     pub fn path(&self) -> Option<Cow<'_, ShaclPath>> {
-        let property = self.property.clone().map(ShaclPath::Predicate);
+        let property = match self.calculated_shape() {
+            Some(_) => None,
+            None => self.property.clone().map(ShaclPath::Predicate),
+        };
         let property = property.map(Cow::Owned);
         property.or_else(|| self.shape().path().map(Cow::Borrowed))
     }

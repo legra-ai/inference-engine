@@ -14,7 +14,13 @@ use std::collections::HashMap;
 const NOT_HERE: &[&str] = if cfg!(feature = "engine") {
     &[]
 } else {
-    &["sparql", "values", "defaultValue"]
+    &[
+        "sparql",
+        "expression",
+        "nodeByExpression",
+        "values",
+        "defaultValue",
+    ]
 };
 
 /// What shapes have that is not used.

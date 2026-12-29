@@ -523,7 +523,7 @@ inference-engine check order.ttl limit-shapes.ttl --rules total.srl --shapes-on 
   `--shapes name-shapes.ttl` instead to keep it out.
 - **`the shapes cannot be used`.** The command knows
   [most of SHACL](../cli.md#check-data-against-shapes). If a shape needs something else, such as
-  `sh:expression`, the command names it and checks with none of the shapes.
+  `sh:js`, the command names it and checks with none of the shapes.
 - **Nothing is found.** Look for the line with the number of shapes. A shape without a target checks
   nothing, and `sh:targetClass` only finds things that have the class in your data.
 

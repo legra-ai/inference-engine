@@ -205,8 +205,9 @@ pub enum FindingDetails {
 pub struct ShapeDetails {
     /// The node of the shape: the IRI or blank node that has the constraint.
     pub shape: Term,
-    /// The node of the shapes graph that has the violated SPARQL constraint: the value of
-    /// `sh:sparql`. `None` for other constraints.
+    /// The violated constraint, if it is a query or an expression: the value of `sh:sparql` or
+    /// `sh:expression`. For `sh:nodeByExpression` it is the shape that the expression gives and
+    /// the value does not conform to. `None` for other constraints.
     pub constraint: Option<Term>,
     /// The severity that the shape has.
     pub severity: shacl::Severity,

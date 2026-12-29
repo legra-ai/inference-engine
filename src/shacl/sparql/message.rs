@@ -44,6 +44,14 @@ impl MessageTemplate {
         }
         Self { literal, parts }
     }
+    /// A message without values, which says what it says also with braces in it.
+    pub fn plain(literal: Literal) -> Self {
+        let text = MessagePart::Text(literal.lexical().to_owned());
+        Self {
+            literal,
+            parts: vec![text],
+        }
+    }
     /// The variable that a text starts with, and what follows it.
     fn variable(text: &str) -> Option<(Variable, &str)> {
         let text = text.strip_prefix('{')?;

@@ -11,7 +11,7 @@ use std::{collections::HashSet, error::Error, fmt, io};
 pub(super) enum Cause {
     /// The query of the constraint at this place says so.
     Constraint(usize),
-    /// The data asks for the shape, and it has a term that is not supported yet.
+    /// The data or an expression asks for the shape, and it has a term that is not supported yet.
     Unsupported,
     /// The shape refers to one that is missing.
     Incomplete,
@@ -28,7 +28,7 @@ pub(super) enum Cause {
 // bounded: by the statements of the shapes graph.
 #[derive(Debug)]
 pub(super) struct Unusable {
-    /// Only the data can ask for these.
+    /// Only the data and expressions can ask for these.
     pub unsupported: HashSet<usize>,
     /// No node can be checked with these.
     pub incomplete: HashSet<usize>,

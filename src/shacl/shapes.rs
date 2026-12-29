@@ -1,6 +1,8 @@
 #[cfg(feature = "engine")]
 use super::{
-    DisallowedSeverities, ShapeProblem, rules::CalculatedNodes, sparql::Ignored,
+    DisallowedSeverities, ShapeProblem,
+    rules::CalculatedNodes,
+    sparql::{Ignored, QueryKind},
     undescribed::Incomplete,
 };
 use super::{
@@ -22,12 +24,16 @@ pub struct Shapes {
     // bounded: by the kinds of entailment.
     pub(super) entailments: Vec<Entailment>,
     /// Shapes with a term that is not supported yet, by their places, and those that refer to
-    /// them. Only the data can ask for them.
+    /// them. Only the data and expressions can ask for them.
     // bounded: by the statements of the shapes graph, as is the other one.
     pub(super) unsupported: HashMap<usize, ShapeError>,
     /// What the shapes graph has without an effect.
     #[cfg(feature = "engine")]
     pub(super) ignored: Vec<Ignored>,
+    /// The names of the shapes that are deactivated.
+    // bounded: by the statements of the shapes graph.
+    #[cfg(feature = "engine")]
+    pub(super) deactivated: Vec<Iri<String>>,
     /// The shapes that no node can be checked with, by their places.
     #[cfg(feature = "engine")]
     pub(super) incomplete: Incomplete,
@@ -56,9 +62,16 @@ impl Shapes {
     pub(super) fn check_queries(&self) -> Result<(), ShapeError> {
         for shape in &self.shapes {
             for query in shape.queries() {
-                if let Err(refused) = PreparedQuery::new(&query.query, &query.prebound) {
-                    let problem = ShapeProblem::UnsupportedQuery(refused.to_string());
-                    return Err(query.error(shape, problem));
+                for one in query.body.queries() {
+                    let Err(refused) = PreparedQuery::new(one, &query.prebound) else {
+                        continue;
+                    };
+                    // An expression is no text, and has no lines.
+                    let reason = match query.body.kind().of_expression() {
+                        Some(_) => refused.construct.to_string(),
+                        None => refused.to_string(),
+                    };
+                    return Err(query.error(shape, ShapeProblem::UnsupportedQuery(reason)));
                 }
             }
             for (property, nodes) in shape.calculated().into_iter().flat_map(|all| all.all()) {
@@ -81,7 +94,8 @@ impl Shapes {
         &self.entailments
     }
     /// Shapes that cannot be used yet, and why. None of them has a target, so that only
-    /// `sh:shape` in the data can ask for them. A validation in which it does fails.
+    /// `sh:shape` in the data and `sh:nodeByExpression` can ask for them. A validation in which
+    /// one does fails.
     pub fn unsupported(&self) -> impl Iterator<Item = &ShapeError> {
         self.unsupported.values()
     }
@@ -145,6 +159,17 @@ impl Shapes {
     #[cfg(feature = "engine")]
     pub(crate) fn ignored(&self) -> &[Ignored] {
         &self.ignored
+    }
+    /// The names of the shapes that are deactivated, to which every node conforms.
+    #[cfg(feature = "engine")]
+    pub(crate) fn deactivated(&self) -> &[Iri<String>] {
+        &self.deactivated
+    }
+    /// Whether an expression says which shapes a node has to conform to.
+    #[cfg(feature = "engine")]
+    pub(crate) fn calculate_shapes(&self) -> bool {
+        let mut queries = self.shapes.iter().flat_map(Shape::queries);
+        queries.any(|query| query.body.kind() == QueryKind::NodeShapes)
     }
     /// What the types of a node allow, for the shapes that are closed by them.
     #[cfg(feature = "engine")]

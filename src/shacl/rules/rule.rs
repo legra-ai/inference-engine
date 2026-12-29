@@ -4,8 +4,13 @@ use super::{
     translation::Translation, triple::TripleRule,
 };
 use crate::shacl::{
-    IllFormed, OrderedValue, ShapeError, ShapeProblem, ShapesGraph, discovery::Kinds, error::Role,
-    expression::ExpressionReader, prefixes::Declarations, values::Values, vocabulary as v,
+    IllFormed, OrderedValue, ShapeError, ShapeProblem, ShapesGraph,
+    discovery::Kinds,
+    error::Role,
+    expression::{ExpressionReader, Scope},
+    prefixes::Declarations,
+    values::Values,
+    vocabulary as v,
 };
 use crate::sparql_rl::{
     Conforming, ConstructError, ConstructQuery, Element, Origin, PredicatePattern, Rule, RuleFocus,
@@ -153,6 +158,7 @@ impl<'g> RuleReader<'g> {
             let reader = ExpressionReader {
                 owner: rule,
                 derived: &self.derived,
+                scope: Scope::FocusNode,
             };
             return TripleRule::read(reader).map(|rule| Body::Triple(Box::new(rule)));
         }

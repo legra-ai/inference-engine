@@ -178,6 +178,8 @@ struct Details {
     /// The property that it is about.
     property: Iri<String>,
     problem: ShapeProblem,
+    /// Whether it is only read since the condition of a rule can need any shape.
+    can_be_needed: bool,
 }
 impl ShapeError {
     pub(super) fn new(shape: ShapeName, property: Iri<String>, problem: ShapeProblem) -> Self {
@@ -185,7 +187,14 @@ impl ShapeError {
             shape,
             property,
             problem,
+            can_be_needed: false,
         }))
+    }
+    /// The same error, for a shape that is read since an expression can give any.
+    #[cfg(feature = "engine")]
+    pub(super) fn can_be_needed(mut self) -> Self {
+        self.0.can_be_needed = true;
+        self
     }
     /// The same error, with another name for the node of the shape.
     #[cfg(feature = "engine")]
@@ -323,7 +332,14 @@ impl fmt::Display for ShapeError {
             ShapeProblem::Recursive => {
                 f.write_str(" leads back to the shape itself, for which SHACL defines no result")
             }
+        }?;
+        if self.0.can_be_needed {
+            f.write_str(
+                ". The condition of a rule has sh:nodeByExpression, which can give any shape, so \
+                 all shapes have to be usable",
+            )?;
         }
+        Ok(())
     }
 }
 impl Error for ShapeError {

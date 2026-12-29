@@ -165,6 +165,34 @@ async fn a_result_has_the_constraint_that_is_a_query() {
     );
 }
 
+/// The value of `sh:expression`, or the shape that the expression of `sh:nodeByExpression` gives.
+/// Two target nodes lead to `:c`, so SHACL counts each of its results twice.
+#[tokio::test]
+async fn a_result_has_the_constraint_that_is_an_expression() {
+    let shapes = "@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+        :R sh:targetNode :a, :b ; sh:property [ sh:path :p ; sh:property [ sh:path :q ;
+            sh:expression [ shnex:pathValues :ok ] , [ shnex:var \"nothing\" ] ;
+            sh:nodeByExpression [ shnex:pathValues :shape ] ] ] .
+        :T a sh:NodeShape ; sh:nodeKind sh:Literal .
+        :a :p :c . :b :p :c . :c :q :d ; :ok true . :d :shape :T .";
+    let (report, status, _) = checked(shapes, None).await;
+    assert_eq!(status, 1);
+    let [one, two, by, again] = &report.results[..] else {
+        panic!("{:?}", report.results);
+    };
+    // The variable has no value, so its expression gives nothing. The other one gives `true`.
+    assert!(one.starts_with("c Expression Violation _:"), "{one}");
+    assert_eq!(one, two);
+    assert_eq!([by, again], ["c NodeByExpression Violation T"; 2]);
+    let [note] = &report.notes[..] else {
+        panic!("{:?}", report.notes);
+    };
+    assert!(
+        note.contains("\"nothing\"") && note.contains("gives nothing"),
+        "{note}"
+    );
+}
+
 /// `:c` is a value of `:p` twice, for two target nodes, and two languages have two values each.
 #[tokio::test]
 async fn a_result_is_there_as_often_as_shacl_counts_it() {

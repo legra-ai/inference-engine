@@ -51,8 +51,7 @@ impl<'g> ConditionsReader<'g> {
             }
         }
         let reader = Reader::from(graph, wanted)?;
-        let shapes = reader.read()?;
-        shapes.check_queries()?;
+        let shapes = reader.read_all()?;
         Ok(Self {
             kinds,
             reader,
