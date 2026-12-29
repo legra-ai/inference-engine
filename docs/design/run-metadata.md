@@ -168,10 +168,10 @@ the output is then typed `dcat:Dataset` by the link itself. With
 | Datatype as a value | the datatype | `rdf:type` | the other datatype | `ekg-data-quality:DatatypeUsedAsValue` |
 | False datatype inclusion | the datatype | `rdfs:subClassOf` | the other datatype | `ekg-data-quality:FalseDatatypeInclusion` |
 | No common value | the resource | `rdf:type` | none | `ekg-data-quality:NoCommonDatatypeValue` |
-| Equal, but stated to be different, in pairs or in a list ([ADR 0017](../adr/0017-owl2-rl-beyond-the-relational-core.md)) | subject of the statement that makes the terms equal | its predicate | its object, or the other subject for an inverse functional property | `ekg-data-quality:SameAndDifferent` |
-| Equal literals with different values | subject of the statement that makes them equal | its predicate | its object, or the other subject for an inverse functional property | `ekg-data-quality:EqualLiteralsWithDifferentValues` |
-| Equal, but each with a fixed meaning in RDF | subject of the statement that makes the terms equal | its predicate | its object, or the other subject for an inverse functional property | `ekg-data-quality:EqualTermsWithFixedMeanings` |
-| A contradiction among more equal terms than fit in memory | subject of one of the statements that make them equal | its predicate | its object, or the other subject for an inverse functional property | `ekg-data-quality:UnresolvedContradictions` |
+| Equal, but stated to be different, in pairs or in a list ([ADR 0017](../adr/0017-owl2-rl-beyond-the-relational-core.md)) | subject of the statement that makes the terms equal | its predicate | its object | `ekg-data-quality:SameAndDifferent` |
+| Equal literals with different values | subject of the statement that makes them equal | its predicate | its object | `ekg-data-quality:EqualLiteralsWithDifferentValues` |
+| Equal, but each with a fixed meaning in RDF | subject of the statement that makes the terms equal | its predicate | its object | `ekg-data-quality:EqualTermsWithFixedMeanings` |
+| A contradiction among more equal terms than fit in memory | subject of one of the statements that make them equal | its predicate | its object | `ekg-data-quality:UnresolvedContradictions` |
 | Irreflexive property | the term | the property | the term | `ekg-data-quality:IrreflexivePropertyWithSelf` |
 | Asymmetric property | subject of one of the two statements | the property | its object | `ekg-data-quality:AsymmetricPropertyBothWays` |
 | Disjoint properties, in pairs or in a list | subject of the statement | one of the properties | its object | `ekg-data-quality:DisjointPropertiesSharePair` |
@@ -199,9 +199,16 @@ The severity is `sh:Violation`, or `sh:Warning` for an unchecked literal and for
 long. Personal data is a note and has none. Notes about statements that no rule uses are in
 [Checks and findings](findings.md#statements-that-the-rules-do-not-use), and the results of shapes in
 [ADR 0028](../adr/0028-shacl-reports.md). The
-message names the datatypes. For a literal inside a triple term, the focus node
-and path are those of the asserted triple that contains the term. A result about
-a named graph has that graph as its `dcterms:source`.
+message names the datatypes. A result about a named graph has that graph as its `dcterms:source`.
+
+Focus node, path and value of a result are always one fact, stated or derived. Some statements
+do not show the terms with the problem: a key, a restriction or an inverse functional property makes two members equal, and a literal
+can be inside a triple term. The message then names the two terms, or the literal. It
+withholds a name with personal data as the lines on stderr do, because messages are copied to
+logs.
+
+One key can make very many members equal that are all different. Each term is shown with the first term that it cannot equal,
+and not with all of them, so a statement has no more results than such terms.
 
 ## Personal data in the metadata
 

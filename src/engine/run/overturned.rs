@@ -61,6 +61,7 @@ impl Task {
             value,
             contradicts: rule.shape_rule.as_ref().map(|rule| rule.id().clone()),
             statement: None,
+            hidden: None,
             graph: self.graph_name(name.as_deref())?,
             details: FindingDetails::OverturnedRule(Box::new(rule)),
         })

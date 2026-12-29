@@ -54,6 +54,8 @@ not name the user or their folders.
 
 - **A run that checks something writes a report, also without a result.** `sh:conforms true` covers the checks of the run
   and nothing more. A run whose rules and shapes check nothing has none.
+- **Focus node, path and value of a result are always one fact**, stated or derived. If that fact does not show the terms with the problem,
+  the message names them, and withholds a name with personal data.
 - **The kinds of problems have names of the
   [Data Quality Ontology](https://github.com/EKGF/ekg-ontologies/blob/main/docs/data-quality.md)**, or of SHACL where
   that has one, so reports of several tools can be combined.

@@ -430,11 +430,12 @@ SELECT ?subject ?property ?value ?message WHERE {
 ```
 
 ```text
-<https://example.org/Dev> <https://example.org/email> <https://example.org/Carla> "The statement makes two terms equal that are stated to be different."
+<https://example.org/Dev> <https://example.org/email> "support@example.org" "The statement makes two terms equal that are stated to be different. It makes <https://example.org/Carla> and <https://example.org/Dev> equal."
 ```
 
-For an inverse functional property, as here, the value is the other thing with the
-same mailbox.
+Subject, property and value are the statement itself. The message names the two things with the
+same mailbox. If many things share it that are all different, each term is shown with the first term that it cannot
+equal. So you see every such thing, but not all pairs.
 
 With `--strict` the run ends with status 1 at the first contradiction, and stderr
 names the statement and both terms:
