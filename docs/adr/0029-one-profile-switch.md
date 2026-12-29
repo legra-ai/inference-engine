@@ -31,6 +31,9 @@ example. A switch for each of these questions would be one more thing to learn e
 | How to read SHACL | `shacl-w3c`, `pyshacl` | One of them | `shacl-w3c` |
 | Likely mistakes in shapes | `guarded`, `unguarded` | One of them | `guarded`, but `unguarded` with `pyshacl` |
 
+- **Without `--profile`, everything that adds something is on**: all reasoning, the shapes and rules among the inputs,
+  the guards and the report. A profile is for those who want less, or something else. Only what excludes
+  a default is off, such as `pyshacl`.
 - **A name replaces the default of its own group, and no other.** `--profile pyshacl` still has the rules of OWL 2 RL.
   The one exception is that `pyshacl` comes without the guards, as they would change its results. `pyshacl,guarded` has them.
 - Names are separated by commas, or the option is repeated. The order means nothing.
