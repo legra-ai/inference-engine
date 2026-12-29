@@ -119,9 +119,10 @@ impl<'a> Compiler<'a> {
         id: RuleReference,
         rule: &datalog::Rule,
     ) -> Result<Vec<Rule<usize>>, ProgramError> {
-        // The rule of a `GROUP` has nothing else in its body.
-        let (body, group) = match rule.body.as_slice() {
-            [Literal::Aggregate(group)] => (&group.inner_body, self.unfolded.group(rule)),
+        // The rule of a `GROUP` has nothing else in its body. A caller's rule can look the same,
+        // but defines no group, and is refused below.
+        let (body, group) = match (rule.body.as_slice(), self.unfolded.group(rule)) {
+            ([Literal::Aggregate(body)], Some(group)) => (&body.inner_body, Some(group)),
             _ => (&rule.body, None),
         };
         // bounded: some per premise of one finite rule.
