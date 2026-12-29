@@ -38,7 +38,7 @@ These are all 78 rules of OWL 2 RL, and `owl2-rl` is a name for them. There is n
 - [Equal terms](equal-terms.md) shows what `owl-equality` does to the output.
 - [Command line](cli.md#select-rules) explains how to combine sets.
 - [Rule sets](rdfs-subclass.md) has the details for developers.
-- [ADR 0009](adr/0009-rdfs-closure.md) says exactly what `rdfs` gives, and when that is complete.
+- [RDFS closure](design/rdfs-closure.md) says exactly what `rdfs` gives, and when that is complete.
 
 ## Using your own database
 
@@ -107,7 +107,7 @@ normal run, and so does the [library](library.md). They have all of SHACL Core 1
 part, the run says which one, and uses none of the shapes.
 
 [Rules in SHACL](cli.md#rules-in-shacl) run too, as SPARQL queries and as [triple rules](cli.md#triple-rules), in the order that SHACL gives
-them. This is experimental, and 48 of the 49 W3C tests pass. The library also has a separate
+them. This is experimental, and all 49 W3C tests pass. The library also has a separate
 [controller for SHACL rules](shacl12.md), for developers who run them on their own database.
 
 ## Rules of your own
@@ -120,8 +120,8 @@ triple terms. `IMPORTS` and [a few functions](sparql-rl.md#version-of-the-langua
 ## What comes next
 
 The rules of RDFS and OWL 2 RL and those of your own run. The next steps are **the rest of the
-[rules in SHACL 1.2](adr/0026-shacl-inference-rules.md#slices)**, and
-[constraints and functions made of node expressions](adr/0025-shacl-validation.md#slices). For the Rust
+rules in SHACL 1.2**, such as node expressions with `shnex:sum`, which are
+[refused](cli.md#what-is-refused) so far, and functions that a shapes graph declares. For the Rust
 library, the next step is to answer more questions about RDFS graphs.
 
 [Conformance and testing](conformance.md) has the test results, and says what they do not prove.

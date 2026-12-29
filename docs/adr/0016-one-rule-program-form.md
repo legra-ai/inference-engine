@@ -7,62 +7,48 @@ grapharch:
 ---
 # ADR 0016: One rule program form
 
-Status: Accepted.
-
 ## Context
 
-The engine had a clause type for each family of shared rules: structural rules,
-literal typing, occurrence typing, proposition construction and datatype
-conflicts. Each had a fixed number of premises, at most two for structural rules,
-and at most six variables. The shared catalogue of `rdf-reasoning` has OWL 2 RL
-clauses with up to five premises, and SHACL rules and Datalog of users have any
-number. The command's store evaluated rules of any length already, but had its own
-copy of the rule form.
+Rules come from several places: the shared catalog of `rdf-reasoning`, whose OWL 2 RL clauses have up to five premises,
+and the SHACL rules and Datalog of users, which have any number. The library evaluates them over a store of any kind, and
+the command over a store of its own. A form of rule for each family, or for each store, would limit what a rule can have,
+and would let two copies of a rule differ.
 
 ## Decision
 
-Every rule that the engine executes is compiled once into one form,
-`RuleProgram`, from a program of `datalog-structural-model`:
+- **Every rule that the engine executes is compiled into one form, `RuleProgram`**, from a program of
+  `datalog-structural-model`. The library and the command evaluate the same compiled rules.
+- **The shared model validates and stratifies the program.** Strata keep their order, and each one is closed before the
+  next one starts.
+- **Nothing is ever left out.** A program that uses a feature the engine does not have is refused with `ProgramError`,
+  which names the rule and the feature.
+- **A rule has any number of premises and variables**, and constants in any position. A rule without premises is a fact.
+- **A program over the triples of a graph is public.** The phases of the engine that read other relations, such as the
+  metadata of literals or the places of terms, compile their shared definitions to the same form, with a signature that
+  names those relations.
+- **A proof names the rule**, from the catalog or by its position in the caller's program, and has the facts of all
+  premises in the order of the rule. They are the premises grounded by the match, so they derive the conclusion. A
+  negated premise has no fact in it.
+- **The engine keeps no proofs.** It hands each one to the store together with its conclusion. The store of the command
+  does not keep them either, since nothing reads them.
+- **Features extend this form, and each has one place in it:**
+  - A negated premise is checked when all its variables are bound. Stratification puts its relation in an earlier
+    stratum, so that is complete then.
+  - An aggregation reads complete relations of earlier strata too, and binds its result as a premise binds variables.
+  - A new term is a variable that gets its value after the premises match and before the head is made.
 
-- The program is validated and stratified by the shared model. Each literal, term
-  and head form is matched exhaustively. A program that uses a feature the engine
-  does not have is refused with `ProgramError`, which names the rule and the
-  feature. Nothing is ever left out.
-- A rule has any number of premises and variables, and constants in any position.
-  Rules without premises are facts. Strata are kept in their order; each one is
-  closed before the next starts.
-- Constants are resolved in a store once per run. Variables are numbered, and a
-  match is one row of values.
-- A program over the triples of a graph is public. The phases that read other
-  relations, literal metadata or term occurrences, compile their shared
-  definitions to the same form with a signature that names those relations.
+[ADR 0023](0023-running-sparql-rl-rules.md) decides about these features for the rules of users.
 
-The library evaluates a rule with one push join for any number of premises. Partial
-matches that probe the same rows share one probe; a few probes run ahead. A round
-is semi-naive for each premise position: for the added rows of premise `i`, the
-premises before it read the earlier view and those after it the current one, so a
-match is found once. The command's store evaluates the same rules on its runs.
+## Alternatives
 
-A proof names the rule, from the catalogue or by its position in the caller's
-program, and has the facts of all premises in rule order. The facts are the
-premises grounded by the match, so they derive the conclusion; a proof goes to the
-store with its conclusion and is not kept by the engine.
-
-### Where further features go
-
-- Negation, implemented: a negated premise is checked when all its variables are bound. Its
-  relation is complete then, because stratification puts it in an earlier stratum.
-- Aggregation: like negation, it reads complete relations of earlier strata, and
-  binds its result as a premise binds variables.
-- Term creation: a variable that gets a value after the premises match and before
-  the head is made. Triple terms in the head of `grdfs14` work this way.
-
-[ADR 0023](0023-running-sparql-rl-rules.md) has the design of these for the rules of users. It also
-adds what positive rules there need: constants that are literals, blank nodes or triple terms,
-heads with several triples, and premises that look into triple terms.
+- **A clause type for each family of rules**, with a fixed number of premises and variables. Every new family needs
+  another type and another evaluation, and rules of users have no such limit.
+- **A form of its own for the store of the command.** Then there are two definitions of each rule.
 
 ## Consequences
 
-`Premises` is a list, and `Evidence::Rule` names a `RuleReference`. The
-`Unsupported…` errors of each family are replaced by one `ProgramError`. The
-command still keeps no proofs, and its default output does not change.
+- `Premises` is a list, and `Evidence::Rule` names a `RuleReference`.
+- One error type, `ProgramError`, covers all families of rules.
+- A new feature of the shared model is refused until this form has it.
+
+[Design](../design/rounds.md#how-a-program-is-evaluated) explains how a program is evaluated.

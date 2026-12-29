@@ -256,7 +256,9 @@ async fn blank_nodes_keep_their_scopes_and_labels() {
     let nodes = [
         node("urn:1", "x"),
         node("urn:2", "x"),
-        node("urn:1", "[]7"),
+        node("urn:1", "_-7"),
+        node("urn:1", "_-d_-7"),
+        node("urn:2", "_-7"),
         node("urn:1", "implied0_7"),
         node("urn:1", "a.b"),
         node("urn:1", "é"),
@@ -288,7 +290,7 @@ async fn blank_nodes_keep_their_scopes_and_labels() {
             "{node:?}"
         );
     }
-    for label in ["a b", "x> <urn:y", ".", "a.", "[]", "a\n"] {
+    for label in ["a b", "x> <urn:y", ".", "a.", "[]", "[]7", "a\n"] {
         let statement = of_class(&node("urn:1", label), "urn:A");
         let mut results = Collected::default();
         let end = Engine::new()

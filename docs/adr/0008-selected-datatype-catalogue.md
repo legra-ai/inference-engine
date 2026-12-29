@@ -7,44 +7,40 @@ grapharch:
 ---
 # ADR 0008: Selected datatype catalogue
 
-Status: Accepted
-
 ## Context
 
-ADR 0006 selected integer, decimal, float, double, int and XMLLiteral through
-separate numeric and XMLLiteral types. RDF 1.2 Semantics allows every XSD 1.1
-datatype in its list, plus `rdf:JSON`, in a D-entailment datatype map.
-`rdf-reasoning` 2.23.16 (ADR 0038 there) catalogues them as one
-`RdfSelectedDatatype`, with exact value identity (`RdfSelectedValue`), value-space
-relations and one conflict identifier per disjoint pair.
+RDF 1.2 Semantics allows every XSD 1.1 datatype in its list, and `rdf:JSON`, in the datatype map of an interpretation. Several
+procedures use such a map: comparison of values, refutation, typing of literals, checks for conflicts and proofs of
+consistency. They have to agree about what it contains and what its values are.
 
 ## Decision
 
-`LiteralRuleSelection` is a fixed-size set over the 40 catalogued datatypes. The
-same selection drives value comparison (`NumericProofSearch`), checked refutation
-(`check_numeric`), `GrdfD1` typing, shared class axioms, disjoint-pair conflicts
-and model admission. Encountering a datatype never selects it.
+- **One catalog.** `RdfSelectedDatatype` in `rdf-reasoning` lists the datatypes that can be selected. Each of them can be
+  selected, in any combination, and constructing a selection cannot fail.
+- **One selection.** `LiteralRuleSelection` drives comparison, refutation, typing, class axioms, conflicts and the admission
+  of models alike.
+- **Selection is explicit.** Encountering a datatype never selects it. The mandatory `xsd:string`, `rdf:langString` and
+  `rdf:dirLangString` are always in the map, independently of the selection. An operation that is requested but not supported
+  fails before execution.
+- **One owner of the semantics.** `rdf-reasoning` owns the clauses, the relations between value spaces and the value identity
+  of the catalog. `xsd-datatypes` owns the strict lexical mappings and exact values of XSD. The engine reads and compares, and
+  does not reimplement them. A missing or wrong value rule is a defect of those libraries.
+- **Shared value spaces.** Comparison uses the value identity of the catalog only. If a datatype derived from `xsd:string` is
+  selected, plain `xsd:string` literals take part, because they share one value space.
+- **Conflicts.** Every disjoint pair is checked, of two selected datatypes or of a selected and a mandatory one. Datatypes
+  that overlap never contradict each other.
+- **Inclusions.** A proof of consistency admits a subclass edge between two selected datatypes only if the first value space
+  is contained in the second.
+- **Lexical errors** carry the error of the shared library.
 
-- Construction cannot fail; there is no per-datatype refusal.
-- Comparison uses `RdfSelectedValue` identity only. When a string-derived type is
-  selected, plain `xsd:string` literals take part in comparison, because they
-  share one value space.
-- Model admission accepts a subclass edge between two selected datatypes only
-  when the first value space is contained in the second.
-- Conflict clauses come from `RdfSelectedDatatypeConflictId::selected`, so every
-  disjoint pair (selected/selected and selected/mandatory) is checked; overlapping
-  pairs are never contradictions.
-- Lexical errors are reported as `NumericLiteralDiagnostic::SelectedLexical`
-  carrying the shared `RdfSelectedValueError`.
-
-Semantics are not reimplemented here. A missing or wrong value rule is a defect
-of `xsd-datatypes` or `rdf-reasoning`.
+[ADR 0006](0006-selected-numeric-values.md) decides how values are compared and what a comparison proves.
+[ADR 0007](0007-rdf-entailment-regime.md) decides RDF entailment under a selected map, and
+[ADR 0022](0022-the-name-owl2-rl.md) the values of `rdf:PlainLiteral`.
 
 ## Consequences
 
-Measured with `cargo test` and `cargo test --features oxigraph-disk-tests`
-(467 tests pass): every family proves equal values and refutes distinct ones in
-memory and through a persisted reopen; the inherited W3C RDF 1.1 matrix stays at
-48 of 48. The `Numeric*` type names are historical and now cover every selected
-datatype. Accepting selected maps in the RDF regime (ADR 0007) is a separate
-decision.
+- A datatype that the catalog gains is available in every procedure at once.
+- Names in the API that start with `Numeric` cover every selected datatype, not only numbers.
+- An unselected literal is only equal to the same term, and its lexical form is not checked.
+
+[Design](../design/numeric-values.md#the-catalog) explains how it works.

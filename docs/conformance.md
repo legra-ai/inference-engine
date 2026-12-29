@@ -114,7 +114,7 @@ format Postcard. Some things to know if you use it:
   error with the name of what is missing. Over your own storage, programs that calculate, group or make
   new terms are refused. The [complete engine](library.md#run-the-complete-engine) runs them.
 
-[ADR 0016](adr/0016-one-rule-program-form.md) has the details.
+[Rounds of rules](design/rounds.md#how-a-program-is-evaluated) has the details.
 
 ## Compared with the Java OWL API
 

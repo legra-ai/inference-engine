@@ -109,4 +109,4 @@ the graph has blank nodes.
 - Your storage must not change the dataset during the call, and must list its graphs correctly. The
   inspector does not check that.
 
-[ADR 0002](adr/0002-rdf-graph-inspection.md) has the details.
+[Inspection](design/graph-analysis.md#inspection) has the details.

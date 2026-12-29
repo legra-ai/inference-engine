@@ -7,6 +7,7 @@ use super::{
     input::Statements,
     store::{Batch, EncodedTerm, LiteralTerm, TermLimits},
 };
+use crate::engine::rdf::BlankLabels;
 use iri_rfc3987::Iri;
 use rdf_line_codec::{LineSyntax, RdfVersion};
 use rdf_reasoning::RdfMappedDatatypeSet;
@@ -41,7 +42,8 @@ impl LineParser {
             known: HashMap::new(),
             statements: Statements {
                 args: &self.args,
-                scope: self.scope,
+                // Every node of these formats has a name.
+                labels: BlankLabels::Input(self.scope),
                 batch,
             },
         };
