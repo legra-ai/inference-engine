@@ -24,7 +24,7 @@ documentation = "https://docs.rs/inference-engine"
 keywords = ["rdf", "rdfs", "owl", "datalog", "reasoning"]
 categories = ["science", "data-structures"]
 build = "build.rs"
-include = ["/Cargo.toml", "/Cargo.lock", "/build.rs", "/README.md", "/LICENSE-APACHE", "/LICENSE-MIT", "/src/**/*.rs", "/tests/**", "/docs/home/**", "/docs/guides/**", "/docs/library.md", "/docs/install.md", "/docs/cli.md", "/docs/equal-terms.md", "/docs/owl2-rl.md", "/docs/alpha-scope.md", "/docs/conformance.md", "/docs/rdfs-inherited.md", "/docs/rdfs-subclass.md", "/docs/rdfs-source.md", "/docs/rdfs-context.md", "/docs/shacl12.md", "/docs/sparql-rl.md", "/docs/rdfs-targets.md", "/docs/rdfs-ground.md", "/docs/rdfs-schema.md", "/docs/adr/**", "/docs/design/**", "/docs/isomorphism.md", "/docs/numeric-datatypes.md", "/docs/set-admission.md", "!**/__pycache__/**", "!**/*.pyc"]
+include = ["/Cargo.toml", "/Cargo.lock", "/build.rs", "/README.md", "/LICENSE-APACHE", "/LICENSE-MIT", "/src/**/*.rs", "/tests/**", "/docs/home/**", "/docs/guides/**", "/docs/library.md", "/docs/install.md", "/docs/cli.md", "/docs/equal-terms.md", "/docs/owl2-rl.md", "/docs/alpha-scope.md", "/docs/conformance.md", "/docs/profiles.md", "/docs/rdfs-inherited.md", "/docs/rdfs-subclass.md", "/docs/rdfs-source.md", "/docs/rdfs-context.md", "/docs/shacl12.md", "/docs/sparql-rl.md", "/docs/rdfs-targets.md", "/docs/rdfs-ground.md", "/docs/rdfs-schema.md", "/docs/adr/**", "/docs/design/**", "/docs/isomorphism.md", "/docs/numeric-datatypes.md", "/docs/set-admission.md", "!**/__pycache__/**", "!**/*.pyc"]
 
 [dependencies]
 anyhow = { version = "1", optional = true }

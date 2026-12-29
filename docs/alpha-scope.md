@@ -9,6 +9,7 @@ grapharch:
 
 The engine works out what follows from your data with the rules of RDFS and OWL 2 RL, and with rules
 of your own. It also checks data. This page says what you can use today, and what comes next.
+[Supported profiles](profiles.md) has the same by standard and version.
 
 It describes the newest code. A release follows soon after, so the
 [latest release](https://github.com/legra-ai/inference-engine/releases) can be a little behind.

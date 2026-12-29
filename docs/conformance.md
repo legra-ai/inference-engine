@@ -8,7 +8,7 @@ grapharch:
 # Conformance and testing
 
 This page says how the engine is tested against the W3C standards, and what the results do and do not
-tell you.
+tell you. [Supported profiles](profiles.md) says which parts of each standard it has.
 
 **RDF 1.2 and RDFS 1.2 are not complete yet.** The tests below pass, but passing a set of tests does not
 prove that every possible graph is handled correctly.
