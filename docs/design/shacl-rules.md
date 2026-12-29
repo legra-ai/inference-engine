@@ -63,8 +63,8 @@ with the same checks and errors.
   patterns of the queries only.
 - **Triple rules** become patterns, one rule for each way in which their expressions give a triple. An
   expression gives a list, and what counts here is which nodes are in it. `shnex:count` counts the list,
-  so it is only for expressions that give each node once. A path that starts from the nodes of another path
-  is refused. An expression that always fails is refused before the run.
+  so it is only for expressions that give each node once. A path that starts from the node of another
+  expression brings a check for a second node with it. An expression that always fails is refused before the run.
 - **A branch without a use** is not evaluated, as the draft wants, so it cannot fail. For a `shnex:if` whose condition
   no data can change, the other branch is not translated at all. If the data decides, an expression in a branch that always
   fails does not refuse the rule. It gives no node, and brings a check that matches where the condition holds. A `sh:defaultValue`
