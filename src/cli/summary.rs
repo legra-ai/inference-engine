@@ -5,7 +5,11 @@ use super::{
     metadata::PersonalData,
     store::Handle,
 };
-use crate::{cli::rdf::vocab::rdf, engine::ShapeResult, shacl::ReadablePath};
+use crate::{
+    cli::rdf::vocab::rdf,
+    engine::{HiddenTerms, ShapeResult},
+    shacl::ReadablePath,
+};
 use shacl_structural_model::Severity;
 use std::io;
 
@@ -13,13 +17,13 @@ use std::io;
 /// of a build, and not all of them may see the data.
 pub(super) struct Summary {
     storage: Handle,
-    personal: PersonalData,
+    terms: ShownTerms,
 }
 impl Summary {
     pub fn new(storage: Handle) -> Self {
         Self {
             storage,
-            personal: PersonalData::of_this_host(),
+            terms: ShownTerms::new(),
         }
     }
     /// List the first findings out of all.
@@ -60,6 +64,15 @@ impl Summary {
         if let Some(other) = finding.contradicted() {
             add(format!("contradicts {}", self.term(other).await?));
         }
+        if let Some(hidden) = finding.hidden() {
+            let names = match hidden {
+                HiddenTerms::Equal([a, b]) => {
+                    HiddenTerms::Equal([self.term(a).await?, self.term(b).await?])
+                }
+                HiddenTerms::Literal(literal) => HiddenTerms::Literal(self.term(literal).await?),
+            };
+            add(names.part());
+        }
         if let Some(graph) = finding.graph.name() {
             add(format!("in graph {}", self.term(graph).await?));
         }
@@ -93,6 +106,22 @@ impl Summary {
     }
     async fn term(&self, term: Id) -> io::Result<String> {
         Ok(self.shown(&self.storage.text(term).await?))
+    }
+    /// A term in N-Triples syntax as a log can have it.
+    pub fn shown(&self, term: &str) -> String {
+        self.terms.shown(term)
+    }
+}
+
+/// Terms in texts that people read, without what looks like personal data.
+pub(super) struct ShownTerms {
+    personal: PersonalData,
+}
+impl ShownTerms {
+    pub fn new() -> Self {
+        Self {
+            personal: PersonalData::of_this_host(),
+        }
     }
     /// A term in N-Triples syntax as a log can have it.
     pub fn shown(&self, term: &str) -> String {
@@ -131,12 +160,12 @@ mod tests {
 
     #[test]
     fn a_term_is_cut_and_cannot_control_a_terminal() {
-        assert_eq!(Summary::printable("\"a b\""), "\"a b\"");
-        assert_eq!(Summary::printable("\u{1b}[2J"), "\\u{1b}[2J");
-        assert_eq!(Summary::printable("a\u{202e}b"), "a\\u{202e}b");
-        assert_eq!(Summary::printable("a\u{9b}b"), "a\\u{9b}b");
+        assert_eq!(ShownTerms::printable("\"a b\""), "\"a b\"");
+        assert_eq!(ShownTerms::printable("\u{1b}[2J"), "\\u{1b}[2J");
+        assert_eq!(ShownTerms::printable("a\u{202e}b"), "a\\u{202e}b");
+        assert_eq!(ShownTerms::printable("a\u{9b}b"), "a\\u{9b}b");
         let (exact, longer) = ("é".repeat(200), "é".repeat(201));
-        assert_eq!(Summary::printable(&exact), exact);
-        assert_eq!(Summary::printable(&longer), format!("{exact}..."));
+        assert_eq!(ShownTerms::printable(&exact), exact);
+        assert_eq!(ShownTerms::printable(&longer), format!("{exact}..."));
     }
 }

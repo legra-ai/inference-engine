@@ -9,7 +9,7 @@ use sort_governor::{ColumnRow, ColumnRun, ColumnSession};
 use std::{io, sync::Arc};
 
 /// One finding as numbers, in the order of a report: by graph, kind, statement,
-/// member and datatypes. No graph or statement comes before any.
+/// member, the other term and datatypes. No graph or statement comes before any.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) struct FindingRow([u64; Self::COLUMNS]);
 pub(super) type FindingRun = ColumnRun<FindingRow, { FindingRow::COLUMNS }, Env>;
@@ -51,15 +51,19 @@ impl From<&Finding> for FindingRow {
             p,
             o,
             finding.member.number(),
+            finding.other.map_or(0, Id::number),
             Mentions(finding.datatypes).to_bits(),
         ])
     }
 }
 impl FindingRow {
-    pub const COLUMNS: usize = 7;
+    /// The columns of the two terms.
+    const MEMBER: usize = 5;
+    const OTHER: usize = 6;
+    pub const COLUMNS: usize = 8;
 
     pub fn finding(self) -> io::Result<Finding> {
-        let [graph, kind, s, p, o, member, datatypes] = self.0;
+        let [graph, kind, s, p, o, member, other, datatypes] = self.0;
         let malformed = || io::Error::new(io::ErrorKind::InvalidData, "malformed finding");
         let known = FindingKind::ALL.get((kind / 2) as usize);
         Ok(Finding {
@@ -70,8 +74,53 @@ impl FindingRow {
             kind: *known.ok_or_else(malformed)?,
             statement: (kind % 2 == 1).then(|| [s, p, o].map(Id::from_number)),
             member: Id::from_number(member),
+            other: (other != 0).then(|| Id::from_number(other)),
             datatypes: Mentions::from_bits(datatypes).0,
         })
+    }
+    /// The findings to show. A statement can make many terms equal that are different, and
+    /// then two of them for each finding would be as many as their pairs. So each term is
+    /// shown with the first term that it cannot equal. All terms are there, and there are no
+    /// more findings than terms.
+    pub async fn shown(findings: FindingRun, env: &Arc<Env>) -> io::Result<FindingRun> {
+        let mut shown: FindingSession = env.sort_few();
+        // Each pair twice, so that every term comes first once.
+        let mut both: FindingSession = env.sort_few();
+        let mut rows = findings.cursor();
+        while let Some(rows) = rows.next().await? {
+            // bounded: one block of rows.
+            let (pairs, others): (Vec<Self>, Vec<_>) =
+                rows.iter().partition(|row| row.0[Self::OTHER] != 0);
+            shown.extend(&others).await?;
+            both.extend(&pairs).await?;
+            // bounded: one block of rows.
+            let turned: Vec<_> = pairs.into_iter().map(Self::turned).collect();
+            both.extend(&turned).await?;
+        }
+        let both = both.finish().await?;
+        let mut last = None;
+        let mut rows = both.cursor();
+        while let Some(rows) = rows.next().await? {
+            // bounded: one block of rows.
+            let mut first = Vec::new();
+            for row in rows {
+                // The statement and the term.
+                let [graph, kind, s, p, o, term, ..] = row.0;
+                let about = Some([graph, kind, s, p, o, term]);
+                if last != about {
+                    last = about;
+                    let in_order = row.0[Self::MEMBER] < row.0[Self::OTHER];
+                    first.push(if in_order { *row } else { row.turned() });
+                }
+            }
+            shown.extend(&first).await?;
+        }
+        Ok(shown.finish().await?)
+    }
+    /// With the two terms in the other order.
+    const fn turned(mut self) -> Self {
+        self.0.swap(Self::MEMBER, Self::OTHER);
+        self
     }
     /// Count the findings, and pick the first ones.
     pub async fn overview(findings: &FindingRun) -> io::Result<(FindingCounts, Vec<Finding>)> {
@@ -115,12 +164,20 @@ mod tests {
                     Some([id(1), id(2), id(3)]),
                     Some([id(1), id(3), id(2)]),
                 ] {
-                    for (member, datatypes) in [(3, string), (3, json), (4, string)] {
+                    let members = [
+                        (3, None, string),
+                        (3, None, json),
+                        (3, Some(4), string),
+                        (3, Some(5), string),
+                        (4, None, string),
+                    ];
+                    for (member, other, datatypes) in members {
                         findings.push(Finding {
                             graph,
                             kind,
                             statement,
                             member: id(member),
+                            other: other.map(id),
                             datatypes,
                         });
                     }

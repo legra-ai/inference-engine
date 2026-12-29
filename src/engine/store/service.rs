@@ -373,7 +373,7 @@ impl Handle {
     async fn take_findings(&self) -> io::Result<FindingRun> {
         let mut findings = self.0.findings.lock().await;
         let findings = std::mem::replace(&mut findings.all, self.0.env.sort_few());
-        Ok(findings.finish().await?)
+        FindingRow::shown(findings.finish().await?, &self.0.env).await
     }
     /// What the run found. Everything is reasoned over.
     pub async fn finish(&self) -> io::Result<Results> {

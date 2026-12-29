@@ -220,8 +220,30 @@ pub(crate) struct Finding {
     /// what the statement contradicts: a class, a property, a restriction or a negative
     /// assertion, or else the object of the statement.
     pub member: Id,
+    /// The term that the statement would make equal to the member.
+    pub other: Option<Id>,
     /// The datatypes that conflict with it.
     pub datatypes: RdfMappedDatatypeSet,
+}
+/// Terms with a problem that the statement of a finding does not show itself.
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum HiddenTerms<T> {
+    /// The two terms that the statement would make equal.
+    Equal([T; 2]),
+    /// The literal inside a triple term of the statement.
+    Literal(T),
+}
+impl<T> HiddenTerms<T> {
+    pub(crate) fn try_map<U, E>(
+        self,
+        mut change: impl FnMut(T) -> Result<U, E>,
+    ) -> Result<HiddenTerms<U>, E> {
+        Ok(match self {
+            Self::Equal([a, b]) => HiddenTerms::Equal([change(a)?, change(b)?]),
+            Self::Literal(literal) => HiddenTerms::Literal(change(literal)?),
+        })
+    }
 }
 
 impl Finding {
@@ -267,6 +289,7 @@ impl Finding {
             kind,
             statement: Some(statement),
             member,
+            other: None,
             datatypes: RdfMappedDatatypeSet::EMPTY,
         }
     }
@@ -276,13 +299,15 @@ impl Finding {
             graph,
             kind: FindingKind::of_list(reason),
             member: statement[2],
+            other: None,
             statement: Some(statement),
             datatypes: RdfMappedDatatypeSet::EMPTY,
         }
     }
     pub fn terms(&self) -> impl Iterator<Item = Id> + use<> {
         let statement = self.statement.into_iter().flatten();
-        statement.chain([self.member]).chain(self.graph.name())
+        let members = [Some(self.member), self.other, self.graph.name()];
+        statement.chain(members.into_iter().flatten())
     }
     /// What the finding is about. Without a statement it is the member itself.
     pub fn focus(&self) -> Id {
@@ -297,15 +322,34 @@ impl Finding {
             None => None,
         }
     }
+    /// The object of the statement, so that focus, path and value are a fact. Without a
+    /// statement it is the member, unless only its types are wrong.
     pub fn value(&self) -> Option<Id> {
-        match (self.kind, self.statement) {
-            (FindingKind::EmptyValueIntersection, _) => None,
-            (
-                FindingKind::DatatypeAsValue | FindingKind::FalseDatatypeInclusion,
-                Some([_, _, object]),
-            ) => Some(object),
-            (kind, Some([_, _, object])) if kind.is_kept() => Some(object),
-            _ => Some(self.member),
+        match self.statement {
+            Some([_, _, object]) => Some(object),
+            None if self.kind == FindingKind::EmptyValueIntersection => None,
+            None => Some(self.member),
+        }
+    }
+    /// The terms with the problem, if the statement does not show them.
+    pub fn hidden(&self) -> Option<HiddenTerms<Id>> {
+        let [s, _, o] = self.statement?;
+        let is_shown = |term| term == s || term == o;
+        match self.other {
+            Some(other) => {
+                let terms = [self.member, other];
+                (!terms.into_iter().all(is_shown)).then_some(HiddenTerms::Equal(terms))
+            }
+            None => {
+                let is_literal = matches!(
+                    self.kind,
+                    FindingKind::IllTypedLiteral
+                        | FindingKind::UncheckedLiteral
+                        | FindingKind::LiteralOutsideDatatype
+                );
+                let hidden = is_literal && !is_shown(self.member);
+                hidden.then_some(HiddenTerms::Literal(self.member))
+            }
         }
     }
     /// What the statement contradicts, if it is not a part of the statement.
