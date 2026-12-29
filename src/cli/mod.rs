@@ -6,6 +6,7 @@ mod check;
 mod codec_io;
 mod format;
 mod input;
+mod limited;
 mod lines;
 mod mark;
 mod metadata;

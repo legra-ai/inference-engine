@@ -1116,7 +1116,9 @@ The others are off until you set them:
 | `--max-scratch-bytes` | Size of all scratch files together. A run that fits in memory uses none. |
 | `--max-output-bytes` | Bytes written to the output. |
 
-A run that reaches a limit ends with an error. It never gives a shorter result as if that were all.
+A run that reaches a limit ends with an error. It never gives a shorter result as if that were all. If an
+input is too long, the error has its name, the limit and the option. An input that has exactly as many bytes
+as the limit is not too long.
 
 `--quiet` turns off the counts and the notes, such as those about
 [names that were combined](equal-terms.md#names-that-were-combined) and

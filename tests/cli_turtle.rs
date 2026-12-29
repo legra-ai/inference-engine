@@ -73,7 +73,7 @@ fn errors_have_the_line() {
         assert!(error.contains(expected), "{error}");
     }
     let (_, _, error) = run(":a :b :c .", &["--max-document-bytes", "20"]);
-    let cause = "input/document byte limit exceeded";
+    let cause = "more than 20 bytes, which is the limit of --max-document-bytes";
     assert_eq!(error.matches(cause).count(), 1, "{error}");
 }
 
