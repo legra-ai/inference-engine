@@ -222,10 +222,7 @@ impl<'g> RuleReader<'g> {
         let mut places = Vec::new();
         let mut owners = Vec::new();
         let mut has_shape = false;
-        for shape in self.graph.subjects() {
-            if !self.graph.objects(shape, v::RULE).any(|id| id == rule.id) {
-                continue;
-            }
+        for shape in self.graph.owners(&[v::RULE], rule.id) {
             has_shape = true;
             let shape = Values {
                 graph: self.graph,
