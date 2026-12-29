@@ -49,6 +49,8 @@ mod expression;
 #[cfg(feature = "engine")]
 mod functions;
 mod graph;
+#[cfg(test)]
+mod graph_tests;
 mod ill_formed;
 mod nested;
 #[cfg(feature = "engine")]

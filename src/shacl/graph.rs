@@ -1,14 +1,17 @@
-use super::vocabulary::SUBCLASS;
+use super::vocabulary::{NODE_VALIDATOR, PROPERTY_VALIDATOR, RULE, SPARQL, SUBCLASS, VALIDATOR};
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     error::Error,
     fmt,
 };
 
 /// The most statements that a shapes graph can have.
 const MAXIMUM_STATEMENTS: usize = ShapesGraph::MOST;
+
+/// The properties for which a node is asked who has it: there can be as many rules as statements.
+const OWNING: [&str; 5] = [RULE, SPARQL, VALIDATOR, NODE_VALIDATOR, PROPERTY_VALIDATOR];
 
 /// The predicate and the object of a subject.
 type Statement = (Iri<String>, Term);
@@ -26,6 +29,8 @@ pub struct ShapesGraph {
     subjects: Vec<(Term, Vec<Statement>)>,
     /// Every statement, by the place of its subject.
     known: HashSet<(usize, Statement)>,
+    /// The places of the subjects that have an object, for each property of `OWNING`.
+    owners: HashMap<&'static str, HashMap<Term, BTreeSet<usize>>>,
     /// Nodes with other statements, which are not here.
     // bounded: by the statements, which refer to them.
     #[cfg(feature = "engine")]
@@ -72,6 +77,12 @@ impl ShapesGraph {
             if self.known.len() > MAXIMUM_STATEMENTS {
                 return Err(GraphTooLarge);
             }
+            let (predicate, object) = &statement;
+            let mut owning = OWNING.into_iter();
+            if let Some(property) = owning.find(|property| *property == predicate.as_str()) {
+                let owners = self.owners.entry(property).or_default();
+                owners.entry(object.clone()).or_default().insert(place);
+            }
             self.subjects[place].1.push(statement);
         }
         Ok(())
@@ -109,6 +120,17 @@ impl ShapesGraph {
     /// Every subject, in the order in which it was first inserted.
     pub(super) fn subjects(&self) -> impl Iterator<Item = &Term> {
         self.subjects.iter().map(|(subject, _)| subject)
+    }
+    /// The subjects that have this object for one of these properties of `OWNING`, in the order in
+    /// which they were first inserted.
+    pub(super) fn owners(&self, properties: &[&str], object: &Term) -> impl Iterator<Item = &Term> {
+        let places = properties.iter().filter_map(|property| {
+            debug_assert!(OWNING.contains(property), "{property}");
+            self.owners.get(property)?.get(object)
+        });
+        // bounded: by the subjects of the graph.
+        let places: BTreeSet<_> = places.flatten().copied().collect();
+        places.into_iter().map(|place| &self.subjects[place].0)
     }
     /// The predicates and objects of a subject.
     pub(super) fn about(&self, subject: &Term) -> &[Statement] {

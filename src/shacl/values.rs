@@ -31,17 +31,7 @@ impl<'g> Values<'g> {
             _ => None,
         };
         let property = |id| self.graph.objects(id, v::PATH).find_map(iri);
-        let owner = |properties: &[&str]| {
-            let mut subjects = self.graph.subjects();
-            subjects.find(|subject| {
-                let mut owned = properties.iter();
-                owned.any(|property| {
-                    self.graph
-                        .objects(subject, property)
-                        .any(|id| id == self.id)
-                })
-            })
-        };
+        let owner = |properties: &[&str]| self.graph.owners(properties, self.id).next();
         let hint = match self.role {
             Role::Shape => property(self.id).map(Hint::Property),
             Role::Rule => owner(&[v::RULE]).and_then(iri).map(Hint::Shape),
@@ -50,7 +40,7 @@ impl<'g> Values<'g> {
                 shape.and_then(|shape| Hint::of_shape(shape, property(shape).as_ref()))
             }
             Role::Validator => {
-                let component = owner(&[v::VALIDATOR, v::NODE_VALIDATOR, v::PROPERTY_VALIDATOR]);
+                let component = owner(&v::VALIDATORS);
                 component.and_then(iri).map(Hint::Component)
             }
             _ => None,
