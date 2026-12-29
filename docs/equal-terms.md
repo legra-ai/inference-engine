@@ -511,5 +511,5 @@ inference-engine --no-metadata --rules rdfs,owl-relational --emit inferred peopl
 ```
 
 `owl:sameAs` is then a property like any other. The [command-line guide](cli.md) has
-all options, and [ADR 0017](adr/0017-owl2-rl-beyond-the-relational-core.md) explains
+all options, and [Equal terms and values](design/equality.md) explains
 how it works inside.

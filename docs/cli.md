@@ -166,7 +166,7 @@ the name of this computer, an e-mail address or a credential in a URL is therefo
 replaced, as in `(withheld: e-mail address)`. Other personal data, such as the name of a
 person, is not recognized. `--quiet` leaves out the list. The report always has the values.
 
-[ADR 0019](adr/0019-check-command.md) has all details of this command.
+[Checks and findings](design/findings.md) has the details of this command.
 
 ### Check data against shapes
 
@@ -484,7 +484,7 @@ node, for example. After 1,000 times a [note](#notes-in-the-report) says how man
 Nothing is loaded that you do not give: `owl:imports` in a shapes file and `sh:shapesGraph` in the
 data are not followed. The report has a [note](#notes-in-the-report) that says so.
 
-[ADR 0025](adr/0025-shacl-validation.md) has the reasons, and what comes next.
+[How shapes are checked](design/shacl-validation.md) has the details, and [ADR 0025](adr/0025-shacl-validation.md) the reasons.
 
 ### Rules in SHACL
 
@@ -776,7 +776,7 @@ that asks for the rules, ends with status 2. A normal run with such rules among 
 facts, and its report has one warning that names the rule. SHACL rules and an `.srl` file
 do not run together, as nothing says which come first.
 
-[ADR 0026](adr/0026-shacl-inference-rules.md) has the reasons, and what comes next.
+[How rules in SHACL run](design/shacl-rules.md) has the details, and [ADR 0026](adr/0026-shacl-inference-rules.md) the reasons.
 
 ### Statements that the rules do not use
 
@@ -800,7 +800,7 @@ such notes does not mean that every statement had an effect: a rule can read a t
 not where the statement has it, such as `owl:someValuesFrom` in a superclass.
 
 `--quiet` leaves out the lines on stderr.
-[ADR 0020](adr/0020-statements-without-effect.md) has the details.
+[Checks and findings](design/findings.md#statements-that-the-rules-do-not-use) has the details.
 
 ### Notes in the report
 
@@ -812,7 +812,7 @@ results, have no severity, and change neither `sh:conforms` nor the exit status.
 If a shape refers to another one, and nothing is stated about that one, a note names both. The name may be
 misspelled, or the shapes import a vocabulary that you have to add. Such a value of `sh:property` ends the run with
 an error once a node has to be checked with the shape. Other references are to a shape that every node conforms to, as
-SHACL says. [ADR 0028](adr/0028-shacl-reports.md#shapes-that-nobody-describes) has the details.
+SHACL says. [How shapes are checked](design/shacl-validation.md#shapes-that-nobody-describes) has the details.
 
 A note is an `ekg-data-quality:Note` of the
 [Data Quality Ontology](https://github.com/EKGF/ekg-ontologies/blob/main/docs/data-quality.md), and
@@ -869,7 +869,7 @@ the input has it with another. The `expanded` form has every spelling. No form s
 two literals are different: that would be a fact for each two values, which already say so
 themselves. A finding can show a value in another spelling of the input.
 [Equal terms](equal-terms.md#values-that-are-written-in-several-ways) has examples, and
-[ADR 0021](adr/0021-equal-literal-values.md) the details.
+[the design page](design/equality.md#equal-values) the details.
 
 If the input has none of the terms `owl:sameAs`, `owl:differentFrom`,
 `owl:FunctionalProperty`, `owl:InverseFunctionalProperty`, `owl:maxCardinality`,
@@ -887,7 +887,7 @@ mostly win; the result does not depend on the number of workers. To choose, the 
 holds one set of contradicting terms in memory. If it does not fit, it makes none
 of these terms equal, and reports that once; more `--max-memory` avoids it. At least
 57,344 terms fit.
-[ADR 0017](adr/0017-owl2-rl-beyond-the-relational-core.md) has the details.
+[The design page](design/equality.md#equalities-that-cannot-be) has the details.
 
 ## The RDFS closure
 
@@ -912,7 +912,7 @@ inference-engine --ignore-datatype all facts.ttl
 
 Literals with an ignored or unknown datatype stay as they are and are not checked. You cannot ignore
 `xsd:string`, `rdf:langString` and `rdf:dirLangString`. [ADR 0014](adr/0014-command-line-defaults.md)
-lists all defaults.
+has the reasons for the defaults.
 
 ### Datatype errors
 
@@ -923,7 +923,7 @@ it has no value, so nothing follows from its value. Everything else works as usu
 - something that is in two datatypes that share no values,
 - wrong statements about the datatypes themselves.
 
-[ADR 0012](adr/0012-datatype-errors.md) says for each case which facts you get and which you do not.
+[Datatype errors](design/datatype-errors.md) says for each case which facts you get and which you do not.
 
 Each error is one result in the [validation report](#metadata-about-the-run) at
 the end of the output, and stderr shows the number of errors of each kind. The
@@ -940,7 +940,7 @@ Three kinds of facts are left out:
 - Facts that you only find by trying each value of a small datatype, such as `xsd:byte`. The same goes for
   contradictions of this kind. The command prints a note if this can matter for your data.
 
-[ADR 0009](adr/0009-rdfs-closure.md) has the exact definition.
+[RDFS closure](design/rdfs-closure.md) has the exact definition.
 
 ## Read files or stdin
 
@@ -1064,9 +1064,9 @@ that is a local folder is left out unless `--record-paths=full`. An unmodified
 file on GitHub, GitLab, Codeberg or Bitbucket also gets a `dcat:downloadURL` that
 is pinned to the commit.
 
-With the `rdfs` profile, the validation report warns when the metadata that the
-run writes holds a local account name in a path, the host name, an e-mail
-address or a credential in a URL. The warning names the kind, never the value.
+The validation report has a note if the metadata that the run writes holds a
+local account name in a path, the host name, an e-mail address or a credential
+in a URL. The note names the kind, never the value.
 It is left out when the input marks a dataset with
 `dprod:informationSensitivityClassification` or `dpv:hasPersonalDataCategory`.
 
@@ -1089,7 +1089,7 @@ inference-engine < a.nq | inference-engine > b.nq
 ```
 
 This needs the separate graph, so use N-Quads or TriG between runs.
-[ADR 0013](adr/0013-run-metadata.md) defines every term and identifier.
+[Run metadata](design/run-metadata.md) defines every term and identifier.
 
 ## Facts that RDF cannot write
 
@@ -1133,7 +1133,7 @@ You get the same facts either way.
 
 The command keeps terms and facts in memory as long as its budget has room, and
 moves them to scratch files when it has not. An input of any size runs without
-options, as long as the disk has room. [ADR 0015](adr/0015-sorted-column-runs.md)
+options, as long as the disk has room. [Storage of a run](design/storage.md)
 describes how.
 
 | Option | Default |

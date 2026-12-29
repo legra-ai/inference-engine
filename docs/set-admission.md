@@ -47,4 +47,4 @@ beginning, finishing and cleaning up. Your storage needs its own limits for memo
 - If you drop the future, your own code has to end the transaction.
 
 When it succeeds, check that your input has not changed, and then publish the result in one step.
-[ADR 0004](adr/0004-rdf-set-admission.md) has the details.
+[Admission of graph declarations](design/graph-analysis.md#admission-of-graph-declarations) has the details.

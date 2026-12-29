@@ -46,4 +46,4 @@ If a call fails, start again with a new scratch. If cleaning up fails, you get n
 `IsomorphismError::Cleanup`, which also has the first error. If you drop the future, your own code has to end
 the transaction.
 
-[ADR 0003](adr/0003-rdf-isomorphism-search.md) explains why the answer is always right.
+[Isomorphism search](design/graph-analysis.md#isomorphism-search) explains why the answer is always right.

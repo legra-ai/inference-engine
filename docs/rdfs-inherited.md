@@ -22,7 +22,7 @@ A test says which rules to use (simple, RDF or RDFS) and which datatypes count. 
 The name of the test and the expected answer are only used afterwards, to check the result.
 
 - **Simple** tests only match graphs.
-- **RDF** tests use the [procedure for RDF](adr/0007-rdf-entailment-regime.md), which can say yes and no.
+- **RDF** tests use the [procedure for RDF](design/rdf-entailment.md), which can say yes and no.
 - **RDFS** tests first use the procedures for [graphs with a schema](rdfs-schema.md) and for
   [simple graphs](rdfs-ground.md). If these cannot answer, the engine looks for a proof with the
   [context for the question](rdfs-context.md).

@@ -12,9 +12,9 @@ grapharch:
 Rust library can take that into account when you ask whether a graph follows from another. This page is about that
 part of the library. The [command](cli.md#equal-terms) compares values by itself.
 
-You choose which datatypes count, from the 40 in `rdf_reasoning::RdfSelectedDatatype::ALL`: all of XSD 1.1 that
+You choose which datatypes count, from the 41 in `rdf_reasoning::RdfSelectedDatatype::ALL`: all of XSD 1.1 that
 RDF 1.2 names, `rdf:XMLLiteral` and `rdf:JSON`. Many names in the API start with "Numeric", but they work for all
-40. If you do not choose a datatype, its literals are only equal if they are written in the same way.
+41. If you do not choose a datatype, its literals are only equal if they are written in the same way.
 
 The literals themselves never change. Your data keeps `"+001"`.
 
@@ -76,9 +76,11 @@ literals inside a triple term. A literal with a wrong value gives `IllTypedLiter
 
 ### Find contradictions
 
-`check_numeric_consistency` works for the graphs that [this page](rdfs-schema.md) describes. They can also have domains
-and ranges with the datatypes that you chose, and `rdfs:subClassOf` between two of them if all values of the first are
-also values of the second, such as from `xsd:byte` to `xsd:integer`.
+`check_numeric_consistency` works for the graphs that [this page](rdfs-schema.md) describes. They can also have
+`rdfs:subClassOf` between two of the datatypes that you chose, if all values of the first are values of the second, such as from
+`xsd:byte` to `xsd:integer`. If a domain
+or range is one of these datatypes, the answer is `Unsupported`. `Rdfs12SchemaEntailment::run_selected`, which decides
+whether a graph follows from another, takes those too.
 
 `Rdfs12NumericSource` takes more graphs, but says less. It finds, for example, a text where the range is
 `xsd:integer`, or a decimal where the range is `xsd:float`. `Prepared` means that it found no such problem. There can
@@ -95,7 +97,7 @@ own facts and an empty place for the new ones. Add the [context for a question](
 - Your storage needs its own limits for memory.
 - Choose yourself which graphs belong to the question: one, or several together.
 
-[ADR 0006](adr/0006-selected-numeric-values.md) explains the design. The tests are in
+[Literal values](design/numeric-values.md) explains the design. The tests are in
 `tests/xsd_datatype_entailment.rs` and `tests/numeric_entailment_disk.rs`.
 
 ## Not there yet
