@@ -8,6 +8,7 @@
 mod calculate;
 #[cfg(test)]
 mod cyclic;
+mod filters;
 mod gathered;
 mod groups;
 mod join;

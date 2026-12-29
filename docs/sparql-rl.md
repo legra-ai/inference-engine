@@ -423,6 +423,7 @@ These parts have no translation to Datalog yet:
 | --- | --- |
 | `IMPORTS` | `check` |
 | Functions named by an IRI, except the casts to `xsd:boolean`, `xsd:double`, `xsd:float`, `xsd:decimal`, `xsd:integer`, `xsd:dateTime` and `xsd:string` | `lower` |
+| The function `RAND` | `lower` |
 | Triple terms nested deeper than four levels | `lower` |
 | A rule that depends on itself, with a `NOT` in it that reads a variable from outside only in a `FILTER` | `lower` |
 | A `NOT` in a rule that could match a new blank node of its own head | `lower` |

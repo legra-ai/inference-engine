@@ -77,6 +77,13 @@ impl Step {
             within: None,
         }
     }
+    /// The variables of the premise.
+    pub fn variables(&self) -> impl Iterator<Item = usize> {
+        self.slots.iter().filter_map(|slot| match slot {
+            Slot::Variable(variable) => Some(*variable),
+            Slot::Constant(_) => None,
+        })
+    }
     pub fn pattern(&self, bindings: &[Id]) -> [Option<Id>; 3] {
         let field = |field: usize| self.bound[field].then(|| self.slots[field].value(bindings));
         std::array::from_fn(field)

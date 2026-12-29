@@ -196,6 +196,8 @@ impl Worker {
         group: &mut Table,
     ) -> io::Result<()> {
         while group.len() > 0 {
+            let filters = round.joins[number].calculations.after(depth);
+            self.calculate(filters, group).await?;
             if depth == round.joins[number].steps.len() {
                 return self.complete(round, number, group).await;
             }

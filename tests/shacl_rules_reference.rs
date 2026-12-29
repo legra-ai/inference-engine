@@ -303,6 +303,10 @@ async fn named_rules_see_what_has_no_value() {
     compare(&["rdfs-core"], Extra::Values, 800).await;
 }
 #[tokio::test]
+async fn filters_hold_wherever_they_are_tested() {
+    compare(&[], Extra::Filters, 4000).await;
+}
+#[tokio::test]
 async fn queries_that_become_no_rules_run_before_each_step() {
     compare(&[], Extra::Solutions, 1500).await;
 }
