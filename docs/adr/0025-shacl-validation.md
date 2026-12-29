@@ -258,8 +258,8 @@ Each slice is released when it is ready.
 ### pyshacl-turbo
 
 pySHACL differs from the standard in some places, and pyshacl-turbo reproduces these exactly. This
-engine follows the standard. The differences become a profile that only pyshacl-turbo selects, as
-`python-owlrl7-compatible` is planned for owlrl-turbo.
+engine follows the standard. The differences become a profile, `pyshacl`, that pyshacl-turbo selects and that
+others can use as well ([ADR 0029](0029-one-profile-switch.md)). `python-owlrl7-compatible` is planned for owlrl-turbo in the same way.
 
 pyshacl-turbo switches when three things hold: its complete test suite passes, the reports are the
 same, and none of its benchmarks gets slower. Until then its validator stays, and serves here as a
