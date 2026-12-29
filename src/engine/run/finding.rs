@@ -17,6 +17,10 @@ pub struct Finding {
     /// What kind of finding this is.
     pub kind: FindingKind,
     /// One or two sentences about it. For a shape with messages of its own it is the first one.
+    ///
+    /// It can have names and values from the data, such as an e-mail address that is the name of
+    /// a node. The command withholds those that look like personal data, but this message does
+    /// not. So take care before you write it to a log.
     pub message: String,
     /// What the message is made of, besides the terms.
     pub details: FindingDetails,

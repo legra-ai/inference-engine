@@ -278,6 +278,10 @@ fn the_statement_of_each_kind_of_finding_is_a_fact() {
 fn a_finding_names_the_terms_that_its_statement_hides() {
     let equal = "The statement makes two terms equal that are stated to be different.";
     let both = "It makes <urn:a> and <urn:b> equal.";
+    let itself = "Both the same and different: <urn:a> \
+                  <http://www.w3.org/2002/07/owl#differentFrom> <urn:a>";
+    let twice = "Both the same and different: <urn:a> \
+                 <http://www.w3.org/2002/07/owl#sameAs> <urn:a>";
     let cases = [
         (
             ":C owl:hasKey :l . :l rdf:first :p ; rdf:rest rdf:nil . :a a :C ; :p :v .
@@ -302,6 +306,33 @@ fn a_finding_names_the_terms_that_its_statement_hides() {
         (
             ":a owl:sameAs :b . :a owl:differentFrom :b .",
             "Both the same and different: <urn:a> <http://www.w3.org/2002/07/owl#sameAs> <urn:b>",
+            equal.to_owned(),
+        ),
+        // A term that is different from itself. The statement is about that term alone, whatever
+        // else makes it equal to others.
+        (":a owl:differentFrom :a .", itself, equal.to_owned()),
+        (
+            ":p a owl:InverseFunctionalProperty . :a :p :v ; owl:differentFrom :a ; owl:sameAs :c .
+             :c :p :v .",
+            itself,
+            equal.to_owned(),
+        ),
+        (
+            ":C owl:hasKey ( :p ) . :a a :C ; :p :v ; owl:differentFrom :a ; owl:sameAs :c .
+             :c a :C ; :p :v .",
+            itself,
+            equal.to_owned(),
+        ),
+        (
+            "[] a owl:AllDifferent ; owl:members ( :a :b :a ) . :C owl:hasKey ( :p ) .
+             :a a :C ; :p :v . :c a :C ; :p :v .",
+            twice,
+            equal.to_owned(),
+        ),
+        (
+            "[] a owl:AllDifferent ; owl:members ( :a :b :a ) .
+             :p a owl:InverseFunctionalProperty . :a :p :v . :c :p :v .",
+            twice,
             equal.to_owned(),
         ),
         (
