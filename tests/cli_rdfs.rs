@@ -1,8 +1,8 @@
 //! The `rdfs` profile of the installed command: the complete closure per graph.
 #![cfg(feature = "cli")]
+mod piped_input;
 use std::{
     collections::BTreeSet,
-    io::Write,
     process::{Command, Output, Stdio},
 };
 
@@ -11,18 +11,8 @@ const RDFS: &str = "http://www.w3.org/2000/01/rdf-schema#";
 const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
 
 fn run(input: &str, args: &[&str]) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
-        .arg("--no-metadata")
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut stdin = child.stdin.take().unwrap();
-    stdin.write_all(input.as_bytes()).unwrap();
-    drop(stdin);
-    child.wait_with_output().unwrap()
+    let mut command = Command::new(env!("CARGO_BIN_EXE_inference-engine"));
+    piped_input::run(command.arg("--no-metadata").args(args), input.as_bytes())
 }
 fn text(bytes: &[u8]) -> String {
     String::from_utf8(bytes.to_vec()).unwrap()

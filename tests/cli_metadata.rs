@@ -1,5 +1,6 @@
 //! Metadata that the installed command adds after the facts.
 #![cfg(feature = "cli")]
+mod piped_input;
 use oxrdf::{Dataset, NamedNode, NamedNodeRef, Term, TermRef};
 use oxrdfio::{RdfFormat, RdfParser};
 use rdf_reasoning::{RdfSelectedDatatype, XsdDatatype};
@@ -7,9 +8,8 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
     fs,
-    io::Write,
     path::Path,
-    process::{Command, Output, Stdio},
+    process::{Command, Output},
 };
 
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
@@ -24,15 +24,8 @@ const RAW: &str = "https://ekgf.org/ontology/raw#";
 const QUALITY: [&str; 0] = [];
 
 fn run(input: &[u8], args: &[&str]) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child.stdin.take().unwrap().write_all(input).unwrap();
-    let output = child.wait_with_output().unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_inference-engine"));
+    let output = piped_input::run(command.args(args), input);
     let errors = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{errors}");
     output

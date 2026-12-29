@@ -1,24 +1,13 @@
 //! The first problems on stderr, without what looks like personal data.
 #![cfg(feature = "cli")]
-use std::{
-    io::Write,
-    process::{Command, Output, Stdio},
-};
+mod piped_input;
+use std::process::{Command, Output};
 
 const INTEGER: &str = "<http://www.w3.org/2001/XMLSchema#integer>";
 
 fn run(input: &str, args: &[&str]) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut stdin = child.stdin.take().unwrap();
-    stdin.write_all(input.as_bytes()).unwrap();
-    drop(stdin);
-    child.wait_with_output().unwrap()
+    let mut command = Command::new(env!("CARGO_BIN_EXE_inference-engine"));
+    piped_input::run(command.args(args), input.as_bytes())
 }
 fn messages(input: &str, args: &[&str]) -> String {
     String::from_utf8(run(input, args).stderr).unwrap()

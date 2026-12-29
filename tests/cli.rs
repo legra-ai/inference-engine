@@ -1,5 +1,6 @@
 //! Execute the installed Rust command against real files and OS pipes.
 #![cfg(feature = "cli")]
+mod piped_input;
 use std::{
     fs,
     path::PathBuf,
@@ -154,22 +155,11 @@ fn blank_labels_are_scoped_per_input_and_reused_within_the_same_input() {
 }
 #[test]
 fn stdin_and_explicit_formats_work_without_rdf_on_stderr_or_diagnostics_on_stdout() {
-    use std::{io::Write, process::Stdio};
-    let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_inference-engine"));
+    let command = command
         .args(["--rules", "rdfs-subclass", "--input-format", "ttl", "-"])
-        .arg("--no-metadata")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(b"<urn:a> <urn:p> <urn:b> .")
-        .unwrap();
-    let o = child.wait_with_output().unwrap();
+        .arg("--no-metadata");
+    let o = piped_input::run(command, b"<urn:a> <urn:p> <urn:b> .");
     assert!(o.status.success());
     assert_eq!(o.stdout, b"<urn:a> <urn:p> <urn:b> .\n");
 }

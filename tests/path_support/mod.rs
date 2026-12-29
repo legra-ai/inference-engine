@@ -1,13 +1,14 @@
 //! Runs the command on local files and reads the metadata it states about them.
 #![allow(dead_code)]
+#[path = "../piped_input/mod.rs"]
+mod piped_input;
 use oxrdf::{Dataset, NamedNode, Term, TermRef};
 use oxrdfio::{RdfFormat, RdfParser};
 use sha2::{Digest, Sha256};
 use std::{
-    io::Write,
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
-    process::{Command, Output, Stdio},
+    process::{Command, Output},
 };
 
 pub const RAW: &str = "https://ekgf.org/ontology/raw#";
@@ -65,15 +66,7 @@ impl Run {
         self
     }
     pub fn output(mut self) -> Output {
-        let mut child = self
-            .command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child.stdin.take().unwrap().write_all(&self.stdin).unwrap();
-        child.wait_with_output().unwrap()
+        piped_input::run(&mut self.command, &self.stdin)
     }
     pub fn succeed(self) -> Output {
         let output = self.output();

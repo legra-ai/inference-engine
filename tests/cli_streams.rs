@@ -1,5 +1,6 @@
 //! Unix pipe defaults and explicit output buffering use the real native command.
 #![cfg(feature = "cli")]
+mod piped_input;
 use std::{
     io::{BufRead, BufReader, Write},
     process::{Command, Stdio},
@@ -8,15 +9,8 @@ use std::{
 };
 
 fn piped(args: &[&str], input: &[u8]) -> std::process::Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child.stdin.take().unwrap().write_all(input).unwrap();
-    child.wait_with_output().unwrap()
+    let mut command = Command::new(env!("CARGO_BIN_EXE_inference-engine"));
+    piped_input::run(command.args(args), input)
 }
 
 #[test]
