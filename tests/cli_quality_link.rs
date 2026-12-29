@@ -1,13 +1,13 @@
 //! The data that a validation report is about links to the report's graph with
 //! `dqv:hasQualityMetadata`, and an input can have an IRI of the user's own.
 #![cfg(feature = "cli")]
+mod piped_input;
 use oxrdf::{Dataset, GraphNameRef, NamedNode, NamedNodeRef, NamedOrBlankNodeRef, TermRef};
 use oxrdfio::{RdfFormat, RdfParser};
 use std::{
     fs,
-    io::Write,
     path::Path,
-    process::{Command, Output, Stdio},
+    process::{Command, Output},
 };
 
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
@@ -24,21 +24,9 @@ const ILL_TYPED: &str =
 const PLAIN: &str = "<http://e/b> <http://e/p> <http://e/c> .\n";
 
 fn command(directory: &Path, args: &[&str], stdin: &str) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
-        .current_dir(directory)
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(stdin.as_bytes())
-        .unwrap();
-    child.wait_with_output().unwrap()
+    let mut command = Command::new(env!("CARGO_BIN_EXE_inference-engine"));
+    let command = command.current_dir(directory).args(args);
+    piped_input::run(command, stdin.as_bytes())
 }
 
 /// A folder with `a.nt`, ill-typed, and `b.nt`.

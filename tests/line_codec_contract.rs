@@ -1,13 +1,10 @@
 //! Consumer requirements shared by the CLI and the published RDF line codec.
 #![cfg(feature = "cli")]
+mod piped_input;
 
 use iri_rfc3987::Iri;
 use rdf_line_codec::{LineSyntax, LineWriter, RdfVersion};
-use std::{
-    io::Write,
-    num::NonZeroUsize,
-    process::{Command, Stdio},
-};
+use std::{num::NonZeroUsize, process::Command};
 
 fn nested(depth: usize) -> String {
     let mut object = String::from("<urn:leaf>");
@@ -19,20 +16,9 @@ fn nested(depth: usize) -> String {
 
 #[test]
 fn cli_preserves_its_existing_depth_above_thirty_two() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
-        .args(["--rules", "rdfs-subclass", "--emit", "asserted"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(nested(40).as_bytes())
-        .unwrap();
-    let output = child.wait_with_output().unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_inference-engine"));
+    let command = command.args(["--rules", "rdfs-subclass", "--emit", "asserted"]);
+    let output = piped_input::run(command, nested(40).as_bytes());
     assert!(
         output.status.success(),
         "{}",

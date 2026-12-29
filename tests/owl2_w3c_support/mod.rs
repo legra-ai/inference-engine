@@ -1,4 +1,6 @@
 //! The W3C cases of OWL 2 with profile RL and the RDF-based semantics.
+#[path = "../piped_input/mod.rs"]
+mod piped_input;
 use oxrdf::{Dataset, GraphNameRef, NamedNode, Quad, Term};
 use oxrdfio::{RdfFormat, RdfParser};
 use serde::Deserialize;
@@ -6,9 +8,8 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    io::Write,
     path::{Path, PathBuf},
-    process::{Command, Output, Stdio},
+    process::{Command, Output},
 };
 
 /// What a case asks of its premise.
@@ -148,22 +149,11 @@ impl Goal {
 pub struct Engine;
 impl Engine {
     fn run(arguments: &[&str], input: &[Quad]) -> Output {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
-            .args(arguments)
-            .args(["--rules", "owl2-rl", "--input-format", "nq", "--quiet"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_inference-engine"));
+        let command = command.args(arguments);
+        let command = command.args(["--rules", "owl2-rl", "--input-format", "nq", "--quiet"]);
         let text: String = input.iter().map(|quad| format!("{quad} .\n")).collect();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(text.as_bytes())
-            .unwrap();
-        child.wait_with_output().unwrap()
+        piped_input::run(command, text.as_bytes())
     }
     /// Whether the rules find a contradiction in a premise.
     pub fn refutes(premise: &[Quad]) -> bool {
