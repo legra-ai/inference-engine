@@ -287,13 +287,7 @@ impl Worker {
         let Some(gathered) = &join.gathered else {
             unreachable!("other rules conclude from their last premise");
         };
-        if !join.rule.calculations.is_empty() {
-            let calculator = self.calculator.as_mut();
-            let calculator = calculator.ok_or_else(|| {
-                io::Error::other("a round with calculations has nothing to calculate with")
-            })?;
-            *group = calculator.apply(&join.rule, group).await?;
-        }
+        self.calculate(&join.calculations.last, group).await?;
         for absence in &gathered.absences {
             *group = self.without_excluded(round, absence, group).await?;
         }

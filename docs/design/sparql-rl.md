@@ -210,8 +210,10 @@ does not say which facts are from the input, so the library's own executor refus
 
 ## Values and new terms
 
-- **`FILTER` and `SET`** are calculated for groups of matches, whose texts are read together, after
-  the patterns of a rule and before its `NOT`s. A solution without a value, because of an error, is
+- **`FILTER` and `SET`** are calculated for groups of matches, whose texts are read together. A `FILTER`
+  that needs no calculated value comes directly after the pattern that gives the last of its variables a
+  value, so the patterns after it are read only for the matches that are left. Everything else that a rule
+  calculates comes after its patterns and before its `NOT`s. A solution without a value, because of an error, is
   dropped. A calculated literal goes into the dictionary in its canonical form, and RDFS types it as
   it does one of the input. If a pattern also gives the variable of a `SET` a value, the two have to be
   the same term.

@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 
 mod base;
 pub mod condition;
+mod filters;
 pub mod paths;
 mod solutions;
 mod values;
@@ -58,6 +59,7 @@ pub enum Extra {
     Conditions,
     Paths,
     Values,
+    Filters,
     /// What becomes no other rules.
     Solutions,
     /// Any of them, with a part that reads the statements of the input alone.
@@ -136,6 +138,7 @@ impl Rule {
         let query = match kind {
             Extra::Paths if choice.below(3) > 0 => paths::query(choice, this),
             Extra::Values if choice.below(3) > 0 => values::query(choice, this, once),
+            Extra::Filters if choice.below(3) > 0 => filters::query(choice, this),
             Extra::Solutions if choice.below(3) > 0 => solutions::query(choice, this, once),
             _ => query,
         };
@@ -166,7 +169,14 @@ impl Rule {
     }
     /// Whether it can matter when it runs.
     pub fn has_order(&self) -> bool {
-        let parts = ["NOT EXISTS {", "COUNT", "OPTIONAL", "UNION", "LIMIT"];
+        let parts = [
+            "FILTER (",
+            "NOT EXISTS {",
+            "COUNT",
+            "OPTIONAL",
+            "UNION",
+            "LIMIT",
+        ];
         self.once || parts.iter().any(|part| self.query.contains(part))
     }
     /// The statements about the rule, as rule number `place`.

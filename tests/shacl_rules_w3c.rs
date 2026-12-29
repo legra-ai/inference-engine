@@ -1,6 +1,6 @@
 //! The W3C tests for SHACL Inference Rules, unmodified.
 //!
-//! `later.txt` names each case that needs something of a later slice (ADR 0026).
+//! `later.txt` names each case that needs something that the engine does not have.
 #![cfg(feature = "cli")]
 mod engine_support;
 use engine_support::Batches;

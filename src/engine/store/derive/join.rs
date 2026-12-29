@@ -5,6 +5,7 @@ use super::{
         key::{KeyRange, Order},
         run::Keys,
     },
+    filters::Calculations,
     gathered::Gathered,
     presence::{Runs, Sources},
     rule::{Projection, Step},
@@ -18,7 +19,9 @@ use std::{borrow::Cow, io, sync::Arc};
 
 /// One rule driven by the rows of one premise.
 pub(super) struct Join {
+    /// Without its calculations.
     pub rule: Rule<Id>,
+    pub calculations: Calculations,
     // bounded: one per premise of a finite rule.
     pub steps: Vec<Step>,
     /// The fact that follows. `None` if the rule defines a relation of the program.
@@ -110,8 +113,10 @@ impl Join {
             let relation = rule.premises[step.premise].relation;
             runs.of(relation, step.premise, added).clone()
         };
+        let mut rule = rule.clone();
+        let calculations = std::mem::take(&mut rule.calculations);
         Self {
-            rule: rule.clone(),
+            calculations: Calculations::new(calculations, &steps, rule.variables),
             conclusion: rule
                 .defines()
                 .is_none()
@@ -121,6 +126,7 @@ impl Join {
             steps,
             role: Role::Alone,
             gathered,
+            rule,
         }
     }
     /// The rows in `Pos` order that can have some constants. An object without a

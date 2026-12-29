@@ -1,6 +1,6 @@
 //! The W3C test suites for SHACL Core and SHACL SPARQL, unmodified.
 //!
-//! `later.txt` names each case that needs a construct of a later slice (ADR 0025).
+//! `later.txt` names each case that needs a construct that the engine does not have.
 use super::{Hierarchy, ShapeResults, Triple, load, try_validate_all};
 use crate::{
     engine::{Settings, store::validation::InputShapes},

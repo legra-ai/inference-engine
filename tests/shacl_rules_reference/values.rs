@@ -2,7 +2,7 @@
 use super::{Choice, Parts};
 
 /// An expression that fails for some values of `variable`. The data has nodes and numbers.
-fn expression(choice: &mut Choice, variable: &str) -> String {
+pub(super) fn expression(choice: &mut Choice, variable: &str) -> String {
     match choice.below(8) {
         0 | 1 => format!("{variable} * 0"),
         2 => format!("IF({variable} < 2, 1, 2)"),

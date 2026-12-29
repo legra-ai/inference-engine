@@ -5,6 +5,7 @@ use super::{
         service::Handle, term::EncodedTerm, texts::TextReader,
     },
     table::Table,
+    worker::Worker,
 };
 use crate::{
     engine::{id::Id, rdf::BlankLabels},
@@ -99,10 +100,10 @@ impl Calculator {
         Self::new(&self.shared)
     }
     /// The matches that are left, with their calculated values.
-    pub(super) async fn apply(&mut self, rule: &Rule<Id>, matches: &Table) -> io::Result<Table> {
+    async fn apply(&mut self, steps: &[Calculation<Id>], matches: &Table) -> io::Result<Table> {
         // bounded: the operands of one finite rule.
         let mut operands = Vec::new();
-        for calculation in &rule.calculations {
+        for calculation in steps {
             calculation
                 .expression()
                 .visit(&mut |slot| operands.push(*slot));
@@ -114,7 +115,7 @@ impl Calculator {
         for (row, place) in matches.rows().zip(1..) {
             group.push(row);
             if group.len() == size || place == matches.len() {
-                for row in self.group(rule, &operands, &group).await?.rows() {
+                for row in self.group(steps, &operands, &group).await?.rows() {
                     left.push(row);
                 }
                 group.clear();
@@ -124,7 +125,7 @@ impl Calculator {
     }
     async fn group(
         &mut self,
-        rule: &Rule<Id>,
+        steps: &[Calculation<Id>],
         operands: &[Slot<Id>],
         matches: &Table,
     ) -> io::Result<Table> {
@@ -139,7 +140,7 @@ impl Calculator {
         let mut terms = Terms::with_capacity(wanted.len());
         self.read(wanted, &mut terms).await?;
         let mut matches = matches.clone();
-        for calculation in &rule.calculations {
+        for calculation in steps {
             matches = match calculation {
                 Calculation::Keep(condition) => self.kept(condition, &matches, &terms),
                 Calculation::Set(variable, value) => {
@@ -275,5 +276,23 @@ impl Calculator {
         Ok(places
             .map(|place| place.map(|place| found[place as usize]))
             .collect())
+    }
+}
+impl Worker {
+    /// Take some steps for each of the matches. Those without a value go.
+    pub(super) async fn calculate(
+        &mut self,
+        steps: &[Calculation<Id>],
+        matches: &mut Table,
+    ) -> io::Result<()> {
+        if steps.is_empty() || matches.len() == 0 {
+            return Ok(());
+        }
+        let calculator = self.calculator.as_mut();
+        let calculator = calculator.ok_or_else(|| {
+            io::Error::other("a round with calculations has nothing to calculate with")
+        })?;
+        *matches = calculator.apply(steps, matches).await?;
+        Ok(())
     }
 }
