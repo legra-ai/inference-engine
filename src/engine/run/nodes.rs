@@ -69,7 +69,7 @@ impl Nodes {
                 let scopes = self.scopes();
                 let scope = scopes.all.get(number);
                 let scope = scope.ok_or_else(|| io::Error::other("unknown scope"))?;
-                BlankNodeId::try_new(scope.clone(), label)
+                BlankNodeId::try_new(scope.clone(), label.to_owned())
             }
             None => BlankNodeId::try_new(self.own.clone(), label.to_owned()),
         };
