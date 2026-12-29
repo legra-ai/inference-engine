@@ -32,6 +32,8 @@ pub(super) struct Naming {
     pub variables: Slots,
     /// The column for the number. The first one of equal solutions has none.
     pub number: Slot,
+    /// It tells them apart from the solutions of other parts of the query with the same values.
+    pub place: usize,
 }
 impl Naming {
     fn outside(&self) -> impl Iterator<Item = Slot> {

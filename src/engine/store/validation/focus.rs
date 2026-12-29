@@ -1,5 +1,7 @@
 //! The nodes that shapes are for.
-use super::{Target, matching::Matching, output::Found, pass::Pass, shape_use::ShapeUse};
+use super::{
+    Target, failure::Cause, matching::Matching, output::Found, pass::Pass, shape_use::ShapeUse,
+};
 use crate::engine::{
     id::Id,
     store::{
@@ -141,7 +143,11 @@ impl Pass {
                 for [_, shape, node] in keys.iter().map(|key| key.fields()) {
                     let named = self.plan.names.get(&Id::from_number(shape));
                     let named = named.into_iter().flatten();
-                    for aims in named.filter_map(|place| aims.0.get(place)) {
+                    let named = named.filter_map(|place| Some((*place, aims.0.get(place)?)));
+                    for (place, aims) in named {
+                        if self.plan.unusable.unsupported.contains(&place) {
+                            return Err(self.failure(place, Cause::Unsupported, node).await);
+                        }
                         found.aimed(aims, node);
                     }
                 }

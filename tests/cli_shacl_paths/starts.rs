@@ -98,11 +98,14 @@ fn a_rule_can_make_the_start_of_a_path_a_node() {
 #[test]
 fn a_node_that_was_inferred_is_none_of_the_base_graph() {
     let make = rule("Make", "", "{ ?y :new ?x } { ?x :p ?z BIND (:made AS ?y) }");
-    let query = "{ $this :to ?y } { GRAPH <urn:graph:base> { $this :p* ?y } }";
-    let rules = make + &shape("sh:targetSubjectsOf :new", query);
-    assert_infers(":a :p :b .", &rules, &["made new a"]);
-    let everywhere = rules.replace("GRAPH <urn:graph:base> ", "");
-    assert_infers(":a :p :b .", &everywhere, &["made new a", "made to made"]);
+    for more in BOTH_WAYS {
+        let query =
+            format!("{{ $this :to ?y }} {{ GRAPH <urn:graph:base> {{ $this :p* ?y }} {more} }}");
+        let rules = make.clone() + &shape("sh:targetSubjectsOf :new", &query);
+        assert_infers(":a :p :b .", &rules, &["made new a"]);
+        let everywhere = rules.replace("GRAPH <urn:graph:base> ", "");
+        assert_infers(":a :p :b .", &everywhere, &["made new a", "made to made"]);
+    }
 }
 /// Rules in the order of SPARQL RL, and what a second rule makes a node.
 fn in_order(target: &str, query: &str) -> String {
@@ -183,6 +186,9 @@ fn a_not_does_not_wait_if_the_start_is_a_key_that_is_a_node() {
     let data = ":a :p :b ; a :C . :c :r :d ; a :C .";
     let query = "{ ?s :is :out } { { SELECT ?s (COUNT(?o) AS ?n) { ?s a :C ; a ?o } GROUP BY ?s } \
         FILTER NOT EXISTS { ?s :p*/:q* :b } }";
-    let rules = in_order("sh:targetNode :a", query);
-    assert_infers(data, &rules, &["alone q c", "c is out"]);
+    let ordered = in_order("sh:targetNode :a", query);
+    let set = ordered.find(":S sh:target").unwrap();
+    for rules in [&ordered, &ordered[set..]] {
+        assert_infers(data, rules, &["alone q c", "c is out"]);
+    }
 }

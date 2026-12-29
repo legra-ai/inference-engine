@@ -7,7 +7,8 @@ grapharch:
 ---
 # ADR 0020: Statements without effect
 
-Status: Accepted. Implemented.
+Status: Accepted. Implemented. [ADR 0028](0028-shacl-reports.md) changed the form in the report: these
+are notes, and no longer results.
 
 ## Context
 
@@ -20,10 +21,10 @@ run has to say what it did not use.
 ## Decision
 
 A run reports, in its validation report, the OWL statements that **the selected
-rules do not use**. Each such result has severity `sh:Info` and the kind
+rules do not use**. Each such note has the kind
 `ekg-data-quality:StatementWithoutEffect` of the
 [Data Quality Ontology](https://github.com/EKGF/ekg-ontologies/blob/main/docs/data-quality.md).
-`sh:Info` never changes the exit status, of `check` or of a normal run, with or
+A note never changes `sh:conforms` or the exit status, of `check` or of a normal run, with or
 without `--strict`.
 
 ### What is reported
@@ -63,11 +64,11 @@ A statement whose term a rule reads, but which has no effect where it stands:
 list that is broken. Telling these apart needs the grammar of the profile, which the
 optional OWL profile check will bring, through `owl-profile-validator`. The messages
 and the documentation say "not used by the selected rules", never "outside OWL 2 RL",
-and never that a report without such results means that every statement had effect.
+and never that a report without such notes means that every statement had effect.
 
-### Counts, not one result per statement
+### Counts, not one note per statement
 
-One large ontology can have 100,000 such statements. The report has one result per
+One large ontology can have 100,000 such statements. The report has one note per
 graph, cause and term: the focus node is the subject of the first such statement, the
 value is the term, and the message counts the distinct statements. The summary on stderr counts
 them as well, after the warnings, and is left out by `--quiet`.
@@ -79,18 +80,15 @@ A run whose input has no OWL term that it does not use does no work for this.
 
 - Every OWL term of the namespace is either read by some rule block, listed as
   without logic, or reported; a test fails when a term is in none of these.
-- Each cause gives its result, with the count, in the default graph and a named one.
+- Each cause gives its note, with the count, in the default graph and a named one.
 - `--rules rdfs` names the block that would read `owl:TransitiveProperty`.
-- 100,000 statements with `owl:hasSelf` give one result, in bounded memory.
+- 100,000 statements with `owl:hasSelf` give one note, in bounded memory.
 - Exit statuses are unchanged, with `check` and with `--strict`.
-- `check` and a normal run have the same such results.
+- `check` and a normal run have the same such notes.
 
 ## Consequences
 
-- In SHACL 1.2 the default set of severities that make a report fail includes
-  `sh:Info`. A report would then say `sh:conforms false` for data that is fine. The
-  report therefore states `sh:conformanceDisallows sh:Violation, sh:Warning`, and
-  `sh:conforms` is `false` only with a result of one of those. A reader that knows only
-  SHACL 1.0 reads the stated `sh:conforms` and does not compute it again.
+- At first these were results with `sh:Info`, so the report had to say that `sh:Info` does not
+  count for `sh:conforms`, which is not what SHACL says. [ADR 0028](0028-shacl-reports.md) ended that.
 - The ontology has one new kind, `StatementWithoutEffect`. Like `UncheckedLiteral` it is
   a limit of the check and not a flaw of the data, so it has no quality dimension.

@@ -54,6 +54,7 @@ pub struct TargetConstructionReport {
 
 /// Failed construction invalidates the complete scratch attempt.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum TargetConstructionError<E> {
     /// Matching, target reads or structural access failed.
     Matching(EntailmentError<E>),

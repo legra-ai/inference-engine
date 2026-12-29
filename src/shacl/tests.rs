@@ -3,7 +3,7 @@ use super::{
     Shapes, ShapesGraph, ValueTest,
 };
 use oxttl::TurtleParser;
-use rdf_structural_model::{BlankNodeId, LanguageTag, Literal, Term, Triple};
+use rdf_structural_model::{BaseDirection, BlankNodeId, LanguageTag, Literal, Term, Triple};
 use shacl_structural_model::{Component, Severity};
 
 pub(crate) const PREFIXES: &str = "@prefix sh: <http://www.w3.org/ns/shacl#> .
@@ -26,10 +26,13 @@ pub(crate) fn term(node: oxrdf::Term) -> Term {
                 Literal::typed(literal.value(), datatype).unwrap()
             },
             |tag| {
-                Literal::language_tagged(
-                    literal.value(),
-                    LanguageTag::try_new(tag.to_owned()).unwrap(),
-                )
+                let tag = LanguageTag::try_new(tag.to_owned()).unwrap();
+                let direction = match literal.direction() {
+                    None => return Literal::language_tagged(literal.value(), tag),
+                    Some(oxrdf::BaseDirection::Ltr) => BaseDirection::Ltr,
+                    Some(oxrdf::BaseDirection::Rtl) => BaseDirection::Rtl,
+                };
+                Literal::directional(literal.value(), tag, direction)
             },
         )),
         oxrdf::Term::Triple(triple) => {
@@ -265,6 +268,7 @@ fn what_is_not_supported_is_refused() {
         ":S sh:targetNode [ sh:nodes :a ] .",
         #[cfg(not(feature = "engine"))]
         ":S sh:targetNode :a ; sh:deactivated [] .",
+        #[cfg(not(feature = "engine"))]
         ":S sh:targetNode :a ; sh:parameter [ sh:path :p ] .",
         ":G sh:entailment <http://www.w3.org/ns/entailment/OWL-Direct> .",
         ":S sh:targetClass :A {| sh:deactivated true |} ; sh:minLength 1 .",
@@ -333,7 +337,10 @@ fn what_is_not_well_formed_is_refused() {
             ":S a sh:NodeShape ; sh:path :p .",
             IllFormed::PathOfNodeShape,
         ),
-        (":S sh:property :T .", IllFormed::OnlyForProperties),
+        (
+            ":S sh:property :T . :T :p :a .",
+            IllFormed::OnlyForProperties,
+        ),
         (":S sh:property \"T\" .", IllFormed::NoShape),
         (
             "[] a sh:NodeShape, rdfs:Class .",
@@ -403,16 +410,16 @@ fn conditions_count_for_what_leads_to_itself_and_have_a_depth() {
 fn messages_name_the_shape_and_the_property() {
     let shown = |turtle: &str| error(turtle).to_string();
     assert_eq!(
-        shown(":S sh:js :T ."),
+        shown(":S sh:targetNode :a ; sh:js :T ."),
         "shape <http://example.org/S>: sh:js is not supported yet"
     );
     assert_eq!(
-        shown(":S sh:property [ sh:path :p ; sh:js :T ] ."),
+        shown(":S sh:targetNode :a ; sh:property [ sh:path :p ; sh:js :T ] ."),
         "a shape for the property <http://example.org/p>: sh:js is not supported yet"
     );
     assert_eq!(
         shown(":S sh:property [ sh:path :p ; sh:pattern \"(a\" ] ."),
-        "a shape for the property <http://example.org/p>: sh:pattern: unclosed group"
+        "a shape for the property <http://example.org/p>: sh:pattern: a group is not closed (character 3)"
     );
     assert_eq!(
         shown(":S sh:minCout 1 ; sh:minLength 1 ."),

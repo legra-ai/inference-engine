@@ -6,7 +6,9 @@ mod check;
 mod codec_io;
 mod format;
 mod input;
+mod limited;
 mod lines;
+mod mark;
 mod metadata;
 mod notes;
 mod output;
@@ -162,7 +164,7 @@ async fn execute(
         described: shape_files,
         ..
     } = shacl;
-    if validation.is_none() && args.lacks_checks() {
+    if args.lacks_checks() && !validation.as_ref().is_some_and(Validation::has_shapes) {
         anyhow::bail!(Args::NO_CHECKS);
     }
     let names = evaluation.names.clone();
@@ -223,11 +225,12 @@ async fn execute(
         match args.purpose {
             Purpose::Infer => eprintln!(
                 "rules={rules}; asserted={asserted}; inferred={}; emitted={}; metadata={}",
-                statistics.inferred, statistics.emitted, described
+                statistics.inferred, statistics.emitted, described.statements
             ),
             // Not every fact that follows is counted if none is written.
             Purpose::Check => {
-                eprintln!("rules={rules}; asserted={asserted}; metadata={described}");
+                let statements = described.statements;
+                eprintln!("rules={rules}; asserted={asserted}; metadata={statements}");
             }
         }
         if statistics.scratch > 0 {
@@ -266,6 +269,7 @@ async fn execute(
         statistics: &statistics,
         shacl: &outcome,
         without_rules,
+        described: &described,
     };
     let summary = Summary::new(storage);
     origin.print(&results, &summary, without_rules).await?;
@@ -274,7 +278,7 @@ async fn execute(
         eprint!("{}", statistics.unused);
     }
     Ok(Outcome::Complete {
-        violations: problems.violations(),
+        fails: problems.fail_a_check(),
         without_rules: without_rules > 0,
     })
 }

@@ -4,7 +4,7 @@ default-members = ["."]
 resolver = "3"
 
 [workspace.package]
-version = "0.1.88"
+version = "0.1.97"
 edition = "2024"
 rust-version = "1.99.1"
 license = "MIT OR Apache-2.0"
@@ -31,20 +31,23 @@ anyhow = { version = "1", optional = true }
 chrono = { version = "0.4", default-features = false, features = ["std"], optional = true }
 clap = { version = "4.6", features = ["derive"], optional = true }
 iri-rfc3987 = "0.3.22"
-rdf-line-codec = { version = "0.0.28", optional = true }
-rdf-turtle-codec = { version = "0.0.26", optional = true }
+rdf-line-codec = { version = "0.0.38", optional = true }
+rdf-turtle-codec = { version = "0.0.59", optional = true }
 fs4 = { version = "1.1.1", default-features = false, optional = true }
-sha2 = { version = "0.11", optional = true }
+sha1 = "0.11"
+sha2 = "0.11"
 tempfile = { version = "3", optional = true }
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "sync", "time"], optional = true }
 url = { version = "2.5", optional = true }
 uuid = { version = "1", features = ["v7", "v8"], optional = true }
-datalog-structural-model = "3.2.43"
+datalog-structural-model = "3.2.59"
 blake3 = "1.8"
+md-5 = "0.11"
 num-bigint = "0.5.1"
 rdf-reasoning = "2.23.29"
 rdf-structural-model = "0.7.40"
-regex = "1.12"
+fancy-regex = { version = "0.22", optional = true }
+regex-automata = "0.4"
 serde = { version = "1", features = ["derive"] }
 shacl-structural-model = "6.5.23"
 sort-governor = { version = "0.4.23", optional = true }
@@ -63,8 +66,7 @@ tokio = { version = "1.54.1", features = ["macros", "rt", "fs", "sync"] }
 oxttl = { version = "0.2.5", features = ["rdf-12"] }
 oxrdf = { version = "0.3.5", features = ["rdf-12"] }
 oxrdfio = { version = "0.2.7", features = ["rdf-12"] }
-sha2 = "0.11"
-oxigraph = { version = "0.5.13", default-features = false, features = ["rdf-12"] }
+oxigraph = { version = "0.5.14", default-features = false, features = ["rdf-12"] }
 
 [[bin]]
 name = "inference-engine"
@@ -73,8 +75,9 @@ required-features = ["cli"]
 
 [features]
 default = ["cli"]
-cli = ["engine", "dep:anyhow", "dep:chrono", "dep:clap", "dep:libc", "dep:rdf-turtle-codec", "dep:sha2", "dep:url", "dep:uuid", "dep:gix", "dep:gethostname"]
-engine = ["dep:fs4", "dep:rdf-line-codec", "dep:sort-governor", "dep:sysinfo", "dep:tempfile", "dep:tokio"]
+cli = ["engine", "dep:anyhow", "dep:clap", "dep:libc", "dep:rdf-turtle-codec", "dep:url", "dep:uuid", "dep:gix", "dep:gethostname"]
+engine = ["dep:chrono", "dep:fs4", "dep:rdf-line-codec", "dep:sort-governor", "dep:sysinfo", "dep:tempfile", "dep:tokio"]
+xpath-back-references = ["dep:fancy-regex"]
 oxigraph-disk-tests = ["oxigraph/rocksdb"]
 
 [package.metadata.binstall]

@@ -139,18 +139,15 @@ impl Values {
     }
 }
 
-/// Where members of a class are found.
-struct Source {
-    run: Arc<Run>,
-    /// A property that they have, or `None` if they are found by their type.
-    property: Option<Id>,
-}
 /// The members of a class for which something is to be done.
 pub(super) struct Members<'a> {
     facts: &'a Candidates,
     class: Id,
-    // bounded: one per run for each property of a key and for the type.
-    sources: std::vec::IntoIter<Source>,
+    /// The runs to look at: each for the type, and for each of the properties.
+    runs: &'a [Arc<Run>],
+    properties: &'a [Id],
+    /// How many of these were opened.
+    opened: usize,
     rows: Option<KeyCursor>,
     /// Asked if members are found by a property.
     membership: Option<Membership>,
@@ -158,29 +155,25 @@ pub(super) struct Members<'a> {
 impl<'a> Members<'a> {
     /// All of them. A member can come once for each run.
     pub fn all(facts: &'a Candidates, class: Id) -> Self {
-        let sources = facts.all.iter().map(|run| Source {
-            run: run.clone(),
-            property: None,
-        });
-        Self::new(facts, class, sources.collect())
+        Self::new(facts, class, &facts.all, &[])
     }
     /// Those that are new, or for which a value of one of the properties is. The same
     /// member can come several times.
-    pub fn changed(facts: &'a Candidates, class: Id, properties: &[Id]) -> Self {
-        let kinds = || std::iter::once(None).chain(properties.iter().copied().map(Some));
-        let sources = facts.added.iter().flat_map(|run| {
-            kinds().map(|property| Source {
-                run: run.clone(),
-                property,
-            })
-        });
-        Self::new(facts, class, sources.collect())
+    pub fn changed(facts: &'a Candidates, class: Id, properties: &'a [Id]) -> Self {
+        Self::new(facts, class, &facts.added, properties)
     }
-    fn new(facts: &'a Candidates, class: Id, sources: Vec<Source>) -> Self {
+    const fn new(
+        facts: &'a Candidates,
+        class: Id,
+        runs: &'a [Arc<Run>],
+        properties: &'a [Id],
+    ) -> Self {
         Self {
             facts,
             class,
-            sources: sources.into_iter(),
+            runs,
+            properties,
+            opened: 0,
             rows: None,
             membership: None,
         }
@@ -211,9 +204,13 @@ impl<'a> Members<'a> {
         }
     }
     async fn open(&mut self) -> io::Result<bool> {
-        let Some(Source { run, property }) = self.sources.next() else {
+        let kinds = 1 + self.properties.len();
+        let Some(run) = self.runs.get(self.opened / kinds) else {
             return Ok(false);
         };
+        let property = (self.opened % kinds).checked_sub(1);
+        let property = property.map(|place| self.properties[place]);
+        self.opened += 1;
         let Some(property) = property else {
             let of_class = [self.facts.vocabulary.rdf_type, self.class].map(Id::number);
             self.membership = None;

@@ -68,6 +68,7 @@ impl<'a, T> IntoIterator for &'a Premises<T> {
 
 /// Standard axiom authority; the inference tuple supplies the exact ground identity.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum AxiomFamily {
     /// A finite family from RDF 1.2 Semantics CRD 2026-09-24.
     Rdf12(Rdf12AxiomId),
@@ -182,6 +183,7 @@ pub struct RunReport {
 
 /// Resource budget that prevented complete inference.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum Limit {
     /// Round count reached before proving a fixpoint.
     Rounds,
@@ -195,6 +197,7 @@ pub enum Limit {
 
 /// Failure of the entire attempt; any staged output must remain unpublished.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum ReasoningError<E> {
     /// Fallible backend read, resolution or write failed.
     Storage(E),

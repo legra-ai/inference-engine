@@ -62,6 +62,7 @@ impl ValueModelLimits {
 
 /// The value-assignment phase did not complete; no verdict follows.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum ValueModelError<E> {
     /// A storage read or write failed.
     Storage(E),

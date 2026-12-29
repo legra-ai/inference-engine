@@ -13,13 +13,13 @@ use crate::{
         store::{Batch, EncodedTerm, lexicon::Lexicon},
     },
     shacl::{
-        Borrowed as _, Constraint, Count, Nested, QueryKind, Shape, ShapeIndex, ShapeTarget,
-        Shapes, ValueTest, vocabulary as v,
+        Borrowed as _, Constraint, Count, DisallowedSeverities, Nested, QueryKind, Shape,
+        ShapeIndex, ShapeTarget, Shapes, ValueTest, vocabulary as v,
     },
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::{Literal, Term};
-use shacl_structural_model::{Closedness, Component, Severity, ShaclPath};
+use shacl_structural_model::{Closedness, Component, ShaclPath};
 use std::{
     collections::{HashMap, HashSet},
     io, iter,
@@ -207,7 +207,12 @@ impl<'s> Terms<'s> {
     fn path(&self, path: &ShaclPath) -> Path {
         Path::from(Route::new(path, false, &|iri| self.iri(iri)))
     }
-    pub fn planned(&self, shape: &Shape, classes: &mut ClassSets) -> Planned {
+    pub fn planned(
+        &self,
+        shape: &Shape,
+        disallowed: &DisallowedSeverities,
+        classes: &mut ClassSets,
+    ) -> Planned {
         let mut set = |relation, names: &mut dyn Iterator<Item = &Iri<String>>| {
             let names = names.filter_map(|name| self.iri(name));
             classes.number(relation, names.collect())
@@ -255,8 +260,7 @@ impl<'s> Terms<'s> {
             others.filter_map(|(place, other)| Some((place, self.path(Shape::other_path(other)?))));
         let severities = (0..shape.constraints().len() + shape.queries().len())
             .map(|place| shape.severity_of(place));
-        let matters =
-            severities.map(|severity| matches!(severity, Severity::Violation | Severity::Warning));
+        let matters = severities.map(|severity| disallowed.has(severity));
         let calculated = shape.calculated();
         Planned {
             path: shape.path().map_or(Path::Itself, |path| self.path(path)),

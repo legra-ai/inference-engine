@@ -1,3 +1,9 @@
+#[cfg(feature = "engine")]
+use super::{
+    DisallowedSeverities,
+    rules::{CalculatedValues, Switched},
+    sparql::{Ignored, QueryReader},
+};
 use super::{
     Entailment, IllFormed, Shape, ShapeError, ShapeIndex, ShapeProblem, ShapeTarget, Shapes,
     ShapesGraph,
@@ -5,14 +11,10 @@ use super::{
     by_types::ByTypes,
     discovery::Kinds,
     error::Role,
+    other_terms::OtherTerms,
     recursion::Recursion,
     values::{Switch, Values},
     vocabulary as v,
-};
-#[cfg(feature = "engine")]
-use super::{
-    rules::{CalculatedValues, Switched},
-    sparql::{Ignored, QueryReader},
 };
 #[cfg(feature = "engine")]
 use iri_rfc3987::Iri;
@@ -20,10 +22,14 @@ use rdf_structural_model::Term;
 use shacl_structural_model::ShaclPath;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+mod wanted;
+
 /// Reads the shapes of one graph.
 pub(super) struct Reader<'g> {
     graph: &'g ShapesGraph,
     kinds: Kinds<'g>,
+    /// Whether each shape is one that somebody asked for, or that such a one refers to.
+    all_take_part: bool,
     /// The shapes that are not deactivated, and their places.
     // bounded: by the statements of the shapes graph, as is the map.
     active: Vec<&'g Term>,
@@ -44,78 +50,9 @@ pub(super) struct Reader<'g> {
     derived: HashSet<&'g str>,
 }
 impl<'g> Reader<'g> {
-    /// What only the engine can do.
-    const NOT_HERE: &'static [&'static str] = if cfg!(feature = "engine") {
-        &[]
-    } else {
-        &[
-            "sparql",
-            "expression",
-            "nodeByExpression",
-            "values",
-            "defaultValue",
-        ]
-    };
-
     /// For all shapes of the graph.
     pub fn new(graph: &'g ShapesGraph) -> Result<Self, ShapeError> {
         Self::of(graph, |kinds| kinds.shapes(graph))
-    }
-    /// For the shapes that these conditions stand for, and those that they refer to.
-    pub fn from(
-        graph: &'g ShapesGraph,
-        conditions: impl IntoIterator<Item = &'g Term>,
-    ) -> Result<Self, ShapeError> {
-        #[cfg_attr(not(feature = "engine"), allow(unused_mut))]
-        let mut needs_all = false;
-        let reader = Self::of(graph, |kinds| {
-            // bounded: by the statements of the shapes graph.
-            let mut found = Vec::new();
-            let mut seen = HashSet::new();
-            let shapes = conditions.into_iter();
-            let shapes = shapes.flat_map(|shape| kinds.of_condition(graph, shape));
-            found.extend(shapes.filter(|shape| seen.insert(*shape)));
-            let mut place = 0;
-            while let Some(shape) = found.get(place).copied() {
-                place += 1;
-                let nested = graph.referred_by(shape).into_iter();
-                // Any of them can be a condition.
-                let nested = nested.flat_map(|shape| kinds.of_condition(graph, shape));
-                found.extend(nested.filter(|shape| seen.insert(*shape)));
-                // An expression can give any shape.
-                #[cfg(feature = "engine")]
-                if graph.objects(shape, v::NODE_BY_EXPRESSION).next().is_some() {
-                    needs_all = true;
-                    return kinds.shapes(graph);
-                }
-            }
-            found
-        });
-        match reader {
-            Ok(reader) => Ok(Self {
-                needs_all,
-                ..reader
-            }),
-            Err(error) => Err(Self::explained(error, needs_all)),
-        }
-    }
-    #[cfg_attr(not(feature = "engine"), allow(unused_variables))]
-    fn explained(error: ShapeError, needs_all: bool) -> ShapeError {
-        #[cfg(feature = "engine")]
-        if needs_all {
-            return error.can_be_needed();
-        }
-        error
-    }
-    /// The shapes, if all of them can be used.
-    pub fn read_all(&self) -> Result<Shapes, ShapeError> {
-        let read = || {
-            let shapes = self.read()?;
-            #[cfg(feature = "engine")]
-            shapes.check_queries()?;
-            Ok(shapes)
-        };
-        read().map_err(|error| Self::explained(error, self.needs_all))
     }
     fn of(
         graph: &'g ShapesGraph,
@@ -129,6 +66,7 @@ impl<'g> Reader<'g> {
             #[cfg(feature = "engine")]
             derived: CalculatedValues::properties(graph),
             kinds,
+            all_take_part: false,
             constraints: HashSet::new(),
             active: Vec::new(),
             places: HashMap::new(),
@@ -182,6 +120,37 @@ impl<'g> Reader<'g> {
         self.entailments = entailments.into_iter().collect();
         Ok(())
     }
+    /// Whether a node is a shape that is always out of use.
+    #[cfg(feature = "engine")]
+    pub fn is_deactivated(&self, id: &Term) -> bool {
+        self.places.get(id).is_some_and(Option::is_none)
+    }
+    /// The place of a node, if it is a shape in use.
+    #[cfg(feature = "engine")]
+    pub fn place_of(&self, id: &Term) -> Option<usize> {
+        self.places.get(id).copied().flatten().map(|place| place.0)
+    }
+    /// Whether a statement of a node has an effect.
+    #[cfg(feature = "engine")]
+    pub fn switch(
+        &self,
+        id: &'g Term,
+        property: &str,
+        value: &Term,
+    ) -> Result<Switch<'g>, ShapeError> {
+        self.annotations.switch(self.values(id), property, value)
+    }
+    /// Whether the shapes can be used without a property shape, until a node needs it. If a shape
+    /// is closed by types, the classes of any node can need it, and nobody would know.
+    fn can_wait(&self, property_shape: &Term) -> bool {
+        #[cfg(feature = "engine")]
+        return self.graph.undescribed(property_shape).is_some() && !self.graph.closes_by_types();
+        #[cfg(not(feature = "engine"))]
+        {
+            let _ = property_shape;
+            false
+        }
+    }
     pub const fn graph(&self) -> &'g ShapesGraph {
         self.graph
     }
@@ -207,9 +176,10 @@ impl<'g> Reader<'g> {
     pub fn read(&self) -> Result<Shapes, ShapeError> {
         // bounded: by the statements of the shapes graph.
         let mut shapes = Vec::with_capacity(self.active.len());
-        #[cfg(feature = "engine")]
-        let mut ignored = Vec::new();
+        let mut others = OtherTerms::new(self.all_take_part);
         for id in &self.active {
+            let is_constraint = self.constraints.contains(id);
+            others.add(ShapeIndex(shapes.len()), self.values(id), is_constraint)?;
             #[cfg_attr(not(feature = "engine"), allow(unused_mut))]
             let mut shape = self.shape(id)?;
             #[cfg(feature = "engine")]
@@ -222,10 +192,11 @@ impl<'g> Reader<'g> {
                     self.queries
                         .expressions(values, &self.annotations, &self.derived)?;
                 shape.queries.extend(expressions);
-                ignored.extend(queries.ignored);
-                ignored.extend(Ignored::empty_targets(values));
+                others.ignored.extend(queries.ignored);
+                others.ignored.extend(Ignored::empty_targets(values));
                 let switches = self.switches(values, &shape)?;
-                ignored.extend(Ignored::unknown_variables(values, &shape, &switches));
+                let unknown = Ignored::unknown_variables(values, &shape, &switches);
+                others.ignored.extend(unknown);
                 shape.calculated =
                     CalculatedValues::read(values, &switches, &self.derived, &self.queries)?;
             }
@@ -239,15 +210,25 @@ impl<'g> Reader<'g> {
             };
             return Err(values.error(property, problem));
         }
+        let unsupported = others.finish(&shapes)?;
+        #[cfg(feature = "engine")]
+        others.look_elsewhere(self.graph, |node| self.places.contains_key(node));
+        #[cfg(feature = "engine")]
+        let incomplete = self.undescribed(&mut others.ignored)?;
         Ok(Shapes {
+            unsupported,
             shapes,
             hierarchy: self.graph.hierarchy(),
             by_types: ByTypes::new(self.graph, &self.kinds),
             entailments: self.entailments.clone(),
             #[cfg(feature = "engine")]
-            ignored,
+            ignored: others.ignored,
             #[cfg(feature = "engine")]
             deactivated: self.deactivated(),
+            #[cfg(feature = "engine")]
+            incomplete,
+            #[cfg(feature = "engine")]
+            disallowed: DisallowedSeverities::default(),
         })
     }
     #[cfg(feature = "engine")]
@@ -264,7 +245,6 @@ impl<'g> Reader<'g> {
     }
     fn shape(&self, id: &'g Term) -> Result<Shape, ShapeError> {
         let values = self.values(id);
-        self.refuse_other_terms(values)?;
         let mut declared = values.constraints()?;
         declared.extend(values.relations()?);
         declared.extend(values.shape_constraints()?);
@@ -307,26 +287,6 @@ impl<'g> Reader<'g> {
             severity: severity.transpose()?.unwrap_or_default(),
             messages: values.messages(values.all(v::MESSAGE))?,
         })
-    }
-    fn refuse_other_terms(&self, values: Values<'_>) -> Result<(), ShapeError> {
-        for (property, _) in values.graph.about(values.id) {
-            let Some(name) = v::local(property.as_str()) else {
-                continue;
-            };
-            if v::OF_QUERIES.contains(&name) {
-                if !self.constraints.contains(values.id) {
-                    return Err(values.ill_formed(property.as_str(), IllFormed::NoConstraint));
-                }
-                continue;
-            }
-            if v::UNSUPPORTED.contains(&name) || Self::NOT_HERE.contains(&name) {
-                return Err(values.error(property.as_str(), ShapeProblem::Unsupported));
-            }
-            if !v::SUPPORTED.contains(&name) && !v::DESCRIPTIVE.contains(&name) {
-                return Err(values.ill_formed(property.as_str(), IllFormed::UnknownTerm));
-            }
-        }
-        Ok(())
     }
     fn path(&self, values: Values<'_>) -> Result<Option<ShaclPath>, ShapeError> {
         let Some(path) = values.one(v::PATH)? else {
@@ -373,6 +333,9 @@ impl<'g> Reader<'g> {
         let mut properties = Vec::new();
         for value in values.all(v::PROPERTY) {
             if self.graph.objects(value, v::PATH).next().is_none() {
+                if self.can_wait(value) {
+                    continue;
+                }
                 let reason = match value {
                     Term::Iri(_) | Term::BlankNode(_) => IllFormed::OnlyForProperties,
                     _ => IllFormed::NoShape,

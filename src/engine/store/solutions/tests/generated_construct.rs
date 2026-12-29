@@ -125,6 +125,7 @@ async fn compare(seeds: std::ops::Range<u64>, has_values: bool) {
             let mut query = format!("{head} ");
             let writer = Writer {
                 values: None,
+                constants: Vec::new(),
                 has_alternatives: true,
             };
             writer.group(&pattern, &mut query);

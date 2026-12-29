@@ -31,6 +31,8 @@ pub(super) struct Plan {
     /// The datatypes that calculated values can have, unless a term here or in the data names
     /// them.
     pub datatypes: Vec<&'static str>,
+    /// Whether it asks what the input alone has.
+    pub reads_input: bool,
     /// Of a `CONSTRUCT`.
     pub template: Template,
 }
@@ -95,9 +97,6 @@ impl Select {
 /// The solutions of a group: one step after the other, and the filters at the end.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Group {
-    /// Whether an empty pattern stays at its begin. Its solution has the values from outside.
-    /// A pattern that is joined with the empty one takes its place (SPARQL 1.2, 18.3.2.9).
-    pub is_empty_first: bool,
     pub steps: Vec<Step>,
     pub filters: Vec<Calculation>,
     /// Every variable that solutions can have.
@@ -121,6 +120,8 @@ pub(super) enum Pattern {
     Union(Vec<Arc<Group>>),
     Table(Table),
     Select(Arc<Select>),
+    /// A group over the statements of the input alone.
+    OfInput(Arc<Group>),
 }
 
 /// A part of a basic graph pattern.

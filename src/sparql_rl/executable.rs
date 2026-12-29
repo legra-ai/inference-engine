@@ -72,6 +72,7 @@ impl CheckedRuleSet {
 }
 /// Why the engine cannot run a checked rule set.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[non_exhaustive]
 pub enum ExecutionError {
     /// A rule or a data block has no translation.
     Lowering(LoweringError),

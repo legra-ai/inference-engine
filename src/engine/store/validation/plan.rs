@@ -3,6 +3,7 @@ use super::{
     TermTest,
     by_types::TypeProperties,
     expressions::PlannedExpressions,
+    failure::Unusable,
     lists::ListTerms,
     paths::Path,
     queries::PlannedQuery,
@@ -191,11 +192,12 @@ pub(super) struct Plan {
     pub reifies: Option<Id>,
     /// `sh:shape`, if the data has it.
     pub link: Option<Id>,
-    /// The places of the shapes that the data can name.
+    /// The places of the shapes that the data can name, and which ones cannot be used.
     pub names: HashMap<Id, Vec<usize>>,
     /// Those that are deactivated.
     // bounded: by the statements of the shapes graph.
     pub deactivated: HashSet<Id>,
+    pub unusable: Unusable,
     /// Subclasses and their superclasses that the shapes graph has, by superclass.
     pub hierarchy: Vec<[Id; 2]>,
 }
@@ -253,10 +255,8 @@ impl Plan {
     }
     fn with(terms: &Terms<'_>, shapes: &Shapes) -> io::Result<Self> {
         let mut classes = ClassSets::default();
-        let planned = shapes.iter();
-        let mut planned: Vec<_> = planned
-            .map(|shape| terms.planned(shape, &mut classes))
-            .collect();
+        let plan = |shape| terms.planned(shape, shapes.disallowed(), &mut classes);
+        let mut planned: Vec<_> = shapes.iter().map(plan).collect();
         let mut unique = Vec::new();
         for (shape, planned) in planned.iter_mut().enumerate() {
             for (place, check) in planned.checks.iter_mut().enumerate() {
@@ -331,6 +331,7 @@ impl Plan {
             link: terms.known.get(&link()).copied(),
             names,
             deactivated: deactivated.filter_map(|name| terms.iri(name)).collect(),
+            unusable: Unusable::of(shapes),
             hierarchy,
         })
     }

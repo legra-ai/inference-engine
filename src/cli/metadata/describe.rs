@@ -17,7 +17,7 @@ use crate::cli::{
     output::Output,
     profile::Rules,
 };
-use crate::engine::Seen;
+use crate::{engine::Seen, shacl::DisallowedSeverities};
 use rdf_reasoning::NumericIdentityPolicy;
 use std::{collections::HashSet, io};
 
@@ -56,6 +56,8 @@ pub(in crate::cli) struct Metadata {
     numeric_identity: Option<NumericIdentityPolicy>,
     /// What the shapes saw, if there were some.
     shapes_on: Option<Seen>,
+    /// Which results of the report make data not conform.
+    pub disallowed: DisallowedSeverities,
     /// Whether the run wrote facts, a dataset of its own.
     facts: bool,
     // bounded: one record for each of at most 1024 inputs.
@@ -90,6 +92,7 @@ impl Metadata {
             same_as: (facts && args.rules().equality()).then(|| args.same_as()),
             numeric_identity: args.rules().equality().then(|| args.numeric_identity()),
             shapes_on: None,
+            disallowed: args.disallowed(),
             facts,
             inputs,
             plans,

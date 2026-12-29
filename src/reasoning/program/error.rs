@@ -7,6 +7,7 @@ use std::{error::Error, fmt};
 /// Why a Datalog program cannot be executed. No part of it was changed or left out.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub enum ProgramError {
     /// The program is not valid Datalog.
     Invalid(ProgramValidationError),
@@ -16,6 +17,13 @@ pub enum ProgramError {
         rule: RuleIndex,
         /// The feature, as the shared model names it.
         feature: DatalogFeature,
+    },
+    /// A rule has something that the shared model got after this version of the engine.
+    Unknown {
+        /// The first rule that has it.
+        rule: RuleIndex,
+        /// What it is a new kind of.
+        part: RulePart,
     },
     /// A rule reads or concludes a relation that the engine cannot supply or store,
     /// or one with another number of positions.
@@ -47,12 +55,30 @@ pub enum ProgramError {
         fact: usize,
     },
 }
+/// A part of a rule that comes in several kinds.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum RulePart {
+    /// One of the literals of a body.
+    Literal,
+    /// A term.
+    Term,
+}
+impl fmt::Display for RulePart {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Literal => "body literal",
+            Self::Term => "term",
+        })
+    }
+}
 impl ProgramError {
     /// The rule that it is about, if it is about one.
     #[must_use]
     pub const fn rule(&self) -> Option<RuleIndex> {
         match self {
             Self::Unsupported { rule, .. }
+            | Self::Unknown { rule, .. }
             | Self::UnknownRelation { rule, .. }
             | Self::InvalidConstant { rule, .. }
             | Self::InvalidPattern { rule, .. } => Some(*rule),
@@ -68,6 +94,12 @@ impl fmt::Display for ProgramError {
                 write!(
                     f,
                     "{rule} needs an unsupported Datalog feature: {feature:?}"
+                )
+            }
+            Self::Unknown { rule, part } => {
+                write!(
+                    f,
+                    "{rule} has a kind of {part} that this version of the engine does not know"
                 )
             }
             Self::UnknownRelation {

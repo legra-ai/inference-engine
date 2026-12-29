@@ -132,6 +132,8 @@ impl Task {
         };
         let path = found.path().map(Cow::into_owned);
         let value = found.value.as_deref().map(|value| self.decoder.term(value));
+        let source = found.source_constraint()?;
+        let source = source.map(|source| self.decoder.term(&source));
         Ok(Finding {
             kind: FindingKind::Shape(constraint),
             message: messages
@@ -140,6 +142,7 @@ impl Task {
                 .unwrap_or_default(),
             details: FindingDetails::Shape(Box::new(ShapeDetails {
                 shape: self.decoder.named(shape.id().clone())?,
+                constraint: source.transpose()?,
                 severity: found.severity().clone(),
                 messages,
                 times: found.times(),
@@ -218,16 +221,19 @@ impl Task {
         })
     }
     fn ignored(&self, ignored: &Ignored) -> io::Result<Finding> {
-        let path = ignored.missing().cloned().map(ShaclPath::Predicate);
+        let path = ignored.property().cloned().map(ShaclPath::Predicate);
         Ok(Finding {
             kind: FindingKind::WithoutEffect,
             message: ignored.message(),
-            details: FindingDetails::IgnoredComponent {
-                component: ignored.component.clone(),
+            details: match ignored.is_property() {
+                true => FindingDetails::IgnoredProperty,
+                false => FindingDetails::IgnoredComponent {
+                    component: ignored.component.clone(),
+                },
             },
             focus: self.decoder.named(ignored.shape.clone())?,
             path,
-            value: Some(Term::Iri(ignored.component.clone())),
+            value: ignored.value().cloned().map(Term::Iri),
             contradicts: None,
             statement: None,
             graph: GraphName::Default,

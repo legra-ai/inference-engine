@@ -82,7 +82,8 @@ impl Conjunction {
                 Term::Variable(variable) => rename(variable),
                 // At most as deep as the model allows triple terms to be.
                 Term::TripleTerm(inner) => Self::rename(inner, rename),
-                Term::Constant(_) | Term::Skolem { .. } => {}
+                // Lowering makes no other terms that have variables.
+                _ => {}
             }
         }
     }

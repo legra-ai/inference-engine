@@ -26,6 +26,7 @@ cargo test --locked
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 python3 scripts/test-release.py
 python3 scripts/test-workflow.py
+python3 scripts/test-shard-tests.py
 ```
 
 If you change how the engine reads from disk, also run

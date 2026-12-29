@@ -3,13 +3,14 @@ use super::{Choice, Parts};
 
 /// An expression that fails for some values of `variable`. The data has nodes and numbers.
 fn expression(choice: &mut Choice, variable: &str) -> String {
-    match choice.below(7) {
+    match choice.below(8) {
         0 | 1 => format!("{variable} * 0"),
         2 => format!("IF({variable} < 2, 1, 2)"),
         3 => format!("1 - {variable} * 0"),
         // Only a node has it.
         4 => format!("IRI(CONCAT(STR(IF(isIRI({variable}), {variable}, 1/0)), ''))"),
         5 => format!("COALESCE({variable} * 0, {variable})"),
+        6 => format!("IF(MD5(STR({variable} * 0)) = 'cfcd208495d565ef66e7dff9f98764da', 1, 2)"),
         _ => format!("IF({variable} > 0, <urn:n1>, {variable})"),
     }
 }

@@ -7,25 +7,15 @@ use super::{
 };
 use std::{collections::BTreeMap, io, sync::Arc};
 
-/// Where a variable gets its value from outside.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Given {
-    /// Every basic graph pattern is joined with it, as SHACL says.
-    Patterns,
-    /// Every group starts with it, as SPARQL says of the solution that an `EXISTS` is about.
-    Groups,
-}
-
 /// What an evaluation starts with: that of the whole query, or that of an `EXISTS`, which is
 /// evaluated once for each different solution that asks.
 pub(super) struct Frame {
     /// The starts, with their values.
     pub starts: Bag,
-    /// The variables with a value from outside.
+    /// The variables with a value from outside. Each group starts with them, so all solutions
+    /// have them for certain.
     // bounded: by the text of one query, as below.
     pub given: Slots,
-    /// Those that a group starts with.
-    pub from_group: Slots,
     /// The values that do not depend on the start.
     pub fixed: BTreeMap<Slot, u64>,
 }
@@ -34,16 +24,12 @@ impl Frame {
         Self {
             starts,
             given: Slots::new(),
-            from_group: Slots::new(),
             fixed: BTreeMap::new(),
         }
     }
     /// Say that a variable has a value from outside: always the same one, or one of the starts.
-    pub fn give(&mut self, slot: Slot, given: Given, fixed: Option<u64>) {
+    pub fn give(&mut self, slot: Slot, fixed: Option<u64>) {
         self.given.insert(slot);
-        if given == Given::Groups {
-            self.from_group.insert(slot);
-        }
         if let Some(value) = fixed {
             self.fixed.insert(slot, value);
         }

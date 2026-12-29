@@ -8,13 +8,17 @@ pub(crate) enum Function {
     IsLiteral,
     IsNumeric,
     IsTriple,
+    HasLang,
+    HasLangDir,
     Str,
     Lang,
+    LangDir,
     LangMatches,
     Datatype,
     /// The base is a second argument, if there is one.
     Iri,
     StrLang,
+    StrLangDir,
     StrDt,
     /// A new triple term of three terms.
     Triple,
@@ -39,6 +43,7 @@ pub(crate) enum Function {
     UCase,
     LCase,
     EncodeForUri,
+    Digest(Digest),
     Contains,
     StrStarts,
     StrEnds,
@@ -54,6 +59,8 @@ pub(crate) enum Function {
     Seconds,
     Timezone,
     Tz,
+    /// The time of the run, which is the same everywhere.
+    Now,
     Cast(Cast),
 }
 impl Function {
@@ -66,6 +73,7 @@ impl Function {
             F::Plus | F::Minus | F::Abs | F::Ceil | F::Floor | F::Round => "integer",
             F::Seconds => "decimal",
             F::Timezone => "dayTimeDuration",
+            F::Now => "dateTime",
             F::Cast(cast) => cast.name(),
             _ if self.is_condition() => "boolean",
             _ => return None,
@@ -82,6 +90,8 @@ impl Function {
                 | F::IsLiteral
                 | F::IsNumeric
                 | F::IsTriple
+                | F::HasLang
+                | F::HasLangDir
                 | F::LangMatches
                 | F::Contains
                 | F::StrStarts
@@ -90,7 +100,7 @@ impl Function {
         )
     }
 }
-/// What a rule can make for a solution, without a value to calculate it from.
+/// What a rule can make for a solution.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum NewTerm {
     BlankNode,
@@ -98,6 +108,17 @@ pub(crate) enum NewTerm {
     Uuid,
     /// The text of a UUID.
     UuidText,
+    /// A blank node for a text. In one solution, the same text gives the same one.
+    BlankNodeFor,
+}
+/// The hash functions.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Digest {
+    Md5,
+    Sha1,
+    Sha256,
+    Sha384,
+    Sha512,
 }
 /// The datatypes that a value can be cast to.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

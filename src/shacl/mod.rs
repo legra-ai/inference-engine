@@ -36,6 +36,8 @@ mod count;
 // The rest of these modules is for rules, which only the engine runs.
 #[cfg(feature = "engine")]
 mod declared_parameter;
+#[cfg(feature = "engine")]
+mod disallowed;
 #[cfg_attr(not(feature = "engine"), allow(dead_code))]
 mod discovery;
 mod entailment;
@@ -50,6 +52,7 @@ mod nested;
 #[cfg(feature = "engine")]
 mod operation;
 mod ordered_value;
+mod other_terms;
 mod parameter;
 #[cfg_attr(not(feature = "engine"), allow(dead_code))]
 mod path;
@@ -69,6 +72,8 @@ mod sparql;
 mod target;
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(feature = "engine")]
+mod undescribed;
 mod value_test;
 #[cfg_attr(not(feature = "engine"), allow(dead_code))]
 mod values;
@@ -88,6 +93,10 @@ pub(crate) use by_types::ByTypes;
 #[cfg(feature = "engine")]
 pub(crate) use conditions::Conditions;
 pub use count::Count;
+#[cfg(feature = "engine")]
+pub(crate) use disallowed::Verdict;
+#[cfg(feature = "engine")]
+pub use disallowed::{DisallowedSeverities, UnknownSeverity};
 pub use entailment::Entailment;
 pub use error::{ShapeError, ShapeName, ShapeProblem};
 pub use evaluation_failure::EvaluationFailure;
@@ -103,6 +112,8 @@ pub use shape::{Constraint, Nested, Shape, ShapeIndex, ShapeTarget};
 pub use shapes::Shapes;
 #[cfg(feature = "engine")]
 pub(crate) use sparql::{Ignored, QueryBody, QueryConstraint, QueryKind};
+#[cfg(feature = "engine")]
+pub(crate) use undescribed::Undescribed;
 pub use value_test::ValueTest;
 #[cfg(feature = "engine")]
 pub(crate) use written_path::{PathNode, PathStatements, ReadablePath};

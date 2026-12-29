@@ -6,6 +6,7 @@ use std::{error::Error, fmt};
 
 /// Failed source/context attempt; discard all partially staged context output.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Rdfs12ContextError<T, E> {
     /// Source preparation or its complete supported diagnostic phase failed.
     Source(Rdfs12SourceError<T, E>),

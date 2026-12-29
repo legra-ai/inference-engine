@@ -62,8 +62,8 @@ packages](guides/python-and-node.md) too. In Rust it is `ExecutionProfile::Owl2R
 ### Lists with a problem
 
 A list that is broken, for example because it has no end, is not used. The report calls this a
-violation, because some conclusions can be missing. A property chain or key with more than 32
-properties is not used either. That is a warning.
+violation, because some conclusions can be missing. A property chain with more than 32
+properties is not used either. That is a warning. Keys have no such limit.
 
 ### Options that change the meaning
 

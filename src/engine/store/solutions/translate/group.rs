@@ -10,27 +10,25 @@ use super::{
 use crate::sparql_syntax::{Position, query};
 use std::sync::Arc;
 
-impl query::ElementKind {
-    /// Whether it is joined with what stands before it, and not something done to that.
-    const fn is_joined(&self) -> bool {
-        !matches!(
-            self,
-            Self::Bind(..) | Self::Optional(_) | Self::Minus(_) | Self::Filter(_)
-        )
-    }
-}
 impl Names {
-    /// `position` is where the group belongs.
+    /// `position` is where the group belongs. What new terms belong to at its end stays known.
     pub fn group(&mut self, position: Position, group: &query::Group) -> Translated<Group> {
-        let mut elements = group.elements.iter().map(|element| &element.kind);
-        let first = elements.find(|kind| !matches!(kind, query::ElementKind::Filter(_)));
-        let mut translated = Group {
-            is_empty_first: first.is_none_or(|kind| !kind.is_joined()),
-            ..Group::default()
-        };
+        self.same_solution = None;
+        let mut translated = Group::default();
         for element in &group.elements {
-            if !matches!(element.kind, query::ElementKind::Filter(_)) {
-                translated.push(self.step(element, &translated.provided)?);
+            let is_same = match element.kind {
+                query::ElementKind::Filter(_) => continue,
+                query::ElementKind::Bind(..) => true,
+                // Nothing is joined with it.
+                query::ElementKind::Group(_) => translated.steps.is_empty(),
+                _ => false,
+            };
+            if !is_same {
+                self.same_solution = None;
+            }
+            translated.push(self.step(element, &translated.provided)?);
+            if !is_same {
+                self.same_solution = None;
             }
         }
         for element in &group.elements {
@@ -112,6 +110,13 @@ impl Names {
                 Step::Bind(value, self.assigned(position, variable)?)
             }
             Kind::Values(table) => Step::Join(Pattern::Table(self.table(table)?)),
+            Kind::Graph(name, group) if self.has_base && name.is_base() => {
+                self.reads_input = true;
+                Step::Join(Pattern::OfInput(Arc::new(self.group(position, group)?)))
+            }
+            Kind::Graph(..) if self.has_base => {
+                return Err(refused("GRAPH, but for GRAPH <urn:graph:base>,"));
+            }
             Kind::Graph(..) => return Err(refused("GRAPH")),
             Kind::Select(select) => {
                 // It does not see the solutions before an `OPTIONAL` that it is in.
@@ -192,7 +197,9 @@ impl Step {
 impl Pattern {
     fn slots(&self) -> (Slots, Slots) {
         match self {
-            Self::Group(group) => (group.provided.clone(), group.mentioned.clone()),
+            Self::Group(group) | Self::OfInput(group) => {
+                (group.provided.clone(), group.mentioned.clone())
+            }
             Self::Union(parts) => {
                 let provided = parts.iter().flat_map(|part| &part.provided);
                 let mentioned = parts.iter().flat_map(|part| &part.mentioned);

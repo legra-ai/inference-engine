@@ -23,6 +23,7 @@ pub struct OccurrenceTypingReport {
 
 /// Failure of the complete occurrence-typing phase; discard partial staging.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum OccurrenceTypingError<E> {
     /// Explicit cursor role does not match the selected execution role.
     RoleMismatch {

@@ -27,6 +27,7 @@ mod limit;
 pub(crate) mod named_term;
 pub(crate) mod profile;
 pub(crate) mod rdf;
+mod repeats;
 mod run;
 mod settings;
 mod shacl_rules;
@@ -52,6 +53,7 @@ pub(crate) use evaluation::{Evaluation, Limits, Program, RuleNames, Rules};
 pub use finding::FindingKind as ProblemKind;
 pub use limit::Limit;
 pub use profile::RuleSet;
+pub(crate) use repeats::Repeats;
 pub use run::{
     Collected, Engine, EngineError, Finding, FindingDetails, FindingKind, FoundStatement,
     OverturnedRule, RefusedRule, RefusedStatement, ResultSink, RunCounts, RunEnd, Severity,

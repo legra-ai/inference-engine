@@ -132,6 +132,9 @@ impl Pass {
                 };
                 first.get_or_insert(*value);
                 for place in places {
+                    if self.plan.unusable.unsupported.contains(place) {
+                        return Err(self.failure(*place, Cause::Unsupported, *value).await);
+                    }
                     shapes.insert((*place, *name));
                     waiting.push([ShapeUse::deciding(*place).number(), *value, 0]);
                 }

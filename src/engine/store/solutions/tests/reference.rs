@@ -38,18 +38,20 @@ impl Reference {
         names: &[&str],
         start: &[&str],
     ) -> String {
-        let (names, values) = (names.join(" "), start.join(" "));
-        let values = format!("VALUES ({names}) {{ ({values}) }} ");
+        let values = start.join(" ");
+        let values = format!("VALUES ({}) {{ ({values}) }} ", names.join(" "));
         let values = (!start.is_empty()).then_some(values.as_str());
-        let mut query = format!(
-            "PREFIX : <http://example.org/> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> {head} "
-        );
         let writer = Writer {
             values,
+            constants: names.iter().copied().zip(start.iter().copied()).collect(),
             has_alternatives: false,
         };
+        let mut query = format!(
+            "PREFIX : <http://example.org/> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> {} ",
+            writer.text(head)
+        );
         writer.group(pattern, &mut query);
-        query.push_str(tail);
+        query.push_str(&writer.text(tail));
         query
     }
     fn run(&self, query: &str) -> QueryResults<'_> {

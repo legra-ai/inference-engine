@@ -6,6 +6,7 @@ use std::{error::Error, fmt};
 
 /// Aborted closure attempt; discard the store.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Rdfs12ClosureError<T, E> {
     /// Literal, axiom, typing, rule, traversal, cancellation or storage failure.
     Preparation(Rdfs12SourceError<T, E>),

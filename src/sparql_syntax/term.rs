@@ -53,12 +53,24 @@ pub enum BlankNode {
     /// Without a name in the text, from `[ ]`, a collection, a reifier or a path.
     /// The number is different for each one in a text.
     Anonymous(usize),
+    /// Between two steps of a path with `^` around them, which gives only its ends away
+    /// (SPARQL 1.2, 18.5). The numbers are those of `Anonymous`.
+    Hidden(usize),
+}
+impl BlankNode {
+    /// The same one, where solutions do not have it.
+    pub(super) fn hidden(self) -> Self {
+        match self {
+            Self::Anonymous(number) => Self::Hidden(number),
+            node => node,
+        }
+    }
 }
 impl fmt::Display for BlankNode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Labelled(label) => write!(f, "_:{}", label.as_str()),
-            Self::Anonymous(_) => f.write_str("[]"),
+            Self::Anonymous(_) | Self::Hidden(_) => f.write_str("[]"),
         }
     }
 }
@@ -91,7 +103,7 @@ impl TermPattern {
                     literal.lexical().len() + literal.metadata().datatype().as_str().len()
                 }
                 Self::BlankNode(BlankNode::Labelled(label)) => label.0.len(),
-                Self::BlankNode(BlankNode::Anonymous(_)) => 0,
+                Self::BlankNode(BlankNode::Anonymous(_) | BlankNode::Hidden(_)) => 0,
                 Self::Triple(triple) => triple.bytes(),
             }
     }

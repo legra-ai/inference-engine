@@ -110,6 +110,18 @@ fn an_explicit_base_in_the_file_wins() {
     assert!(facts(dir.path(), &[], &[&path]).contains("<http://example.org/doc#me>"));
 }
 
+/// RFC 3986, 5.2.3: a reference replaces what is after the last `/` of the base, also if that
+/// is `..`.
+#[test]
+fn a_base_can_end_in_two_dots() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = "@base <http://e.org/a/..> .\n<x> <../y> <#z> .\n";
+    let path = write(&dir.path().join("r.ttl"), text);
+    let text = facts(dir.path(), &[], &[&path]);
+    let expected = "<http://e.org/a/x> <http://e.org/y> <http://e.org/a/..#z> .\n";
+    assert!(text.contains(expected), "{text}");
+}
+
 #[test]
 fn a_clean_and_a_modified_clone_give_the_same_iris() {
     let dir = tempfile::tempdir().unwrap();

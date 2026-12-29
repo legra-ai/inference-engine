@@ -26,6 +26,10 @@ pub struct ShapesGraph {
     subjects: Vec<(Term, Vec<Statement>)>,
     /// Every statement, by the place of its subject.
     known: HashSet<(usize, Statement)>,
+    /// Nodes with other statements, which are not here.
+    // bounded: by the statements, which refer to them.
+    #[cfg(feature = "engine")]
+    pub(super) described: HashSet<Term>,
     /// Whether the store evaluates every query of a rule that it can, also one that becomes
     /// other rules. Both ways have to give the same facts.
     #[cfg(all(test, feature = "engine"))]
@@ -86,6 +90,9 @@ impl ShapesGraph {
                 let same = renamed.insert(subject.clone(), predicate.clone(), name(object)?);
                 same.unwrap_or_else(|_| unreachable!("there are no more statements than before"));
             }
+        }
+        for node in &self.described {
+            renamed.described.insert(name(node)?);
         }
         Ok(renamed)
     }

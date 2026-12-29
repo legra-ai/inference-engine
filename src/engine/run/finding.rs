@@ -32,6 +32,27 @@ pub struct Finding {
     pub graph: GraphName,
 }
 
+impl Finding {
+    /// The severity of the result for it in a report. `None` if it is a note about the check.
+    pub(super) fn result_severity(&self) -> Option<shacl::Severity> {
+        if self.kind == FindingKind::WithoutEffect {
+            return None;
+        }
+        Some(match &self.details {
+            FindingDetails::Shape(details) => details.severity.clone(),
+            _ if self.kind.severity() == Severity::Violation => shacl::Severity::Violation,
+            _ => shacl::Severity::Warning,
+        })
+    }
+    /// How often a report has it.
+    pub(super) const fn times(&self) -> u64 {
+        match &self.details {
+            FindingDetails::Shape(details) => details.times,
+            _ => 1,
+        }
+    }
+}
+
 /// A statement that shows a problem.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -60,7 +81,8 @@ pub enum FindingKind {
     /// shapes graph.
     OverturnedRule,
     /// Statements that change nothing: with a term of OWL that the selected rules do not use,
-    /// or with a link to shapes that were not loaded.
+    /// with a link to shapes that were not loaded, or with a term of SHACL that is ignored. This
+    /// is a note about the check, and no result in a report.
     WithoutEffect,
 }
 /// Which part of a shape does not hold.
@@ -158,6 +180,11 @@ pub enum FindingDetails {
         /// The component.
         component: Iri<String>,
     },
+    /// A property of a node of the shapes graph has no effect: the path of the finding. SHACL has
+    /// it for other things, or not at all, or it is not supported yet: on a shape that nothing
+    /// uses, or as something that would only add to the results. Or it names a shape, the value
+    /// of the finding, about which the shapes graph says nothing.
+    IgnoredProperty,
     /// A variable in the template of a SHACL rule that no pattern of its query gives a value, so
     /// that the triples with it are never made.
     UnboundVariable {
@@ -178,12 +205,18 @@ pub enum FindingDetails {
 pub struct ShapeDetails {
     /// The node of the shape: the IRI or blank node that has the constraint.
     pub shape: Term,
+    /// The violated constraint, if it is a query or an expression: the value of `sh:sparql` or
+    /// `sh:expression`. For `sh:nodeByExpression` it is the shape that the expression gives and
+    /// the value does not conform to. `None` for other constraints.
+    pub constraint: Option<Term>,
     /// The severity that the shape has.
     pub severity: shacl::Severity,
     /// All messages of the shape, in every language, or one that the engine made.
     // bounded: by the shape.
     pub messages: Vec<Literal>,
     /// How often SHACL counts this result: more than once if several nodes lead to the
-    /// focus node through nested shapes.
+    /// focus node through nested shapes, or as `sh:uniqueLang` counts each language. A report
+    /// has the result as often, up to 1,000 times, and then a note with this number. The largest
+    /// `u64` stands for all numbers above it, too.
     pub times: u64,
 }

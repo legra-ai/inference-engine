@@ -8,7 +8,9 @@ use super::{
     text::{Joined, LanguageRange, Search},
 };
 use iri_rfc3987::{Iri, IriRef};
-use rdf_structural_model::{LanguageTag, Literal, LiteralFacets, Subject, Term, Triple};
+use rdf_structural_model::{
+    BaseDirection, LanguageTag, Literal, LiteralFacets, Subject, Term, Triple,
+};
 use std::borrow::Cow;
 
 type Value<'a> = Cow<'a, Term>;
@@ -128,16 +130,24 @@ impl Evaluator {
         let second = || values.get(1).map(AsRef::as_ref);
         match function {
             Function::Concat => Joined::of(values),
+            Function::Now => self.scope.now.clone(),
+            Function::Digest(digest) => Some(digest.of(first()?.plain_text()?)),
             Function::Str => match first()? {
                 Term::Iri(iri) => Some(Make::text(iri.as_str())),
                 Term::Literal(literal) => Some(Make::text(literal.lexical())),
                 _ => None,
             },
-            Function::Lang => match first()?.literal_value()?.metadata().facets() {
+            Function::Lang => match Self::facets(first()?)? {
                 LiteralFacets::None => Some(Make::text("")),
                 LiteralFacets::Language(language) | LiteralFacets::Directional { language, .. } => {
                     Some(Make::text(language.as_str()))
                 }
+            },
+            Function::LangDir => match Self::facets(first()?)? {
+                LiteralFacets::Directional { direction, .. } => {
+                    Some(Make::text(direction.as_str()))
+                }
+                _ => Some(Make::text("")),
             },
             Function::Datatype => {
                 let literal = first()?.literal_value()?;
@@ -148,6 +158,13 @@ impl Evaluator {
                 let language = LanguageTag::try_new(second()?.plain_text()?.to_owned()).ok()?;
                 let text = first()?.plain_text()?;
                 Some(Term::Literal(Literal::language_tagged(text, language)))
+            }
+            Function::StrLangDir => {
+                let language = LanguageTag::try_new(second()?.plain_text()?.to_owned()).ok()?;
+                let direction = Self::direction(values.get(2)?.plain_text()?)?;
+                let text = first()?.plain_text()?;
+                let literal = Literal::directional(text, language, direction);
+                Some(Term::Literal(literal))
             }
             Function::StrDt => match second()? {
                 Term::Iri(datatype) => {
@@ -228,6 +245,15 @@ impl Evaluator {
             Function::IsBlank => Some(matches!(first, Term::BlankNode(_))),
             Function::IsLiteral => Some(matches!(first, Term::Literal(_))),
             Function::IsTriple => Some(matches!(first, Term::Triple(_))),
+            // "Otherwise, the function returns false", also for what is no literal.
+            Function::HasLang => Some(matches!(
+                Self::facets(first),
+                Some(LiteralFacets::Language(_) | LiteralFacets::Directional { .. })
+            )),
+            Function::HasLangDir => Some(matches!(
+                Self::facets(first),
+                Some(LiteralFacets::Directional { .. })
+            )),
             Function::IsNumeric => Some(first.number().is_some()),
             Function::Contains => search().map(|search| search.contains()),
             Function::StrStarts => search().map(|search| search.starts()),
@@ -253,6 +279,14 @@ impl Evaluator {
             None => "",
         };
         self.patterns.get(pattern.plain_text()?, flags)
+    }
+    fn facets(term: &Term) -> Option<&LiteralFacets> {
+        Some(term.literal_value()?.metadata().facets())
+    }
+    /// Only lowercase is a direction.
+    fn direction(text: &str) -> Option<BaseDirection> {
+        let mut all = [BaseDirection::Ltr, BaseDirection::Rtl].into_iter();
+        all.find(|direction| direction.as_str() == text)
     }
     fn iri(value: &Term, base: Option<&Term>) -> Option<Term> {
         if let Term::Iri(_) = value {

@@ -6,6 +6,7 @@ mod marking;
 mod sightings;
 pub(in crate::cli) use detector::PersonalData;
 pub(in crate::cli) use home::HomeFolder;
+pub(super) use kind::PersonalKind;
 pub(in crate::cli) use marking::DatasetMarking;
 pub(super) use sightings::{Sighting, Sightings};
 #[cfg(test)]

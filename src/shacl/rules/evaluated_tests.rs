@@ -44,6 +44,13 @@ fn only_what_becomes_no_rules_is_evaluated() {
         ),
         ("{ ?x :q ?y } { ?x :p ?y } ORDER BY ?y OFFSET 2", 1, 1),
         ("{ ?x :q ?y } { SELECT * { ?x :p ?y } }", 1, 1),
+        // What the input states is the same in each round, so no order matters.
+        (
+            "{ $this :p ?z } { $this :p ?y . ?y :p ?z \
+                FILTER NOT EXISTS { GRAPH <urn:graph:base> { ?z :p $this } } }",
+            0,
+            2,
+        ),
         // The template needs a value that nothing gives.
         ("{ ?x :q ?none } { ?x :p ?y }", 1, 1),
     ] {
@@ -130,7 +137,6 @@ fn a_query_can_make_temporary_facts() {
 fn what_neither_way_can_run_is_refused_by_name() {
     for (query, reason) in [
         ("{ $this :q ?y } { GRAPH ?g { $this :p ?y } }", "GRAPH"),
-        ("{ $this :q ?y } { BIND(NOW() AS ?y) }", "NOW"),
         ("{ $this :q ?y } { BIND(RAND() AS ?y) }", "RAND"),
         (
             "{ $this :q ?y } { BIND(UUID() AS ?y) OPTIONAL { ?x :p ?z } }",
@@ -140,8 +146,10 @@ fn what_neither_way_can_run_is_refused_by_name() {
             "{ $this :q ?y } { BIND(STRUUID() AS ?y) OPTIONAL { ?x :p ?z } }",
             "STRUUID",
         ),
-        ("{ $this :q ?y } { BIND(BNODE(STR(?x)) AS ?y) }", "BNODE"),
-        ("{ $this :q ?y } { BIND(SHA256(STR(?x)) AS ?y) }", "SHA256"),
+        (
+            "{ $this :q ?y } { $this :p ?y FILTER(sameValue(?y, 1)) }",
+            "sameValue is not supported in expressions; use = instead",
+        ),
         ("{ $this :q ?y } { SERVICE :s { $this :p ?y } }", "SERVICE"),
         // These cannot have a value for `$this`.
         (

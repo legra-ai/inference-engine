@@ -146,6 +146,7 @@ impl Reasoner {
                     report,
                     merged: true,
                     malformed: lists.is_some_and(|lists| lists.is_malformed()),
+                    has_long_keys: false,
                 };
                 self.check(store, &mut closed, &mut FirstViolation).await?;
                 return Ok(closed.report);

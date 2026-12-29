@@ -72,6 +72,9 @@ impl PathPattern {
     /// Patterns that say the same, of which those that are still paths have no sequence around
     /// them. `fresh` supplies the blank nodes between the steps; it has to return another one
     /// each time.
+    ///
+    /// Sequences of sequences are split as well. The table in SPARQL 1.2, 18.3.2.5, does not say so
+    /// itself, but its examples do (issue 226 there).
     #[must_use]
     pub fn expand(self, fresh: &mut impl FnMut() -> BlankNode) -> Vec<TriplesItem> {
         // bounded: one pattern per part that the text has in the path.
@@ -175,7 +178,7 @@ impl Path {
         subject: TermPattern,
         object: TermPattern,
         is_inverse: bool,
-        fresh: &mut impl FnMut() -> BlankNode,
+        fresh: &mut dyn FnMut() -> BlankNode,
         items: &mut Vec<TriplesItem>,
     ) {
         let [from, to] = match is_inverse {
@@ -188,7 +191,11 @@ impl Path {
                 predicate: PredicatePattern::Iri(iri),
                 object: to,
             })),
-            Self::Inverse(path) => path.expand(subject, object, !is_inverse, fresh, items),
+            Self::Inverse(path) => {
+                let mut hidden = || fresh().hidden();
+                let fresh: &mut dyn FnMut() -> BlankNode = &mut hidden;
+                path.expand(subject, object, !is_inverse, fresh, items);
+            }
             Self::Sequence(mut steps) => {
                 // The steps stand in the order of the text, also if it goes backwards.
                 let Some(last) = steps.pop() else {

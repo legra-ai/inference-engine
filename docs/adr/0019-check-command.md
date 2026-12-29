@@ -44,14 +44,14 @@ the command.
 | Status | Meaning |
 | --- | --- |
 | 0 | The run is complete and has no result with severity `sh:Violation`. |
-| 1 | The run is complete and has at least one violation. |
+| 1 | The run is complete and has at least one violation. With `--conformance-disallows`: a result with one of these severities. |
 | 2 | The question has no answer: wrong usage, or an input, limit or output error. |
 
 A build can therefore tell bad data from a check that did not run. A normal run
 keeps its statuses.
 
 A warning does not change the status. `sh:conforms` is stricter, as in SHACL: it is
-`false` with any result. An unchecked literal is a warning, so `check` can exit with
+`false` with any result of `sh:Info` or worse ([ADR 0028](0028-shacl-reports.md)). An unchecked literal is a warning, so `check` can exit with
 0 while one literal was not checked. The summary says so.
 
 ### Options that are refused

@@ -5,6 +5,7 @@
 //! `turtle` or `sparql` after a line such as "`pets.ttl`:" is a file. Blocks of `bash`, such as
 //! an installation, and programs in other languages are only shown.
 #![cfg(feature = "cli")]
+mod piped_input;
 use oxigraph::{
     io::RdfFormat,
     model::{Quad, Term},
@@ -13,9 +14,8 @@ use oxigraph::{
 };
 use std::{
     collections::BTreeSet,
-    io::Write,
     path::Path,
-    process::{Command, Output, Stdio},
+    process::{Command, Output},
 };
 
 const PREFIXES: &str = "@prefix ex: <https://example.org/> .\n\
@@ -91,16 +91,9 @@ impl Reader {
         };
         let words: Vec<_> = command.split_whitespace().collect();
         assert_eq!(words[0], "inference-engine");
-        let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
-            .args(&words[1..])
-            .current_dir(&self.directory)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child.stdin.take().unwrap().write_all(&piped).unwrap();
-        let output = child.wait_with_output().unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_inference-engine"));
+        let command = command.args(&words[1..]).current_dir(&self.directory);
+        let output = piped_input::run(command, &piped);
         let fails = line.contains("--strict") || words[1] == "check";
         assert_eq!(output.status.success(), !fails, "{line} {output:?}");
         self.written = match words.iter().position(|word| *word == "-o") {
@@ -290,7 +283,7 @@ fn files() {
 #[test]
 fn check_data() {
     let (_, commands, checks) = follow("guides/check-data.md");
-    assert_eq!((commands, checks), (4, 3));
+    assert_eq!((commands, checks), (5, 3));
 }
 
 #[test]

@@ -89,12 +89,11 @@ they find nothing new. A rule becomes one Datalog rule with all its head triples
 If a `NOT` or `GROUP` reads a variable that only the rest of the body gives a value, the
 solutions so far become a relation of their own, which both continue from.
 
-What the Datalog model cannot say, or says with another meaning, is an error:
+Two functions of the Datalog model have the meaning of SPARQL when the engine calculates them. `NOW` is one instant
+for the whole run. `BNODE` with an argument gives one node for each text and solution, and not one for the whole run.
 
-- its `NOW` can differ between solutions, but here it is one instant for the whole run;
-- its `BNODE` with an argument gives one node for the whole run, but here one for each
-  solution;
-- it has no functions for base directions;
+What the Datalog model cannot say is an error:
+
 - a `NOT` becomes a rule of its own, which can make a rule that depends on itself
   impossible to order although the specification allows it.
 
@@ -111,7 +110,8 @@ draft decides it:
    the draft evaluates rules over an RDF graph and RDF does not allow it. The same holds if a
    variable has a literal as its value, and for facts that `rdfs` or `owl2-rl` have about a literal.
 3. **`COUNT(DISTINCT *)`.** It is not said whether variables that stand for blank nodes and for
-   steps of a path count. They do here: solutions that differ only in such a variable are two.
+   steps of a path count. They do here, as in SPARQL: solutions that differ only in such a variable are two.
+   Inside of `^` they do not, as SPARQL 1.2, section 18.5, gives such a path only its two ends.
 4. **Annotations on a path.** An annotation is about a triple, and a path other than a single
    predicate has none. This is an error here.
 5. **Blank nodes of data blocks.** A label names one node in all `DATA` blocks of a text. In

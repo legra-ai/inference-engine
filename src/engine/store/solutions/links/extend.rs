@@ -4,7 +4,6 @@ use super::super::{
     frame::Frame,
     join::Join,
     plan::Link,
-    rows::RowSession,
     slot::{Slot, Slots},
 };
 use crate::engine::thread::boxed;
@@ -38,14 +37,6 @@ impl Evaluation {
             found.certain.extend(&frame.given);
             self.join(frame, &before, &found, needed).inner().await?
         };
-        // The pattern has all values from outside, also those that it does not mention.
-        if found.is_open(&frame.given) {
-            let is_whole =
-                |slot: Slot| !frame.given.contains(&slot) || found.certain.contains(&slot);
-            let columns = Bag::arranged(found.columns.iter().copied(), is_whole, &[]);
-            let session = RowSession::new(&self.env, columns.len());
-            found = found.copied(session, columns, |_| true).await?;
-        }
         found.certain.extend(&frame.given);
         Ok(found)
     }

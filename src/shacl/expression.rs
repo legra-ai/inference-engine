@@ -122,7 +122,7 @@ impl<'g> ExpressionReader<'g, '_> {
                 return Err(self.owner.ill_formed(name, IllFormed::SeveralValues));
             }
             let arguments = part.arguments(name, arguments)?;
-            let Some(operation) = Operation::of(function, arguments.len()) else {
+            let Some(operation) = Operation::of(function) else {
                 return Err(self.owner.error(name, ShapeProblem::Unsupported));
             };
             if !operation.takes(arguments.len()) {

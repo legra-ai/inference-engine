@@ -49,7 +49,7 @@ pub(crate) const SHAPE_CLASS: &str = sh!("ShapeClass");
 pub(crate) const COMPONENT: &str = sh!("ConstraintComponent");
 pub(crate) const TARGET_CLASS: &str = sh!("targetClass");
 pub(crate) const PATH: &str = sh!("path");
-pub(super) const PROPERTY: &str = sh!("property");
+pub(crate) const PROPERTY: &str = sh!("property");
 pub(crate) const TARGET_NODE: &str = sh!("targetNode");
 pub(crate) const DEACTIVATED: &str = sh!("deactivated");
 pub(super) const SEVERITY: &str = sh!("severity");
@@ -131,6 +131,20 @@ pub(super) const SINGLE_LINE: &str = sh!("singleLine");
 pub(super) const MEMBER_SHAPE: &str = sh!("memberShape");
 pub(super) const UNIQUE_MEMBERS: &str = sh!("uniqueMembers");
 pub(super) const SOME_VALUE: &str = sh!("someValue");
+/// What has a shape as its value: constraints, and what says which nodes a shape is for.
+/// [`PROPERTY`] is apart.
+pub(crate) const TO_SHAPE: [&str; 8] = [
+    CONDITION,
+    TARGET_WHERE,
+    REIFIER_SHAPE,
+    NODE,
+    NOT,
+    QUALIFIED,
+    SOME_VALUE,
+    MEMBER_SHAPE,
+];
+/// Constraints whose value is a list of shapes.
+pub(crate) const TO_SHAPES: [&str; 3] = [AND, OR, XONE];
 pub(crate) const UNIQUE_VALUES: &str = sh!("uniqueValuesFor");
 pub(super) const REIFIER_SHAPE: &str = sh!("reifierShape");
 pub(super) const REIFICATION_REQUIRED: &str = sh!("reificationRequired");
@@ -151,6 +165,7 @@ pub(crate) const PATH_KINDS: [&str; 5] =
 
 /// The focus node in SHACL 1.0. SHACL 1.2 replaced it by `shnex:var`.
 pub(super) const THIS: &str = sh!("this");
+pub(super) const RESULT_ANNOTATION: &str = sh!("resultAnnotation");
 pub(super) const VAR: &str = shnex!("var");
 /// The variable of a constraint that has the value node.
 pub(crate) const VALUE_NAME: &str = "value";
@@ -168,9 +183,10 @@ pub(super) const HAS_RULE: &str = sh!("hasRule");
 pub(super) const INCLUDES: &str = sh!("includesRuleSet");
 pub(super) const PROCESSOR: &str = sh!("ruleProcessor");
 pub(super) const SHAPE: &str = sh!("shape");
+pub(super) const TARGET: &str = sh!("target");
 pub(super) const TARGET_WHERE: &str = sh!("targetWhere");
 /// Targets that are not supported yet for rules.
-pub(super) const OTHER_TARGETS: [&str; 2] = [TARGET_WHERE, sh!("target")];
+pub(super) const OTHER_TARGETS: [&str; 2] = [TARGET_WHERE, TARGET];
 
 /// Predicates that make their subject a shape: targets and parameters that are supported.
 pub(crate) const SUPPORTED: [&str; 57] = [
@@ -232,10 +248,56 @@ pub(crate) const SUPPORTED: [&str; 57] = [
     "targetWhere",
     "condition",
 ];
-/// The same, but not supported yet. A shape that has one is refused.
-pub(crate) const UNSUPPORTED: [&str; 7] = [
-    "target",
-    "js",
+/// The same, but not supported yet. A shape that has one cannot be used.
+pub(crate) const UNSUPPORTED: [&str; 2] = ["target", "js"];
+/// What other things than shapes have: functions, types of targets, constraint components, rules,
+/// node expressions, paths and libraries. It means nothing for a shape.
+pub(crate) const ELSEWHERE: [&str; 41] = [
+    "alternativePath",
+    "annotationProperty",
+    "annotationValue",
+    "annotationVarName",
+    "bodyExpression",
+    "construct",
+    "describe",
+    "expectedPredicate",
+    "filterShape",
+    "hasRule",
+    "includesRuleSet",
+    "intersection",
+    "inversePath",
+    "jsFunctionName",
+    "jsLibrary",
+    "jsLibraryURL",
+    "keyParameter",
+    "labelTemplate",
+    "layer",
+    "minus",
+    "namespace",
+    "nodes",
+    "nodeValidator",
+    "object",
+    "oneOrMorePath",
+    "optional",
+    "parameter",
+    "predicate",
+    "prefix",
+    "propertyValidator",
+    "resultAnnotation",
+    "returnType",
+    "ruleProcessor",
+    "runOnce",
+    "sparqlExpr",
+    "subject",
+    "union",
+    "update",
+    "validator",
+    "zeroOrMorePath",
+    "zeroOrOnePath",
+];
+/// Those that a search for shapes and rules has to follow.
+#[cfg(feature = "engine")]
+pub(crate) const OF_PARTS: [&str; 5] = [
     "parameter",
     "labelTemplate",
     "filterShape",
@@ -256,7 +318,7 @@ pub(super) const NO_CONSTRAINTS: [&str; 8] = [
     "rule",
 ];
 /// What says something about a shape without an effect on the validation.
-pub(super) const DESCRIPTIVE: [&str; 17] = [
+pub(super) const DESCRIPTIVE: [&str; 41] = [
     // A statement of the data, by which a node asks to be checked with a shape.
     "shape",
     "name",
@@ -275,11 +337,48 @@ pub(super) const DESCRIPTIVE: [&str; 17] = [
     "suggestedShapesGraph",
     "declare",
     "entailment",
+    // About graphs, nodes of the data and validation reports.
+    "assignment",
+    "conformanceDisallows",
+    "conforms",
+    "conformsToShapesGraph",
+    "dataGraph",
+    "detail",
+    "focusNode",
+    "formalized",
+    "incomplete",
+    "incompleteURIStart",
+    "nodeAssignmentCount",
+    "result",
+    "resultMessage",
+    "resultPath",
+    "resultSeverity",
+    "shapesGraphWellFormed",
+    "sourceConstraint",
+    "sourceConstraintComponent",
+    "sourceRule",
+    "sourceShape",
+    "usedDataGraph",
+    "usedRulesGraph",
+    "usedShapesGraph",
+    "value",
 ];
 
 /// The name after the namespace of SHACL.
 pub(crate) fn local(iri: &str) -> Option<&str> {
     iri.strip_prefix(SH)
+}
+/// Whether a version of SHACL has a property with this name.
+#[cfg(feature = "engine")]
+pub(super) fn is_known(name: &str) -> bool {
+    let known = [
+        &SUPPORTED[..],
+        &UNSUPPORTED,
+        &ELSEWHERE,
+        &OF_QUERIES,
+        &DESCRIPTIVE,
+    ];
+    known.iter().any(|names| names.contains(&name))
 }
 /// Whether an expression, or a path in one, has this property.
 #[cfg(any(test, feature = "engine"))]

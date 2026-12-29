@@ -1,5 +1,5 @@
-//! Personal data in the metadata that the run writes itself is a warning in the
-//! quality report, which names its kind and never its value.
+//! Personal data in the metadata that the run writes itself is a note in the
+//! quality report and a line on stderr, which names its kind and never its value.
 #![cfg(all(feature = "cli", unix))]
 mod path_support;
 use path_support::{Doc, Repo, Run};
@@ -7,10 +7,11 @@ use std::{fs, path::Path};
 
 const SH: &str = "http://www.w3.org/ns/shacl#";
 const ISSUE: &str = "https://ekgf.org/ontology/data-quality#UndeclaredPersonalData";
+const NOTE: &str = "<https://ekgf.org/ontology/data-quality#Note>";
 const TRIPLE: &str = "<urn:a> <urn:p> <urn:b> .\n";
 const MARK: &str = "<urn:ds> <https://ekgf.github.io/dprod/informationSensitivityClassification> <urn:internal> .\n";
 
-/// The messages of the personal-data results, after checking their form.
+/// The messages of the notes about personal data, after checking their form.
 fn warnings(doc: &Doc) -> Vec<String> {
     let results: Vec<_> = doc
         .quads
@@ -21,8 +22,12 @@ fn warnings(doc: &Doc) -> Vec<String> {
     results
         .iter()
         .map(|result| {
-            let severity = doc.object(result, &format!("{SH}resultSeverity"));
-            assert_eq!(severity.to_string(), format!("<{SH}Warning>"));
+            assert!(
+                doc.objects(result, &format!("{SH}resultSeverity"))
+                    .is_empty()
+            );
+            let class = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+            assert_eq!(doc.object(result, class).to_string(), NOTE);
             assert!(doc.objects(result, &format!("{SH}value")).is_empty());
             doc.object(result, &format!("{SH}focusNode"));
             doc.object(result, &format!("{SH}resultPath"));
@@ -61,10 +66,21 @@ fn an_account_folder_in_the_full_record_is_a_warning() {
         ["The metadata holds a local account name in a path."]
     );
     assert!(full.text.contains("\"/home/alice/repo.git\""));
-    assert_eq!(
-        conforms(&full),
-        "\"false\"^^<http://www.w3.org/2001/XMLSchema#boolean>"
-    );
+    // The metadata is not the data, which has no mistake.
+    assert!(conforms(&full).starts_with("\"true\""));
+    let strict = ["check", "--conformance-disallows", "any", "--record-paths"];
+    for args in [
+        &strict[..],
+        &["--record-paths", "--quiet"],
+        &["--record-paths"],
+    ] {
+        let output = Run::plain(home.path()).args(args).arg_path(&path).output();
+        let errors = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(0), "{errors}");
+        let told = "the metadata of this run holds a local account name in a path: see the notes";
+        assert_eq!(errors.matches(told).count(), 1, "{errors}");
+        assert!(!errors.contains("alice"), "{errors}");
+    }
     for args in [&[][..], &["--record-paths=hash"]] {
         let doc = run(home.path(), args, &path);
         assert!(warnings(&doc).is_empty(), "{}", doc.text);

@@ -1,5 +1,6 @@
 //! Published-codec integration through the actual native command and OS pipes.
 #![cfg(feature = "cli")]
+mod piped_input;
 use std::{
     io::{BufRead, BufReader, Write},
     process::{Command, Stdio},
@@ -14,23 +15,16 @@ use std::{
 #[test]
 fn scoped_blanks_can_be_piped_again_under_the_same_term_budget() {
     let pass = |input: &[u8]| {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
-            .arg("--no-metadata")
-            .args([
-                "--rules",
-                "rdfs-subclass",
-                "--emit",
-                "asserted",
-                "--max-term-bytes",
-                "32",
-            ])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child.stdin.take().unwrap().write_all(input).unwrap();
-        child.wait_with_output().unwrap()
+        let mut command = Command::new(env!("CARGO_BIN_EXE_inference-engine"));
+        let command = command.arg("--no-metadata").args([
+            "--rules",
+            "rdfs-subclass",
+            "--emit",
+            "asserted",
+            "--max-term-bytes",
+            "32",
+        ]);
+        piped_input::run(command, input)
     };
     let first = pass(b"_:x <urn:p> _:x .\n");
     assert!(
@@ -57,16 +51,12 @@ fn scoped_blanks_can_be_piped_again_under_the_same_term_budget() {
 
 #[test]
 fn version_announcements_and_mixed_record_endings_preserve_term_identity() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
-        .arg("--no-metadata")
-        .args(["--rules", "rdfs-subclass", "--emit", "asserted"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child.stdin.take().unwrap().write_all(b"VERSION \"1.2\"\r# comment\r\n<urn:a> <urn:p> \"+01\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n<urn:a> <urn:p> \"1\"^^<http://www.w3.org/2001/XMLSchema#integer> .").unwrap();
-    let output = child.wait_with_output().unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_inference-engine"));
+    let command =
+        command
+            .arg("--no-metadata")
+            .args(["--rules", "rdfs-subclass", "--emit", "asserted"]);
+    let output = piped_input::run(command, b"VERSION \"1.2\"\r# comment\r\n<urn:a> <urn:p> \"+01\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n<urn:a> <urn:p> \"1\"^^<http://www.w3.org/2001/XMLSchema#integer> .");
     assert!(
         output.status.success(),
         "{}",

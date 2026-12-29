@@ -208,6 +208,7 @@ impl Rdf12LiteralValidator {
 
 /// Failed literal inspection; backend failures remain distinct from semantics.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum LiteralError<E> {
     /// Payload access failed.
     Storage(E),

@@ -2,6 +2,7 @@
 use super::{
     Hierarchy, Output, Plan,
     calculated::Added,
+    failure::Cause,
     focus::{Aim, Aims},
     instances::Instances,
     known::Known,
@@ -351,6 +352,11 @@ impl<'p> PartCheck<'p> {
             if next.is_some_and(|rows| rows[0] == node) {
                 return Ok(());
             }
+        }
+        let place = self.shape.place();
+        if self.pass.plan.unusable.incomplete.contains(&place) {
+            let failure = self.pass.failure(place, Cause::Incomplete, applied.focus);
+            return Err(failure.await);
         }
         self.node.start(applied);
         if let Some(parts) = &mut self.parts {

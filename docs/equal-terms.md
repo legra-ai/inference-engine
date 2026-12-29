@@ -207,7 +207,10 @@ Some statements in an ontology make terms equal without any `owl:sameAs` in your
   with the value 1) says the same, but only for members of its class.
 - A **key** (`owl:hasKey`) is a list of properties. Members of the class that share a value
   for each of them are the same thing. A member without a value for one of the properties
-  is not combined with any other.
+  is not combined with any other. A key can have any number of properties, and its members can
+  share several values for each.
+  If your data says that some of them are different, a key with very many combinations of shared values is compared in
+  another way. Then the report can name other statements, and other names can be combined, but only as the rules allow.
 
 The value can be written in [several ways](#values-that-are-written-in-several-ways). Two
 members whose keys have the numbers `7` and `7.0` are combined.
@@ -257,7 +260,8 @@ inference-engine --no-metadata --rules owl-equality register.ttl
 
 A key is shown by its properties, as in `because of the key <https://example.org/name>,
 <https://example.org/birthDate>`, and a restriction by the property that it is about, as
-in `because of a restriction to one value of <https://example.org/birthPlace>`.
+in `because of a restriction to one value of <https://example.org/birthPlace>`. A key with more than 32
+properties is shown by the first five, and how many more there are.
 
 It lists the five reasons with the most names, and how many others there are. It never
 shows the value that the names share, which can be personal. Names that your own

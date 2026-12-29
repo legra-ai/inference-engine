@@ -47,7 +47,7 @@ impl Evaluation<'_> {
             });
             calls = longer.collect();
         }
-        let operation = Operation::of(function, arguments.len());
+        let operation = Operation::of(function);
         let operation = operation.expect("the reader refuses all others");
         let mut results = Vec::with_capacity(calls.len());
         for Call {

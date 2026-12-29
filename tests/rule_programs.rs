@@ -2,11 +2,13 @@
 mod naive;
 mod support;
 use datalog_structural_model::{
-    Atom, ConstantSymbol, DatalogFeature, Literal, PredicateSymbol, Program, Rule, RuleIndex, Term,
-    VariableSymbol,
+    AggregateBinding, AggregateBody, AggregateComputation, AggregateGrouping, AggregateMode,
+    AggregateMultiplicity, Atom, ConstantSymbol, DatalogFeature, EmptyGroupPolicy, Literal,
+    PredicateSymbol, Program, Rule, RuleHead, RuleIndex, Term, VariableSymbol,
 };
 use inference_engine::reasoning::{
-    Evidence, ExecutionProfile, ProgramError, Reasoner, RuleProgram, RuleReference, RunReport,
+    Evidence, ExecutionProfile, ProgramError, Reasoner, RulePart, RuleProgram, RuleReference,
+    RunReport,
 };
 use naive::Naive;
 use rdf_reasoning::{RuleId, TRIPLE_RELATION};
@@ -32,6 +34,22 @@ fn rule(head: &str, premises: &[&str]) -> Rule {
         triple(head),
         premises.iter().map(|text| triple(text)).collect(),
     )
+}
+/// How many matches a pattern has, as `?count`.
+fn count_of(pattern: &str) -> Literal {
+    Literal::Aggregate(AggregateBody {
+        bindings: vec![AggregateBinding {
+            result_var: VariableSymbol::new("count"),
+            computation: AggregateComputation::CountRows {
+                multiplicity: AggregateMultiplicity::All,
+            },
+            mode: AggregateMode::Stable,
+        }],
+        grouping: AggregateGrouping::Global {
+            empty: EmptyGroupPolicy::Emit,
+        },
+        inner_body: vec![Literal::Positive(triple(pattern))],
+    })
 }
 fn program(rules: Vec<Rule>) -> Program {
     Program { rules }
@@ -75,9 +93,29 @@ fn a_refusal_names_the_rule_and_the_feature() {
         vec![triple("?x q ?y")],
     )
     .head;
+    let mut minted = rule("?x p ?y", &["?x q ?y"]);
+    let RuleHead::Atom(head) = &mut minted.head else {
+        unreachable!("the head is one atom");
+    };
+    head.terms[2] = Term::Skolem {
+        name: ConstantSymbol::new("new"),
+        args: vec![term("?x")],
+    };
+    // Only the translation of a rule file can have groups.
+    let mut counted = rule("?x p ?count", &["?x q ?y"]);
+    counted.body.push(count_of("?z q ?w"));
+    let mut only_counted = rule("a p ?count", &[]);
+    only_counted.body.push(count_of("?z q ?w"));
+    // A group without matches is there too, so this one always concludes its fact.
+    let mut unread = rule("a p b", &[]);
+    unread.body.push(count_of("?z q ?w"));
     for (rule, feature) in [
         (negated, DatalogFeature::TripleTerms),
         (created, DatalogFeature::TripleTerms),
+        (minted, DatalogFeature::SkolemGeneration),
+        (counted, DatalogFeature::AggregateGroups),
+        (only_counted, DatalogFeature::AggregateGroups),
+        (unread, DatalogFeature::AggregateGroups),
     ] {
         let error = RuleProgram::try_new(&program(vec![known.clone(), rule])).unwrap_err();
         let expected = ProgramError::Unsupported {
@@ -90,6 +128,21 @@ fn a_refusal_names_the_rule_and_the_feature() {
     }
 }
 
+#[test]
+fn a_kind_that_is_new_in_the_model_is_refused_as_unknown() {
+    // No program can have one yet, so this is only what the errors say.
+    for (part, expected) in [
+        (RulePart::Literal, "body literal"),
+        (RulePart::Term, "term"),
+    ] {
+        let rule = RuleIndex::new(1);
+        let error = ProgramError::Unknown { rule, part };
+        assert_eq!(error.rule(), Some(rule));
+        let text = error.to_string();
+        let end = format!("has a kind of {expected} that this version of the engine does not know");
+        assert!(text.ends_with(&end), "{text}");
+    }
+}
 #[test]
 fn a_program_with_another_relation_or_an_unsafe_rule_is_refused() {
     let binary = Atom {

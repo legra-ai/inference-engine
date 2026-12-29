@@ -100,8 +100,8 @@ with the same checks and errors.
   targets of its rules against the shapes. A row for each value says which node it came from, and with
   these rows a failure goes from a nested shape back to the target. The nodes that conform are the rows of a
   relation, which the rule joins with. New facts can take nodes out of it as well, so it is made again each
-  time, and a layer with a condition always runs in steps. As in a report, results of `sh:Info` and lower do
-  not count. A rule set with `sh:ruleProcessor` cannot have conditions: the order that it finds is about the
+  time, and a layer with a condition always runs in steps. Results of the same
+  severities count as [in a report](0028-shacl-reports.md). A rule set with `sh:ruleProcessor` cannot have conditions: the order that it finds is about the
   patterns of the queries only.
 - **Triple rules** become patterns, one rule for each way in which their expressions give a triple. An
   expression gives a list, and what counts here is which nodes are in it. `shnex:count` counts the list,
@@ -121,8 +121,9 @@ with the same checks and errors.
   would. Nothing is split if every triple needs the value, if a `FILTER` drops the solution, or if the expression always has a value. Each further variable
   can double the rules. A query for more than 16 is one for [the store](#queries-that-become-no-rules).
 - **Rule templates** are filled in before anything else and are then SPARQL rules.
-- **`GRAPH <urn:graph:base>`** is `GROUND` of SPARQL RL. The targets are still those of the whole
-  graph.
+- **`GRAPH <urn:graph:base>`** around the whole pattern is `GROUND` of SPARQL RL. The targets are still those of the whole
+  graph. Around another part, the query is one for [the store](#queries-that-become-no-rules), which evaluates that part over
+  the facts that `GROUND` reads.
 - **Temporary triples and expected derived triples** take part in the run, and are left out of what
   it writes. [The next section](#facts-that-are-no-result) says how.
 
@@ -164,6 +165,9 @@ same sorted storage, and nothing else reads them.
   and in a query that makes a new term for each solution, with a blank node in its template, `UUID()` or `STRUUID()`.
   Everywhere else the pattern stays, as the facts are the same and there is nothing to store.
 - **`COUNT(DISTINCT *)`** does not compare the predicate that the pattern has for such a step, as SPARQL does not know it.
+  It compares the blank nodes of a pattern and the nodes between the steps of a sequence, which are variables in SPARQL
+  (SPARQL 1.2, 18.3.2.2 and 18.3.2.5). It does not if the sequence is inside of `^`, `|`, `*`, `+` or `?`: then the path has
+  only its two ends (18.5).
 - **`NOT EXISTS`.** If a path in it starts at a value from outside, the layer runs in steps.
 
 The relation grows one step of the path per round. Doubling the length in each round would need fewer rounds, but it
@@ -287,7 +291,7 @@ The W3C has 49 tests for this, and all of them pass.
 | 2 | The second way to run a layer: `sh:order`, `sh:runOnce`, `NOT`, aggregates and new terms |
 | 3 | Triple rules, and `sh:condition` with the constraints that the validation has |
 | 4 | Expected derived triples and temporary triples |
-| 5 | The other node expressions, and the rest of SPARQL, such as `OPTIONAL`, `UNION` and `ORDER BY`, with the evaluator of ADR 0025, slice 4. The queries are done, but for `GRAPH` inside of a larger pattern. |
+| 5 | The other node expressions, and the rest of SPARQL, such as `OPTIONAL`, `UNION` and `ORDER BY`, with the evaluator of ADR 0025, slice 4. The queries are done. |
 
 After slices 1 and 2 most published rules run. The documentation does not claim conformance before
 slice 5 is done, and says which parts are missing until then.

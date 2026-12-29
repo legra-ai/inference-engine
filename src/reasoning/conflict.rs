@@ -64,6 +64,7 @@ pub struct DatatypeConflictReport {
 
 /// Failure to finish the entire selected source diagnostic phase.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum DatatypeConflictError<E> {
     /// Target augmentation must never participate in source consistency checks.
     WrongRole,

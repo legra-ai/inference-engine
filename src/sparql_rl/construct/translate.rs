@@ -137,6 +137,10 @@ impl Translation {
                     });
                     Element::Path(path)
                 }
+                // It is for the solutions at the end of the group, and a rule tests them earlier.
+                PartKind::Filter(condition) if condition.makes_blank_nodes() => {
+                    return Err(ConstructError::unsupported(position, Unsupported::NewNode));
+                }
                 PartKind::Filter(condition) => {
                     let condition = self.settled(condition);
                     if condition.is_always_true() {

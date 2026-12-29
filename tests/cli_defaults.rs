@@ -1,9 +1,9 @@
 //! What the command does without options: everything about the input's own terms.
 #![cfg(feature = "cli")]
+mod piped_input;
 use std::{
     collections::BTreeSet,
-    io::Write,
-    process::{Command, Output, Stdio},
+    process::{Command, Output},
 };
 
 const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
@@ -11,21 +11,8 @@ const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 const RDFS: &str = "http://www.w3.org/2000/01/rdf-schema#";
 
 fn run(args: &[&str], input: &str) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
-        .arg("--no-metadata")
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut stdin = child.stdin.take().unwrap();
-    let input = input.to_owned();
-    let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
-    let output = child.wait_with_output().unwrap();
-    // A command that refuses its input stops reading it.
-    drop(writer.join().unwrap());
-    output
+    let mut command = Command::new(env!("CARGO_BIN_EXE_inference-engine"));
+    piped_input::run(command.arg("--no-metadata").args(args), input.as_bytes())
 }
 fn succeed(args: &[&str], input: &str) -> (BTreeSet<String>, String) {
     let output = run(args, input);

@@ -2,7 +2,7 @@
 use crate::cli::{
     args::Args,
     base::{DocumentBase, InputRoot},
-    input::LimitedReader,
+    limited::{Allowance, LimitedReader},
     metadata::{DocumentKind, Fingerprint, Input, SourceFile},
 };
 use crate::sparql_rl::{ParseOptions, RuleLimits, RuleSet, RuleSource, SyntaxLimits};
@@ -20,17 +20,24 @@ impl RuleFile {
         let file = SourceFile::open(path, args.record_paths)?;
         let syntax = SyntaxLimits::standard();
         // One byte more shows that a text is too long, without reading all of it.
-        let longest = syntax.text_bytes() as u64 + 1;
-        let mut total = args.max_document_bytes.get();
+        let longest = syntax.text_bytes();
+        let mut total = Allowance::UNLIMITED;
         let fingerprint = Fingerprint::new(file.as_ref());
         let mut reader = LimitedReader::new(
-            Box::new(File::open(path)?.take(longest)),
-            total,
+            Box::new(File::open(path)?.take(longest as u64 + 1)),
+            Allowance::new(args.max_document_bytes.get()),
             &mut total,
             fingerprint,
         );
-        let mut text = String::new();
-        reader.read_to_string(&mut text)?;
+        let mut text = Vec::new();
+        reader.read_to_end(&mut text)?;
+        if text.len() > longest {
+            // The cut can be inside a character, so this comes before the check of the text.
+            anyhow::bail!(
+                "more than {longest} bytes, which is the most that a file of rules can have"
+            );
+        }
+        let text = String::from_utf8(text)?;
         let fingerprint = reader.into_fingerprint();
         let base = DocumentBase::of(path, root, args.base.as_ref(), args.record_paths)?;
         let options = ParseOptions {

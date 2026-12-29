@@ -1,5 +1,5 @@
 #[cfg(feature = "engine")]
-use super::{KnownCheck, Shape};
+use super::{KnownCheck, Shape, Undescribed};
 use super::{evaluation_failure::EvaluationFailure, ill_formed::IllFormed, pattern::PatternError};
 use crate::sparql_rl::{CheckError, ConstructError};
 #[cfg(feature = "engine")]
@@ -103,6 +103,7 @@ impl fmt::Display for ShapeName {
 
 /// Why shapes cannot be used.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum ShapeProblem {
     /// The shapes graph breaks a rule of SHACL.
     IllFormed(IllFormed),
@@ -123,6 +124,16 @@ pub enum ShapeProblem {
     /// A part of the query of a constraint is not supported yet. This says which.
     #[cfg(feature = "engine")]
     UnsupportedQuery(String),
+    /// The graph says nothing about a shape that it refers to, so this node cannot be checked.
+    #[cfg(feature = "engine")]
+    Undescribed {
+        /// The name of the shape that is missing.
+        shape: Iri<String>,
+        /// What the graph imports without having it, if the shape can be in there.
+        import: Option<Iri<String>>,
+        /// The node, in N-Triples syntax.
+        node: String,
+    },
     /// A solution of the query says that the constraint fails for this node.
     #[cfg(feature = "engine")]
     FailsFor(String),
@@ -214,6 +225,16 @@ impl ShapeError {
         };
         Self::of_shape(shape, property, problem)
     }
+    /// The shapes graph says nothing about a property shape of a shape.
+    #[cfg(feature = "engine")]
+    pub(super) fn of_undescribed(shape: &Shape, missing: Undescribed, node: String) -> Self {
+        let problem = ShapeProblem::Undescribed {
+            shape: missing.shape,
+            import: missing.import,
+            node,
+        };
+        Self::of_shape(shape, super::vocabulary::PROPERTY, problem)
+    }
     /// A problem with a property of a shape.
     #[cfg(feature = "engine")]
     pub(super) fn of_shape(shape: &Shape, property: &'static str, problem: ShapeProblem) -> Self {
@@ -273,6 +294,17 @@ impl fmt::Display for ShapeError {
                 Some(part) => write!(f, " fails for {node}: <{part}>: {failure}"),
                 None => write!(f, " fails for {node}: {failure}"),
             },
+            #[cfg(feature = "engine")]
+            ShapeProblem::Undescribed {
+                shape,
+                import,
+                node,
+            } => write!(
+                f,
+                " names <{shape}>, about which the shapes graph says nothing, so {node} cannot be \
+                 checked. {}",
+                Undescribed::reason_for(import.as_ref())
+            ),
             ShapeProblem::RuleType => f.write_str(
                 " has none of the types that can run, which are sh:SPARQLRule, sh:TripleRule and \
                  the instances of sh:SPARQLRuleTemplate",

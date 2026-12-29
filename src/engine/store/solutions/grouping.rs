@@ -61,7 +61,8 @@ impl Evaluation {
             .await?;
         let is_key = |slot: &Slot| *slot == Slot::Start || grouping.keys.contains(slot);
         let certain = bag.certain.iter().copied().filter(is_key);
-        found.certain = certain.collect();
+        // A group without solutions has the values from outside too.
+        found.certain = certain.chain(frame.given.iter().copied()).collect();
         Ok(found)
     }
     async fn arguments(

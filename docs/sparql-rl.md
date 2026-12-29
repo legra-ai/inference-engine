@@ -199,6 +199,8 @@ SELECT ?x ?p WHERE { ?x <https://example.org/priority> ?p }
   error is left out. The run goes on, without a message.
 - `FILTER` and `SET` use the operators and functions of SPARQL, such as `REGEX`, `CONCAT`, `STRLEN` and
   `IF`. [Some are missing](#version-of-the-language).
+- `LANGDIR`, `STRLANGDIR`, `hasLANG` and `hasLANGDIR` of SPARQL 1.2 are there too. The direction for `STRLANGDIR`
+  has to be `"ltr"` or `"rtl"`, in lowercase. Anything else is an error, and the match is left out.
 - A variable of a `SET` can be used after it: in a pattern, a `NOT`, another `SET` and the head.
 - A rule with `SET` must not depend on its own conclusions. That is an error, as for `NOT`. RDFS and
   OWL can still lead a conclusion back to the rule, which can then go on without end.
@@ -233,8 +235,11 @@ SELECT ?x ?n WHERE { ?x <https://example.org/problems> ?n }
 <https://example.org/shop> 1
 ```
 
-- The functions are `COUNT(*)`, `COUNT(?v)`, `COUNT(DISTINCT ?v)`, `SUM(?v)`, `MIN(?v)` and `MAX(?v)`. A
+- The functions are `COUNT(*)`, `COUNT(DISTINCT *)`, `COUNT(?v)`, `COUNT(DISTINCT ?v)`, `SUM(?v)`, `MIN(?v)` and `MAX(?v)`. A
   group can have several, with a comma between them: `[ ?n := COUNT(*), ?most := MAX(?v) ]`.
+- `COUNT(DISTINCT *)` also compares the blank nodes of the pattern and the nodes between the steps of a path such as
+  `ex:p/ex:q`, as in SPARQL (SPARQL 1.2, sections 18.3.2.2 and 18.3.2.5). So it can be higher than the number of
+  different values that you see.
 - After the group, a rule can use the variables after `BY` and the results: in a `FILTER`, a `SET`, a
   pattern, a `NOT`, another group and the head. It cannot use the others, such as `?v` here.
 - A component without a vulnerability has no group, and so no number. Without `BY` there is always
@@ -300,7 +305,9 @@ SELECT ?x WHERE {
 
 - All triples of the head share the node. Another match, rule or named graph has another one.
 - The label is made from the rule and the values of the match, so it is the same in each run.
-- `BNODE()` in a `SET` does the same. `UUID()` and `STRUUID()` give other values in each run.
+- `BNODE()` in a `SET` does the same. `BNODE("x")` gives the same node again for the same text and match.
+  A pattern between two of them makes other matches, so they are two nodes then.
+- `UUID()` and `STRUUID()` give other values in each run. `NOW()` is one time for the whole run, so every rule has the same.
 - A triple term in the head can have variables: `RULE { ex:log ex:has <<( ?s ex:p ?o )>> }`. `TRIPLE` in
   a `SET` makes one too. A match for which it would not be valid, such as with a text as its subject,
   makes none.
@@ -415,7 +422,6 @@ These parts have no translation to Datalog yet:
 | Not supported yet | Reported by |
 | --- | --- |
 | `IMPORTS` | `check` |
-| `NOW()`, `BNODE` with an argument, `LANGDIR`, `STRLANGDIR`, `hasLANG`, `hasLANGDIR` | `lower` |
 | Functions named by an IRI, except the casts to `xsd:boolean`, `xsd:double`, `xsd:float`, `xsd:decimal`, `xsd:integer`, `xsd:dateTime` and `xsd:string` | `lower` |
 | Triple terms nested deeper than four levels | `lower` |
 | A rule that depends on itself, with a `NOT` in it that reads a variable from outside only in a `FILTER` | `lower` |

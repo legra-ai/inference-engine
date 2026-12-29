@@ -224,7 +224,7 @@ impl Graph {
         Ok(unequal.finish().await?)
     }
     /// Which terms the edges make equal, and which edges cannot be.
-    async fn classify(
+    pub(super) async fn classify(
         &self,
         view: &View,
         facts: &Candidates,

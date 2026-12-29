@@ -4,7 +4,9 @@ use super::{
     base::{DocumentBase, InputRoot},
     codec_io::{Blocking, complete},
     format::Format,
+    limited::{Allowance, LimitedReader},
     lines::LineParser,
+    mark::after_mark,
     metadata::{DocumentKind, Fingerprint, Input, SourceFile},
     store::{Batch, EncodedTerm, Handle, LoadError},
     work::Work,
@@ -28,51 +30,11 @@ use tokio::{
 };
 type Batches = mpsc::Sender<JoinHandle<Batch>>;
 
-/// Reads one document within the limits, and describes its bytes.
-pub(super) struct LimitedReader<'a> {
-    inner: Box<dyn Read>,
-    document: u64,
-    total: &'a mut u64,
-    fingerprint: Fingerprint,
-}
-impl<'a> LimitedReader<'a> {
-    /// At most `document` bytes, which count for the `total` that all have together.
-    pub fn new(
-        inner: Box<dyn Read>,
-        document: u64,
-        total: &'a mut u64,
-        fingerprint: Fingerprint,
-    ) -> Self {
-        Self {
-            inner,
-            document,
-            total,
-            fingerprint,
-        }
-    }
-    pub fn into_fingerprint(self) -> Fingerprint {
-        self.fingerprint
-    }
-}
-impl Read for LimitedReader<'_> {
-    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-        if out.is_empty() {
-            return Ok(0);
-        }
-        let max = (out.len() as u64).min(self.document).min(*self.total) as usize;
-        if max == 0 {
-            let mut byte = [0];
-            return if self.inner.read(&mut byte)? == 0 {
-                Ok(0)
-            } else {
-                Err(io::Error::other("input/document byte limit exceeded"))
-            };
-        }
-        let n = self.inner.read(&mut out[..max])?;
-        self.document -= n as u64;
-        *self.total -= n as u64;
-        self.fingerprint.update(&out[..n]);
-        Ok(n)
+/// How messages name an input.
+fn input_name(path: &Path) -> String {
+    match path == Path::new("-") {
+        true => "standard input".to_owned(),
+        false => path.display().to_string(),
     }
 }
 /// Collects the statements of one input.
@@ -159,13 +121,13 @@ impl Loader {
         }
         // bounded: the input count checked above.
         let mut inputs = Vec::with_capacity(self.args.inputs.len());
-        let mut total = self.args.max_input_bytes.get();
+        let mut total = Allowance::new(self.args.max_input_bytes.get());
         let root = InputRoot::new(self.args.inputs.iter().map(PathBuf::as_path));
         for (scope, path) in (self.first_scope..).zip(&self.args.inputs) {
             use anyhow::Context;
             let input = self
                 .read_one(path, &root, scope, &mut total, batches, runtime)
-                .with_context(|| format!("reading {}", path.display()))?;
+                .with_context(|| format!("reading {}", input_name(path)))?;
             inputs.push(input);
         }
         Ok(inputs)
@@ -176,7 +138,7 @@ impl Loader {
         path: &Path,
         root: &InputRoot,
         scope: usize,
-        total: &mut u64,
+        total: &mut Allowance,
         batches: &Batches,
         runtime: &Runtime,
     ) -> anyhow::Result<Input> {
@@ -195,7 +157,7 @@ impl Loader {
         } else {
             Box::new(File::open(path)?)
         };
-        let limit = self.args.max_document_bytes.get();
+        let limit = Allowance::new(self.args.max_document_bytes.get());
         let fingerprint = Fingerprint::new(file.as_ref());
         let mut reader = LimitedReader::new(reader, limit, total, fingerprint);
         if let Some(syntax) = format.document() {
@@ -216,11 +178,11 @@ impl Loader {
             let parts = Parts {
                 loader: self,
                 parser: Arc::new(parser),
-                path: path.display().to_string().into(),
+                path: input_name(path).into(),
                 batches,
                 runtime,
             };
-            parts.read(&mut reader)?;
+            parts.read(after_mark(&mut reader)?)?;
         }
         // The checksum covers every byte, also those after the last statement.
         io::copy(&mut reader, &mut io::sink())?;
@@ -336,7 +298,7 @@ struct Parts<'a> {
     runtime: &'a Runtime,
 }
 impl Parts<'_> {
-    fn read(&self, reader: &mut LimitedReader<'_>) -> anyhow::Result<()> {
+    fn read(&self, mut reader: impl Read) -> anyhow::Result<()> {
         let limit = self.loader.args.max_line_bytes().get();
         let is_end = |byte: &u8| matches!(byte, b'\n' | b'\r');
         // bounded: one part, or one line of at most `limit` bytes.
@@ -350,11 +312,11 @@ impl Parts<'_> {
                     read => break read,
                 }
             };
-            let count = *read.as_ref().unwrap_or(&0);
+            // What is left after an error is no complete line, and has no errors of its own.
+            let count = read?;
             lines.truncate(start + count);
             if count == 0 {
-                self.parse(lines)?;
-                return read.map(|_| ()).map_err(Into::into);
+                return Ok(self.parse(lines)?);
             }
             let Some(end) = lines[start..].iter().rposition(is_end) else {
                 if lines.len() > limit {

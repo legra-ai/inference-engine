@@ -1,7 +1,7 @@
 //! From the expressions of the shared Datalog model.
 use super::{
     Comparison, Expression, Function,
-    function::{Cast, NewTerm},
+    function::{Cast, Digest, NewTerm},
     number::Operation,
 };
 use datalog_structural_model::{BindExpr, BuiltinFilter, DatalogFeature, Term, TripleTermFunction};
@@ -56,6 +56,8 @@ impl<T, E, F: FnMut(&Term) -> Result<T, E>> Translator<F> {
             F::IsLiteral(a) => Expression::Call(Function::IsLiteral, vec![part(self, a)?]),
             F::IsNumeric(a) => Expression::Call(Function::IsNumeric, vec![part(self, a)?]),
             F::IsTriple(a) => Expression::Call(Function::IsTriple, vec![part(self, a)?]),
+            F::HasLang(a) => Expression::Call(Function::HasLang, vec![part(self, a)?]),
+            F::HasLangDir(a) => Expression::Call(Function::HasLangDir, vec![part(self, a)?]),
             F::RegexMatch {
                 value,
                 pattern,
@@ -120,6 +122,11 @@ impl<T, E, F: FnMut(&Term) -> Result<T, E>> Translator<F> {
             }
             // Which one it is, is known once the rule is complete.
             B::FreshBNode => return Ok(Expression::new_term(NewTerm::BlankNode)),
+            B::BNode(text) => {
+                let text = self.value(text)?;
+                return Ok(Expression::new_blank_node_for(text));
+            }
+            B::Now => return Ok(Expression::Call(Function::Now, Vec::new())),
             B::Uuid => return Ok(Expression::new_term(NewTerm::Uuid)),
             B::StrUuid => return Ok(Expression::new_term(NewTerm::UuidText)),
             B::Add(a, b) => return self.calculate(Operation::Add, a, b),
@@ -155,6 +162,11 @@ impl<T, E, F: FnMut(&Term) -> Result<T, E>> Translator<F> {
             B::StrAfter(a, b) => (Function::StrAfter, &[a, b]),
             B::StrDt(a, b) => (Function::StrDt, &[a, b]),
             B::StrLang(a, b) => (Function::StrLang, &[a, b]),
+            B::StrLangDir {
+                lexical,
+                language,
+                direction,
+            } => (Function::StrLangDir, &[lexical, language, direction]),
             B::IriWithBase(a, b) => (Function::Iri, &[a, b]),
             B::TripleTermFunction(TripleTermFunction::Triple {
                 subject,
@@ -189,12 +201,18 @@ impl<T, E, F: FnMut(&Term) -> Result<T, E>> Translator<F> {
             B::Round(a) => (Function::Round, a),
             B::Str(a) => (Function::Str, a),
             B::Lang(a) => (Function::Lang, a),
+            B::LangDir(a) => (Function::LangDir, a),
             B::Datatype(a) => (Function::Datatype, a),
             B::Iri(a) => (Function::Iri, a),
             B::StrLen(a) => (Function::StrLen, a),
             B::UCase(a) => (Function::UCase, a),
             B::LCase(a) => (Function::LCase, a),
             B::EncodeForUri(a) => (Function::EncodeForUri, a),
+            B::Md5(a) => (Function::Digest(Digest::Md5), a),
+            B::Sha1(a) => (Function::Digest(Digest::Sha1), a),
+            B::Sha256(a) => (Function::Digest(Digest::Sha256), a),
+            B::Sha384(a) => (Function::Digest(Digest::Sha384), a),
+            B::Sha512(a) => (Function::Digest(Digest::Sha512), a),
             B::Year(a) => (Function::Year, a),
             B::Month(a) => (Function::Month, a),
             B::Day(a) => (Function::Day, a),

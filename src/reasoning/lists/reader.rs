@@ -1,10 +1,13 @@
 //! Reads the members of a list.
+#[cfg(feature = "engine")]
+use super::Kept;
 use crate::reasoning::{Limit, ReasoningError, ReasoningStore, TripleCursor, TripleSource};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// Why something that a rule expects to be a list is none.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Hash, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum MalformedList {
     /// A cell has no `rdf:first`, or no `rdf:rest` and is not `rdf:nil`.
     Incomplete,
@@ -12,8 +15,8 @@ pub enum MalformedList {
     Ambiguous,
     /// The list comes back to one of its cells.
     Cyclic,
-    /// It is a chain or a key of more than 32 properties, which this engine does not
-    /// support.
+    /// It is a chain of more than 32 properties, or a key of so many for a store that does not
+    /// compare the members itself.
     TooLong,
 }
 impl fmt::Display for MalformedList {
@@ -27,8 +30,8 @@ impl fmt::Display for MalformedList {
     }
 }
 
-/// Properties of a chain or a key. Every one can multiply the matches, and memory is needed
-/// for each.
+/// Properties of a chain, or of a key that is a rule. Every one can multiply the matches, and
+/// memory is needed for each.
 pub(super) const PROPERTIES: usize = 32;
 
 /// Tells which of several values of a cell are equal, which no rule about lists names.
@@ -322,20 +325,25 @@ impl<'a, P: TripleSource> ListReader<'a, P> {
         let member = self.step(&mut members.others).await?;
         Ok(member.unwrap_or_else(|_| unreachable!("the view of the list does not change")))
     }
-    /// The properties of a key. `None` if the list is malformed or too long.
+    /// The properties of a key. `None` if the list is malformed.
+    ///
+    /// # Errors
+    /// Any failure of the store, and more members than fit in memory.
     #[cfg(feature = "engine")]
     pub async fn properties(
         &mut self,
         head: &P::Term,
     ) -> Result<Option<Vec<P::Term>>, ReasoningError<P::Error>> {
         let mut walk = Walk::new(head);
-        // bounded: PROPERTIES members.
+        // bounded: as `Kept` limits the members of all other lists.
         let mut properties = Vec::new();
         loop {
             match self.step(&mut walk).await? {
                 Ok(None) => return Ok(Some(properties)),
-                Ok(Some(_)) if properties.len() == PROPERTIES => return Ok(None),
-                Ok(Some(property)) => properties.push(property),
+                Ok(Some(property)) => {
+                    properties.push(property);
+                    Kept::<P::Term>::check(properties.len())?;
+                }
                 Err(_) => return Ok(None),
             }
         }

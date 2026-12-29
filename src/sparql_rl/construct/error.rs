@@ -5,6 +5,7 @@ use std::{error::Error, fmt};
 
 /// Why a `CONSTRUCT` query is no rule.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[non_exhaustive]
 pub enum ConstructError {
     /// It is no query, or longer than the limits.
     Parse(ParseError),
@@ -165,5 +166,6 @@ unsupported! {
     Select "a SELECT without aggregates, DISTINCT or GROUP BY";
     Aggregate "an aggregate other than COUNT, MIN, MAX and SUM of a variable";
     Temporary "sh:tempTriple";
+    NewNode "BNODE in a FILTER";
     SelectPart "anything but triple patterns, FILTER and BIND inside a SELECT";
 }

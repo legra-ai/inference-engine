@@ -51,7 +51,7 @@ Shapes are a reason to check: `check` accepts `--rules rdfs-core` if `--shapes` 
 inputs have shapes. If they turn out to have none, it ends with status 2, as nothing was checked.
 
 `sh:shapesGraph` in the data and `owl:imports` in the shapes are not followed, as the engine loads
-nothing that it was not given. The report says so, with severity `sh:Info`.
+nothing that it was not given. The report says so in a note ([ADR 0028](0028-shacl-reports.md)).
 
 ### What the shapes are checked against
 
@@ -91,7 +91,7 @@ is, as SHACL allows. Turtle files all go to the default graph.
 The shapes are read, checked and compiled as a whole. Problems are
 
 - a shapes graph that is not well-formed;
-- a construct that the engine does not have yet;
+- a construct that the engine does not have yet, on a shape that takes part ([ADR 0028](0028-shacl-reports.md));
 - a shape that refers to itself, directly or through others, for which SHACL defines no result;
 - a `sh:pattern` that needs a back-reference, which has no bounded running time.
 
@@ -130,14 +130,14 @@ hashed, and nodes with the same hash are found by one more sort. So a node can h
 **A query runs once for all nodes that it is asked about.** The nodes, or the pairs of a node and a value, are the
 rows that the query starts with, and each solution has the place of its row. So a million nodes are one join, and
 not a million queries. An `ASK` query gives the rows that are good, and the others are results. Results with the same
-node, path, value and message are one, with the number of times.
+node, path, value and message are one row, with the number of times.
 
 **A query can fail.** SHACL lets a solution say so with `?failure`. The run then has no validation report, as with
 shapes that cannot be used. In a condition of a rule it ends the run, since facts depend on the answer.
 
 **A constraint component without an effect is reported.** SHACL wants a component to be ignored if the shape has no
 value for a parameter that is required, or if the component has no query for that kind of shape. That is easily a
-spelling mistake, so the report has an `sh:Info` for it.
+spelling mistake, so the report has a note about it.
 
 Runs, workers, memory and spilling are those of
 [ADR 0015](0015-sorted-column-runs.md). No result, target set or shape answer is held in memory
@@ -146,6 +146,13 @@ a run apply to it.
 
 `sh:pattern` uses an engine whose time grows linearly with the text.
 
+**Patterns follow XPath 3.1, to which SPARQL 1.2 refers.** The module `xpath_pattern` reads the syntax and
+refuses everything else, such as `a++`, since a pattern of another language can silently mean something else.
+What XPath does not have, but what can mean nothing else, is accepted: a backslash before punctuation that
+needs none, such as `\/`, and a `]` or `}` that closes nothing. By itself the module refuses these too; the
+engine turns them on with an option. The module is usable by itself. For others it can also do back-references, with the feature
+`xpath-back-references` and a limit on the steps; the engine still refuses them.
+
 ### Queries run once for all focus nodes
 
 A SPARQL constraint has one query, and SHACL defines its results by one evaluation for each focus node. The
@@ -153,11 +160,14 @@ engine evaluates it once, for all focus nodes together. Each solution has the nu
 the values of its variables, and `OPTIONAL`, `UNION`, `EXISTS`, `MINUS` and paths are joins of sorted runs, as
 in the rest of the engine. So solutions go to disk like facts do.
 
-- **Values from outside go into every part.** As the draft of SHACL 1.2 SPARQL Extensions says, `$this` and the
-  other pre-bound variables have their value in each basic graph pattern and each path, also inside `EXISTS`.
-  This is not the same as one `VALUES` at the start of the query.
-  A `SELECT` inside of the query has them in its patterns too, also if it does not project them. Then the
-  variable outside of it is another one.
+- **Values from outside go into every part.** `$this` and the other pre-bound variables have their value in each
+  pattern, path, expression and template, also inside `EXISTS` and in a `SELECT` that does not project them.
+  This is not the same as one `VALUES` at the start of the query. It is more than the draft of SHACL 1.2 SPARQL Extensions
+  says, which joins the values with each basic graph pattern and each path. SPARQL has no such pattern in a group that
+  starts with `VALUES` or a `SELECT` (SPARQL 1.2, 18.3.2.9). So a `FILTER` there would have no value for a parameter,
+  its error would drop the solution, and a shape would pass data that it was written to find. Here a
+  parameter gives the same solutions as the same constant in its place. That also decides about `HAVING`: without
+  `GROUP BY` there is one group, also for a node without matches. Values are not joined anywhere, so there are as many solutions as without them.
 - **`DISTINCT`, `LIMIT`, `OFFSET`, `ORDER BY` and aggregates count for each focus node**, also in a `SELECT`
   inside of the query. An aggregate without `GROUP BY` has a solution for a focus node without matches too:
   `COUNT` is 0 there.
@@ -190,12 +200,11 @@ them out in the same way.
 | --- | --- | --- |
 | `sh:Violation`, the default | `false` | 1 |
 | `sh:Warning` | `false` | 0 |
-| `sh:Info` and all others | not changed | 0 |
+| `sh:Info` | `false` | 0 |
+| All others | not changed | 0 |
 
-This is what [ADR 0019](0019-check-command.md) and [ADR 0020](0020-statements-without-effect.md)
-have, and the report states it with `sh:conformanceDisallows`. As SHACL 1.2 requires, the same set
-decides whether a nested shape conforms. A reader of SHACL 1.0 who expects any result to fail has
-to know this; the guide says it.
+This is the default. [ADR 0028](0028-shacl-reports.md) has the setting for other severities, and what else a report
+says. As SHACL 1.2 requires, the same set decides whether a nested shape conforms.
 
 Results are sorted, and do not depend on workers or memory. The first problems on stderr include
 them, and personal data is withheld there as before. `--strict` is about contradictions and does
@@ -216,7 +225,7 @@ runs for the focus nodes of a layer that meet `sh:condition`, before anything is
 them. A shape or constraint is then ignored for the nodes that give `true`, as if they met it. A result that
 is not one boolean is a failure, as the draft allows nothing else, and a guess could hide violations.
 The draft reads a blank node without statements as an expression without results. For targets that
-is accepted with an `sh:Info`. Elsewhere it is refused, as it is more likely that a part of the shapes is missing.
+is accepted with a note. Elsewhere it is refused, as it is more likely that a part of the shapes is missing.
 
 `sh:expression` runs once for all pairs of a focus node and a value node, as an `ASK` of a component does. Only a
 list with one `true` will do, so the number of nodes matters, while the patterns of a rule only say which

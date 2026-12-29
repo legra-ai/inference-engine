@@ -16,10 +16,11 @@ use std::sync::Arc;
 impl Plan {
     /// Refuse what cannot be evaluated yet.
     ///
-    /// New terms belong to a rule, which has a number.
-    pub fn of(query: &Query, prebound: &Prebound, rule: usize) -> Translated<Self> {
+    /// New terms belong to a rule, which has a number. Only a rule can read the input alone.
+    pub fn of(query: &Query, prebound: &Prebound, rule: Option<usize>) -> Translated<Self> {
         let mut names = Names::default();
-        names.rule = rule;
+        names.rule = rule.unwrap_or_default();
+        names.has_base = rule.is_some();
         let columns: Vec<_> = prebound.columns.iter().map(|v| names.variable(v)).collect();
         let fixed = prebound.constants.iter().map(|(variable, term)| {
             let slot = names.variable(variable);
@@ -41,6 +42,7 @@ impl Plan {
             terms: names.terms,
             properties: names.properties,
             datatypes: names.datatypes,
+            reads_input: names.reads_input,
             columns,
             fixed,
         })
@@ -48,9 +50,9 @@ impl Plan {
 }
 impl Names {
     pub fn select(&mut self, select: &query::Select) -> Translated<Select> {
-        let around = self.collected.take();
+        let around = (self.collected.take(), self.same_solution.take());
         let translated = self.own_select(select);
-        self.collected = around;
+        (self.collected, self.same_solution) = around;
         translated
     }
     fn own_select(&mut self, select: &query::Select) -> Translated<Select> {
@@ -68,6 +70,7 @@ impl Names {
         };
         if select.has_groups() {
             provided = self.keys(select.keys.as_deref(), &provided)?;
+            self.same_solution = None;
         }
         for value in &select.having {
             translated
@@ -77,6 +80,7 @@ impl Names {
         if let Some(table) = &select.table {
             let table = self.table(table)?;
             self.provide(&table.columns, &mut provided);
+            self.same_solution = None;
             translated.table = Some(table);
         }
         match &select.projection {

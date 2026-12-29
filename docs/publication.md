@@ -29,6 +29,11 @@ to raise the first or the second number.
 
 A pull request runs the builds and tests, but never publishes.
 
+The tests take the most time, so several machines divide them. `scripts/shard-tests.py` lets Cargo build
+the test programs, and gives each program to exactly one machine. `scripts/test-weights.json` has the
+seconds of the slow programs, so that every machine gets about the same work. A program that is not in
+that file also runs. The job `verify` succeeds only if every part ran and succeeded.
+
 | Package | Needs |
 | --- | --- |
 | Python on Linux | manylinux 2.28, Python 3.11 or later |

@@ -309,3 +309,36 @@ fn a_calculated_value_decides_whether_a_node_conforms() {
         1
     );
 }
+/// Nothing can be known about such shapes before the expression runs.
+#[test]
+fn a_shape_that_cannot_be_used_fails_only_if_the_expression_gives_it() {
+    let by_data = ":S sh:targetNode :a ; sh:nodeByExpression [ shnex:pathValues :shape ] .
+        :Good a sh:NodeShape ; sh:property [ sh:path :p ; sh:maxCount 0 ] .";
+    for (bad, reason) in [
+        (":Bad a sh:NodeShape ; sh:js [] .", "sh:js"),
+        (
+            ":Bad a sh:NodeShape ; sh:node :Js . :Js a sh:NodeShape ; sh:js [] .",
+            "sh:js",
+        ),
+        (":Bad a sh:NodeShape ; sh:property :Nowhere .", "/Nowhere>"),
+    ] {
+        let shapes = format!("{by_data} {bad}");
+        let good = run(&shapes, ":a :shape :Good ; :p 1 .", ARGS);
+        let errors = String::from_utf8_lossy(&good.stderr);
+        assert_eq!(good.status.code(), Some(1), "{bad}: {errors}");
+        let output = run(&shapes, ":a :shape :Bad ; :p 1 .", ARGS);
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{bad}: {errors}");
+        assert!(errors.contains(reason), "{bad}: {errors}");
+    }
+}
+/// The set of severities counts for the shapes that an expression gives, too.
+#[test]
+fn the_severities_of_the_report_decide_about_the_given_shape() {
+    let shapes = ":S sh:targetNode :a ; sh:nodeByExpression :T .
+        :T a sh:NodeShape ; sh:property [ sh:path :p ; sh:maxCount 0 ; sh:severity sh:Info ] .";
+    let status = |args: &str| run(shapes, ":a :p 1 .", args).status.code();
+    assert_eq!(status(ARGS), Some(1));
+    let violations = format!("{ARGS} --conformance-disallows violation");
+    assert_eq!(status(&violations), Some(0));
+}

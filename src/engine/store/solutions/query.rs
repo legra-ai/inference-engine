@@ -7,7 +7,7 @@ use super::{
     },
     bag::{Bag, Source},
     evaluation::Evaluation,
-    frame::{Frame, Given},
+    frame::Frame,
     plan::{Constant, Plan},
     rows::{RowCursor, RowSession, Rows},
     slot::{Slot, Slots},
@@ -32,7 +32,7 @@ impl PreparedQuery {
     /// Refuse what the evaluation does not have yet, before anything runs. `prebound` is what
     /// the query was read with.
     pub fn new(query: &Query, prebound: &Prebound) -> Result<Self, UnsupportedQuery> {
-        Self::of_rule(query, prebound, 0)
+        Plan::of(query, prebound, None).map(Self)
     }
     /// The query of a rule with this number, which its new blank nodes belong to.
     pub fn of_rule(
@@ -40,7 +40,11 @@ impl PreparedQuery {
         prebound: &Prebound,
         rule: usize,
     ) -> Result<Self, UnsupportedQuery> {
-        Plan::of(query, prebound, rule).map(Self)
+        Plan::of(query, prebound, Some(rule)).map(Self)
+    }
+    /// Whether it asks what the input alone has.
+    pub const fn reads_input(&self) -> bool {
+        self.0.reads_input
     }
     /// The terms that its patterns name.
     pub(in crate::engine::store) fn terms(&self) -> &[Term] {
@@ -74,12 +78,16 @@ pub(crate) struct Statements {
     calculating: Calculating,
     // bounded: the runs of a view.
     runs: Vec<Arc<Run>>,
+    /// Those of the input alone, if the rules of the run ask for them.
+    // bounded: as the others.
+    input: Option<Vec<Arc<Run>>>,
 }
 impl Statements {
     pub async fn of(graph: &mut Graph, view: &View) -> io::Result<Self> {
         Ok(Self {
             calculating: graph.calculating_always(view).await?,
             runs: view.runs(),
+            input: view.input().map(View::runs),
         })
     }
     /// The identifiers of terms, such as the values of starts. No statement has to have them.
@@ -194,14 +202,15 @@ impl Evaluation {
         let named = calculator.enter(named.iter()).await?;
         let mut frame = Frame::new(starts.finish(&plan.columns).await?);
         for slot in &plan.columns {
-            frame.give(*slot, Given::Patterns, None);
+            frame.give(*slot, None);
         }
         for (slot, Constant(place)) in &plan.fixed {
-            frame.give(*slot, Given::Patterns, Some(terms[*place]));
+            frame.give(*slot, Some(terms[*place]));
         }
         let evaluation = Self {
             env: statements.calculating.env().clone(),
             runs: statements.runs.clone(),
+            input: statements.input.clone(),
             terms: terms.into(),
             properties: plan
                 .properties

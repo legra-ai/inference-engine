@@ -435,7 +435,8 @@ inference-engine datasets.ttl advice-shapes.ttl -o datasets.nq
 ```
 
 This command has no `check`: shapes also work in a run that writes facts. With `check`, a warning is in the
-report, but the status stays 0, so a CI job goes on.
+report, but the status stays 0, so a CI job goes on. To stop at a warning too, add
+`--conformance-disallows violation,warning`.
 
 ## Write your own check
 

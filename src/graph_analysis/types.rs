@@ -14,6 +14,7 @@ pub enum GraphSelection<N> {
 
 /// Incomplete inspection; no Boolean semantic result is available on error.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum GraphInspectionError<E> {
     /// Opening or reading the catalog/selected graph, or term access, failed.
     Storage(E),

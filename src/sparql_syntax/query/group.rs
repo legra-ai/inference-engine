@@ -1,5 +1,5 @@
 use super::{Select, Value};
-use crate::sparql_syntax::{Position, TermPattern, TriplesItem, Variable};
+use crate::sparql_syntax::{BASE_GRAPH, Position, TermPattern, TriplesItem, Variable};
 use iri_rfc3987::Iri;
 
 /// What stands between two braces.
@@ -45,6 +45,11 @@ pub(crate) enum ElementKind {
 pub(crate) enum GraphName {
     Iri(Iri<String>),
     Variable(Variable),
+}
+impl GraphName {
+    pub fn is_base(&self) -> bool {
+        matches!(self, Self::Iri(iri) if iri.as_str() == BASE_GRAPH)
+    }
 }
 
 /// Solutions that are written out.

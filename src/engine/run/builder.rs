@@ -19,7 +19,7 @@ use crate::{
         store::{TermLimits, validation::Hierarchy},
         unvalued::Unvalued,
     },
-    shacl::{Purpose, Shapes, ShapesGraph},
+    shacl::{DisallowedSeverities, Purpose, Shapes, ShapesGraph, Verdict},
     sparql_rl::ExecutableRuleSet,
 };
 use iri_rfc3987::Iri;
@@ -29,6 +29,7 @@ use std::{
     io,
     num::{NonZeroU32, NonZeroU64, NonZeroUsize},
     sync::Arc,
+    time::SystemTime,
 };
 
 /// Derives what follows from statements, and finds what is wrong with them.
@@ -79,6 +80,7 @@ pub struct Engine {
     emit: Emit,
     /// The graph of the findings, if they are facts too.
     report: Option<GraphName>,
+    disallowed: DisallowedSeverities,
     memory: Option<u64>,
     workers: Option<NonZeroUsize>,
     scratch: ScratchFiles,
@@ -101,6 +103,7 @@ impl Default for Engine {
             include_axioms: false,
             emit: Emit::Inferred,
             report: None,
+            disallowed: DisallowedSeverities::default(),
             memory: None,
             workers: None,
             scratch: ScratchFiles::System,
@@ -187,9 +190,30 @@ impl Engine {
         self.emit = Emit::Nothing;
         self
     }
+    /// The severities of results that make `sh:conforms` false, for the report and for
+    /// [`RunEnd::conforms`]. The default is that of SHACL 1.2: violations, warnings and
+    /// information, but not `sh:Debug`, `sh:Trace` and severities that only the shapes graph
+    /// knows. With [`DisallowedSeverities::every`] any result counts, as in SHACL 1.0.
+    ///
+    /// The set is also what decides whether a node conforms to a shape that another shape or
+    /// the condition of a SHACL rule refers to. A report has it, unless it is the default.
+    pub fn conformance_disallows(mut self, severities: impl Into<DisallowedSeverities>) -> Self {
+        self.disallowed = severities.into();
+        self
+    }
     /// Give the findings to [`ResultSink::facts`] as well, as a SHACL validation report in this
     /// graph. It is the report that the command writes, and it is also there if nothing was
     /// found.
+    ///
+    /// Results of shapes, and problems that the rules find, are results of the report. Findings
+    /// of the kind [`FindingKind::WithoutEffect`] are notes about the check: no results, so that
+    /// they do not count for `sh:conforms`. A result is there as often as SHACL counts it,
+    /// up to 1,000 times; then a note says how often that is: [`ShapeDetails::times`]. For
+    /// the results of shapes and nothing else, use no rule set that checks something: see
+    /// [`Self::rule_sets`].
+    ///
+    /// [`FindingKind::WithoutEffect`]: super::FindingKind::WithoutEffect
+    /// [`ShapeDetails::times`]: super::ShapeDetails::times
     ///
     /// The rules and shapes of this run do not see the report. A second run with the results
     /// of this one does. The report of a run that ends at a limit has no `sh:conforms`.
@@ -289,7 +313,8 @@ impl Engine {
         let drive = Drive::start(job).map_err(EngineError::Storage)?;
         let report = self.report.clone();
         let report = report.map(|graph| Report::new(graph, self.own_scope.clone()));
-        drive.run(source, sink, report).await
+        let verdict = Verdict::new(self.disallowed.clone());
+        drive.run(source, sink, report, verdict).await
     }
     fn selection(&self) -> profile::Rules {
         let meaning = LiteralMeaning::new(self.numeric_identity, &self.ignored);
@@ -313,6 +338,7 @@ impl Engine {
                 .closure()
                 .then(|| Unvalued::new(datatypes, self.terms())),
             has_others: program.is_some(),
+            disallowed: self.disallowed.clone(),
         };
         let shapes = self.known_shapes(&nodes, &wanted)?;
         Ok(Job {
@@ -330,6 +356,7 @@ impl Engine {
                 checked: rules.checks().then(|| rules.selection().clone()),
                 hides_axioms,
                 strict: false,
+                now: SystemTime::now(),
             },
             rules: Rules {
                 selection: rules.selection().clone(),
@@ -374,7 +401,11 @@ impl Engine {
             Err(error) => NoJob::Constant(io::Error::other(error)),
         })?;
         Ok(Some(ShapesApart {
-            shapes: Arc::new(Shapes::read(&graph).map_err(refused)?),
+            shapes: Arc::new(
+                Shapes::read(&graph)
+                    .map_err(refused)?
+                    .disallowing(self.disallowed.clone()),
+            ),
             rules: ShaclRules::read(&graph, Hierarchy::default(), wanted)?,
             unfollowed: Vec::new(),
         }))

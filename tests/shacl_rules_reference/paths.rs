@@ -58,7 +58,7 @@ pub(super) fn query(choice: &mut Choice, this: &str) -> String {
     let path = repeated(choice, 2);
     let node = choice.any_node();
     let base = format!("GRAPH <{BASE}>");
-    match choice.below(20) {
+    match choice.below(21) {
         0 => format!("{{ {this} {a} ?y }} WHERE {{ {this} {path} ?y }}"),
         1 => format!("{{ {this} {a} ?y }} WHERE {{ ?y {path} {this} }}"),
         2 => format!("{{ {this} {a} ?z }} WHERE {{ {this} {b}/{path}/{c} ?z }}"),
@@ -94,9 +94,13 @@ pub(super) fn query(choice: &mut Choice, this: &str) -> String {
         14 => format!(
             "{{ {this} {a} <urn:few> }} WHERE {{
                {{ SELECT {this} (COUNT(DISTINCT {}) AS ?n) WHERE {{
-                    {this} !{b}/{path} ?z }} GROUP BY {this} }}
+                    {this} {} ?z }} GROUP BY {this} }}
                {this} {c} ?v FILTER (?n < 4) }}",
-            choice.of(&["?z", "*"])
+            choice.of(&["?z", "*"]),
+            match choice.below(2) {
+                0 => format!("!{b}/{path}"),
+                _ => format!("{b} _:b . _:b {path}"),
+            }
         ),
         // A value that is there already does not make a node of a term.
         17 => format!("{{ {this} {a} ?z }} WHERE {{ {this} {b} ?v BIND ({node} AS ?y) ?y {path} ?z }}"),
@@ -111,6 +115,18 @@ pub(super) fn query(choice: &mut Choice, this: &str) -> String {
                     {} {OTHER}{path} ?z }}
                   GROUP BY {this} }} }}",
             either(this)
+        ),
+        20 => format!(
+            "{{ {this} {a} ?n }} WHERE {{
+               {{ SELECT {this} (COUNT(?v) AS ?n) WHERE {{ {this} {b} ?v }} GROUP BY {this} }}
+               FILTER NOT EXISTS {{ {} }} }}",
+            match choice.below(6) {
+                0 => format!("{{ {this} {path} ?z . ?z {c} {node} }} UNION {{ {this} {b} ?z . ?z {path} {node} }}"),
+                1 => format!("{this} {path} ?z FILTER NOT EXISTS {{ ?z {path} {node} }}"),
+                2 => format!("{this} {path} ?z OPTIONAL {{ ?z {c} ?u }} FILTER (!BOUND(?u))"),
+                3 => format!("{{ SELECT {this} ?z WHERE {{ {this} {path} ?z . ?z {c} ?u }} }} ?z {path} {node}"),
+                _ => format!("{this} {path} ?z . ?z {c} {node}"),
+            }
         ),
         _ => format!(
             "{{ {this} {a} ?y }} WHERE {{ {base} {{ {this} {b} ?v . {this} {path} ?y }} }}"

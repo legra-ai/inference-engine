@@ -183,7 +183,7 @@ impl<'g> DerivedReader<'_, 'g> {
                     BuiltInFunction::Uuid,
                     BuiltInFunction::StrUuid,
                 ];
-                let operation = Operation::of(*function, arguments.len());
+                let operation = Operation::of(*function);
                 let makes = matches!(operation, Some(Operation::Call(one)) if new.contains(&one));
                 makes || any(arguments)
             }

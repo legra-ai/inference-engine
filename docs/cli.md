@@ -73,7 +73,7 @@ OWL 2 RL. If you use `--rules`, only the sets you name run, and those they need.
 
 A list is only used if it is complete: each part has one `rdf:first` and one `rdf:rest`, and the last
 `rdf:rest` is `rdf:nil`. Nothing follows from a broken list. The validation report has it as a violation
-of the kind `MalformedList`, so `check` and `--strict` end with status 1. A property chain or a key can have 32 properties. A longer one is not used either, which
+of the kind `MalformedList`, so `check` and `--strict` end with status 1. A property chain can have 32 properties. A longer one is not used either, which
 is only a warning. Keys (`owl:hasKey`) are lists that `owl-equality` reads,
 and `owl:AllDifferent`, `owl:AllDisjointClasses` and `owl:AllDisjointProperties` have lists
 that `owl-consistency` reads.
@@ -142,12 +142,12 @@ inference-engine check data.ttl --metadata-output report.ttl
 | Exit status | Meaning |
 | --- | --- |
 | 0 | The data has no violation. |
-| 1 | The data has at least one violation, or later facts made a [`NOT`](sparql-rl.md#not-together-with-rdfs-and-owl-2-rl) of your rules wrong. |
+| 1 | The data has at least one violation, or a result that [you do not accept](#severities), or later facts made a [`NOT`](sparql-rl.md#not-together-with-rdfs-and-owl-2-rl) of your rules wrong. |
 | 2 | The check could not run or finish: wrong usage, or an input, limit or output error. |
 
 A warning, such as a literal that is too large to check, does not change the status.
-`sh:conforms` in the report is `false` with any violation or warning. The report states
-so with `sh:conformanceDisallows`.
+`sh:conforms` in the report is stricter: a warning makes it `false`, too. If the check passes all the
+same, the command says so. [Severities](#severities) has the details, and an option to change both.
 
 `check` has to be the first argument. A file with that name is `./check`. Options that
 select or shape facts, or that leave out the report, are refused: `--emit`, `--same-as`,
@@ -210,10 +210,16 @@ This is all of SHACL Core 1.0, and SHACL Core 1.2 as in the
 `sh:nodeByExpression` are from the
 [draft about node expressions](https://www.w3.org/TR/2026/WD-shacl12-node-expr-20261116/). SHACL 1.2 is not final, so what it adds can still change.
 
-If a shape has something else, is not well-formed or refers to itself, no shape is used, as a report
+If a shape that takes part has something else, or a shape is not well-formed or refers to itself, no shape is used, as a report
 from some of them could be taken for all. `check` then ends with status 2, and so does every run with
 `--shapes`, before it opens an output. A normal run with such shapes among its inputs still writes its
 facts. Its report has one warning that names the shape.
+
+A shape takes part if it has a target, or if one that takes part refers to it. So an ontology can declare
+functions that you do not use, as DASH does. A shape that nothing uses and that needs something else gives a
+[note](#notes-in-the-report), and the command shows it. A term that SHACL does not have is
+refused on every shape, as it is likely to be misspelled. On other nodes it gives a
+[note](#notes-in-the-report).
 
 `sh:condition` and `sh:targetWhere` name shapes that say which nodes another shape is for. Such shapes can have
 conditions of their own, up to 64 deep. `sh:targetWhere` looks at every node of the data, unless the shape needs a class or a
@@ -267,7 +273,7 @@ ex:AccountShape sh:targetClass ex:Account ;
 
 - In a shape without a path, the value is the node itself.
 - The result has to be exactly one `true`. Everything else is a result in the report: `false`, no value, and also two values.
-- A variable with any other name than `value` and `focusNode` gives nothing. The report has an `sh:Info` that says so.
+- A variable with any other name than `value` and `focusNode` gives nothing. The report has [a note](#notes-in-the-report) that says so.
 - An expression can fail, as when the country has two codes. Then there is no report: the message names the node, and
   `check` ends with status 2.
 - [A query](#queries-as-expressions) can take the place of the expression. It has the value as `$value`.
@@ -312,7 +318,7 @@ ex:StayShape sh:targetNode [ shnex:instancesOf ex:Stay ] ;
 - For a shape in `sh:targetWhere`, the expression has to say `true` or `false` for every node of the data, also for a
   class. `shnex:exists` always does, while the value of a property is missing for most nodes.
 - A blank node about which nothing is stated is an expression that gives nothing. As a target it has no effect, and the
-  report has an `sh:Info` that says so. More often than not, a part of the shapes is missing.
+  report has a [note](#notes-in-the-report) that says so. More often than not, a part of the shapes is missing.
 - A rule, and a shape that has rules, cannot have such targets and exceptions. The run says so, and uses no SHACL rule.
   A shape that a rule names with `sh:condition` can have exceptions.
 
@@ -340,16 +346,31 @@ A shapes graph can ask for inferred facts itself:
 The command says so. It uses no shape if the rules of the run are not enough, if you gave
 `--shapes-on stated`, or if the shapes ask for something else.
 
+#### Severities
+
 The severity of a shape decides what a result means:
 
 | `sh:severity` | `sh:conforms` | Status of `check` |
 | --- | --- | --- |
 | `sh:Violation`, the default | `false` | 1 |
-| `sh:Warning` | `false` | 0 |
-| `sh:Info` and all others | not changed | 0 |
+| `sh:Warning`, `sh:Info` | `false` | 0 |
+| `sh:Debug`, `sh:Trace` and your own | not changed | 0 |
 
-In SHACL 1.0 a result of any severity makes `sh:conforms` false. SHACL 1.2 lets the report say which
-ones do, with `sh:conformanceDisallows`.
+`--conformance-disallows` names the severities that you do not accept. They then decide about both: `check` ends with
+status 1 if `sh:conforms` is false.
+
+| Option | What makes the check fail |
+| --- | --- |
+| `--conformance-disallows violation,warning` | A violation or a warning |
+| `--conformance-disallows violation,https://example.org/Urgent` | A violation, or a severity of your own |
+| `--conformance-disallows any` | Any result |
+
+The names are `violation`, `warning`, `info`, `debug` and `trace`. The report states other severities than the first three with
+`sh:conformanceDisallows`, as SHACL 1.2 says. The same ones decide whether a value conforms to a shape in `sh:node`,
+`sh:or` and the like, and for which nodes a [rule with a condition](#rules-for-valid-nodes-only) runs.
+
+This is SHACL 1.2. In SHACL 1.0 a result of any severity makes `sh:conforms` false, also `sh:Debug` or your
+own. Use `any` for that.
 
 #### Say something about one constraint
 
@@ -417,33 +438,49 @@ ex:MostWords a sh:ConstraintComponent ;
 
 An `ASK` query gets each value as `$value`, and says whether it is good. `sh:nodeValidator` and
 `sh:propertyValidator` have a `SELECT` query instead, as `sh:sparql` does. If a shape has no value for a parameter
-that is not `sh:optional`, the component does nothing there, and the report has an `sh:Info` that says so.
+that is not `sh:optional`, the component does nothing there, and the report has a [note](#notes-in-the-report) that says so.
 
 Queries have patterns, paths, `FILTER`, `BIND`, `OPTIONAL`, `UNION`, `VALUES`, `EXISTS`, a `SELECT` inside of the query,
 `DISTINCT`, `GROUP BY`, `HAVING`, `COUNT` and the other aggregates, `ORDER BY`, `LIMIT` and `OFFSET`. Not there yet
-are `GRAPH`, and functions such as `NOW` and `RAND`. SHACL does not allow `MINUS` and `SERVICE`. A shape
+are `GRAPH`, and the functions `RAND`, `UUID` and `STRUUID`. SHACL does not allow `MINUS` and `SERVICE`. A shape
 with such a query is [refused](#check-data-against-shapes) before the run, with the line and the column.
 
 Some things about queries can surprise:
 
 - `LIMIT` and `COUNT` are about each node that is checked, not about all of them together.
+- `COUNT(DISTINCT *)` can be higher than the number of rows of `SELECT DISTINCT *`. It also compares the blank nodes of
+  the pattern and the nodes between the steps of a path such as `:p/:q`, which SPARQL replaces with variables (SPARQL 1.2,
+  sections 18.3.2.2 and 18.3.2.5) and which `SELECT *` does not show (18.3.4.4). So `^:q/^:p` and
+  `^(:p/:q)` find the same nodes, but only the first one has a node between its steps that counts: inside of `^`, `|`,
+  `*`, `+` and `?` a sequence has only its two ends (18.5). Use `COUNT(DISTINCT ?x)` to count the values of one
+  variable. The same holds in rules.
 - SPARQL does not say which solutions `LIMIT` keeps without an `ORDER BY` that decides. This command always keeps
   the same ones, the first in an order of its own. Other tools can keep others. Only blank nodes that a rule makes
   can come in another order in the next run.
 - A path with `*` also reaches the node where it starts, but only if some statement has that node.
-- In a group that starts with `VALUES` or with a `SELECT` of its own, `$this` has no value for a `FILTER` or `BIND`
-  until a pattern of that group has it. A `FILTER` in braces of its own always has it: `{ FILTER ($this = ex:a) }`.
+- A subquery in an `EXISTS` can use the variables of the row outside, also those that it does not return, as the SPARQL 1.2
+  draft says (18.3.2.7 and 18.6.2). That is still [under discussion](https://github.com/w3c/sparql-query/issues/475), and
+  in other tools such a variable can have no value in the subquery. To get the same everywhere, put the condition after the subquery:
+  `EXISTS { { SELECT $this ?y { ?z ex:q ?y } } FILTER (?s = ex:a) }`.
+- **`$this`, `$value` and the parameters have their value everywhere in the query**, as if the value stood there. The draft
+  gives it to patterns only. By its letter, the `FILTER` of
+  `{ SELECT (COUNT(?x) AS ?n) { $this ex:p ?x } } FILTER (?n > $max)` has no `$max`, and the shape never finds anything.
+  In four things other validators can differ:
+  - `{ SELECT (COUNT(?x) AS ?n) { $this ex:p ?x } HAVING (COUNT(?x) < $min) }` also finds the nodes without any `ex:p`. SPARQL
+    has one group with the count 0 for them, as it has with a number in the place of `$min`. With `GROUP BY $this` there is no group
+    without solutions, and so no result.
+  - A solution that does not have `$this`, because an inner `SELECT` left it out, is a result for the node that was checked.
+  - `MINUS` is refused, as the draft asks. Some other validators accept it in rules. `FILTER NOT EXISTS` usually says what is meant.
+  - `SELECT ($max + COUNT(?x) AS ?n)` without `GROUP BY` is refused, as SPARQL does not allow it. Some other validators accept it. Use `$max` in a `BIND` outside of that `SELECT`, or add it to `GROUP BY`.
 
 This follows the [draft of 19 November 2026](https://www.w3.org/TR/2026/WD-shacl12-sparql-20261119/).
 
-The same severities decide whether a value conforms to a shape in `sh:node`, `sh:or` and the like.
-
-A result is in the report once. SHACL counts it once for each way in which nested shapes reach the
-node. `sh:uniqueLang`, `sh:closed` and `sh:qualifiedValueShapesDisjoint` are on with `true`, and not with
+A result is in the report as often as SHACL counts it: once for each way in which nested shapes reach the
+node, for example. After 1,000 times a [note](#notes-in-the-report) says how many there are. On stderr it is one line. `sh:uniqueLang`, `sh:closed` and `sh:qualifiedValueShapesDisjoint` are on with `true`, and not with
 `"1"^^xsd:boolean`, as in the W3C tests.
 
 Nothing is loaded that you do not give: `owl:imports` in a shapes file and `sh:shapesGraph` in the
-data are not followed. The report has an `sh:Info` that says so.
+data are not followed. The report has a [note](#notes-in-the-report) that says so.
 
 [ADR 0025](adr/0025-shacl-validation.md) has the reasons, and what comes next.
 
@@ -507,8 +544,10 @@ fact for each combination. What RDF does not allow, such as a literal as subject
 | `[ sparql:multiply ( … … ) ]` | The result of an operator or function of SPARQL, in the namespace `http://www.w3.org/ns/sparql#`. If an argument gives no node, there is no result. |
 
 The functions are those of [SPARQL 1.2 RL](sparql-rl.md), such as `sparql:plus`, `sparql:concat` and
-`sparql:less-than`. The other ones are refused: `bound`, `coalesce`, `if`, `logical-and`, `logical-or`, `now`, `rand`,
-`sameValue`, `hasLang`, hashes such as `sha256`, and those for the direction of a text.
+`sparql:less-than`, also `sparql:sameValue` and hashes such as `sparql:sha256`. The other ones are refused: `bound`,
+`coalesce`, `if`, `logical-and`, `logical-or` and `rand`.
+`sparql:sameValue` is like `=`, but `NaN` has the same value as itself. In a query, where SPARQL does not have
+`sameValue`, use `=`.
 
 **A function that fails ends the run**, as the standard says. It fails if an argument gives several nodes, or if there
 is no result, as when a text is multiplied. The error names the function and the node, and the exit status is not 0. By then a part
@@ -585,6 +624,7 @@ A query with one of these parts works, and can make its `sh:layer` much slower:
 - `MINUS`, in a rule without a shape
 - `ORDER BY`, `LIMIT`, `OFFSET` and `HAVING`
 - `FILTER EXISTS`, and a `FILTER NOT EXISTS` with more than patterns and `FILTER`
+- `GRAPH <urn:graph:base>`, unless it is around the whole pattern or around that of a `FILTER NOT EXISTS`
 - a `SELECT` inside of the query, unless it is `DISTINCT` or has a `COUNT` or the like, and the aggregates `AVG`, `SAMPLE` and `GROUP_CONCAT`
 - the paths and the missing values that the sections before this one send here
 
@@ -615,8 +655,8 @@ What helps:
   the rules of a layer still wait for each other.
 
 `LIMIT` without a complete `ORDER BY` always leaves the same solutions for the same facts, and another engine can
-leave others. An inner `SELECT` has to name `$this` if the template uses it, as in
-`SELECT $this (COUNT(?y) AS ?n) { … } GROUP BY $this`; else the solutions have no value for it, and the triple is left out. In a query of a shape, `MINUS` cannot be used, nor can `VALUES` or `AS` give `$this` a value; the standard forbids both.
+leave others. `$this` and the parameters of a template [have their value everywhere](#sparql-in-shapes), also if an
+inner `SELECT` leaves them out. In a query of a shape, `MINUS` cannot be used, nor can `VALUES` or `AS` give `$this` a value; the standard forbids both.
 
 #### Rules for valid nodes only
 
@@ -636,8 +676,8 @@ a height gets no area:
 
 A rule with several conditions needs all of them. They can have the constraints that
 [shapes](#check-data-against-shapes) can have, and see the facts that were inferred by then. A shape that is
-also a class stands for the shapes of its superclasses, too. Constraints with `sh:severity sh:Info` do
-not count. A rule without a shape has no target nodes, so a condition changes nothing there.
+also a class stands for the shapes of its superclasses, too. A result counts if its
+[severity](#severities) does. A rule without a shape has no target nodes, so a condition changes nothing there.
 
 #### Facts that are not in the result
 
@@ -717,12 +757,18 @@ If an `OPTIONAL` finds a value only in a later round, that is another solution: 
 A rule that makes new target nodes for itself, or that counts its own results, still never ends;
 `--max-rounds` stops it.
 
+**`NOW()` is one time for the whole run**, so every rule and every solution has the same value. That is also so in
+queries of shapes. `BNODE("x")` gives one new blank node for each text and solution.
+Expressions that follow each other are for the same solutions, and so are those of a `SELECT` without groups and the end of its
+pattern. A pattern in between makes other solutions, also if it gives no variable a value. So
+`BIND(BNODE("x") AS ?a) $this ex:p ?y BIND(BNODE("x") AS ?b)` makes one node for `?a`, and another one for each value of `?y`.
+
 #### What is refused
 
 **All rules run or none.** If one of them needs something else, no SHACL rule runs. That is so for
-other node expressions, such as `shnex:sum`, and in queries for `GRAPH`, unless it is `GRAPH <urn:graph:base>` around the whole pattern,
-for `SERVICE`, `NOW`, `RAND` and `BNODE` of a text, for `UUID` and `STRUUID` in a [query that takes more
-time](#queries-that-take-more-time), for hash functions such as `SHA256`, for functions that are not part of SPARQL, and
+other node expressions, such as `shnex:sum`, and in queries for `GRAPH`, unless it is `GRAPH <urn:graph:base>`,
+for `SERVICE` and `RAND`, for `UUID` and `STRUUID` in a [query that takes more
+time](#queries-that-take-more-time), for functions that are not part of SPARQL, and
 for more than about 30 variables together. A run with `--shapes`, or a `check`
 that asks for the rules, ends with status 2. A normal run with such rules among its inputs writes its other
 facts, and its report has one warning that names the rule. SHACL rules and an `.srl` file
@@ -742,17 +788,46 @@ statements with a term of OWL that no selected rule reads:
   1 with owl:imports; imported documents are not loaded
 ```
 
-The report has one result for each term and graph, with severity `sh:Info` and the kind
+The report has one [note](#notes-in-the-report) for each term and graph, with the kind
 `StatementWithoutEffect`. It never changes the exit status or `sh:conforms`, also not with
 `--strict`. A maximum cardinality is counted if its value is not 0 or 1, as no rule reads
 other values. Declarations, ontology headers and annotations are not counted.
 
 A misspelled term, such as `owl:transitiveProperty`, is counted as well. A report without
-such results does not mean that every statement had an effect: a rule can read a term, but
+such notes does not mean that every statement had an effect: a rule can read a term, but
 not where the statement has it, such as `owl:someValuesFrom` in a superclass.
 
 `--quiet` leaves out the lines on stderr.
 [ADR 0020](adr/0020-statements-without-effect.md) has the details.
+
+### Notes in the report
+
+The report also says what a check did not do: statements that no rule uses, files that are not loaded, and terms of
+SHACL that have no effect where they are. It also warns if the metadata of the run holds personal data, such as
+an account name in a path; stderr has a line about that, also with `--quiet`. These are notes. They are no mistakes in your data, so they are not among the
+results, have no severity, and change neither `sh:conforms` nor the exit status.
+
+If a shape refers to another one, and nothing is stated about that one, a note names both. The name may be
+misspelled, or the shapes import a vocabulary that you have to add. Such a value of `sh:property` ends the run with
+an error once a node has to be checked with the shape. Other references are to a shape that every node conforms to, as
+SHACL says. [ADR 0028](adr/0028-shacl-reports.md#shapes-that-nobody-describes) has the details.
+
+A note is an `ekg-data-quality:Note` of the
+[Data Quality Ontology](https://github.com/EKGF/ekg-ontologies/blob/main/docs/data-quality.md), and
+`ekg-data-quality:note` leads to it from the report. This query lists them:
+
+```sparql
+PREFIX sh: <http://www.w3.org/ns/shacl#>
+PREFIX ekg-data-quality: <https://ekgf.org/ontology/data-quality#>
+SELECT ?about ?message WHERE {
+  GRAPH ?run {
+    ?report ekg-data-quality:note ?note .
+    ?note sh:focusNode ?about ; sh:resultMessage ?message .
+  }
+}
+```
+
+[ADR 0028](adr/0028-shacl-reports.md) has the reasons.
 
 ## Equal terms
 
@@ -898,6 +973,9 @@ inference-engine schema.ttl - < facts.nt
 Stdin is N-Quads, which includes N-Triples. For Turtle or TriG on stdin, add `--input-format ttl` or
 `--input-format trig`. The command does not guess. Use `-` only once. Folders, gzip files and other RDF
 formats do not work yet.
+
+A file, or stdin, can start with a UTF-8 byte order mark, which is skipped. Anywhere else between statements
+it is an error.
 
 A blank node belongs to its own file: `_:a` in two files is two different nodes. The output can have other
 labels for them, and the facts can come out in any order.
@@ -1108,7 +1186,9 @@ The others are off until you set them:
 | `--max-scratch-bytes` | Size of all scratch files together. A run that fits in memory uses none. |
 | `--max-output-bytes` | Bytes written to the output. |
 
-A run that reaches a limit ends with an error. It never gives a shorter result as if that were all.
+A run that reaches a limit ends with an error. It never gives a shorter result as if that were all. If an
+input is too long, the error has its name, the limit and the option. An input that has exactly as many bytes
+as the limit is not too long.
 
 `--quiet` turns off the counts and the notes, such as those about
 [names that were combined](equal-terms.md#names-that-were-combined) and

@@ -17,6 +17,7 @@ impl AdmissionLimits {
 }
 /// Incomplete admission or a completely observed conflicting name declaration.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum AdmissionError<S, W> {
     /// Source cursor/open failure.
     Source(S),

@@ -135,7 +135,9 @@ inference-engine --rules overdue.srl --emit inferred --no-metadata invoices.ttl
 ex:invoice1 a ex:Overdue .
 ```
 
-The date is in the rule, because `NOW()` [does not work yet](../sparql-rl.md#version-of-the-language).
+The date is in the rule, so that this example gives the same facts every day. For the date of the run, put
+`SET(?today := STRDT(SUBSTR(STR(NOW()), 1, 10), xsd:date))` in front of the `FILTER` and compare with `?today`.
+`NOW()` is in UTC.
 
 ## Find team leads
 

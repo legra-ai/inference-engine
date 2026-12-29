@@ -36,6 +36,10 @@ mod term;
 mod token;
 mod triples;
 
+/// The graph with the statements of the input alone, in the queries of rules.
+#[cfg(feature = "engine")]
+pub(crate) const BASE_GRAPH: &str = "urn:graph:base";
+
 pub use aggregate::{AggregateArgument, AggregateCall, AggregateFunction};
 pub use builtin::BuiltInFunction;
 pub use error::SyntaxError;

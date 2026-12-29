@@ -52,6 +52,11 @@ impl KnownQueries {
         let query = self.queries.get(number);
         query.ok_or_else(|| io::Error::other("the run does not know this query"))
     }
+    pub(super) fn reads_input(&self) -> bool {
+        self.queries
+            .iter()
+            .any(|query| query.prepared.reads_input())
+    }
     /// The conditions whose nodes these relations need.
     pub(super) fn conditions<'a>(&'a self, wanted: &'a [Wanted]) -> impl Iterator<Item = usize> {
         let queries = wanted

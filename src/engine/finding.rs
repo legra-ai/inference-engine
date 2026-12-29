@@ -6,6 +6,7 @@ use rdf_reasoning::{OwlContradictionRuleId, RdfMappedDatatypeSet};
 
 /// The kinds of problem, in the order in which they are listed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum FindingKind {
     /// A literal has no valid lexical form of its datatype.
     IllTypedLiteral,

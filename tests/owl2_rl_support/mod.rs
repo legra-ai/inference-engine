@@ -2,13 +2,14 @@
 #![allow(dead_code, reason = "each test uses some of this")]
 mod classes;
 mod equality;
+#[path = "../piped_input/mod.rs"]
+mod piped_input;
 mod properties;
 mod schema;
 use oxttl::TurtleParser;
 use std::{
     collections::BTreeSet,
-    io::Write,
-    process::{Command, Output, Stdio},
+    process::{Command, Output},
 };
 
 /// The five rule sets that are OWL 2 RL together.
@@ -64,18 +65,9 @@ impl Engine {
         let defaults = [["--input-format", "ttl"], ["--output-format", "nt"]];
         let is_open = |[name, _]: &[&str; 2]| !options.contains(name);
         let defaults = defaults.into_iter().filter(is_open).flatten();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
-            .args(options)
-            .args(defaults)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_inference-engine"));
         let text = format!("{}{turtle}", Self::PREFIXES);
-        // Refused options end the command before it reads.
-        let _ = child.stdin.take().unwrap().write_all(text.as_bytes());
-        child.wait_with_output().unwrap()
+        piped_input::run(command.args(options).args(defaults), text.as_bytes())
     }
     /// The output of a run that succeeds, by lines.
     pub fn lines(options: &[&str], turtle: &str) -> BTreeSet<String> {

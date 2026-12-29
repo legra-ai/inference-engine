@@ -140,7 +140,7 @@ pub(crate) enum Violation<'r> {
 pub(crate) struct SeverityCounts {
     pub violations: u64,
     pub warnings: u64,
-    /// Those that do not matter for the conformance.
+    /// Those with any other severity.
     pub others: u64,
 }
 impl SeverityCounts {
@@ -153,10 +153,6 @@ impl SeverityCounts {
     }
     pub const fn total(&self) -> u64 {
         self.violations + self.warnings + self.others
-    }
-    /// Whether nothing is wrong.
-    pub const fn conforms(&self) -> bool {
-        self.violations == 0 && self.warnings == 0
     }
 }
 /// A result with its terms in N-Triples syntax.

@@ -28,6 +28,8 @@ impl Plain {
             F::IsLiteral(value) => one(F::IsLiteral, value),
             F::IsNumeric(value) => one(F::IsNumeric, value),
             F::IsTriple(value) => one(F::IsTriple, value),
+            F::HasLang(value) => one(F::HasLang, value),
+            F::HasLangDir(value) => one(F::HasLangDir, value),
             F::RegexMatch {
                 value,
                 pattern,
@@ -57,8 +59,8 @@ impl Plain {
                 Box::new(Self::filter(left)?),
                 Box::new(Self::filter(right)?),
             )),
-            // Lowering makes none of these; as a calculated value they stay correct.
-            F::IsInteger(_) | F::IsDecimal(_) | F::Bound(_) => None,
+            // Lowering makes no others. As a calculated value they are translated or refused.
+            _ => None,
         }
     }
     fn term(operand: &BindExpr) -> Option<Term> {

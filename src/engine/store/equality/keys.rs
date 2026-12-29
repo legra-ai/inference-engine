@@ -2,7 +2,9 @@
 use super::{
     super::{Env, key::Order},
     EdgeRow, Pairs,
+    alike::Alike,
     candidates::{Candidates, EdgeSession},
+    couples::Couples,
     facts::{self, Membership, Values},
 };
 use crate::{
@@ -13,10 +15,10 @@ use sort_governor::{ColumnRun, ColumnSession};
 use std::io;
 
 /// The fact that a class has a key, and the properties of the key.
-struct KeyAxiom {
-    fact: [Id; 3],
+pub(super) struct KeyAxiom {
+    pub fact: [Id; 3],
     // bounded: as `ListReader` limits them.
-    properties: Vec<Id>,
+    pub properties: Vec<Id>,
     /// Whether all members are compared, or only what changed.
     whole: bool,
 }
@@ -27,15 +29,34 @@ struct KeyAxiom {
 /// A group of one is left out at once. Those that share a group after the last property
 /// have the same values for all of them. Many keys are done together, since a sort has a
 /// cost of its own.
+///
+/// Members that share several values of a property are together in several groups after it.
+/// So when a key has many more rows than before, only one of its groups with the same members
+/// goes on ([`Alike`]). If it then still has more rows than its members make couples, the
+/// couples are compared instead ([`Couples`]). So the rows of a key are limited by the square
+/// of the number of its members, whatever the number of its properties is. Each key is
+/// looked at alone, so the other keys of its batch do not matter.
 pub(super) struct Keys<'a> {
     facts: &'a Candidates,
     // bounded: keys with about BATCH properties.
     batch: Vec<KeyAxiom>,
     /// Properties in the batch.
     properties: usize,
+    /// Rows that are few, whatever they are for.
+    few: u64,
+    /// Rows of a key for which couples are not worth it.
+    least: u64,
+    /// Rows that were sorted so far.
+    #[cfg(test)]
+    pub work: u64,
+    #[cfg(test)]
+    pub most_work: u64,
+    /// Keys whose members were compared as couples.
+    #[cfg(test)]
+    pub changed: usize,
 }
 /// The place of a key in the batch, a member and its group.
-type Members = ColumnRun<[u64; 3], 3, Env>;
+pub(super) type Members = ColumnRun<[u64; 3], 3, Env>;
 /// The place of a key in the batch, and a value of its first property.
 type Touching = ColumnSession<[u64; 2], 2, Env>;
 /// The place of a key in the batch, a group, a value and a member.
@@ -43,17 +64,35 @@ type Divided = ColumnRun<[u64; 4], 4, Env>;
 
 impl<'a> Keys<'a> {
     const BATCH: usize = 1 << 14;
+    /// How many times as many rows are many more.
+    const GROWTH: u64 = 4;
 
     pub const fn new(facts: &'a Candidates) -> Self {
         Self {
             facts,
             batch: Vec::new(),
             properties: 0,
+            few: 1 << 12,
+            least: 1 << 16,
+            #[cfg(test)]
+            work: 0,
+            #[cfg(test)]
+            most_work: u64::MAX,
+            #[cfg(test)]
+            changed: 0,
         }
+    }
+    /// Look for groups that add nothing, and compare couples of members, also if there are only
+    /// so many rows.
+    #[cfg(test)]
+    pub const fn with_few(mut self, rows: u64, least: u64) -> Self {
+        self.few = rows;
+        self.least = least;
+        self
     }
     /// A pair for each further member of a group with the smallest one, and whether there
     /// is any.
-    pub async fn find(mut self, edges: &mut EdgeSession) -> io::Result<bool> {
+    pub async fn find(&mut self, edges: &mut EdgeSession) -> io::Result<bool> {
         let facts = self.facts;
         let names = &facts.vocabulary.single;
         let schema = [SingleName::HasKey, SingleName::First, SingleName::Rest];
@@ -101,14 +140,97 @@ impl<'a> Keys<'a> {
         let mut found = false;
         let mut place = 0;
         let mut groups = self.everyone(&batch).await?;
+        // How many rows are many for each key. The first property has no limit, since it takes
+        // at most a row for each fact.
+        // bounded: one for each key of the batch.
+        let mut many = vec![u64::MAX; batch.len()];
         while groups.rows() > 0 {
             let divided = self.divide(&groups, &batch, place).await?;
+            #[cfg(test)]
+            {
+                self.work += divided.rows();
+                assert!(self.work <= self.most_work, "{} rows", self.work);
+            }
             place += 1;
             let any;
-            (groups, any) = self.compare(&divided, &batch, place, edges).await?;
+            let rows;
+            (groups, rows, any) = self.compare(&divided, &batch, place, edges).await?;
             found |= any;
+            // bounded: at most one for each key of the batch.
+            let mut grown = Vec::new();
+            for (key, (rows, many)) in rows.into_iter().zip(&mut many).enumerate() {
+                if *many == u64::MAX {
+                    *many = self.many(rows);
+                } else if rows > *many {
+                    grown.push(key as u64);
+                }
+            }
+            if !grown.is_empty() {
+                let any;
+                (groups, any) = self
+                    .fewer(&groups, &grown, &batch, &mut many, edges)
+                    .await?;
+                found |= any;
+            }
         }
         Ok(found)
+    }
+    /// So many rows are many more than these.
+    fn many(&self, rows: u64) -> u64 {
+        rows.max(self.few).saturating_mul(Self::GROWTH)
+    }
+    /// The same groups without those of some keys that add nothing, and without the keys that
+    /// were finished in another way. Also whether these have a pair.
+    async fn fewer(
+        &mut self,
+        groups: &Members,
+        grown: &[u64],
+        batch: &[KeyAxiom],
+        many: &mut [u64],
+        edges: &mut EdgeSession,
+    ) -> io::Result<(Members, bool)> {
+        let env = self.facts.env();
+        let [groups, others] = self.apart(groups, grown).await?;
+        let groups = Alike { env }.merged(&groups).await?;
+        // bounded: at most one for each key of the batch.
+        let mut finished = Vec::new();
+        for count in Couples::counts(&groups).await? {
+            many[count.key as usize] = self.many(count.rows);
+            if count.has_fewer_couples(self.least) {
+                finished.push(count.key);
+            }
+        }
+        let mut found = false;
+        for place in &finished {
+            let mut couples = Couples::new(self.facts);
+            let key = (*place, &batch[*place as usize]);
+            found |= couples.find(&groups, key, edges).await?;
+            #[cfg(test)]
+            {
+                self.work += couples.work;
+                self.changed += 1;
+            }
+        }
+        let [_, groups] = self.apart(&groups, &finished).await?;
+        let mut kept = env.sort();
+        kept.push_run(groups);
+        kept.push_run(others);
+        Ok((kept.finish().await?, found))
+    }
+    /// The groups of some keys, and those of the others.
+    async fn apart(&self, groups: &Members, keys: &[u64]) -> io::Result<[Members; 2]> {
+        let env = self.facts.env();
+        let [mut some, mut others] = [env.sort(), env.sort()];
+        let mut rows = groups.cursor();
+        while let Some(rows) = rows.next().await? {
+            for rows in rows.chunk_by(|a, b| a[0] == b[0]) {
+                match keys.binary_search(&rows[0][0]) {
+                    Ok(_) => some.extend(rows).await?,
+                    Err(_) => others.extend(rows).await?,
+                }
+            }
+        }
+        Ok([some.finish().await?, others.finish().await?])
     }
     /// Each member of the class of each key that has to be compared, in the group 0. Some
     /// others can be among them.
@@ -221,14 +343,16 @@ impl<'a> Keys<'a> {
     }
     /// A pair for each further member of a group with the smallest one if its key has only
     /// `done` properties, and whether there is any. The groups of longer keys are left if
-    /// they have several members.
+    /// they have several members, and it is counted how many rows each key has.
     async fn compare(
         &self,
         divided: &Divided,
         batch: &[KeyAxiom],
         done: usize,
         edges: &mut EdgeSession,
-    ) -> io::Result<(Members, bool)> {
+    ) -> io::Result<(Members, Vec<u64>, bool)> {
+        // bounded: one for each key of the batch.
+        let mut count = vec![0; batch.len()];
         let mut groups = self.facts.env().sort();
         let mut found = false;
         let mut group = Group::default();
@@ -252,10 +376,13 @@ impl<'a> Keys<'a> {
                 members.push([row[0], member, group.number]);
             }
             found |= !pairs.is_empty();
+            for rows in members.chunk_by(|a: &[u64; 3], b| a[0] == b[0]) {
+                count[rows[0][0] as usize] += rows.len() as u64;
+            }
             edges.extend(&pairs).await?;
             groups.extend(&members).await?;
         }
-        Ok((groups.finish().await?, found))
+        Ok((groups.finish().await?, count, found))
     }
 }
 /// The group whose rows are being read.

@@ -39,6 +39,8 @@ impl Names {
         // bounded: by the text of the expression.
         let mut operands = HashMap::new();
         let mut exists = Vec::new();
+        // These have solutions of their own.
+        let same_solution = self.same_solution.take();
         for part in &value.computed {
             let group = match &part.kind {
                 ComputedKind::Exists(group) => group,
@@ -61,6 +63,7 @@ impl Names {
             operands.insert(part.variable.name().to_owned(), Operand::Bound(answer));
             exists.push(Exists { answer, group });
         }
+        self.same_solution = same_solution;
         value.expression.visit_variables(&mut |variable| {
             let slot = || Operand::Variable(self.single(variable));
             operands
@@ -98,7 +101,12 @@ impl Names {
         self.datatypes.extend(expression.datatypes());
         let mut naming = None;
         if value.expression.calls(&[F::BNode]).is_some() {
-            let own = naming.insert(self.naming(provided));
+            let own = naming.insert(match self.same_solution.take() {
+                Some(own) => own,
+                None => self.naming(provided),
+            });
+            self.made.same_solutions(own.place);
+            self.same_solution = Some(own.clone());
             expression.own_new_terms(self.rule, &mut self.made, &own.solution());
         }
         Ok(Calculation {

@@ -6,6 +6,7 @@ use std::{error::Error, fmt, str::FromStr};
 
 /// Precisely supported executable profile; distinct from compile-only presets.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum ExecutionProfile {
     /// Only subclass transitivity and inherited membership, no axioms or other rules.
     #[serde(rename = "rdfs-subclass")]

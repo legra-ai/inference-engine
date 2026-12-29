@@ -95,8 +95,12 @@ impl Joined {
 pub(super) struct LanguageRange<'a>(pub &'a str);
 impl LanguageRange<'_> {
     pub fn includes(&self, tag: &str) -> bool {
+        // Neither is a language or a range then, and the answer is no.
+        if tag.is_empty() || self.0.is_empty() {
+            return false;
+        }
         if self.0 == "*" {
-            return !tag.is_empty();
+            return true;
         }
         let Some(start) = tag.get(..self.0.len()) else {
             return false;

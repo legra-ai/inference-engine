@@ -12,6 +12,7 @@ use xsd_datatypes::XSD_NUMERIC_INTERPRETATION_MAX_BYTES;
 
 /// Value-operation configuration outside the shared interpreter bounds.
 #[derive(Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum NumericConfigurationError {
     /// A lexical buffer larger than the shared interpreter's hard bound was requested.
     LiteralLimit,
