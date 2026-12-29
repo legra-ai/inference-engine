@@ -60,10 +60,11 @@ token for each. The names in the command are shorter, as people type them. The m
 | --- | --- |
 | `rdfs` | `rdfs` |
 | `owl2-rl` | `owl2-rl-rdf-rules-rdfs`. There, `owl2-rl` is the language, which says what an ontology can have |
-| `shacl12` | `shacl12-union`, of which this engine has some parts |
+| `shacl12` | One for each part that this engine has, such as `shacl12-core`. `shacl12-union` stands for all six, and would claim too much |
 | `pyshacl` | `compat-pyshacl-0.40.2`: the version is a part of the token |
 
-`guarded`, `unguarded`, `no-reasoning` and the parts of rule sets are names of this engine.
+`guarded`, `unguarded`, `no-reasoning` and the parts of rule sets are names of this engine. The table is in one place
+of the code, and moves to conformance-profiles once that has short names, too. The tokens of drafts can still change.
 
 ### Files with rules
 
