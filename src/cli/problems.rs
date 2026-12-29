@@ -91,12 +91,12 @@ impl Problems<'_> {
             RulesOutcome::Refused(refusal) => {
                 eprintln!("no SHACL rule of the input was used: {refusal}");
             }
-            RulesOutcome::Applied(count, unmade) if !args.quiet => {
-                match count {
+            RulesOutcome::Applied(applied) if !args.quiet => {
+                match applied.count {
                     1 => eprintln!("1 SHACL rule applied"),
                     many => eprintln!("{many} SHACL rules applied"),
                 }
-                for one in unmade {
+                for one in &applied.unmade {
                     eprintln!("{}", one.message());
                 }
             }

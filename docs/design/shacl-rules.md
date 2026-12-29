@@ -45,6 +45,40 @@ Every variable of the `WHERE` part counts, also one that the template does not u
 `OPTIONAL` has no value in one round and has one in a later round, that is another solution, and there is a second node.
 The first one stays, as every conclusion does. The draft has the same two nodes, and more of them.
 
+## Rules that may not end
+
+A rule that counts its own results makes a new number in every round. The draft allows that, and without a limit nothing
+shows why the run goes on. So the engine looks for such rules before the run and warns.
+
+The test is that of weak acyclicity, which is known from the exchange of data between databases. Its graph has a node for
+the subject, predicate and object of each triple in the heads of a layer. If a rule reads a term that can come from one of these
+places and writes it to another, there is an edge between the two. If it makes a new term, there is a marked edge from every place
+that the new term depends on:
+
+- the variables of a calculation with `+`, `-`, `*`, `/`, `CONCAT`, `REPLACE`, `ENCODE_FOR_URI` or a hash. Other functions give a part or another
+  form of their argument, and of their own results they make no new terms without end. They count as copies, and so do `MIN` and `MAX`.
+- for `COUNT` and `SUM` all variables of the group but its keys, as each solution changes them
+- for a new blank node all variables of the solution
+
+A circle with a marked edge is a warning, one for each circle. Without one, the terms have an end, and so has the layer.
+
+- Only places that can match count: a pattern reads a head if the two unify and no `FILTER` on a property or class rules it out. A
+  variable that also has to match statements which no rule makes has only the terms of the input.
+- Rules with `sh:runOnce` are left out, and each layer is looked at by itself.
+- **A counter with a limit counts as a copy**, as it is the usual and right way to count: `?n + 1` with `FILTER (?n < 10)`. The step and the
+  limit are integers that are written out, the limit is in the direction of the step, and the filter is for the whole rule. Each result
+  is then no further from 0 than what was counted, or than one step after the limit. That also holds if other counters of the circle go
+  the other way. Any other new term in the circle still gives the warning.
+- **A circle is no proof.** `?n * 2` with `FILTER (?n < 10)` has an end, and so has a sum along a tree.
+- **What cannot be looked into gives no warning**, as a wrong one costs more trust than a missing one: queries for the store, terms inside triple
+  terms, the named rules, and values that shapes calculate. The [guide](../cli.md#the-order-of-rules-in-shacl) says so.
+- **Many rules that read the same property** do not each get an edge from every head with it. The heads lead to one shared triple, and
+  the patterns read that. So the work grows with the number of rules, also if all of them read any property.
+- On stderr the warning is there before the run, unless the caller gave `--max-rounds` and so knows about it. The library gives the
+  finding before the rules run.
+
+## Rule sets with a processor
+
 A rule set with `sh:ruleProcessor "SRL"` asks for the order of [SPARQL RL](../sparql-rl.md). It runs as such a file does,
 with the same checks and errors.
 

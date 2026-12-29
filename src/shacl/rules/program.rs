@@ -1,4 +1,6 @@
-use super::{checks::KnownCheck, evaluated::RuleQuery, reader::RulesReader, unmade::Unmade};
+use super::{
+    checks::KnownCheck, endless::Endless, evaluated::RuleQuery, reader::RulesReader, unmade::Unmade,
+};
 use crate::{
     reasoning::LayeredProgram,
     shacl::{Conditions, ShapeError, ShapeName, ShapesGraph},
@@ -44,6 +46,9 @@ pub(crate) struct InferenceRules {
     /// What their templates name in vain.
     // bounded: written out in the queries.
     pub unmade: Vec<Unmade>,
+    /// Which of the rules may go on for ever.
+    // bounded: the rules of the shapes graph.
+    pub endless: Vec<Endless>,
 }
 impl InferenceRules {
     /// Find the rules of a shapes graph. `None` if none has to run.
@@ -70,6 +75,7 @@ impl InferenceRules {
             conditions: None,
             queries: Vec::new(),
             unmade: Vec::new(),
+            endless: Vec::new(),
         }
     }
 }

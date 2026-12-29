@@ -7,7 +7,7 @@ use crate::engine::{
     Program, ShaclRules, ShapeResult, ShapesApart, ShapesFailure, ShapesOfInput, ShapesRefusal,
     Unfollowed, Validation, store::Handle,
 };
-use crate::shacl::{Ignored, Purpose, Unmade, vocabulary as v};
+use crate::shacl::{Endless, Ignored, Purpose, Unmade, vocabulary as v};
 use iri_rfc3987::Iri;
 use rdf_structural_model::{GraphName, Term};
 use shacl_structural_model::{self as shacl, ShaclPath};
@@ -25,10 +25,13 @@ pub(super) struct FoundShapes {
     /// What the templates of its rules name in vain.
     // bounded: written out in the shapes graph.
     pub unmade: Vec<Unmade>,
+    /// Which of its rules may go on for ever.
+    pub endless: Vec<Endless>,
 }
 impl FoundShapes {
     async fn start(&mut self, rules: ShaclRules, storage: &Handle) -> io::Result<()> {
         self.unmade = rules.unmade().to_vec();
+        self.endless = rules.endless().to_vec();
         self.program = Some(rules.start(storage).await?);
         Ok(())
     }
@@ -186,6 +189,37 @@ impl Task {
             hidden: None,
             graph: GraphName::Default,
         })
+    }
+    /// Tell that rules may go on for ever, while the caller can still stop them.
+    pub(super) async fn endless(&self, endless: Vec<Endless>) -> Result<(), Failure> {
+        for circle in endless {
+            // bounded: the rules of the shapes graph.
+            let mut rules = Vec::with_capacity(circle.rules.len());
+            for rule in circle.rules {
+                rules.push(rule.renamed(|id| self.decoder.named(id))?);
+            }
+            let circle = Endless { rules };
+            let message = format!("{}.", circle.message());
+            let rules = circle.rules.iter().map(|rule| rule.id().clone());
+            let rules: Vec<_> = rules.collect();
+            let Some(focus) = rules.first().cloned() else {
+                continue;
+            };
+            self.send(Finding {
+                kind: FindingKind::EndlessRules,
+                message,
+                details: FindingDetails::EndlessRules { rules },
+                focus,
+                path: None,
+                value: None,
+                contradicts: None,
+                statement: None,
+                hidden: None,
+                graph: GraphName::Default,
+            })
+            .await?;
+        }
+        Ok(())
     }
     /// What the run goes on without.
     pub(super) async fn left_out(

@@ -41,7 +41,9 @@ and keeps what a rule once inferred, even if its `NOT` is false in the end. The 
 - **A conclusion of a SHACL rule stays**, even if its `NOT` becomes false.
 - **A rule makes a new blank node once** for each target node and each solution of its query, however often it runs. In the draft, each
   execution makes another one, and the rule never ends without `sh:runOnce`.
-- **Only the limits of a run end a rule that never ends.**
+- **Only the limits of a run end a rule that never ends.** If rules can give themselves or each other new terms again and again, a run
+  without a limit on its rounds must warn before they run, and the report must have a note about them. The engine never refuses such rules,
+  as some of them have an end. Rules that it cannot look into get no warning, so the absence of one promises nothing.
 - **`sh:ruleProcessor "SRL"` asks for the order of SPARQL RL**, with its checks and errors.
 - **An expression that fails for a node ends the run** with an error that names the function and the node.
 - **A query that cannot be a rule goes to the evaluator of queries in shapes.** Only the time differs.

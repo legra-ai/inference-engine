@@ -11,8 +11,8 @@ use super::{
 };
 use crate::{
     shacl::{
-        Conditions, DisallowedSeverities, InferenceRules, KnownCheck, Purpose, ShapesGraph, Unmade,
-        vocabulary as v,
+        Conditions, DisallowedSeverities, Endless, InferenceRules, KnownCheck, Purpose,
+        ShapesGraph, Unmade, vocabulary as v,
     },
     sparql_rl::RuleLimits,
 };
@@ -71,6 +71,10 @@ impl ShaclRules {
     pub fn unmade(&self) -> &[Unmade] {
         &self.rules.unmade
     }
+    /// Those that may go on for ever.
+    pub fn endless(&self) -> &[Endless] {
+        &self.rules.endless
+    }
     /// Make the store ready for the rules. Everything is loaded, and nothing was handed out.
     pub async fn start(self, storage: &Handle) -> io::Result<Program> {
         let whole = self.rules.program.whole();
@@ -117,15 +121,33 @@ impl ShaclRules {
         })
     }
 }
+/// Rules of a shapes graph that a run applied, and what there is to say about them.
+// bounded: written out in the shapes graph.
+pub(crate) struct AppliedRules {
+    /// How many they are.
+    pub count: usize,
+    /// What their templates name in vain.
+    pub unmade: Vec<Unmade>,
+    /// Those that may go on for ever.
+    pub endless: Vec<Endless>,
+}
+impl From<&ShaclRules> for AppliedRules {
+    fn from(rules: &ShaclRules) -> Self {
+        Self {
+            count: rules.count(),
+            unmade: rules.unmade().to_vec(),
+            endless: rules.endless().to_vec(),
+        }
+    }
+}
 /// What a run did with the rules of a shapes graph.
 pub(crate) enum RulesOutcome {
     /// There are none, or nothing asked for them.
     None,
     /// Those of the input cannot be used, and the run went on without them.
     Refused(ShapesRefusal),
-    /// So many were applied, and this is what their templates name in vain.
-    // bounded: written out in the shapes graph.
-    Applied(usize, Vec<Unmade>),
+    /// Some were applied.
+    Applied(AppliedRules),
 }
 
 #[cfg(test)]

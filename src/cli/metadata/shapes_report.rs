@@ -12,7 +12,7 @@ use crate::{
         store::{EncodedTerm, ReportedOverturned},
     },
     engine::{FindingKind, ShapeResult, ShapesRefusal, Unfollowed},
-    shacl::{Ignored, PathNode, PathStatements, Unmade, vocabulary as v},
+    shacl::{Endless, Ignored, PathNode, PathStatements, Unmade, vocabulary as v},
 };
 use rdf_structural_model::Term;
 use shacl_structural_model::Severity;
@@ -148,6 +148,18 @@ impl Report<'_> {
         out.state_text(&note, sh::FOCUS_NODE, &rule)?;
         let query = NamedNode::known(v::CONSTRUCT);
         out.state(&note, sh::RESULT_PATH, query)?;
+        Ok(())
+    }
+    /// Add rules that may go on for ever.
+    pub fn endless(&mut self, output: &mut Output, endless: &Endless) -> io::Result<()> {
+        let out = &mut Statements::new(self.run(), output);
+        let note = self.untyped_note(out, endless.message())?;
+        let kind = NamedNode::known(FindingKind::ENDLESS_RULES);
+        out.state(&note, sh::SOURCE_CONSTRAINT_COMPONENT, kind)?;
+        // As every note it is about one node. The message names them all.
+        if let Some(rule) = endless.rules.first() {
+            out.state_text(&note, sh::FOCUS_NODE, &EncodedTerm::text_of(rule.id())?)?;
+        }
         Ok(())
     }
     /// Add links to shapes that were not loaded.

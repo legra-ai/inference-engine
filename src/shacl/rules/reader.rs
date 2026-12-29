@@ -3,6 +3,7 @@ use super::{
     InferenceRules, Purpose,
     checks::Checks,
     derived::DerivedReader,
+    endless::Endless,
     evaluated::RuleQuery,
     rule::{RuleReader, ShapeRule},
     selection::{Selection, Selector},
@@ -16,7 +17,7 @@ use crate::{
         conditions::ConditionsReader, discovery::Kinds, error::Role, functions::Known,
         prefixes::Declarations, values::Values, vocabulary as v,
     },
-    sparql_rl::{ConstructError, Origin, Rule, RuleFocus, RuleLimits, RuleSet},
+    sparql_rl::{ConstructError, Growth, Origin, Rule, RuleFocus, RuleLimits, RuleSet},
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::{Literal, Term};
@@ -30,6 +31,7 @@ struct Layered {
     // bounded: as the layers.
     queries: Vec<RuleQuery>,
     temporary: Temporary,
+    endless: Vec<Endless>,
 }
 pub(super) struct RulesReader<'g> {
     reader: RuleReader<'g>,
@@ -114,6 +116,7 @@ impl<'g> RulesReader<'g> {
         Ok(InferenceRules {
             checks: read.checks.0,
             queries: read.queries,
+            endless: read.endless,
             if_temporary,
             ..InferenceRules::new(
                 match takes_back {
@@ -131,11 +134,14 @@ impl<'g> RulesReader<'g> {
         let (mut temporary, mut makes_names) = (Temporary::Never, false);
         let mut layers = Vec::new();
         let mut queries = Vec::new();
+        let mut endless = Vec::new();
         let mut index = 0;
         for layer in Self::numbered(rules.iter(), |rule| rule.layer.as_ref()) {
             // bounded: the rules of the shapes graph, as all lists here.
             let mut compiled = Vec::with_capacity(layer.len());
             let mut in_steps = only_steps;
+            // The rules that run as often as there is something new, and their names.
+            let (mut repeated, mut names) = (Vec::new(), Vec::new());
             let expected = layer.iter().flat_map(|rule| &rule.expected).collect();
             let expected = self.expected(&expected, &mut index, &mut checks)?;
             for rule in layer {
@@ -157,9 +163,14 @@ impl<'g> RulesReader<'g> {
                     let program = one.compile(index, &Origin { owner, focus }, limits);
                     programs.push(program.map_err(|error| Self::query(rule, error))?);
                     index += 1;
+                    if !rule.runs_once {
+                        repeated.push(one);
+                        names.push(rule);
+                    }
                 }
                 compiled.push((rule, programs));
             }
+            endless.extend(self.endless(repeated, &names));
             layers.push(match in_steps {
                 true => {
                     let (once, repeated) =
@@ -184,7 +195,27 @@ impl<'g> RulesReader<'g> {
             checks,
             queries,
             temporary,
+            endless,
         })
+    }
+    /// Which rules of a layer may go on for ever. The rule of the shapes graph for each is at the same place in `owners`.
+    fn endless(&self, rules: Vec<Rule>, owners: &[&ShapeRule<'g>]) -> Vec<Endless> {
+        let below = |class: &Iri<String>| self.reader.kinds.with_subclasses(class);
+        let circles = Growth::circles(&rules, &below, self.reader.limits);
+        // Nothing needs them any more, and there can be many.
+        drop(rules);
+        let mut endless: Vec<_> = circles
+            .into_iter()
+            .map(|circle| {
+                let rules = circle.into_iter().map(|rule| owners[rule].values.name());
+                let mut rules: Vec<_> = rules.collect();
+                rules.dedup();
+                Endless { rules }
+            })
+            .collect();
+        // A rule can be there once for each of its targets.
+        endless.dedup();
+        endless
     }
     /// The step that calculates the values which a layer expects. `None` if no shape does.
     fn expected(
