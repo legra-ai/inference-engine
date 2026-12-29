@@ -129,6 +129,14 @@ pub(crate) enum IgnoredReason {
     NoTarget,
     /// An expression has a variable that has no value there, and gives nothing.
     NoVariable(String),
+    /// This part of an expression has no value there, and gives nothing.
+    NoValue(String),
+    /// It has a body, but nothing says that it is a function.
+    NoFunction,
+    /// SHACL has the function itself.
+    StandardFunction,
+    /// Nothing can call the function, for this reason.
+    UnusableFunction(String),
     /// SHACL has the term for other things than shapes.
     NoMeaning,
     /// SHACL does not have the term, and the node is no shape.
@@ -179,6 +187,29 @@ impl Ignored {
                 return format!(
                     "The variable \"{name}\" in a value of <{component}> for {shape} gives nothing, as \
                      no variable has this name here."
+                );
+            }
+            IgnoredReason::NoValue(part) => {
+                return format!(
+                    "In a value of <{component}> for {node}, {part} gives nothing, as it has no value there."
+                );
+            }
+            IgnoredReason::NoFunction => {
+                return format!(
+                    "The property <{component}> of {node} has no effect. A function has a name, and is a \
+                     sh:ListParameterExpressionFunction or a sh:NamedParameterExpressionFunction."
+                );
+            }
+            IgnoredReason::StandardFunction => {
+                return format!(
+                    "The property <{component}> of {node} has no effect, as SHACL has this function \
+                     itself, and it keeps its meaning."
+                );
+            }
+            IgnoredReason::UnusableFunction(problem) => {
+                return format!(
+                    "No expression can call the function {node}. This has no effect as long as none does. \
+                     The reason is: {problem}."
                 );
             }
             IgnoredReason::NoTarget => {
@@ -283,6 +314,9 @@ impl Ignored {
         matches!(
             self.reason,
             IgnoredReason::NoMeaning
+                | IgnoredReason::NoFunction
+                | IgnoredReason::StandardFunction
+                | IgnoredReason::UnusableFunction(_)
                 | IgnoredReason::Unknown
                 | IgnoredReason::NotUsed
                 | IgnoredReason::NotSupported
@@ -302,10 +336,14 @@ impl Ignored {
     pub const fn property(&self) -> Option<&Iri<String>> {
         match &self.reason {
             IgnoredReason::Incomplete(parameter) => Some(parameter),
-            IgnoredReason::NoValidator | IgnoredReason::NoTarget | IgnoredReason::NoVariable(_) => {
-                None
-            }
+            IgnoredReason::NoValidator
+            | IgnoredReason::NoTarget
+            | IgnoredReason::NoVariable(_)
+            | IgnoredReason::NoValue(_) => None,
             IgnoredReason::NoMeaning
+            | IgnoredReason::NoFunction
+            | IgnoredReason::StandardFunction
+            | IgnoredReason::UnusableFunction(_)
             | IgnoredReason::Unknown
             | IgnoredReason::NotUsed
             | IgnoredReason::NotSupported

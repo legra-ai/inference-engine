@@ -8,7 +8,10 @@ use crate::{
             solutions::{PreparedQuery, Solutions, Starts, Statements},
         },
     },
-    shacl::{CalculatedNodes, EvaluationFailure, FailureQuery, Shape, Switched, vocabulary as v},
+    shacl::{
+        CalculatedNodes, EvaluationFailure, FailureQuery, PartName, Shape, Switched,
+        vocabulary as v,
+    },
     sparql_syntax::query::Prebound,
 };
 use rdf_structural_model::Term;
@@ -27,14 +30,14 @@ pub(super) struct PlannedNodes {
 #[derive(Debug)]
 pub(super) struct PlannedFailure {
     pub query: PreparedQuery,
-    part: &'static str,
+    part: PartName,
     failure: EvaluationFailure,
 }
 impl PlannedFailure {
     pub fn new(one: &FailureQuery, prebound: &Prebound) -> io::Result<Self> {
         Ok(Self {
             query: PreparedQuery::new(&one.query, prebound).map_err(io::Error::other)?,
-            part: one.property,
+            part: one.part.clone(),
             failure: one.failure,
         })
     }
@@ -46,10 +49,10 @@ impl PlannedFailure {
         Ok(rows.and_then(|mut rows| Some(rows.next()?[0])))
     }
     /// `property` is the one of the shape that has the expression.
-    pub const fn cause(&self, property: &'static str) -> Cause {
+    pub fn cause(&self, property: &'static str) -> Cause {
         Cause::Expression {
             property,
-            part: self.part,
+            part: self.part.clone(),
             failure: self.failure,
         }
     }

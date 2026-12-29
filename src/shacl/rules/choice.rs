@@ -1,6 +1,7 @@
 //! The patterns that give the nodes of an expression.
 use crate::sparql_rl::{
-    Element, MatchedGraph, Negation, Position, RuleElement, TermPattern, Variable,
+    Element, MatchedGraph, Negation, Position, PredicatePattern, RuleElement, TermPattern,
+    TriplePattern, Variable,
 };
 
 /// Nodes that one pattern gives.
@@ -22,7 +23,11 @@ impl Choice {
     /// What has to match for the node to be there. A function has a result, or the run fails.
     pub fn presence(&self) -> Vec<RuleElement> {
         let elements = self.elements.iter();
-        let patterns = elements.filter(|part| !matches!(part.element, Element::Set(_)));
+        let patterns = elements.filter(|part| match &part.element {
+            // A pattern can go on from what a function gives.
+            Element::Set(set) => self.elements.iter().any(|part| part.has(&set.variable)),
+            _ => true,
+        });
         patterns.cloned().collect()
     }
 }
@@ -50,6 +55,18 @@ impl RuleElement {
             Element::Triple(_) | Element::Path(_) | Element::Target(_)
         )
     }
+    /// Change the variables of a pattern. Only what is plain has some to change.
+    pub(super) fn rename(&mut self, rename: &mut impl FnMut(&mut Variable)) {
+        match &mut self.element {
+            Element::Triple(pattern) => pattern.rename(rename),
+            Element::Path(path) => {
+                path.pattern.subject.rename(rename);
+                path.pattern.object.rename(rename);
+            }
+            Element::Target(target) => target.pattern.rename(rename),
+            _ => {}
+        }
+    }
     /// Whether it is a pattern with this variable.
     pub(super) fn has(&self, wanted: &Variable) -> bool {
         let mut has = false;
@@ -61,5 +78,23 @@ impl RuleElement {
             _ => {}
         }
         has
+    }
+}
+impl TriplePattern {
+    fn rename(&mut self, rename: &mut impl FnMut(&mut Variable)) {
+        self.subject.rename(rename);
+        if let PredicatePattern::Variable(variable) = &mut self.predicate {
+            rename(variable);
+        }
+        self.object.rename(rename);
+    }
+}
+impl TermPattern {
+    fn rename(&mut self, rename: &mut impl FnMut(&mut Variable)) {
+        match self {
+            Self::Variable(variable) => rename(variable),
+            Self::Triple(triple) => triple.rename(rename),
+            Self::Iri(_) | Self::Literal(_) | Self::BlankNode(_) => {}
+        }
     }
 }

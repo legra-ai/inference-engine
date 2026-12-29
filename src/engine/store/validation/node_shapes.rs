@@ -18,7 +18,7 @@ use crate::{
         id::Id,
         store::{Env, paths::PairSession, tasks::Tasks},
     },
-    shacl::{EvaluationFailure, vocabulary as v},
+    shacl::{EvaluationFailure, PartName, vocabulary as v},
 };
 use sort_governor::ColumnSession;
 use std::{collections::BTreeSet, io, sync::Arc};
@@ -82,7 +82,7 @@ impl Pass {
     const fn cause(failure: EvaluationFailure) -> Cause {
         Cause::Expression {
             property: v::NODE_BY_EXPRESSION,
-            part: v::NODE_BY_EXPRESSION,
+            part: PartName::Known(v::NODE_BY_EXPRESSION),
             failure,
         }
     }

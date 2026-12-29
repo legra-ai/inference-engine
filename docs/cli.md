@@ -544,6 +544,7 @@ fact for each combination. What RDF does not allow, such as a literal as subject
 | `[ shnex:if … ; shnex:then … ; shnex:else … ]` | One of two expressions. The condition is a `shnex:exists` or a function of SPARQL. |
 | `shnex:concat`, `shnex:distinct` | The nodes of several expressions, and each node once |
 | `[ sparql:multiply ( … … ) ]` | The result of an operator or function of SPARQL, in the namespace `http://www.w3.org/ns/sparql#`. If an argument gives no node, there is no result. |
+| `[ :area ( … … ) ]`, `[ :total … ]` | The result of [a function of your own](#functions-of-your-own) |
 
 The functions are those of [SPARQL 1.2 RL](sparql-rl.md), such as `sparql:plus`, `sparql:concat` and
 `sparql:less-than`, also `sparql:sameValue` and hashes such as `sparql:sha256`. The other ones are refused: `bound`,
@@ -557,6 +558,56 @@ of the output [can be there](#direct-or-buffered-output).
 
 Other expressions are [refused](#what-is-refused), such as `shnex:sum` and `shnex:filterShape`.
 So is one that the standard says must always fail, such as a path that starts from two nodes.
+
+#### Functions of your own
+
+A function gives an expression a name, so that shapes and rules can share it. Its body is the value of
+`sh:bodyExpression`, and `shnex:arg` stands for an argument. There are two kinds. This one takes a list:
+
+```turtle
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+
+:area a sh:ListParameterExpressionFunction ;
+    sh:bodyExpression [ sparql:multiply ( [ shnex:arg 0 ] [ shnex:arg 1 ] ) ] .
+
+:RoomShape sh:targetClass :Room ;
+    sh:property [
+        sh:path :area ;
+        sh:values [ :area ( [ shnex:pathValues :width ] [ shnex:pathValues :depth ] ) ] ;
+    ] .
+```
+
+The other kind has named parameters. The key parameter says which function an expression calls:
+
+```turtle
+:Total a sh:NamedParameterExpressionFunction ;
+    sh:parameter [ sh:path :total ; sh:keyParameter true ] ;
+    sh:bodyExpression [ shnex:count [ shnex:arg :total ] ] .
+
+:TeamShape sh:targetClass :Team ;
+    sh:property [ sh:path :size ; sh:values [ :total [ shnex:pathValues :member ] ] ] .
+```
+
+| | With a list | With named parameters |
+| --- | --- | --- |
+| An argument is | One node, which is calculated once. Several nodes [end the run](#triple-rules). | An expression, which can give any number of nodes |
+| If an argument gives nothing | There is no result | `shnex:arg` gives nothing, and the body goes on |
+| The result is | One node at most. Several nodes end the run. | All nodes of the body |
+| An argument can use `[ shnex:var "value" ]` | Yes | No, it gives nothing there |
+
+The focus node of the body is that of the caller. A list function can also be called with one node instead of a list, and
+`()` means no arguments. An argument that the body does not use still counts: without a node there is no result.
+
+**Functions can call each other, but none can lead back to itself.** Such a circle is an error that names all functions
+on the way. A chain of calls can be up to 64 deep, and `shnex:arg` in an argument for a named
+parameter gives nothing, as the standard says, also inside of another function.
+
+A function that an expression calls has to be well-formed. One that nothing calls gives a
+[note](#notes-in-the-report). So does a function of SHACL or SPARQL that somebody defines again, which keeps its meaning. A
+function without a body is only documentation. Two functions cannot have the same key parameter.
+The constraints and default values of parameters are documentation, too.
+
+A body with a query, `sh:select` or `sh:sparqlExpr`, is refused for now, and queries cannot call these functions yet.
 
 #### Paths in rules
 
@@ -681,6 +732,10 @@ A rule with several conditions needs all of them. They can have the constraints 
 also a class stands for the shapes of its superclasses, too. A result counts if its
 [severity](#severities) does. A rule without a shape has no target nodes, so a condition changes nothing there.
 
+**A condition has to be described.** If it names a shape about which the shapes graph says nothing, no rule runs. By the standard every
+node conforms to such a shape, so a wrong name would let the rule run for all of its nodes. This is on purpose, and differs
+from the standard.
+
 #### Facts that are not in the result
 
 Some facts are only there to help the rules. The output, the counts and the findings do not have them.
@@ -770,7 +825,7 @@ pattern. A pattern in between makes other solutions, also if it gives no variabl
 **All rules run or none.** If one of them needs something else, no SHACL rule runs. That is so for
 other node expressions, such as `shnex:sum`, and in queries for `GRAPH`, unless it is `GRAPH <urn:graph:base>`,
 for `SERVICE` and `RAND`, for `UUID` and `STRUUID` in a [query that takes more
-time](#queries-that-take-more-time), for functions that are not part of SPARQL, and
+time](#queries-that-take-more-time), for functions that are not part of SPARQL, also [your own](#functions-of-your-own), and
 for more than about 30 variables together. A run with `--shapes`, or a `check`
 that asks for the rules, ends with status 2. A normal run with such rules among its inputs writes its other
 facts, and its report has one warning that names the rule. SHACL rules and an `.srl` file

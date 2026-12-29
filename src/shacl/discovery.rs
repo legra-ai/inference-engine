@@ -53,6 +53,9 @@ pub(super) struct Kinds<'g> {
     pub triple_rules: Instances<'g>,
     pub templates: Instances<'g>,
     pub rule_sets: Instances<'g>,
+    /// Functions made of node expressions.
+    pub list_functions: Instances<'g>,
+    pub named_functions: Instances<'g>,
     /// Graphs whose prefixes are for all queries.
     pub declaring: Instances<'g>,
     below: Below<'g>,
@@ -82,6 +85,8 @@ impl<'g> Kinds<'g> {
             triple_rules: of(v::TRIPLE_RULE, &[]),
             templates: of(v::TEMPLATE, &[]),
             rule_sets: of(v::RULE_SET, &[]),
+            list_functions: of(v::LIST_FUNCTION, &[]),
+            named_functions: of(v::NAMED_FUNCTION, &[]),
             declaring: of(v::DECLARING[0], &v::DECLARING[1..]),
             below,
         }

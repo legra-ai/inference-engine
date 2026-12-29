@@ -5,7 +5,8 @@ use super::{
 use crate::shacl::{
     ShapeError, ShapeProblem,
     error::Role,
-    expression::{Expression, ExpressionReader, Scope},
+    expression::{Expression, ExpressionReader},
+    functions::Scope,
     operation::Operation,
     values::Values,
     vocabulary as v,
@@ -91,7 +92,7 @@ impl<'g> DerivedReader<'_, 'g> {
     ) -> Result<Vec<(Rule, RuleFocus)>, ShapeError> {
         let reader = ExpressionReader {
             owner: shape,
-            derived: &self.rules.derived,
+            known: &self.rules.known,
             scope: Scope::FocusNode,
         };
         let [values, default] = v::DERIVED.map(|property| reader.value(property));
@@ -100,7 +101,7 @@ impl<'g> DerivedReader<'_, 'g> {
         if ways.iter().any(|way| !way.paths.is_empty()) {
             for (property, expression) in v::DERIVED.into_iter().zip([&values, &default]) {
                 // The way to a node would decide how many new terms it gets.
-                if expression.as_ref().is_some_and(Self::makes_terms) {
+                if expression.as_ref().is_some_and(|one| self.makes_terms(one)) {
                     return Err(shape.error(property, ShapeProblem::Unsupported));
                 }
             }
@@ -151,7 +152,7 @@ impl<'g> DerivedReader<'_, 'g> {
     /// What matches if a focus node has no value of its own and none that `sh:values` gives.
     fn missing(
         &self,
-        translation: &mut Translation<'g, '_>,
+        translation: &mut Translation<'_, '_>,
         path: &Iri<String>,
         calculated: &[Choice],
     ) -> Result<Vec<RuleElement>, ShapeError> {
@@ -170,9 +171,9 @@ impl<'g> DerivedReader<'_, 'g> {
         }
         Ok(missing)
     }
-    fn makes_terms(expression: &Expression) -> bool {
+    fn makes_terms(&self, expression: &Expression) -> bool {
         type Form = ExpressionForm<Term>;
-        let any = |parts: &[Box<Expression>]| parts.iter().any(|part| Self::makes_terms(part));
+        let any = |parts: &[Box<Expression>]| parts.iter().any(|part| self.makes_terms(part));
         match expression.form() {
             Form::Sparql {
                 function,
@@ -187,11 +188,15 @@ impl<'g> DerivedReader<'_, 'g> {
                 let makes = matches!(operation, Some(Operation::Call(one)) if new.contains(&one));
                 makes || any(arguments)
             }
+            Form::CustomList {
+                function,
+                arguments,
+            } => any(arguments) || self.makes_terms(self.rules.known.body(function)),
             Form::Concat(members) => any(members),
-            Form::Distinct(inner) => Self::makes_terms(inner),
+            Form::Distinct(inner) => self.makes_terms(inner),
             Form::If { branches, .. } => {
                 let mut branches = branches.then().into_iter().chain(branches.otherwise());
-                branches.any(|branch| Self::makes_terms(branch))
+                branches.any(|branch| self.makes_terms(branch))
             }
             _ => false,
         }
@@ -201,8 +206,8 @@ impl<'g> DerivedReader<'_, 'g> {
         &self,
         shape: Values<'g>,
         way: &Way,
-    ) -> Result<Vec<Translation<'g, 'g>>, ShapeError> {
-        let start = || Translation::new(shape, &way.place, self.rules.limits);
+    ) -> Result<Vec<Translation<'_, 'g>>, ShapeError> {
+        let start = || Translation::new(shape, &way.place, &self.rules.known, self.rules.limits);
         // bounded: `RuleLimits::rules`.
         let mut all = vec![start()];
         for path in &way.paths {

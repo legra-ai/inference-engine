@@ -1,5 +1,5 @@
 #[cfg(feature = "engine")]
-use super::{KnownCheck, Shape, Undescribed};
+use super::{KnownCheck, PartName, Shape, Undescribed};
 use super::{evaluation_failure::EvaluationFailure, ill_formed::IllFormed, pattern::PatternError};
 use crate::sparql_rl::{CheckError, ConstructError};
 #[cfg(feature = "engine")]
@@ -23,6 +23,8 @@ pub(super) enum Role {
     Constraint,
     Component,
     Validator,
+    /// One that is made of a node expression.
+    Function,
 }
 impl Role {
     const fn word(self) -> &'static str {
@@ -35,6 +37,7 @@ impl Role {
             Self::Constraint => "SPARQL constraint",
             Self::Component => "constraint component",
             Self::Validator => "validator",
+            Self::Function => "function",
         }
     }
 }
@@ -116,6 +119,15 @@ pub enum ShapeProblem {
     Pattern(PatternError),
     /// The shape refers to itself, directly or through others.
     Recursive,
+    /// The function calls itself, directly or through others. These are the functions on the way.
+    RecursiveFunction(Vec<Iri<String>>),
+    /// Two functions have the same key parameter, so nobody knows which one an expression calls.
+    SharedKey {
+        /// The path of the parameter.
+        parameter: Iri<String>,
+        /// The other function.
+        other: Iri<String>,
+    },
     /// The query of a rule cannot be used.
     Query(Box<ConstructError>),
     /// The query of a constraint cannot be used.
@@ -213,7 +225,7 @@ impl ShapeError {
     /// A node expression that is known by this property has failed.
     #[cfg(feature = "engine")]
     pub(crate) fn of_check(check: &KnownCheck) -> Self {
-        let property = Iri::<String>::known(check.property);
+        let property = check.part.iri();
         let problem = ShapeProblem::Failure(check.failure);
         Self::new(check.shape.clone(), property, problem)
     }
@@ -222,12 +234,12 @@ impl ShapeError {
     pub(crate) fn of_expression(
         shape: &Shape,
         property: &'static str,
-        part: &'static str,
+        part: &PartName,
         failure: EvaluationFailure,
         node: String,
     ) -> Self {
         let problem = ShapeProblem::ExpressionFails {
-            part: (part != property).then(|| Iri::<String>::known(part)),
+            part: (!part.is(property)).then(|| part.iri()),
             failure,
             node,
         };
@@ -288,6 +300,14 @@ impl fmt::Display for ShapeError {
                 f,
                 " cannot read <{property}> yet, as a shape calculates values for it"
             ),
+            ShapeProblem::RecursiveFunction(names) => {
+                let names: Vec<_> = names.iter().map(|name| format!("<{name}>")).collect();
+                write!(f, " leads back to the function: {}", names.join(" calls "))
+            }
+            ShapeProblem::SharedKey { parameter, other } => write!(
+                f,
+                " is true for <{parameter}>, which belongs to the function <{other}> as well"
+            ),
             ShapeProblem::Unsupported => f.write_str(" is not supported yet"),
             ShapeProblem::Pattern(error) => write!(f, ": {error}"),
             ShapeProblem::Query(error) => write!(f, ": {error}"),
@@ -338,9 +358,10 @@ impl fmt::Display for ShapeError {
                 f.write_str(" is only for rules in SPARQL, and the rule set has a sh:TripleRule")
             }
             ShapeProblem::Failure(failure) => write!(f, " fails: {failure}"),
-            ShapeProblem::NothingKnown => {
-                f.write_str(" has a node about which nothing is known, such as []")
-            }
+            ShapeProblem::NothingKnown => f.write_str(
+                " has a node about which nothing is known, such as [], or a call of a function \
+                 without a definition",
+            ),
             ShapeProblem::TooLarge => f.write_str(
                 " is nested deeper or larger than this version allows, or contains itself",
             ),

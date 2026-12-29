@@ -13,8 +13,8 @@ use crate::{
     reasoning::{Layer, LayeredProgram, RuleProgram},
     shacl::{
         IllFormed, OrderedValue, ShapeError, ShapeName, ShapeProblem, ShapesGraph,
-        conditions::ConditionsReader, discovery::Kinds, error::Role, prefixes::Declarations,
-        values::Values, vocabulary as v,
+        conditions::ConditionsReader, discovery::Kinds, error::Role, functions::Known,
+        prefixes::Declarations, values::Values, vocabulary as v,
     },
     sparql_rl::{ConstructError, Origin, Rule, RuleFocus, RuleLimits, RuleSet},
 };
@@ -37,13 +37,14 @@ pub(super) struct RulesReader<'g> {
 impl<'g> RulesReader<'g> {
     pub fn new(graph: &'g ShapesGraph, limits: &'g RuleLimits) -> Self {
         let kinds = Kinds::new(graph);
+        let derived = RuleReader::derived(graph);
         Self {
             reader: RuleReader {
                 graph,
                 prefixes: Declarations::new(graph, &kinds),
+                known: Known::new(graph, &kinds, derived),
                 kinds,
                 limits,
-                derived: RuleReader::derived(graph),
             },
         }
     }
@@ -142,7 +143,7 @@ impl<'g> RulesReader<'g> {
                 in_steps |= rule.runs_once;
                 let owner = index;
                 let mut programs = Vec::new();
-                let mut rules = rule.rules(None, limits, &mut checks)?;
+                let mut rules = rule.rules(None, &self.reader.known, limits, &mut checks)?;
                 if let Some(query) = rule.evaluated() {
                     let own = rule.rules_of_query(queries.len()).into_iter();
                     rules.extend(own.map(|rule| (rule, RuleFocus::Graph)));
@@ -290,7 +291,7 @@ impl<'g> RulesReader<'g> {
             let width = rule.width(|class| below(class).len());
             Self::refuse_more_than(limits.rules(), all.len() + width, rule)?;
             all.extend(
-                rule.rules(Some(&below), limits, &mut checks)?
+                rule.rules(Some(&below), &self.reader.known, limits, &mut checks)?
                     .into_iter()
                     .map(|(rule, _)| rule),
             );
