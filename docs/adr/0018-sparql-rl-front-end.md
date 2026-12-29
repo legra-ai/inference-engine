@@ -7,6 +7,8 @@ grapharch:
 ---
 # ADR 0018: SPARQL 1.2 RL front end
 
+This is about reading rules. [ADR 0023](0023-running-sparql-rl-rules.md) decides how they run.
+
 ## Context
 
 After OWL 2 RL the engine will run SPARQL 1.2 RL rules, and after that SHACL 1.2
