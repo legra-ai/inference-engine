@@ -19,12 +19,12 @@ pub(super) enum Meaning {
     Other,
     /// Its subject is a node expression or a path.
     Expresses,
-    /// A term of RDF, RDFS or OWL that shapes are written with.
+    /// A term of RDF, RDFS or OWL that shapes are written with, or the body of a function.
     Structure,
     Nothing,
 }
 impl Meaning {
-    const STRUCTURE: [&'static str; 7] = [
+    const STRUCTURE: [&'static str; 8] = [
         v::TYPE,
         v::SUBCLASS,
         v::FIRST,
@@ -32,6 +32,7 @@ impl Meaning {
         v::REIFIES,
         v::IMPORTS,
         v::VERSION,
+        v::BODY,
     ];
 
     /// Of a term in N-Triples syntax.
@@ -127,6 +128,14 @@ impl Names {
     ];
     pub(super) const ABOUT_RULES: [&'static str; 5] =
         [v::RULE, v::PARAMETER, v::PATH, v::CONDITION, v::SPARQL];
+    /// What functions have.
+    const OF_FUNCTIONS: [&'static str; 5] = [
+        v::BODY,
+        v::LIST_FUNCTION,
+        v::NAMED_FUNCTION,
+        v::OPTIONAL,
+        v::KEY_PARAMETER,
+    ];
     /// The parts of a triple rule, each an expression.
     const OF_TRIPLES: [&'static str; 3] = [v::SUBJECT, v::PREDICATE, v::OBJECT];
     /// The parameters of shapes that can have a list, apart from those that are not supported.
@@ -168,6 +177,7 @@ impl Names {
             &Self::DECLARATIONS,
             &Self::ABOUT_RULES,
             &Self::OF_TRIPLES,
+            &Self::OF_FUNCTIONS,
             &Self::PATHS,
             &v::PATH_KINDS,
             &v::DERIVED,
@@ -207,6 +217,7 @@ impl Names {
         let names = Self::LISTS.iter().chain(&Self::OF_TRIPLES);
         let names = names.chain(&Self::PATHS).chain(&v::PATH_KINDS);
         let names = names.chain(&v::DERIVED).chain(&Self::CAN_CALCULATE);
+        let names = names.chain(&[v::BODY]);
         names.filter_map(|name| self.get(name))
     }
     /// Whether a statement has a path that is more than one property.

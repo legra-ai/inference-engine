@@ -9,6 +9,7 @@
 mod calculated;
 #[cfg(feature = "engine")]
 mod calculation;
+mod calls;
 mod checks;
 mod choice;
 mod derived;
@@ -29,13 +30,14 @@ mod temporary;
 mod tests;
 mod translation;
 mod triple;
+mod truth;
 mod unmade;
 
 #[cfg(feature = "engine")]
 pub(crate) use calculated::{CalculatedValues, Switched};
 #[cfg(feature = "engine")]
 pub(crate) use calculation::{CalculatedList, CalculatedNodes, FailureQuery};
-pub(crate) use checks::KnownCheck;
+pub(crate) use checks::{KnownCheck, PartName};
 pub(crate) use evaluated::RuleQuery;
 pub(crate) use program::{InferenceRules, Purpose};
 pub(crate) use unmade::Unmade;

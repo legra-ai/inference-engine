@@ -5,22 +5,51 @@
 use crate::shacl::{EvaluationFailure, ShapeName, values::Values};
 use crate::sparql_rl::{PredicatePattern, RuleElement, TermPattern, TriplePattern};
 use iri_rfc3987::Iri;
+use shacl_structural_model::SparqlFunction;
 
+/// The property that says which part of an expression it is.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum PartName {
+    Known(&'static str),
+    /// A function of the shapes graph.
+    Function(Iri<String>),
+}
+impl PartName {
+    pub fn is(&self, property: &str) -> bool {
+        self.as_str() == property
+    }
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Known(name) => name,
+            Self::Function(iri) => iri.as_str(),
+        }
+    }
+    pub fn iri(&self) -> Iri<String> {
+        match self {
+            Self::Known(name) => Iri::<String>::known(name),
+            Self::Function(iri) => iri.clone(),
+        }
+    }
+}
+impl From<SparqlFunction> for PartName {
+    fn from(function: SparqlFunction) -> Self {
+        Self::Known(function.as_iri())
+    }
+}
 /// When an expression fails.
 #[derive(Clone, Debug)]
 pub(super) struct Check {
     /// It does if this matches.
     // bounded: by the size of one expression.
     pub elements: Vec<RuleElement>,
-    /// The property that says which expression it is.
-    pub property: &'static str,
+    pub part: PartName,
     pub failure: EvaluationFailure,
 }
 /// A check of a program, for messages.
 #[derive(Clone, Debug)]
 pub(crate) struct KnownCheck {
     pub shape: ShapeName,
-    pub property: &'static str,
+    pub part: PartName,
     pub failure: EvaluationFailure,
 }
 /// The checks of a program, in the order of their numbers.
@@ -50,7 +79,7 @@ impl Checks {
         let subject = TermPattern::Iri(KnownCheck::subject(self.0.len()));
         self.0.push(KnownCheck {
             shape: owner.name(),
-            property: check.property,
+            part: check.part.clone(),
             failure: check.failure,
         });
         TriplePattern {

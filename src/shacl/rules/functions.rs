@@ -4,7 +4,8 @@
 //! several, or the function has no result, the expression fails, and then the run does. That
 //! depends on the data, so `Check`s look for it.
 use super::{
-    checks::Check,
+    calls::Call,
+    checks::{Check, PartName},
     choice::Choice,
     evaluation::{Evaluated, Evaluation, Form},
 };
@@ -16,13 +17,6 @@ use crate::sparql_rl::{
 use rdf_structural_model::Literal;
 use shacl_structural_model::SparqlFunction;
 
-/// What the arguments of a function can be together.
-#[derive(Default)]
-struct Call {
-    // bounded: by the size of one expression, as the other one.
-    elements: Vec<RuleElement>,
-    arguments: Vec<Calculation>,
-}
 impl Evaluation<'_> {
     /// The result of a function for each combination of its arguments.
     pub(super) fn function(
@@ -31,22 +25,16 @@ impl Evaluation<'_> {
         arguments: &[Box<Expression>],
     ) -> Evaluated<Vec<Choice>> {
         let name = function.as_iri();
-        let mut calls = vec![Call::default()];
         for argument in arguments {
-            if Self::constants(argument).is_some_and(|nodes| nodes.len() > 1) {
+            if self
+                .constants(argument)
+                .is_some_and(|nodes| nodes.len() > 1)
+            {
                 return Err(self.failure(name, EvaluationFailure::SeveralValues));
             }
-            let choices = self.nodes(argument)?;
-            self.check(function, argument, &choices)?;
-            self.refuse_too_many(calls.len().saturating_mul(choices.len()))?;
-            let longer = calls.iter().flat_map(|call| {
-                choices.iter().map(|choice| Call {
-                    elements: [&call.elements[..], &choice.elements].concat(),
-                    arguments: [&call.arguments[..], &[choice.node.clone().into()]].concat(),
-                })
-            });
-            calls = longer.collect();
         }
+        let part = PartName::from(function);
+        let calls = self.combinations(&part, arguments)?;
         let operation = Operation::of(function);
         let operation = operation.expect("the reader refuses all others");
         let mut results = Vec::with_capacity(calls.len());
@@ -56,11 +44,12 @@ impl Evaluation<'_> {
         } in calls
         {
             let can_fail = !arguments.is_empty();
-            let expression = operation.call(arguments);
+            let arguments = arguments.into_iter().map(Calculation::from);
+            let expression = operation.call(arguments.collect());
             if can_fail {
                 let mut failing = elements.clone();
                 failing.push(Element::Filter(expression.clone().has_no_value()).here());
-                self.fails(failing, function, EvaluationFailure::NoResult)?;
+                self.fails(failing, &part, EvaluationFailure::NoResult)?;
             }
             let variable = self.fresh();
             let set = Assignment {
@@ -79,13 +68,13 @@ impl Evaluation<'_> {
     fn fails(
         &mut self,
         elements: Vec<RuleElement>,
-        function: SparqlFunction,
+        part: &PartName,
         failure: EvaluationFailure,
     ) -> Evaluated<()> {
         if !self.is_checked {
             self.checks.push(Check {
                 elements,
-                property: function.as_iri(),
+                part: part.clone(),
                 failure,
             });
         }
@@ -102,19 +91,20 @@ impl Evaluation<'_> {
         for condition in conditions {
             self.checks.extend(checks.iter().map(|check| Check {
                 elements: [&condition[..], &check.elements].concat(),
-                ..*check
+                part: check.part.clone(),
+                failure: check.failure,
             }));
         }
         Ok(())
     }
     /// Look for several nodes of an argument, whose choices these are.
-    fn check(
+    pub(super) fn check(
         &mut self,
-        function: SparqlFunction,
+        part: &PartName,
         argument: &Expression,
         choices: &[Choice],
     ) -> Evaluated<()> {
-        if self.is_checked || Self::is_one_at_most(argument) {
+        if self.is_checked || self.is_one_at_most(argument) {
             return Ok(());
         }
         // The same patterns with other variables.
@@ -122,24 +112,25 @@ impl Evaluation<'_> {
         let several = self.several(argument, choices);
         self.is_checked = false;
         for elements in several? {
-            self.fails(elements, function, EvaluationFailure::SeveralValues)?;
+            self.fails(elements, part, EvaluationFailure::SeveralValues)?;
         }
         Ok(())
     }
     /// Whether an expression gives no more than one node in any graph.
-    fn is_one_at_most(expression: &Expression) -> bool {
+    fn is_one_at_most(&self, expression: &Expression) -> bool {
         match expression.form() {
-            Form::Sparql { .. } => true,
-            Form::Distinct(inner) => Self::is_one_at_most(inner),
+            // A call with several fails itself.
+            Form::Sparql { .. } | Form::CustomList { .. } => true,
+            Form::Distinct(inner) => self.is_one_at_most(inner),
             Form::Concat(members) => {
-                let known = members.iter().map(|member| Self::length(member));
+                let known = members.iter().map(|member| self.length(member));
                 known.sum::<Option<usize>>().is_some_and(|sum| sum < 2)
             }
             Form::If { branches, .. } => {
                 let mut branches = branches.then().into_iter().chain(branches.otherwise());
-                branches.all(|branch| Self::is_one_at_most(branch))
+                branches.all(|branch| self.is_one_at_most(branch))
             }
-            _ => Self::length(expression).is_some_and(|length| length < 2),
+            _ => self.length(expression).is_some_and(|length| length < 2),
         }
     }
     /// Patterns of which one matches if an expression gives more than one node. `choices` are
@@ -151,9 +142,9 @@ impl Evaluation<'_> {
     ) -> Evaluated<Vec<Vec<RuleElement>>> {
         let mut found = Vec::new();
         match expression.form() {
-            _ if Self::is_one_at_most(expression) => {}
+            _ if self.is_one_at_most(expression) => {}
             // A list that is written out can have the same node twice.
-            _ if Self::length(expression).is_some_and(|length| length > 1) => {
+            _ if self.length(expression).is_some_and(|length| length > 1) => {
                 found.push(Vec::new());
             }
             Form::Concat(members) => {

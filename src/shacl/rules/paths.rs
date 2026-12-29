@@ -78,7 +78,7 @@ impl Evaluation<'_> {
     ) -> Evaluated<Vec<Choice>> {
         let starts = match start {
             None => vec![Choice::of(self.focus()?)],
-            Some(start) => match Self::length(start) {
+            Some(start) => match self.length(start) {
                 Some(0) => return Ok(Vec::new()),
                 // Each choice is for other cases.
                 Some(1) => self.nodes(start)?,
@@ -169,7 +169,7 @@ impl Evaluation<'_> {
         Ok(Some(choice))
     }
     pub(super) fn instances(&mut self, classes: &Expression) -> Evaluated<Vec<Choice>> {
-        let Some(classes) = Self::constants(classes) else {
+        let Some(classes) = self.constants(classes) else {
             return self.unsupported(v::INSTANCES_OF);
         };
         let choices = classes.into_iter().map(|class| {

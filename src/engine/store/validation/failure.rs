@@ -2,12 +2,12 @@
 use super::pass::Pass;
 use crate::{
     engine::{id::Id, store::texts::TextReader},
-    shacl::{EvaluationFailure, ShapeError, Shapes},
+    shacl::{EvaluationFailure, PartName, ShapeError, Shapes},
 };
 use std::{collections::HashSet, error::Error, fmt, io};
 
 /// What fails for a node.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) enum Cause {
     /// The query of the constraint at this place says so.
     Constraint(usize),
@@ -22,7 +22,7 @@ pub(super) enum Cause {
         /// The property of the shape that has it.
         property: &'static str,
         /// The property that says which part of it fails.
-        part: &'static str,
+        part: PartName,
         failure: EvaluationFailure,
     },
 }
@@ -69,7 +69,7 @@ impl QueryFailure {
                 failure,
             } => {
                 let shape = shapes.at(self.shape);
-                ShapeError::of_expression(shape, property, part, failure, self.focus)
+                ShapeError::of_expression(shape, property, &part, failure, self.focus)
             }
         }
     }

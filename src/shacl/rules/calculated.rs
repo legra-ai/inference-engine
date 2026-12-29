@@ -1,7 +1,8 @@
 //! What shapes calculate: values, target nodes, and what is out of use.
 use super::{calculation::CalculatedNodes, rule::RuleReader};
 use crate::shacl::{
-    IllFormed, ShapeError, ShapesGraph, sparql::QueryReader, values::Values, vocabulary as v,
+    IllFormed, ShapeError, ShapesGraph, functions::Known, sparql::QueryReader, values::Values,
+    vocabulary as v,
 };
 use rdf_structural_model::Term;
 use std::collections::HashSet;
@@ -29,14 +30,14 @@ pub(crate) enum Switched {
     Property(usize),
 }
 impl CalculatedValues {
-    /// Those of a shape. `derived` are the properties for which any shape calculates values.
+    /// Those of a shape.
     pub(in crate::shacl) fn read<'g>(
         shape: Values<'g>,
         switches: &[(Switched, &'g Term)],
-        derived: &HashSet<&'g str>,
+        known: &Known<'g>,
         queries: &QueryReader<'g>,
     ) -> Result<Option<Self>, ShapeError> {
-        let read = |named| CalculatedNodes::read(shape, named, derived, queries);
+        let read = |named| CalculatedNodes::read(shape, named, known, queries);
         let [always, otherwise] = v::DERIVED.map(|property| {
             let Some(node) = shape.one(property)? else {
                 return Ok(None);

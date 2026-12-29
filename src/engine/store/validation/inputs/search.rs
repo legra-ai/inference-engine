@@ -93,6 +93,9 @@ impl Search<'_> {
             for predicate in &predicates.expressing {
                 self.statements(*predicate, None, |_, _| true).await?;
             }
+            self.functions(predicates).await?;
+        } else {
+            self.bodies_of_shapes().await?;
         }
         self.superclasses().await?;
         self.types_of_closed().await?;
@@ -181,7 +184,7 @@ impl Search<'_> {
         self.arguments_in_named_graphs(&properties, &known).await
     }
     /// Take what the named graphs say about `known` shapes and rules with these properties.
-    async fn arguments_in_named_graphs(
+    pub(super) async fn arguments_in_named_graphs(
         &mut self,
         properties: &BTreeSet<u64>,
         known: &HashSet<u64>,
@@ -210,7 +213,10 @@ impl Search<'_> {
         Ok(())
     }
     /// These classes and all below them, with the statements that say so.
-    async fn classes(&mut self, first: &[&str]) -> Result<BTreeSet<u64>, InputShapesError> {
+    pub(super) async fn classes(
+        &mut self,
+        first: &[&str],
+    ) -> Result<BTreeSet<u64>, InputShapesError> {
         let first = first.iter().filter_map(|name| self.names.get(name));
         let first = first.collect();
         self.with_subclasses(first).await
@@ -232,7 +238,7 @@ impl Search<'_> {
         }
         Ok(all)
     }
-    async fn typed(
+    pub(super) async fn typed(
         &mut self,
         classes: &BTreeSet<u64>,
         is_wanted: impl Fn(&Self, u64) -> bool,
@@ -271,7 +277,7 @@ impl Search<'_> {
         }
         Ok(subjects)
     }
-    fn take(&mut self, statement: [u64; 3]) -> Result<(), GraphTooLarge> {
+    pub(super) fn take(&mut self, statement: [u64; 3]) -> Result<(), GraphTooLarge> {
         self.found.insert(statement);
         if self.found.len() > ShapesGraph::MOST {
             return Err(GraphTooLarge);
@@ -308,7 +314,7 @@ impl Search<'_> {
         self.follow(shapes, &[below], |_, _| true).await
     }
     /// Take what nodes have for some predicates, and then the same for the values that come next.
-    async fn follow(
+    pub(super) async fn follow(
         &mut self,
         mut open: BTreeSet<u64>,
         predicates: &[u64],

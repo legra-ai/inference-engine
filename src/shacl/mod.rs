@@ -46,6 +46,8 @@ mod error;
 mod evaluation_failure;
 #[cfg(feature = "engine")]
 mod expression;
+#[cfg(feature = "engine")]
+mod functions;
 mod graph;
 mod ill_formed;
 mod nested;
@@ -105,8 +107,8 @@ pub use ill_formed::IllFormed;
 pub(crate) use ordered_value::OrderedValue;
 #[cfg(feature = "engine")]
 pub(crate) use rules::{
-    CalculatedList, CalculatedNodes, FailureQuery, InferenceRules, KnownCheck, Purpose, RuleQuery,
-    Switched, Unmade,
+    CalculatedList, CalculatedNodes, FailureQuery, InferenceRules, KnownCheck, PartName, Purpose,
+    RuleQuery, Switched, Unmade,
 };
 pub use shape::{Constraint, Nested, Shape, ShapeIndex, ShapeTarget};
 pub use shapes::Shapes;

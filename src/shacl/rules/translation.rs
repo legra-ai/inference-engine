@@ -1,11 +1,12 @@
 //! From node expressions to the rules for one place.
 use super::{checks::Checks, evaluation::Evaluation, place::Place};
-use crate::shacl::{ShapeError, ShapeProblem, values::Values, vocabulary as v};
+use crate::shacl::{ShapeError, ShapeProblem, functions::Known, values::Values, vocabulary as v};
 use crate::sparql_rl::{
     Element, MatchedGraph, Position, Rule, RuleElement, RuleFocus, RuleLimits, Target, TermPattern,
     TriplePattern,
 };
 use iri_rfc3987::Iri;
+use std::collections::HashSet;
 
 /// Writes the rules of one rule or shape for the nodes of one place.
 pub(super) struct Translation<'g, 'l> {
@@ -17,7 +18,12 @@ pub(super) struct Translation<'g, 'l> {
     limits: &'l RuleLimits,
 }
 impl<'g, 'l> Translation<'g, 'l> {
-    pub fn new(owner: Values<'g>, place: &Place, limits: &'l RuleLimits) -> Self {
+    pub fn new(
+        owner: Values<'g>,
+        place: &Place,
+        known: &'g Known<'g>,
+        limits: &'l RuleLimits,
+    ) -> Self {
         let mut start = Vec::new();
         let (focus, runs_for) = match place {
             Place::Global => (None, RuleFocus::Graph),
@@ -36,6 +42,10 @@ impl<'g, 'l> Translation<'g, 'l> {
                 names: 0,
                 checks: Vec::new(),
                 is_checked: false,
+                known,
+                arguments: Vec::new(),
+                bound: HashSet::new(),
+                called: 0,
             },
             start,
             runs_for,

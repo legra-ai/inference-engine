@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     engine::store::{paths::PairSession, tasks::Tasks},
-    shacl::{EvaluationFailure, Switched, vocabulary as v},
+    shacl::{EvaluationFailure, PartName, Switched, vocabulary as v},
 };
 use std::{io, sync::Arc};
 
@@ -138,7 +138,7 @@ impl Pass {
                 let Some(is_off) = is_off else {
                     let cause = Cause::Expression {
                         property: v::DEACTIVATED,
-                        part: v::DEACTIVATED,
+                        part: PartName::Known(v::DEACTIVATED),
                         failure: EvaluationFailure::NoTruthValue,
                     };
                     return Err(self.failure(shape.place(), cause, *node).await);

@@ -1,5 +1,6 @@
 //! Finds the shapes and the rules among the statements of the input.
 mod described;
+mod functions;
 mod named_graphs;
 mod names;
 mod search;

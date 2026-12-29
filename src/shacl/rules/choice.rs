@@ -22,7 +22,11 @@ impl Choice {
     /// What has to match for the node to be there. A function has a result, or the run fails.
     pub fn presence(&self) -> Vec<RuleElement> {
         let elements = self.elements.iter();
-        let patterns = elements.filter(|part| !matches!(part.element, Element::Set(_)));
+        let patterns = elements.filter(|part| match &part.element {
+            // A pattern can go on from what a function gives.
+            Element::Set(set) => self.elements.iter().any(|part| part.has(&set.variable)),
+            _ => true,
+        });
         patterns.cloned().collect()
     }
 }

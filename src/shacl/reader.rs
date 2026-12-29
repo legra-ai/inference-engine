@@ -1,6 +1,7 @@
 #[cfg(feature = "engine")]
 use super::{
     DisallowedSeverities,
+    functions::Known,
     rules::{CalculatedValues, Switched},
     sparql::{Ignored, QueryReader},
 };
@@ -44,9 +45,9 @@ pub(super) struct Reader<'g> {
     constraints: HashSet<&'g Term>,
     #[cfg(feature = "engine")]
     queries: QueryReader<'g>,
-    /// The properties for which shapes calculate values.
+    /// The properties for which shapes calculate values, and the functions.
     #[cfg(feature = "engine")]
-    derived: HashSet<&'g str>,
+    known: Known<'g>,
 }
 impl<'g> Reader<'g> {
     /// For all shapes of the graph.
@@ -63,7 +64,7 @@ impl<'g> Reader<'g> {
             #[cfg(feature = "engine")]
             queries: QueryReader::new(graph, &kinds),
             #[cfg(feature = "engine")]
-            derived: CalculatedValues::properties(graph),
+            known: Known::new(graph, &kinds, CalculatedValues::properties(graph)),
             kinds,
             asked: None,
             constraints: HashSet::new(),
@@ -195,15 +196,15 @@ impl<'g> Reader<'g> {
                 shape.queries = queries.constraints;
                 let expressions =
                     self.queries
-                        .expressions(values, &self.annotations, &self.derived)?;
+                        .expressions(values, &self.annotations, &self.known)?;
                 shape.queries.extend(expressions);
                 others.ignored.extend(queries.ignored);
                 others.ignored.extend(Ignored::empty_targets(values));
                 let switches = self.switches(values, &shape)?;
-                let unknown = Ignored::unknown_variables(values, &shape, &switches);
+                let unknown = Ignored::unknown_variables(&self.known, values, &shape, &switches);
                 others.ignored.extend(unknown);
                 shape.calculated =
-                    CalculatedValues::read(values, &switches, &self.derived, &self.queries)?;
+                    CalculatedValues::read(values, &switches, &self.known, &self.queries)?;
             }
             shapes.push(shape);
         }
@@ -217,7 +218,11 @@ impl<'g> Reader<'g> {
         }
         let unsupported = others.finish(&shapes)?;
         #[cfg(feature = "engine")]
-        others.look_elsewhere(self.graph, |node| self.places.contains_key(node));
+        {
+            let is_shape = |node: &Term| self.places.contains_key(node);
+            others.look_elsewhere(self.graph, is_shape);
+            others.ignored.extend(self.known.ignored(is_shape));
+        }
         #[cfg(feature = "engine")]
         let incomplete = self.undescribed(&mut others.ignored)?;
         Ok(Shapes {

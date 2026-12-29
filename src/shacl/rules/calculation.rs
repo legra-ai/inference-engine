@@ -2,11 +2,12 @@
 //!
 //! The patterns are those that rules have for the same expressions. A query runs once for all
 //! focus nodes, and starts with each of them as the value of `$this`.
-use super::{choice::Choice, evaluation::Evaluation};
+use super::{checks::PartName, choice::Choice, evaluation::Evaluation};
 use crate::shacl::sparql::QueryReader;
 use crate::shacl::{
     EvaluationFailure, ShapeError,
-    expression::{ExpressionReader, Scope},
+    expression::ExpressionReader,
+    functions::{Known, Scope},
     values::Values,
     vocabulary as v,
 };
@@ -47,7 +48,7 @@ pub(crate) struct CalculatedList {
 pub(crate) struct FailureQuery {
     pub query: Query,
     /// The property that says which part of the expression it is.
-    pub property: &'static str,
+    pub part: PartName,
     pub failure: EvaluationFailure,
 }
 impl CalculatedNodes {
@@ -55,10 +56,10 @@ impl CalculatedNodes {
     pub(in crate::shacl) fn read<'g>(
         shape: Values<'g>,
         (property, node): (&'static str, &'g Term),
-        derived: &HashSet<&'g str>,
+        known: &Known<'g>,
         queries: &QueryReader<'g>,
     ) -> Result<Self, ShapeError> {
-        if let Some(query) = queries.expression(shape, node, &Self::prebound(), derived)? {
+        if let Some(query) = queries.expression(shape, node, &Self::prebound(), known)? {
             return Ok(Self {
                 nodes: vec![query],
                 failures: Vec::new(),
@@ -66,11 +67,11 @@ impl CalculatedNodes {
         }
         let reader = ExpressionReader {
             owner: shape,
-            derived,
+            known,
             scope: Scope::FocusNode,
         };
         let expression = reader.expression(property, node)?;
-        let mut translation = Translation::new(shape);
+        let mut translation = Translation::new(shape, known);
         let choices = translation.evaluation.nodes(&expression)?;
         Ok(CalculatedNodes {
             failures: translation.failures()?,
@@ -97,10 +98,10 @@ impl CalculatedList {
     pub(in crate::shacl) fn read<'g>(
         shape: Values<'g>,
         (property, node): (&'static str, &'g Term),
-        derived: &HashSet<&'g str>,
+        known: &Known<'g>,
         queries: &QueryReader<'g>,
     ) -> Result<Self, ShapeError> {
-        if let Some(query) = queries.expression(shape, node, &Self::prebound(), derived)? {
+        if let Some(query) = queries.expression(shape, node, &Self::prebound(), known)? {
             return Ok(Self {
                 parts: vec![(0, query)],
                 is_whole: true,
@@ -109,11 +110,11 @@ impl CalculatedList {
         }
         let reader = ExpressionReader {
             owner: shape,
-            derived,
+            known,
             scope: Scope::ValueNode,
         };
         let expression = reader.expression(property, node)?;
-        let mut translation = Translation::new(shape);
+        let mut translation = Translation::new(shape, known);
         let parts = translation.evaluation.parts(&expression)?;
         let failures = translation.failures()?;
         let parts = parts.iter().enumerate();
@@ -145,7 +146,7 @@ struct Translation<'g> {
     tests: usize,
 }
 impl<'g> Translation<'g> {
-    fn new(owner: Values<'g>) -> Self {
+    fn new(owner: Values<'g>, known: &'g Known<'g>) -> Self {
         Self {
             evaluation: Evaluation {
                 rule: owner,
@@ -154,6 +155,10 @@ impl<'g> Translation<'g> {
                 names: 0,
                 checks: Vec::new(),
                 is_checked: false,
+                known,
+                arguments: Vec::new(),
+                bound: HashSet::new(),
+                called: 0,
             },
             tests: 0,
         }
@@ -168,7 +173,7 @@ impl<'g> Translation<'g> {
                     Projection::none(),
                     self.group(&check.elements)?,
                 ),
-                property: check.property,
+                part: check.part.clone(),
                 failure: check.failure,
             })
         });
@@ -207,7 +212,7 @@ impl<'g> Translation<'g> {
                 Part::Triple(pattern) => {
                     ElementKind::Triples(vec![TriplesItem::Triple(pattern.clone())])
                 }
-                Part::Path(path) => Self::path(Self::whole_path(&path.pattern, &mut parts)),
+                Part::Path(path) => self.path(self.whole_path(&path.pattern, &mut parts)),
                 Part::Filter(expression) => ElementKind::Filter(Self::plain(expression.clone())),
                 Part::Not(negation) => self.absence(&negation.body)?,
                 Part::Set(set) => {
@@ -231,10 +236,11 @@ impl<'g> Translation<'g> {
     }
     /// A path that can be empty leads from a node to itself. In SPARQL that needs a statement
     /// with the node, and a focus node, a value node or a constant can be in none.
-    fn path(pattern: PathPattern) -> ElementKind {
+    fn path(&self, pattern: PathPattern) -> ElementKind {
         let is_start = match &pattern.subject {
             TermPattern::Variable(variable) => {
-                [Target::node(), Evaluation::value_node()].contains(variable)
+                let given = [Target::node(), Evaluation::value_node()];
+                given.contains(variable) || self.evaluation.bound.contains(variable)
             }
             _ => true,
         };
@@ -255,8 +261,9 @@ impl<'g> Translation<'g> {
         ElementKind::Union(parts.into())
     }
     /// The path from here on, with the parts that go on where it ends. Nothing else has the
-    /// nodes in between.
+    /// nodes in between, but for an argument of a function.
     fn whole_path<'p>(
+        &self,
         first: &PathPattern,
         rest: &mut std::iter::Peekable<impl Iterator<Item = &'p RuleElement>>,
     ) -> PathPattern {
@@ -265,6 +272,7 @@ impl<'g> Translation<'g> {
         let mut steps = vec![whole.path];
         while let Some(Part::Path(next)) = rest.peek().map(|part| &part.element)
             && next.pattern.subject == whole.object
+            && !self.is_argument(&whole.object)
         {
             steps.push(next.pattern.path.clone());
             whole.object = next.pattern.object.clone();
@@ -275,6 +283,9 @@ impl<'g> Translation<'g> {
             _ => Path::Sequence(steps),
         };
         whole
+    }
+    fn is_argument(&self, node: &TermPattern) -> bool {
+        matches!(node, TermPattern::Variable(variable) if self.evaluation.bound.contains(variable))
     }
     fn instances(target: &Target) -> ElementKind {
         let mut items = vec![TriplesItem::Triple(target.pattern.clone())];
