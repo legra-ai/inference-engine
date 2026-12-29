@@ -1064,9 +1064,9 @@ that is a local folder is left out unless `--record-paths=full`. An unmodified
 file on GitHub, GitLab, Codeberg or Bitbucket also gets a `dcat:downloadURL` that
 is pinned to the commit.
 
-With the `rdfs` profile, the validation report warns when the metadata that the
-run writes holds a local account name in a path, the host name, an e-mail
-address or a credential in a URL. The warning names the kind, never the value.
+The validation report has a note if the metadata that the run writes holds a
+local account name in a path, the host name, an e-mail address or a credential
+in a URL. The note names the kind, never the value.
 It is left out when the input marks a dataset with
 `dprod:informationSensitivityClassification` or `dpv:hasPersonalDataCategory`.
 
