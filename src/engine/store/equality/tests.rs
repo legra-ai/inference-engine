@@ -1,4 +1,5 @@
 //! Classes of terms with tables of every size.
+mod keys;
 mod spellings;
 use super::{EdgeRow, Identity, Pairs, Ranks, components::Components};
 use crate::engine::{

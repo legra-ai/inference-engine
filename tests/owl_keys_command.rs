@@ -260,3 +260,35 @@ fn keys_of_several_graphs_are_listed_by_their_names() {
         assert_eq!(lines.collect::<Vec<_>>(), expected, "{options:?}");
     }
 }
+
+/// A key can have any number of properties, and members can share several values of each.
+#[test]
+fn a_long_key_is_used_and_the_notice_stays_short() {
+    for (length, shown, others) in [(32, 32, ""), (33, 5, " and 28 more properties")] {
+        let input = Input::new();
+        let mut graph = Statements::default();
+        let properties: Vec<_> = (0..length).map(|i| format!("urn:p{i:02}")).collect();
+        let properties: Vec<_> = properties.iter().map(String::as_str).collect();
+        key(&mut graph, &properties);
+        for name in ["urn:a", "urn:b", "urn:c1"] {
+            graph.add(name, "rdf:type", "urn:c");
+            for property in &properties {
+                // The last one is different in the last property only.
+                let is_other = name == "urn:c1" && *property == properties[length - 1];
+                for value in ["urn:1", "urn:2"] {
+                    let value = if is_other { "urn:3" } else { value };
+                    graph.add(name, property, value);
+                }
+            }
+        }
+        for options in OPTIONS {
+            let output = input.run(&graph.text(), options);
+            assert_eq!(links(&output), ["<urn:b> = <urn:a> ."], "{options:?}");
+            let names: Vec<_> = properties.iter().map(|name| format!("<{name}>")).collect();
+            let names = names[..shown].join(", ");
+            let notice = format!("2 names combined because of the key {names}{others}\n");
+            assert!(errors(&output).contains(&notice), "{output:?}");
+            assert!(!errors(&output).contains("too long"), "{output:?}");
+        }
+    }
+}

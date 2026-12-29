@@ -1,7 +1,8 @@
 //! Keeps one representative for each class of equal terms of a graph.
 //!
 //! Each step takes the facts that were added since the last one. They make pairs of
-//! terms equal ([`candidates`], [`single`], [`keys`]). The pairs form classes ([`components`]), without
+//! terms equal ([`candidates`], [`single`], [`keys`], for keys with many groups also [`alike`]
+//! and [`couples`]). The pairs form classes ([`components`]), without
 //! those that cannot be ([`violations`], [`exclusive`], [`repair`]). Then every fact about another
 //! member becomes the same fact about the representative ([`rewrite`]). At the end the
 //! output lists the facts of every member ([`expand`]). [`causes`] tells which names are
@@ -14,6 +15,7 @@
 //! All of these read and make sorted runs. Only tables of `Forest` and
 //! `Table` are in memory, and they have a limit: with more terms the same
 //! work takes more passes.
+mod alike;
 mod candidates;
 mod cause;
 mod causes;
@@ -21,6 +23,7 @@ mod choice;
 mod classes;
 mod combined;
 mod components;
+mod couples;
 mod exclusive;
 mod expand;
 mod facts;

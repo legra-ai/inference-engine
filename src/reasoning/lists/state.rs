@@ -1,7 +1,7 @@
 //! The rules about lists during one run.
 use super::{
     Axiom, Instances, Kept, ListNames, MalformedList,
-    reader::{Failure, PROPERTIES, Reading, Walk},
+    reader::{Failure, Reading, Walk},
     rules::Property,
 };
 use crate::reasoning::{
@@ -30,6 +30,8 @@ pub(in crate::reasoning) struct Lists<T> {
     long: Kept<T>,
     /// Whether something that should be a list was none.
     malformed: bool,
+    /// See [`Self::with_long_keys`].
+    has_long_keys: bool,
 }
 
 impl<T: Clone + Eq + Send + Sync> Lists<T> {
@@ -49,7 +51,13 @@ impl<T: Clone + Eq + Send + Sync> Lists<T> {
             short: Kept::new(),
             long: Kept::new(),
             malformed: false,
+            has_long_keys: false,
         }
+    }
+    /// Say whether a key can have any number of properties, as the store has no rule for it.
+    pub const fn with_long_keys(mut self, has_long_keys: bool) -> Self {
+        self.has_long_keys = has_long_keys;
+        self
     }
     /// The terms that name the parts of a list, and what has one.
     pub async fn constants<S>(mut self, store: &mut S) -> Result<Vec<T>, StoreError<S>>
@@ -331,7 +339,7 @@ impl<T: Clone + Eq + Send + Sync> Lists<T> {
                 members.push(member);
             }
         }
-        if self.properties[place].has_properties() && walk.length() > PROPERTIES {
+        if walk.length() > self.properties[place].most(self.has_long_keys) {
             return Err(Failure::Malformed(MalformedList::TooLong));
         }
         Ok((walk.length(), members))

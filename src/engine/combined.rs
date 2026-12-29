@@ -9,9 +9,24 @@ pub(crate) enum CombinedBy {
     Property(String),
     /// A property of which a restriction allows one value.
     OneValue(String),
-    /// The properties of a key.
-    // bounded: a key has at most 32 properties.
-    Key(Vec<String>),
+    /// The properties of a key: the first ones, and how many others there are.
+    // bounded: `CombinedBy::ALL` properties.
+    Key(Vec<String>, u64),
+}
+impl CombinedBy {
+    /// A key with no more properties is shown as a whole.
+    const ALL: usize = 32;
+    /// So many properties of a longer key are shown.
+    const FIRST: usize = 5;
+
+    /// How many properties of a key are shown, of so many.
+    pub const fn shown(properties: usize) -> usize {
+        if properties > Self::ALL {
+            Self::FIRST
+        } else {
+            properties
+        }
+    }
 }
 impl fmt::Display for CombinedBy {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -22,13 +37,17 @@ impl fmt::Display for CombinedBy {
             Self::OneValue(property) => {
                 write!(f, "a restriction to one value of {}", Short(property))
             }
-            Self::Key(properties) => {
+            Self::Key(properties, others) => {
                 write!(f, "the key ")?;
                 for (place, property) in properties.iter().enumerate() {
                     let comma = if place == 0 { "" } else { ", " };
                     write!(f, "{comma}{}", Short(property))?;
                 }
-                Ok(())
+                match others {
+                    0 => Ok(()),
+                    1 => write!(f, " and 1 more property"),
+                    many => write!(f, " and {many} more properties"),
+                }
             }
         }
     }

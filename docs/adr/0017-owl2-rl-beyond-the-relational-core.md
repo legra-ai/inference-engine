@@ -79,12 +79,56 @@ classes once.
 
 **Keys** (`prp-key`). The members of the class are one group at first. Each property of the
 key divides the groups by its values, and groups of one are left out. The members that
-share a group after the last property are paired with the smallest. Every step is a sort, so
-no pairs of members are compared. A member without a value for one of the properties is
-equal to none, and neither the rule nor this asks that members have names, as `owl:hasKey`
+share a group after the last property are paired with the smallest. Every step is a sort. A
+member without a value for one of the properties is equal to none, and neither the rule nor this asks that members have names, as `owl:hasKey`
 in the direct semantics does. A key without properties makes nothing equal: the rule table
-has no such rule, and read literally it would make all members one. A malformed list, or
-one with more than 32 properties, is reported as in section 2 and not used.
+has no such rule, and read literally it would make all members one. A malformed list is
+reported as in section 2 and not used. A key can have as many properties as a list can have
+members in memory.
+
+Members that share several values of a property are together in several groups after it. When
+a key has more than four times as many rows as at the last check, two things keep that from going on:
+
+1. **Groups with the same members.** One of them is enough: the others divide in the same way,
+   and give the same pairs. A hash brings them together, and all their members are compared,
+   so two groups with the same hash are never mixed up. This does not change any result.
+2. **Couples.** If the key still has more than 65,536 rows, and also more than its members make
+   couples, the couples are used instead. A couple stays for as long as its two members share a
+   value of each property, and it is one row whatever number of values they share.
+
+The first check compares with the rows after the first property, or with 4,096 if these are fewer. Each key is
+looked at alone. So the change to couples depends on the facts, and not on the memory, the number
+of workers, the order of the input or other keys.
+
+A key with *n* members never keeps more rows than four times the largest of 65,536, the
+number of facts with its first property, and *n*(*n* − 1)/2. Each property then takes at most a row for each of
+these and each value of a member. That is polynomial, and all of it is sorted runs, which go to
+disk, so the memory is limited. What stays slow is a key whose many members share several values
+in ever different combinations: that takes time with the square of their number.
+With 1,000 such members, 33 properties took 18 seconds of processor time, and 100 took 43. With `--max-memory 256`
+the first of these used 90 MiB, and gave the same facts.
+Without a limit, the engine uses up to half of the memory of the machine.
+
+**With a contradiction**, a key that changes to couples can report other statements than groups would, and can
+leave other terms equal, but each of them follows from the rules. Groups only compare a member with the
+smallest one of its group. If those two are stated to be different, nothing compares the member with the others.
+Couples compare any two members, so they are often left with more that is equal. In detail:
+
+- Without a contradiction, groups and couples make the same terms equal.
+- Both report something about the same classes of terms.
+- If one such key takes part in a class of terms, and groups report a statement because of it, so do couples.
+  Up to the first refused pair, both have the same terms equal: a pair that only couples have follows from two
+  earlier ones with a smaller member.
+- If several such keys take part, the contradiction is always reported, but perhaps because of another of them or of
+  `owl:sameAs`. To find out which ones groups would report means to find one value of each property that two
+  members share, and that no smaller member has all of. In the worst case that takes as long as the groups.
+
+Two more things would leave out rows, but would change what is reported for keys with few groups, so they are not done.
+A group within a larger one adds no equality, but with a contradiction its pairs decide which statements are reported.
+The pairs of a group whose members are equal for another reason count in the notice below.
+
+A store that has no representatives gets a rule for each key. There every shared value is a
+match of its own, so such a key keeps the limit of 32 properties.
 
 A later step only looks at members that are new or have a new value. For a key it adds
 everyone who shares a value of the first property with one of these, since nobody else can
@@ -92,7 +136,8 @@ have the same key. All members are read again if a restriction or key is new, or
 came into the class of the values. Members and values are both read in ascending order, so
 this takes one pass over the property.
 
-The notice of names that were combined shows a key by its properties, and a restriction by
+The notice of names that were combined shows a key by its properties, of which a key with more
+than 32 shows five, and a restriction by
 the property that it is about. Neither shows a value. A shared value can be
 written in several ways, such as `1` and `01` ([ADR 0021](0021-equal-literal-values.md)).
 

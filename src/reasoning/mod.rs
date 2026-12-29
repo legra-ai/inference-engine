@@ -214,8 +214,9 @@ pub trait ReasoningStore: Send {
     /// Begin to make terms equal, if this store can keep one representative for each
     /// class of equal terms.
     ///
-    /// The store finds the terms that the added facts make equal: by `owl:sameAs`, and
-    /// by functional and inverse functional properties. It chooses a representative
+    /// The store finds the terms that the added facts make equal: by `owl:sameAs`, by
+    /// functional and inverse functional properties, by restrictions to one value, and by keys,
+    /// which can have any number of properties. It chooses a representative
     /// for each class, and replaces every fact about another member by the same fact
     /// about the representative. Later snapshots and [`Self::resolve_iri`] have
     /// representatives only, and [`TripleSource::scan_added`] has the facts that

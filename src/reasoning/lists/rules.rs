@@ -1,5 +1,5 @@
 //! Which rules about lists a run has, and the properties that name their lists.
-use super::Lists;
+use super::{Lists, reader::PROPERTIES};
 use crate::reasoning::{ReasoningError, ReasoningStore};
 use rdf_reasoning::OwlListRuleId;
 use std::sync::Arc;
@@ -74,6 +74,16 @@ impl<T> Property<T> {
         self.whole
             .iter()
             .any(|clause| of_properties.contains(clause))
+    }
+    /// How many members its lists can have. A key can have any number in a store that compares
+    /// the members of a class itself.
+    pub fn most(&self, has_long_keys: bool) -> usize {
+        let is_limited = self.whole.iter().any(|clause| match clause {
+            OwlListRuleId::PrpSpo2 => true,
+            OwlListRuleId::PrpKey => !has_long_keys,
+            _ => false,
+        });
+        if is_limited { PROPERTIES } else { usize::MAX }
     }
     fn add(&mut self, clause: OwlListRuleId) {
         use OwlListRuleId::{ClsInt1, ClsInt2, ClsOo, ClsUni, PrpKey, PrpSpo2, ScmInt, ScmUni};

@@ -165,10 +165,11 @@ impl Restriction {
         if !(all || facts.may_add(&[property]) || facts.may_add(&[rdf_type, class])) {
             return Ok(into);
         }
+        let own = [property];
         let mut members = if all {
             Members::all(&facts, class)
         } else {
-            Members::changed(&facts, class, &[property])
+            Members::changed(&facts, class, &own)
         };
         let mut values = Values::open(&facts, property, Order::Pso).await?;
         // bounded: one block of rows each.
