@@ -471,9 +471,9 @@ dependencies = [
 
 [[package]]
 name = "datalog-structural-model"
-version = "3.2.59"
+version = "3.2.62"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c39b04e846ef08f86af2adea6fcd65323be335f4ee9308cb12349216ff0e06af"
+checksum = "85ffa8d141efe92d4307e605592f6f0db581d8ba5edca4ca2bec44cb07fad7c2"
 dependencies = [
  "blake3",
  "rhusky",
@@ -1739,9 +1739,9 @@ dependencies = [
 
 [[package]]
 name = "iri-rfc3987"
-version = "0.3.31"
+version = "0.3.33"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "afb5a82c4a7e9298b0eadc9b27a38775c68dfa539fa28f0b352426e1ab03670d"
+checksum = "035660e921d90457b9afa28fd3e3aad6a97e22bb4e7ab6a3d701a27f5fd58d46"
 dependencies = [
  "borrow-or-share",
  "ref-cast",
@@ -2478,9 +2478,9 @@ checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
 name = "rdf-line-codec"
-version = "0.0.38"
+version = "0.0.41"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a569c3a4ac9c8cc9ad9d392b51b76563148626ea71465c8fc6c4b6e4cfebac66"
+checksum = "988e53aa38f7ab97e668a6e16c355941058432c26a53abbfb4d16f4cc07966a6"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
@@ -2495,9 +2495,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-reasoning"
-version = "2.23.35"
+version = "2.23.36"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9e8b873499539485c2fe2d40c1c01c7e6e885a480533b3428e2b3182465165d3"
+checksum = "a71f56d02b7e627f4c24cc8109f5f2baf8e694ce9fd1e766878353a4144e1914"
 dependencies = [
  "datalog-structural-model",
  "iri-rfc3987",
@@ -2510,9 +2510,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-structural-model"
-version = "0.7.46"
+version = "0.7.51"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9ec948841e79fd09482ddea68e8396a4d18e90c8bea5ea1246e406ce5fe2fce9"
+checksum = "3e4d6945c55d31a377ace7cf648e85fb667f0ac8d0691ded22bea2528eeed058"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
@@ -2523,9 +2523,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-turtle-codec"
-version = "0.0.59"
+version = "0.0.66"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cf38ad7fe7c766bd9f54f7847a25bda4161b0237b4fb5c0982443b4769e4514d"
+checksum = "8edcb7642fe170c5d904c158c03386ad85fafc24671ea65e536f787ccb933a23"
 dependencies = [
  "borrow-or-share",
  "iri-namespace",
@@ -2628,9 +2628,9 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "rhusky"
-version = "2.0.27"
+version = "2.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "31f34129a4dab9b704cc6977eeb637756b949906b95348058e04d949bf631964"
+checksum = "89cd6e8df079c336e338e7ee744585e9d0afa7d8195e50db0a4dc91c9edab0ab"
 dependencies = [
  "async-fs-io",
  "tokio",
@@ -2770,9 +2770,9 @@ dependencies = [
 
 [[package]]
 name = "shacl-structural-model"
-version = "6.5.34"
+version = "6.5.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c328558c0e88705aa2fc065011c08fc42ce2ff3d91d63db10dba5e19415cbe8"
+checksum = "13d9a5d26d17dc6b9fd4d7dc0bc61c5ff0ae9b99f35bc39ff54db5f359fabed5"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
@@ -2808,9 +2808,9 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "sort-governor"
-version = "0.4.31"
+version = "0.4.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "76540bb12a1cc14af83977fc8fccb3090bda9eab5aa4faf6752db7a513c61f2c"
+checksum = "ad2dd01f1ee58dcdfb39046061dd1f5c0ff2ea779284aa64474595470185d9fd"
 dependencies = [
  "async-fs-io",
  "ciborium",
@@ -3380,9 +3380,9 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xsd-datatypes"
-version = "0.1.0-alpha.15"
+version = "0.1.0-alpha.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aad474fd73e5f11e208f09a0aa6a995a3a10791607570409b0f0aed65ec7817c"
+checksum = "2404bf7ae0db615617ae540e1953b1bec8af76bf135872933b420a1953c0920e"
 dependencies = [
  "num-bigint",
  "rhusky",
