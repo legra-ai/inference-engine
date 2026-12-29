@@ -9,7 +9,7 @@ use super::{
 use crate::{
     engine::{
         Evaluation, Limit, Rules, RulesWanted, Settings, ShapesApart, ShapesRefusal, ShapesView,
-        Validation,
+        Short, Validation,
         delivery::{Delivery, Record},
         failure::EvaluationError,
         finding::FindingPath,
@@ -22,7 +22,7 @@ use crate::{
     sparql_rl::ExecutableRuleSet,
 };
 use rdf_structural_model::{GraphName, Quad, Term, Triple};
-use std::{error::Error, io, num::NonZeroU32, sync::Arc};
+use std::{convert::Infallible, error::Error, io, num::NonZeroU32, sync::Arc};
 use tokio::{
     runtime::{self, Runtime},
     sync::{mpsc, oneshot},
@@ -339,15 +339,24 @@ impl Task {
             true => FindingDetails::None,
             false => FindingDetails::Datatypes(finding.datatypes),
         };
+        let mut message = finding.kind.sentence(finding.datatypes);
+        let hidden = finding.hidden();
+        if let Some(hidden) = hidden.clone() {
+            let Ok(names) =
+                hidden.try_map(|id| Ok::<_, Infallible>(Short(reported.text(id)).to_string()));
+            message.push(' ');
+            message.push_str(&names.sentence());
+        }
         Ok(Finding {
             kind: FindingKind::Problem(finding.kind),
-            message: finding.kind.sentence(finding.datatypes),
+            message,
             details,
             focus: term(finding.focus())?,
             path,
             value: finding.value().map(term).transpose()?,
             contradicts: finding.contradicted().map(term).transpose()?,
             statement,
+            hidden: hidden.map(|hidden| hidden.try_map(term)).transpose()?,
             graph: self.graph_name(finding.graph.name().map(|name| reported.text(name)))?,
         })
     }
@@ -360,6 +369,7 @@ impl Task {
             value: Some(self.decoder.term(&one.term)?),
             contradicts: None,
             statement: None,
+            hidden: None,
             graph: self.graph_name(one.graph.as_deref())?,
             details: FindingDetails::WithoutEffect {
                 statements: one.unused.statements,

@@ -1,5 +1,5 @@
 //! The words for problems, which name no option of the command.
-use super::finding::FindingKind;
+use super::finding::{FindingKind, HiddenTerms};
 use crate::reasoning::OverturnedPart;
 use rdf_reasoning::RdfMappedDatatypeSet;
 
@@ -30,6 +30,22 @@ impl OverturnedPart {
             "{what}. So a conclusion of the rule can be wrong, and none of the {all} \
              rules was applied to this graph."
         )
+    }
+}
+impl HiddenTerms<String> {
+    /// A sentence after that of the kind.
+    pub(crate) fn sentence(&self) -> String {
+        match self {
+            Self::Equal([a, b]) => format!("It makes {a} and {b} equal."),
+            Self::Literal(literal) => format!("The literal is {literal}."),
+        }
+    }
+    /// The same for a line about the finding, after the statement.
+    pub(crate) fn part(&self) -> String {
+        match self {
+            Self::Equal([a, b]) => format!("makes {a} and {b} equal"),
+            Self::Literal(literal) => format!("has the literal {literal}"),
+        }
     }
 }
 impl FindingKind {

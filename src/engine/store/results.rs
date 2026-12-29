@@ -80,7 +80,7 @@ impl Results {
 /// A finding with its terms in N-Triples syntax.
 pub(crate) struct ReportedFinding {
     pub finding: Finding,
-    // bounded: the at most five terms of one finding.
+    // bounded: the at most seven terms of one finding.
     texts: HashMap<Id, String>,
 }
 impl ReportedFinding {

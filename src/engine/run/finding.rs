@@ -1,6 +1,10 @@
 //! What a caller gets to know about a problem.
 use super::error::OverturnedRule;
-use crate::engine::{ShapesRefusal, finding::FindingKind as ProblemKind, unused::UnusedReason};
+use crate::engine::{
+    ShapesRefusal,
+    finding::{FindingKind as ProblemKind, HiddenTerms},
+    unused::UnusedReason,
+};
 use iri_rfc3987::Iri;
 use rdf_reasoning::RdfMappedDatatypeSet;
 use rdf_structural_model::{GraphName, Literal, Term, Triple};
@@ -13,6 +17,10 @@ pub struct Finding {
     /// What kind of finding this is.
     pub kind: FindingKind,
     /// One or two sentences about it. For a shape with messages of its own it is the first one.
+    ///
+    /// It can have names and values from the data, such as an e-mail address that is the name of
+    /// a node. The command withholds those that look like personal data, but this message does
+    /// not. So take care before you write it to a log.
     pub message: String,
     /// What the message is made of, besides the terms.
     pub details: FindingDetails,
@@ -28,6 +36,12 @@ pub struct Finding {
     /// The statement that shows the problem. `None` if there is none, or if it is no RDF, as
     /// one that rules derived about a literal.
     pub statement: Option<FoundStatement>,
+    /// Terms with the problem that the statement does not show: the two that a key or property
+    /// makes equal, or a literal inside a triple term. The message names them too.
+    ///
+    /// A statement can make many terms equal that are different. Then each term is shown with
+    /// the first term that it cannot equal, and not with all of them.
+    pub hidden: Option<HiddenTerms<Term>>,
     /// The graph that was checked.
     pub graph: GraphName,
 }

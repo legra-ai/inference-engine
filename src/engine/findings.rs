@@ -43,13 +43,12 @@ impl Findings {
             kind,
             statement: Some(statement),
             member,
+            other: None,
             datatypes: [object].into_iter().collect(),
         })
     }
     fn equality(&self, conflict: &EqualityConflict<Id>) -> Finding {
         let [first, second] = conflict.terms;
-        let [_, _, object] = conflict.statement;
-        let statement_object = object == first || object == second;
         Finding {
             graph: self.graph,
             kind: match conflict.reason {
@@ -65,8 +64,9 @@ impl Findings {
                 EqualityConflictReason::TooManyTerms(_) => FindingKind::TooManyContradictingTerms,
             },
             statement: Some(conflict.statement),
-            // The subjects of an inverse functional property are not its objects.
-            member: if statement_object { object } else { first },
+            member: first.min(second),
+            // A term that is stated to be different from itself has no other.
+            other: (first != second).then_some(first.max(second)),
             datatypes: RdfMappedDatatypeSet::EMPTY,
         }
     }
@@ -77,6 +77,7 @@ impl Findings {
             kind,
             statement,
             member,
+            other: None,
             datatypes,
         };
         let only = |datatype| [datatype].into_iter().collect();

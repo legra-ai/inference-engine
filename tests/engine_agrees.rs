@@ -7,8 +7,10 @@ mod owl_support;
 mod same_as_support;
 use consistency_support::contradictions;
 use engine_support::{Batches, Reader, Reported, command, written};
-use inference_engine::engine::{Collected, Engine, RuleSet, RunEnd, SameAs, Severity};
-use rdf_structural_model::{GraphName, Quad};
+use inference_engine::engine::{
+    Collected, Engine, FindingKind, HiddenTerms, ProblemKind, RuleSet, RunEnd, SameAs, Severity,
+};
+use rdf_structural_model::{GraphName, Quad, Subject};
 use std::{
     collections::{BTreeSet, HashSet},
     num::NonZeroUsize,
@@ -23,6 +25,13 @@ const VALUES: &str = r#"<urn:a> <urn:p> "abc"^^<http://www.w3.org/2001/XMLSchema
 _:n <http://www.w3.org/2002/07/owl#hasSelf> _:m _:g .
 _:n <http://www.w3.org/2002/07/owl#sameAs> <urn:n> _:g .
 _:n <urn:says> <<( _:m <urn:p> <<( _:m <urn:p> "1"^^<http://www.w3.org/2001/XMLSchema#int> )>> )>> _:g .
+"#;
+/// Statements that make terms equal without showing both, and a literal in a triple term.
+const HIDDEN: &str = r#"<urn:mail> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2002/07/owl#InverseFunctionalProperty> .
+<urn:a> <urn:mail> <urn:v> .
+<urn:b> <urn:mail> <urn:v> .
+<urn:a> <http://www.w3.org/2002/07/owl#differentFrom> <urn:b> .
+<urn:a> <urn:says> <<( <urn:x> <urn:p> "old"^^<http://www.w3.org/2001/XMLSchema#integer> )>> .
 "#;
 const RULES: [&str; 4] = ["owl2-rl", "rdfs", "owl-equality", "owl-consistency"];
 
@@ -87,6 +96,10 @@ async fn compare(directory: &Path, text: &str) -> BTreeSet<String> {
                 };
                 let quad = Quad::new(statement.triple.clone(), finding.graph.clone());
                 assert_eq!(statement.is_stated, stated.contains(&quad), "{finding:?}");
+                let [subject, value] = [&finding.focus, finding.value.as_ref().unwrap()];
+                let subject = Subject::try_from(subject.clone()).unwrap();
+                assert_eq!(subject, *statement.triple.subject());
+                assert_eq!(value, statement.triple.object());
             }
             if size == 7 {
                 let (_, only) = run(&engine.findings_only(), &quads, size).await;
@@ -107,6 +120,26 @@ async fn a_run_has_the_facts_and_the_findings_of_the_command() {
         kinds.extend(compare(directory.path(), &graph).await);
     }
     assert!(kinds.len() >= 7, "{kinds:?}");
+}
+
+#[tokio::test]
+async fn terms_that_a_statement_hides_are_values_of_the_finding() {
+    let directory = tempfile::tempdir().unwrap();
+    let kinds = compare(directory.path(), HIDDEN).await;
+    // The rules of RDFS and of consistency do not use the property, which is a finding too.
+    let expected = [
+        ProblemKind::IllTypedLiteral.iri(),
+        ProblemKind::EqualButStatedDifferent.iri(),
+        FindingKind::WithoutEffect.iri(),
+    ];
+    assert_eq!(kinds, expected.map(str::to_owned).into());
+    let reader = Reader::new();
+    let (_, results) = run(&engine("owl2-rl"), &reader.quads(HIDDEN), 9).await;
+    let hidden: Vec<_> = results.findings.iter().map(|f| f.hidden.clone()).collect();
+    let [a, b] = ["<urn:a>", "<urn:b>"].map(|name| reader.term(name));
+    let old = reader.term("\"old\"^^<http://www.w3.org/2001/XMLSchema#integer>");
+    let expected = [HiddenTerms::Literal(old), HiddenTerms::Equal([a, b])];
+    assert_eq!(hidden, expected.map(Some));
 }
 
 #[tokio::test]
