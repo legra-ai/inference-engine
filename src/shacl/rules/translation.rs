@@ -46,6 +46,7 @@ impl<'g, 'l> Translation<'g, 'l> {
                 arguments: Vec::new(),
                 bound: HashSet::new(),
                 called: 0,
+                is_conditional: false,
             },
             start,
             runs_for,

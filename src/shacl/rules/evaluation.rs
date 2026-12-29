@@ -2,7 +2,10 @@
 //!
 //! An expression gives a list of nodes, and a triple rule only needs to know which ones. So
 //! each expression becomes some `Choice`s, and its nodes are those of all choices together.
-use super::{checks::Check, choice::Choice};
+use super::{
+    checks::{Check, PartName},
+    choice::Choice,
+};
 use crate::shacl::{
     EvaluationFailure, ShapeError, ShapeProblem, expression::Expression, functions::Known,
     values::Values, vocabulary as v,
@@ -42,6 +45,8 @@ pub(super) struct Evaluation<'g> {
     pub bound: HashSet<Variable>,
     /// How many parts the bodies of all calls had.
     pub called: usize,
+    /// Whether what is translated now is only evaluated for some graphs or focus nodes.
+    pub is_conditional: bool,
 }
 impl Evaluation<'_> {
     pub fn nodes(&mut self, expression: &Expression) -> Evaluated<Vec<Choice>> {
@@ -50,7 +55,7 @@ impl Evaluation<'_> {
             return choices.collect();
         }
         match expression.form() {
-            Form::Var(name) if name.is_focus_node() => Ok(vec![Choice::of(self.focus()?)]),
+            Form::Var(name) if name.is_focus_node() => self.start(),
             // The reader leaves no other one than that of the value node.
             Form::Var(_) => Ok(vec![Choice::of(TermPattern::Variable(Self::value_node()))]),
             Form::PathValues {
@@ -115,13 +120,7 @@ impl Evaluation<'_> {
                 ];
                 for (conditions, branch) in cases {
                     let Some(branch) = branch else { continue };
-                    // A branch that cannot be reached is not evaluated, and so cannot fail.
-                    if conditions.is_empty() {
-                        continue;
-                    }
-                    let before = self.checks.len();
-                    let parts = self.parts(branch)?;
-                    self.only_under(&conditions, before)?;
+                    let parts = self.under(&conditions, |evaluation| evaluation.parts(branch))?;
                     let nodes: usize = parts.iter().map(Vec::len).sum();
                     count = count.saturating_add(conditions.len().saturating_mul(nodes));
                     self.refuse_too_many(count)?;
@@ -195,6 +194,13 @@ impl Evaluation<'_> {
     pub(super) fn focus(&self) -> Evaluated<TermPattern> {
         let failure = || self.failure(v::VAR, EvaluationFailure::NoFocusNode);
         self.focus.clone().ok_or_else(failure)
+    }
+    /// The focus node, as the only node.
+    pub(super) fn start(&mut self) -> Evaluated<Vec<Choice>> {
+        match &self.focus {
+            Some(focus) => Ok(vec![Choice::of(focus.clone())]),
+            None => self.failing(PartName::Known(v::VAR), EvaluationFailure::NoFocusNode),
+        }
     }
     /// The variable that has the value node, where there is one.
     pub(super) fn value_node() -> Variable {

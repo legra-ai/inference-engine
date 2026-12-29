@@ -1,5 +1,6 @@
 //! Where the paths of node expressions lead, and the instances of classes.
 use super::{
+    checks::PartName,
     choice::Choice,
     evaluation::{Evaluated, Evaluation},
 };
@@ -77,14 +78,14 @@ impl Evaluation<'_> {
         start: Option<&Expression>,
     ) -> Evaluated<Vec<Choice>> {
         let starts = match start {
-            None => vec![Choice::of(self.focus()?)],
+            None => self.start()?,
             Some(start) => match self.length(start) {
                 Some(0) => return Ok(Vec::new()),
                 // Each choice is for other cases.
                 Some(1) => self.nodes(start)?,
                 Some(_) => {
                     let failure = EvaluationFailure::SeveralFocusNodes;
-                    return Err(self.failure(v::FOCUS_NODE, failure));
+                    return self.failing(PartName::Known(v::FOCUS_NODE), failure);
                 }
                 // Whether it fails depends on the data.
                 None => return self.unsupported(v::FOCUS_NODE),
@@ -172,10 +173,14 @@ impl Evaluation<'_> {
         let Some(classes) = self.constants(classes) else {
             return self.unsupported(v::INSTANCES_OF);
         };
-        let choices = classes.into_iter().map(|class| {
-            let Term::Iri(class) = class else {
-                return Err(self.failure(v::INSTANCES_OF, EvaluationFailure::NoClass));
-            };
+        if classes.iter().any(|class| !matches!(class, Term::Iri(_))) {
+            return self.failing(PartName::Known(v::INSTANCES_OF), EvaluationFailure::NoClass);
+        }
+        let classes = classes.into_iter().filter_map(|class| match class {
+            Term::Iri(class) => Some(class),
+            _ => None,
+        });
+        let choices = classes.map(|class| {
             let node = self.fresh();
             let target = Target::instances(node.clone(), self.fresh(), class.clone());
             Ok(Choice {

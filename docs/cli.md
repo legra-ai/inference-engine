@@ -555,6 +555,8 @@ The functions are those of [SPARQL 1.2 RL](sparql-rl.md), such as `sparql:plus`,
 **A function that fails ends the run**, as the standard says. It fails if an argument gives several nodes, or if there
 is no result, as when a text is multiplied. The error names the function and the node, and the exit status is not 0. By then a part
 of the output [can be there](#direct-or-buffered-output).
+The branch of a `shnex:if` that is not used is not evaluated, so it cannot fail, and neither can a `sh:defaultValue` for a
+node that has a value. If some nodes should get nothing, leave out `shnex:then` or `shnex:else`.
 
 Other expressions are [refused](#what-is-refused), such as `shnex:sum` and `shnex:filterShape`.
 So is one that the standard says must always fail, such as a path that starts from two nodes.

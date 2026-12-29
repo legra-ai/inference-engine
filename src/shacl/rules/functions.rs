@@ -24,16 +24,15 @@ impl Evaluation<'_> {
         function: SparqlFunction,
         arguments: &[Box<Expression>],
     ) -> Evaluated<Vec<Choice>> {
-        let name = function.as_iri();
+        let part = PartName::from(function);
         for argument in arguments {
             if self
                 .constants(argument)
                 .is_some_and(|nodes| nodes.len() > 1)
             {
-                return Err(self.failure(name, EvaluationFailure::SeveralValues));
+                return self.failing(part, EvaluationFailure::SeveralValues);
             }
         }
-        let part = PartName::from(function);
         let calls = self.combinations(&part, arguments)?;
         let operation = Operation::of(function);
         let operation = operation.expect("the reader refuses all others");
@@ -64,8 +63,8 @@ impl Evaluation<'_> {
         }
         Ok(results)
     }
-    /// Remember a pattern that only matches if the use of a function fails.
-    fn fails(
+    /// Remember a pattern that only matches if an expression fails.
+    pub(super) fn fails(
         &mut self,
         elements: Vec<RuleElement>,
         part: &PartName,
@@ -79,23 +78,6 @@ impl Evaluation<'_> {
             });
         }
         self.refuse_too_many(self.checks.len())
-    }
-    /// The checks since then are about a branch that is evaluated under one of the conditions.
-    pub(super) fn only_under(
-        &mut self,
-        conditions: &[Vec<RuleElement>],
-        since: usize,
-    ) -> Evaluated<()> {
-        let checks = self.checks.split_off(since);
-        self.refuse_too_many(since + checks.len().saturating_mul(conditions.len()))?;
-        for condition in conditions {
-            self.checks.extend(checks.iter().map(|check| Check {
-                elements: [&condition[..], &check.elements].concat(),
-                part: check.part.clone(),
-                failure: check.failure,
-            }));
-        }
-        Ok(())
     }
     /// Look for several nodes of an argument, whose choices these are.
     pub(super) fn check(
@@ -170,8 +152,10 @@ impl Evaluation<'_> {
                 let cases = [(holds, branches.then()), (fails, branches.otherwise())];
                 for (conditions, branch) in cases {
                     let Some(branch) = branch else { continue };
-                    let nodes = self.nodes(branch)?;
-                    let several = self.several(branch, &nodes)?;
+                    let several = self.under(&conditions, |evaluation| {
+                        let nodes = evaluation.nodes(branch)?;
+                        evaluation.several(branch, &nodes)
+                    })?;
                     let more = conditions.len().saturating_mul(several.len());
                     self.refuse_too_many(found.len().saturating_add(more))?;
                     for condition in &conditions {

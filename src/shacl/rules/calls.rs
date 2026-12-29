@@ -71,17 +71,15 @@ impl Evaluation<'_> {
                 }
             }
             let around = std::mem::replace(&mut self.arguments, arguments);
-            let before = self.checks.len();
-            let nodes = self.nodes(body);
-            let checked = nodes.and_then(|nodes| {
+            // It is not evaluated without its arguments.
+            let nodes = self.under(std::slice::from_ref(&elements), |evaluation| {
+                let nodes = evaluation.nodes(body)?;
                 // It is a result only if there is no other one.
-                self.check(&part, body, &nodes)?;
+                evaluation.check(&part, body, &nodes)?;
                 Ok(nodes)
             });
             self.arguments = around;
-            let nodes = checked?;
-            // It is not evaluated without its arguments.
-            self.only_under(std::slice::from_ref(&elements), before)?;
+            let nodes = nodes?;
             self.refuse_too_many(results.len() + nodes.len())?;
             results.extend(nodes.into_iter().map(|choice| Choice {
                 elements: [&elements[..], &choice.elements].concat(),
