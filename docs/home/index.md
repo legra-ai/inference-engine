@@ -12,9 +12,9 @@ grapharch:
     together-they-do: {surface: muted}
     why-use-it: {columns: 3}
     what-do-you-want-to-do: {surface: muted}
-  feature_sections: [why-use-it]
+    what-it-can-do: {columns: 3, card_actions: links}
+  feature_sections: [why-use-it, what-it-can-do]
   resource_sections: [what-do-you-want-to-do]
-  closing_sections: [what-works-today]
   card_icons:
     works-without-setup: {name: rocket, tone: primary}
     keeps-going-when-data-is-wrong: {name: circle-check, tone: primary}
@@ -27,6 +27,12 @@ grapharch:
     combine-different-names-for-one-thing: {name: network, tone: accent}
     find-errors-in-the-data: {name: search, tone: accent}
     use-it-from-python-or-nodejs: {name: plug, tone: accent}
+    rdfs: {name: layers, tone: primary, badge: Ready}
+    owl-2-rl: {name: network, tone: primary, badge: Ready}
+    contradictions: {name: triangle-alert, tone: primary, badge: Ready}
+    shacl-shapes: {name: circle-check, tone: primary, badge: Ready}
+    sparql-12-rl: {name: sparkles, tone: accent, badge: Experimental}
+    shacl-rules: {name: git-branch, tone: accent, badge: Experimental}
 ---
 # Your data knows more than it says
 
@@ -139,6 +145,44 @@ Call it from a script and load the result into your own program.
 
 [Use it from Python or Node.js](../guides/python-and-node.md)
 
-## What works today
+## What it can do
 
-RDFS and [all 78 rules of OWL 2 RL](../owl2-rl.md), with equal names (`owl:sameAs`) and checks for contradictions. [Your own rules](../guides/rule-examples.md) in SPARQL 1.2 RL, and [shapes](../guides/shape-examples.md) in SHACL Core 1.0. [See what is ready and what is not](../alpha-scope.md).
+### RDFS
+
+Classes, subclasses, properties, domains and ranges. Every dog is an animal, so Fido is one too.
+
+[Choose the rules](../guides/choose-rules.md)
+
+### OWL 2 RL
+
+All 78 rules: inverse and transitive properties, chains, keys, restrictions and equal names (`owl:sameAs`).
+
+[See each rule](../owl2-rl.md)
+
+### Contradictions
+
+Finds facts that cannot both be true, such as one thing in two classes that share no members.
+
+[Find contradictions](../guides/check-data.md#facts-that-contradict-each-other)
+
+### SHACL shapes
+
+Say what your data must look like. All of SHACL Core 1.0, the draft of 1.2, and checks in SPARQL. All 260 W3C tests for Core pass.
+
+[Copy a shape](../guides/shape-examples.md)
+
+### SPARQL 1.2 RL
+
+Write your own rules. Calculate, count, or find what is missing. All 394 W3C tests pass.
+
+[Copy a rule](../guides/rule-examples.md)
+
+### SHACL rules
+
+Keep rules next to your shapes, as SPARQL queries or as triples. All 49 W3C tests pass.
+
+[Write a rule in SHACL](../guides/rule-examples.md#write-the-rule-in-shacl)
+
+---
+
+[See everything that works, and what comes next](../alpha-scope.md) [See the test results](../conformance.md)
