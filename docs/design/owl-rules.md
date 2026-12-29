@@ -182,6 +182,12 @@ remembers the lists that its members are in, and no two classes with the same li
 one. That is a row for each member and none for a pair. Without `owl-consistency` such a
 list has no meaning, as the rules of `owl-equality` do not have it.
 
+A term equals itself, and `1` has the value of `01`. So a list with one of them twice is a
+contradiction, also in a graph where [nothing else can be equal](equality.md#when-nothing-can-be-equal). The
+engine reasons without equality there, and such a list does not change that. It compares the members of the list with
+each other, by name and by value, and does not read the rest of the graph for it. The work for equal terms would
+take 13% more instructions for a million statements and one small list.
+
 ### What contradictions take
 
 Processor seconds of a whole run, median of seven runs on a busy machine with 16 cores.

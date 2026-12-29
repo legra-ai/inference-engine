@@ -5,13 +5,15 @@
 //! pairs of members are made ([`shared`]). It takes as many rows as there are facts about
 //! the members of a list, for each list.
 mod gather;
+mod repeated;
 mod shared;
-use super::{Env, relation::View};
+use super::{Env, equality::Values, relation::View};
 use crate::{
     engine::id::Id,
     reasoning::{OwlPairRule, PairLists, PairRound, TripleSource},
 };
-use gather::Gather;
+use gather::{Gather, Session};
+use repeated::Repeated;
 pub(crate) use shared::Shared;
 use sort_governor::ColumnRun;
 use std::{io, sync::Arc};
@@ -91,13 +93,20 @@ impl Graph {
         P: AsView + TripleSource<Term = Id, Error = io::Error>,
     {
         let lists = Lists::read(self, round).await?;
+        let shared = &self.handle.0;
+        let has_equality = shared.same_as.is_some();
+        let is_compared = self.handle.spelled().is_some();
+        let repeated = Repeated {
+            itself: has_equality && !shared.equality(),
+            values: (has_equality && !is_compared).then(|| Values::new(&shared.lexicon)),
+        };
         let gather = Gather {
             env: self.env(),
             view: round.view.as_view(),
             names: *round.names,
             hidden: round.hidden.clone(),
         };
-        let (rows, matches) = gather.rows(&lists.listed).await?;
+        let (rows, matches) = gather.rows(&lists.listed, repeated).await?;
         Ok(Shared::new(*round.names, &rows, &lists.axioms, matches))
     }
 }

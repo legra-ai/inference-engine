@@ -5,12 +5,14 @@ use super::{
         run::{KeyCursor, Keys},
         tasks::Tasks,
     },
-    Arc, Env, Id, Listed, OwlPairRule, Row, Rows, View, io, rule,
+    Arc, Env, Id, Listed, OwlPairRule, Row, Rows, View, io,
+    repeated::{Members, Repeated},
+    rule,
 };
 use crate::reasoning::{PairName, PairNames};
 use sort_governor::ColumnSession;
 
-type Session = ColumnSession<Row, 6, Env>;
+pub(super) type Session = ColumnSession<Row, 6, Env>;
 
 pub(super) struct Gather<'a> {
     pub env: &'a Arc<Env>,
@@ -79,19 +81,24 @@ impl Place {
 }
 impl Gather<'_> {
     /// All of them, and how many facts were read.
-    pub async fn rows(&self, listed: &Listed) -> io::Result<(Rows, u64)> {
+    pub async fn rows(&self, listed: &Listed, repeated: Repeated) -> io::Result<(Rows, u64)> {
         let mut all: Session = self.env.sort();
         let mut count = 0;
         let empty = all.fork().with_workers(1);
         let runs = self.view.runs();
         let mut batches = Vec::new();
         let mut batch = Batch::default();
+        let mut different = Members::new(repeated, self.env);
         let mut members = listed.cursor();
         while let Some(rows) = members.next().await? {
+            different.expect(rows).await?;
             for [number, member, head, place] in rows {
                 let rule = rule(*number);
                 if OwlPairRule::DIFFERENT.contains(&rule) {
                     all.extend(&[[*number, *head, *member, 0, *place, 0]])
+                        .await?;
+                    different
+                        .add([*number, *member, *head, *place], &mut all)
                         .await?;
                 }
                 let of = Place {
@@ -116,6 +123,7 @@ impl Gather<'_> {
         }
         batches.push(batch);
         count += self.read(&mut batches, &mut all, &empty).await?;
+        different.finish(&mut all).await?;
         Ok((all.finish().await?, count))
     }
     async fn read(
