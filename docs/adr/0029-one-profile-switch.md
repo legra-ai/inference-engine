@@ -7,7 +7,7 @@ grapharch:
 ---
 # ADR 0029: One switch for profiles
 
-Status: Proposed. Changes [ADR 0014](0014-command-line-defaults.md), [ADR 0023](0023-running-sparql-rl-rules.md),
+Status: Accepted. Nothing is implemented yet. Changes [ADR 0014](0014-command-line-defaults.md), [ADR 0023](0023-running-sparql-rl-rules.md),
 [ADR 0025](0025-shacl-validation.md) and [ADR 0026](0026-shacl-inference-rules.md).
 
 ## Context
@@ -28,16 +28,16 @@ example. A switch for each of these questions would be one more thing to learn e
 | --- | --- | --- | --- |
 | What to infer | `owl2-rl`, `rdfs`, and the sets they consist of, such as `owl-equality` | They add up | `owl2-rl` |
 | | `no-reasoning`: none of these rules | Alone in its group | |
-| How to read SHACL | `shacl-w3c`, `pyshacl` | One of them | `shacl-w3c` |
-| Likely mistakes in shapes | `guarded`, `unguarded` | One of them | `guarded`, but `unguarded` with `pyshacl` |
+| How to read SHACL | `shacl12`, `pyshacl` | One of them | `shacl12` |
+| Likely mistakes in shapes, with `shacl12` | `guarded`, `unguarded` | One of them | `guarded` |
 
 - **Without `--profile`, everything that adds something is on**: all reasoning, the shapes and rules among the inputs,
   the guards and the report. A profile is for those who want less, or something else. Only what excludes
   a default is off, such as `pyshacl`.
 - **A name replaces the default of its own group, and no other.** `--profile pyshacl` still has the rules of OWL 2 RL.
-  The one exception is that `pyshacl` comes without the guards, as they would change its results. `pyshacl,guarded` has them.
 - Names are separated by commas, or the option is repeated. The order means nothing.
-- Two names that exclude each other are an error, which says that both belong to the same group.
+- Two names that exclude each other are an error, which says so. `guarded` and `unguarded` exclude `pyshacl`, as
+  pySHACL has its own rules for what it refuses.
 - The metadata of a run and the validation report name the whole selection, with the defaults. Two runs
   that differ can then be explained.
 - The library has the same groups with the same defaults, as types and not as text.
@@ -46,42 +46,68 @@ example. A switch for each of these questions would be one more thing to learn e
 inference-engine data.ttl                              # OWL 2 RL, SHACL 1.2, guarded
 inference-engine data.ttl --profile rdfs
 inference-engine check data.ttl --profile pyshacl
-inference-engine check data.ttl --profile shacl-w3c,unguarded
+inference-engine check data.ttl --profile unguarded
 inference-engine data.ttl --rules my-rules.srl         # with OWL 2 RL
 inference-engine data.ttl --rules my-rules.srl --profile no-reasoning
 ```
+
+### Names
+
+Names of standards and products come from [conformance-profiles](https://ekgf.org/conformance-profiles/), which has one
+token for each. The names in the command are shorter, as people type them. The metadata of a run has the tokens:
+
+| In the command | Token |
+| --- | --- |
+| `rdfs` | `rdfs` |
+| `owl2-rl` | `owl2-rl-rdf-rules-rdfs`. There, `owl2-rl` is the language, which says what an ontology can have |
+| `shacl12` | `shacl12-union`, of which this engine has some parts |
+| `pyshacl` | `compat-pyshacl-0.40.2`: the version is a part of the token |
+
+`guarded`, `unguarded`, `no-reasoning` and the parts of rule sets are names of this engine.
 
 ### Files with rules
 
 The rules of a file are added to those of the profile. The rule language is known from the file, so
 SPARQL RL, N3 and others need no profile. A value of `--rules` is always a file, whatever its name is.
 
-### SHACL to the letter
+### Likely mistakes
 
-These are the places where the documentation says that this engine leaves the letter of SHACL 1.2. The first
-step of the implementation is a search of the code and of the cases that conformance suites expect to fail, which
-completes the list.
+SHACL gives these a meaning, and hardly anyone writes them on purpose:
 
-| | `guarded` | `unguarded` |
-| --- | --- | --- |
-| The condition of a rule names a shape that nobody describes | No SHACL rule runs | The rule runs for all target nodes |
-| An expression is `[]`, other than for targets | Refused | It gives nothing |
-| `$this`, `$value` and parameters in a query | Have their value everywhere | Only in patterns |
+| | `guarded` | `unguarded` | `pyshacl` |
+| --- | --- | --- | --- |
+| The condition of a rule names a shape that nobody describes, or is `[]` | No SHACL rule runs | The rule runs for all target nodes | Refused |
+| Another expression is `[]`, except for targets | Refused | It gives nothing | Ends with an internal error for `sh:expression` and `sh:object` |
 
-Two more do not depend on it:
+The last column is what pySHACL 0.40.2 does. The conformance suites of the W3C run with `unguarded`.
+
+The first step of the implementation is a search of the code, and of the cases that conformance suites expect to fail, for
+other places where this engine leaves the letter of SHACL 1.2. Each becomes a guard, a mistake to repair, or a
+line in the documentation. Already known are:
 
 - **A result that SHACL counts more than 1,000 times** is there 1,000 times, with a note that has the number. With
-  `shacl-w3c,unguarded` such a report is an error instead, as it would not be complete. The number can be larger than
+  `unguarded` such a report is an error instead, as it would not be complete. The number can be larger than
   any disk has room for.
-- **Contradictions that the rules find** are in the same report. They come from what is inferred, and not from how
-  SHACL is read, so `--profile no-reasoning` or `rdfs-core` leaves them out.
+- **Contradictions that the rules find** are in the same report, with every way to read SHACL. They come from what is
+  inferred. `no-reasoning` and `rdfs-core` leave them out, so `pyshacl,no-reasoning` is what compares with a plain
+  run of pySHACL.
+- **`owl:imports` and `sh:shapesGraph` are not followed**, and each named graph is checked by itself
+  ([ADR 0025](0025-shacl-validation.md)).
 
-`shacl-w3c,unguarded` is what the conformance suites of the W3C run with.
+**`$this`, `$value` and the parameters of a query are no guard.** They have their value everywhere in the query. The draft of
+19 November 2026 defines pre-binding with a function that replaces "each occurrence Y of a Basic Graph Pattern, Property Path
+Expression, Graph(Var, pattern)" by a join with the values. By that text, a `FILTER` outside of a `SELECT` that does not return
+the variable has no value for it. Whether this is meant is an open question to the working group. Until it is answered there is one
+behaviour. pySHACL refuses such a query.
 
 ### pySHACL
 
-`pyshacl` has the results of pySHACL where it differs from the standard. Each difference is a named one with a test
-against pySHACL itself, in the version that the documentation names. Bugs of pySHACL are not among them.
+`pyshacl` works as pySHACL does where that differs from the standard.
+
+- **Mistakes of pySHACL are not copied**: a result that contradicts its own documentation, its code or the standard that it
+  claims to follow. Everything else is.
+- **Where pySHACL crashes or gives no result, this engine can do better**, such as for `sh:expression []`.
+- Each difference has a name and a test against pySHACL itself, in the version of the token.
 
 ## Not part of this
 
@@ -98,7 +124,7 @@ both that and rules to run. That check will have an option of its own.
 
 ## Consequences
 
-- `--rules rdfs` ends with an error, as there is no such file. All guides, the Python and Node packages, the scripts and
+- `--rules rdfs` ends with an error that names `--profile rdfs`. All guides, the Python and Node packages, the scripts and
   the messages that name a set change in the same step.
 - Rules of a file run together with OWL 2 RL unless somebody says otherwise. This can infer more than before.
 
