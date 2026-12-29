@@ -69,12 +69,19 @@ impl Graph {
         let mut lists = ListReader::new(&facts, vocabulary.of_lists());
         for [number, names] in keys.first {
             let list = Cause::from_number(number).term();
-            let properties = lists.properties(&list).await?;
             let mut texts = Vec::new();
-            for property in properties.unwrap_or_default() {
-                texts.push(self.handle.text(property).await?);
+            let mut others = 0;
+            // The members of this key were compared, so it is a list.
+            if let Ok(mut properties) = lists.members(&list).await? {
+                let shown = CombinedBy::shown(properties.length());
+                others = (properties.length() - shown) as u64;
+                while texts.len() < shown
+                    && let Some(property) = lists.next(&mut properties).await?
+                {
+                    texts.push(self.handle.text(property).await?);
+                }
             }
-            let by = CombinedBy::Key(texts);
+            let by = CombinedBy::Key(texts, others);
             combined.keys.add(CombinedNames { by, names });
         }
         combined.keys.add_others(keys.others);

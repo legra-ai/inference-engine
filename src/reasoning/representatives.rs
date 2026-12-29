@@ -138,6 +138,7 @@ impl<'a, C> Representatives<'a, C> {
                     report,
                     merged: true,
                     malformed: lists.is_some_and(|lists| lists.is_malformed()),
+                    has_long_keys: true,
                 }));
             }
             // The rules of the next stage have read what was closed before this run.

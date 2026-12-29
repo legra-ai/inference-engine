@@ -207,7 +207,7 @@ impl Reasoner {
             false => unread.and_then(ListRules::keys),
         };
         if let Some(lists) = lists {
-            let lists = lists.start();
+            let lists = lists.start().with_long_keys(closed.has_long_keys);
             lists.report(store, self.limits, &mut closed.report).await?;
         }
         let Some(checks) = &self.checks else {
@@ -282,6 +282,7 @@ impl Reasoner {
             report,
             merged: false,
             malformed: lists.is_some_and(|lists| lists.is_malformed()),
+            has_long_keys: false,
         })
     }
 
@@ -383,4 +384,7 @@ pub(crate) struct Closed {
     pub merged: bool,
     /// Whether something that a rule expects to be a list is none.
     pub malformed: bool,
+    /// Whether the store has compared the members of keys itself, so that these can have any
+    /// number of properties.
+    pub has_long_keys: bool,
 }

@@ -73,7 +73,7 @@ OWL 2 RL. If you use `--rules`, only the sets you name run, and those they need.
 
 A list is only used if it is complete: each part has one `rdf:first` and one `rdf:rest`, and the last
 `rdf:rest` is `rdf:nil`. Nothing follows from a broken list. The validation report has it as a violation
-of the kind `MalformedList`, so `check` and `--strict` end with status 1. A property chain or a key can have 32 properties. A longer one is not used either, which
+of the kind `MalformedList`, so `check` and `--strict` end with status 1. A property chain can have 32 properties. A longer one is not used either, which
 is only a warning. Keys (`owl:hasKey`) are lists that `owl-equality` reads,
 and `owl:AllDifferent`, `owl:AllDisjointClasses` and `owl:AllDisjointProperties` have lists
 that `owl-consistency` reads.

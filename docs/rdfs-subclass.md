@@ -90,7 +90,9 @@ rules in [SPARQL 1.2 RL](sparql-rl.md#use-it-from-rust).
 ## Rules of OWL that need more from your store
 
 **Lists.** The engine reads each list and makes a rule for it. If a list is broken, it calls
-`ReasoningStore::malformed_list`, and goes on without that list unless you decide otherwise.
+`ReasoningStore::malformed_list`, and goes on without that list unless you decide otherwise. A property chain with more than 32
+properties is not used, and `ReasoningStore::malformed_list` tells you so. The same holds for a key (`owl:hasKey`), unless your store
+keeps one name for equal terms, as described below.
 
 **At most 0, or at most 1.** The rules need to know which literals have the value 0 or 1, so your store implements
 `ReasoningStore::cardinality`. If it cannot tell, you get `ReasoningError::UnknownCardinality`.
