@@ -23,20 +23,19 @@ use shacl_structural_model::ShaclPath;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 mod wanted;
+use wanted::Asked;
 
 /// Reads the shapes of one graph.
 pub(super) struct Reader<'g> {
     graph: &'g ShapesGraph,
     kinds: Kinds<'g>,
-    /// Whether each shape is one that somebody asked for, or that such a one refers to.
-    all_take_part: bool,
+    /// The shapes that take part. `None` if their targets decide.
+    asked: Option<Asked<'g>>,
     /// The shapes that are not deactivated, and their places.
     // bounded: by the statements of the shapes graph, as is the map.
     active: Vec<&'g Term>,
     places: HashMap<&'g Term, Option<ShapeIndex>>,
     entailments: Vec<Entailment>,
-    /// Whether it reads all shapes since an expression can give any.
-    needs_all: bool,
     annotations: Annotations<'g>,
     /// The shapes that have each property shape.
     parents: HashMap<&'g Term, Vec<&'g Term>>,
@@ -66,13 +65,12 @@ impl<'g> Reader<'g> {
             #[cfg(feature = "engine")]
             derived: CalculatedValues::properties(graph),
             kinds,
-            all_take_part: false,
+            asked: None,
             constraints: HashSet::new(),
             active: Vec::new(),
             places: HashMap::new(),
             entailments: Vec::new(),
             annotations: Annotations::new(graph),
-            needs_all: false,
             parents: HashMap::new(),
         };
         reader.read_statements_about_the_graph()?;
@@ -173,10 +171,17 @@ impl<'g> Reader<'g> {
         places.dedup();
         places
     }
+    /// The places of the shapes that somebody asked for. `None` if targets decide.
+    fn asked_places(&self) -> Option<Vec<usize>> {
+        let asked = self.asked.as_ref()?.shapes.iter();
+        let places = asked.filter_map(|shape| self.places.get(shape).copied().flatten());
+        // bounded: by the statements of the shapes graph.
+        Some(places.map(|place| place.0).collect())
+    }
     pub fn read(&self) -> Result<Shapes, ShapeError> {
         // bounded: by the statements of the shapes graph.
         let mut shapes = Vec::with_capacity(self.active.len());
-        let mut others = OtherTerms::new(self.all_take_part);
+        let mut others = OtherTerms::new(self.asked_places());
         for id in &self.active {
             let is_constraint = self.constraints.contains(id);
             others.add(ShapeIndex(shapes.len()), self.values(id), is_constraint)?;
