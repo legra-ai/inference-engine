@@ -462,6 +462,34 @@ fn a_function_that_fails_ends_the_run() {
     let list = format!("[ sparql:abs [ shnex:concat ( {p} [ shnex:pathValues :r ] ) ] ]");
     let files = Files::new(":a :p 1 ; :r 1 .", &of(&list));
     assert!(files.failure().contains("several"));
+    // So has one that is written out, in the branch that is taken.
+    let branch = |then: &str| {
+        let condition = "[ shnex:exists [ shnex:pathValues :p ] ]";
+        format!(
+            "[ sparql:ucase ( [ shnex:if {condition} ; shnex:then {then} ; shnex:else \"y\" ] ) ]"
+        )
+    };
+    let text = "[ shnex:pathValues :text ]";
+    let twice = "( \"x\" \"x\" )";
+    for then in [
+        twice.to_owned(),
+        format!("[ shnex:concat ( {text} {twice} ) ]"),
+        format!("[ shnex:if [ shnex:exists {text} ] ; shnex:else {twice} ]"),
+    ] {
+        let files = Files::new(":a :p 1 .", &of(&branch(&then)));
+        let errors = files.failure();
+        assert!(errors.contains("several"), "{then}: {errors}");
+    }
+    let once = format!("[ shnex:distinct {twice} ]");
+    let files = Files::new(":a :p 1 .", &of(&branch(&once)));
+    assert_eq!(files.inferred("--rules none"), set(&["a q \"X\""]));
+    // Here `:b` has no `:r`, and the other branch.
+    let other = format!(
+        "[ sparql:ucase ( [ shnex:if [ shnex:exists [ shnex:pathValues :r ] ] ;
+            shnex:then {twice} ; shnex:else \"y\" ] ) ]"
+    );
+    let files = Files::new(":b :p 1 .", &of(&other));
+    assert_eq!(files.inferred("--rules none"), set(&["b q \"Y\""]));
     // A branch that is not evaluated cannot fail.
     let safe = format!(
         "[ shnex:if [ sparql:isNumeric {p} ] ; shnex:then [ sparql:abs {p} ] ; shnex:else {p} ]"

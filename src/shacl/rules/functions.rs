@@ -152,6 +152,10 @@ impl Evaluation<'_> {
         let mut found = Vec::new();
         match expression.form() {
             _ if Self::is_one_at_most(expression) => {}
+            // A list that is written out can have the same node twice.
+            _ if Self::length(expression).is_some_and(|length| length > 1) => {
+                found.push(Vec::new());
+            }
             Form::Concat(members) => {
                 // The same node counts as often as it is there.
                 let mut before: Vec<Choice> = Vec::new();
