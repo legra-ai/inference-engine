@@ -281,3 +281,31 @@ fn a_condition_of_a_rule_sees_what_rules_inferred() {
     let found = ["n1", "n2", "n3", "n4", "x1", "x2"].map(has);
     assert_eq!(found, [true, true, true, true, false, false], "{errors}");
 }
+/// The data has no `:total`. The shape that the expression gives calculates it.
+#[test]
+fn a_calculated_value_decides_whether_a_node_conforms() {
+    let shapes = |by: &str| {
+        format!(
+            ":T a sh:NodeShape ; sh:property [ sh:path :total ; sh:maxInclusive 5 ;
+                sh:values [ shnex:pathValues ( :part :size ) ] ] .
+            :S sh:targetNode :m ; sh:condition [ sh:or (
+                [ sh:property [ sh:path :before ; {by} ] ] [ sh:nodeKind sh:IRI ] ) ] ;
+                sh:property [ sh:path :next ; {by} ] , [ sh:path :next ; sh:not [ {by} ] ] ."
+        )
+    };
+    let data = ":m :before :large ; :next :small , :large .
+        :small :part [ :size 3 ] . :large :part [ :size 9 ] .";
+    // `:large` does not conform to `:T`, and `:small` breaks the constraint that wants the opposite.
+    let expected = ["m large", "m small"];
+    assert_eq!(check(&shapes("sh:nodeByExpression :T"), data), expected);
+    assert_eq!(check(&shapes("sh:node :T"), data), expected);
+    // Another calculated value turns both around.
+    let data = data.replace('9', "4").replace('3', "8");
+    let output = run(&shapes("sh:nodeByExpression :T"), &data, ARGS);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        text.matches("NodeByExpressionConstraintComponent>").count(),
+        1
+    );
+}
