@@ -580,3 +580,67 @@ fn functions_that_nothing_can_call_give_no_note() {
         assert_eq!(notes, 1, "{text}");
     }
 }
+/// The nodes of one call have its argument in common, and each has a negation of its own.
+#[test]
+fn a_call_with_several_nodes_can_be_negated() {
+    let data = ":a a :T ; :p 1 ; :n 5 . :b a :T ; :n 6 . ";
+    let both = format!(
+        ":f {LIST} [ shnex:if [ shnex:exists [ shnex:pathValues :none ] ] ; shnex:then 0 ;
+            shnex:else [ shnex:distinct [ shnex:concat ( [ shnex:arg 0 ] [ shnex:arg 0 ] ) ] ] ] .
+        :g {LIST} [ shnex:pathValues [ sh:alternativePath ( :x :y ) ] ;
+            shnex:focusNode [ shnex:arg 0 ] ] .
+        :same {LIST} [ shnex:arg 0 ] . "
+    );
+    let linked = format!("{data} :a :to :c . :b :to :d . :c :x 1 . ");
+    let condition =
+        |call: &str| format!("[ shnex:if {call} ; shnex:then \"yes\" ; shnex:else \"no\" ]");
+    for call in [
+        "[ :g ( [ shnex:pathValues :to ] ) ]",
+        "[ :same ( [ :g ( [ shnex:pathValues :to ] ) ] ) ]",
+        "[ :g ( [ :same ( [ shnex:pathValues :to ] ) ] ) ]",
+    ] {
+        let exists = condition(&format!("[ shnex:exists {call} ]"));
+        assert_eq!(
+            inferred(&both, &exists, &linked),
+            ["a yes", "b no"],
+            "{call}"
+        );
+        let less = condition(&format!("[ sparql:less-than ( {call} 2 ) ]"));
+        assert_eq!(inferred(&both, &less, &linked), ["a yes", "b no"], "{call}");
+        assert_eq!(values(&both, &exists, &linked), ["a yes", "b no"], "{call}");
+    }
+    // Without a function of the shapes graph, an argument can be in several choices, too.
+    let ways = "[ shnex:pathValues [ sh:alternativePath ( :p :none ) ] ]";
+    let less = condition(&format!(
+        "[ sparql:less-than ( {ways} [ shnex:pathValues [ sh:alternativePath ( :n :none ) ] ] ) ]"
+    ));
+    assert_eq!(inferred("", &less, data), ["a yes", "b no"]);
+}
+#[test]
+fn a_default_value_can_wait_for_a_call_with_several_nodes() {
+    let functions = format!(
+        ":g {LIST} [ shnex:pathValues [ sh:alternativePath ( :x :y ) ] ;
+            shnex:focusNode [ shnex:arg 0 ] ] . "
+    );
+    let data = ":a a :T ; :to :c . :c :y \"own\" . :b a :T . ";
+    let shapes = format!(
+        "{functions} :S sh:targetClass :T ; sh:property [ sh:path :r ;
+            sh:values [ :g ( [ shnex:pathValues :to ] ) ] ; sh:defaultValue \"none\" ] ;
+            sh:rule [ a sh:SPARQLRule ; sh:expectedPredicate :r ; sh:construct
+                \"CONSTRUCT {{ $this <http://e.org/copy> ?r }} WHERE {{ $this <http://e.org/r> ?r }}\" ] ."
+    );
+    let args = "data.ttl shapes.ttl --rules none --emit inferred --no-metadata";
+    let output = run(&shapes, data, args);
+    let text = String::from_utf8(output.stdout).unwrap();
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{errors}");
+    assert!(
+        text.contains("e.org/a> <http://e.org/copy> \"own\""),
+        "{text}{errors}"
+    );
+    assert!(
+        text.contains("e.org/b> <http://e.org/copy> \"none\""),
+        "{text}"
+    );
+    assert_eq!(text.matches("e.org/copy>").count(), 2, "{text}");
+}

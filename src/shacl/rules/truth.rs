@@ -4,8 +4,9 @@ use super::{
     evaluation::{Evaluated, Evaluation, Form},
 };
 use crate::shacl::{expression::Expression, vocabulary as v};
-use crate::sparql_rl::{Element, RuleElement};
+use crate::sparql_rl::{Element, RuleElement, TermPattern, Variable};
 use rdf_structural_model::Term;
+use std::collections::HashMap;
 
 /// When a condition is true, and when it is not.
 pub(super) struct Truth {
@@ -75,19 +76,50 @@ impl Evaluation<'_> {
     }
     /// What matches if none of these choices gives a node. That cannot be if one always does.
     pub(super) fn none_of(
-        &self,
+        &mut self,
         property: &str,
         choices: &[Choice],
     ) -> Evaluated<Vec<RuleElement>> {
         let mut absent = Vec::with_capacity(choices.len());
         for choice in choices {
-            let presence = choice.presence();
+            let mut presence = choice.presence();
             if !presence.iter().all(RuleElement::is_plain) {
                 return self.unsupported(property);
             }
+            self.name_anew(&mut presence);
             absent.push(Element::absence(presence).here());
         }
         Ok(absent)
+    }
+    /// Give the variables of a pattern other names, but for those with a value from outside.
+    /// Choices can share some, such as the argument of a function whose body gives several nodes.
+    /// Each negation has a scope of its own, and none can have a variable of another one.
+    fn name_anew(&mut self, pattern: &mut [RuleElement]) {
+        // bounded: by the size of one expression, as the other one.
+        let mut names: HashMap<Variable, Variable> = HashMap::new();
+        let outside = self.focus.iter().chain(&self.arguments);
+        for term in outside {
+            if let TermPattern::Variable(variable) = term {
+                names.insert(variable.clone(), variable.clone());
+            }
+        }
+        names.insert(Self::value_node(), Self::value_node());
+        for element in pattern {
+            element.rename(&mut |variable| {
+                let name = match names.get(variable) {
+                    Some(name) => name.clone(),
+                    None => {
+                        let name = self.fresh();
+                        if self.bound.contains(variable) {
+                            self.bound.insert(name.clone());
+                        }
+                        names.insert(variable.clone(), name.clone());
+                        name
+                    }
+                };
+                *variable = name;
+            });
+        }
     }
 }
 impl Truth {
