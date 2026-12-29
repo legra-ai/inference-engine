@@ -15,6 +15,8 @@ pub(super) enum Cause {
     Unsupported,
     /// The shape refers to one that is missing.
     Incomplete,
+    /// An expression that has to give shapes gives this term.
+    GivesNoShape(u64),
     /// A node expression has no result.
     Expression {
         /// The property of the shape that has it.
@@ -46,8 +48,10 @@ impl Unusable {
 pub(super) struct QueryFailure {
     shape: usize,
     cause: Cause,
-    /// In N-Triples syntax.
+    /// In N-Triples syntax, as is the other one.
     focus: String,
+    /// The term that the cause is about.
+    given: Option<String>,
 }
 impl QueryFailure {
     pub fn error(self, shapes: &Shapes) -> ShapeError {
@@ -55,6 +59,10 @@ impl QueryFailure {
             Cause::Constraint(place) => ShapeError::of_query(shapes, self.shape, place, self.focus),
             Cause::Unsupported => shapes.unsupported_at(self.shape),
             Cause::Incomplete => shapes.incomplete_at(self.shape, self.focus),
+            Cause::GivesNoShape(_) => {
+                let given = self.given.unwrap_or_default();
+                ShapeError::of_given(shapes.at(self.shape), given, self.focus)
+            }
             Cause::Expression {
                 property,
                 part,
@@ -81,13 +89,21 @@ impl Pass {
             if let Some(spellings) = &self.output.spellings {
                 spellings.replace(std::iter::once(&mut focus)).await?;
             }
-            Ok(reader.get(Id::from_number(focus)).await?.to_owned())
+            let given = match cause {
+                Cause::GivesNoShape(given) => {
+                    Some(reader.get(Id::from_number(given)).await?.to_owned())
+                }
+                _ => None,
+            };
+            let focus = reader.get(Id::from_number(focus)).await?.to_owned();
+            Ok((focus, given))
         };
         match text.await {
-            Ok(focus) => io::Error::other(QueryFailure {
+            Ok((focus, given)) => io::Error::other(QueryFailure {
                 shape,
                 cause,
                 focus,
+                given,
             }),
             Err(error) => error,
         }
