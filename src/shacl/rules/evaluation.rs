@@ -7,13 +7,10 @@ use super::{
     choice::Choice,
 };
 use crate::shacl::{
-    EvaluationFailure, ShapeError, ShapeProblem, expression::Expression, functions::Known,
-    values::Values, vocabulary as v,
+    EvaluationFailure, ShapeError, ShapeProblem, UnsupportedCase, expression::Expression,
+    functions::Known, values::Values, vocabulary as v,
 };
-use crate::sparql_rl::{
-    AggregateArgument, AggregateAssignment, AggregateCall, AggregateFunction, Element, Group,
-    Position, PredicatePattern, RuleElement, TermPattern, TriplePattern, Variable,
-};
+use crate::sparql_rl::{PredicatePattern, TermPattern, TriplePattern, Variable};
 use iri_rfc3987::Iri;
 use rdf_structural_model::{Literal, Subject, Term, Triple};
 use shacl_structural_model::{Aggregate, ExpressionForm};
@@ -181,6 +178,15 @@ impl Evaluation<'_> {
     pub(super) fn unsupported<T>(&self, property: &str) -> Evaluated<T> {
         Err(self.rule.error(property, ShapeProblem::Unsupported))
     }
+    pub(super) fn unsupported_case<T>(
+        &self,
+        property: &str,
+        case: UnsupportedCase,
+    ) -> Evaluated<T> {
+        Err(self
+            .rule
+            .error(property, ShapeProblem::UnsupportedCase(case)))
+    }
     pub(super) fn failure(&self, property: &str, failure: EvaluationFailure) -> ShapeError {
         self.rule.error(property, ShapeProblem::Failure(failure))
     }
@@ -213,7 +219,7 @@ impl Evaluation<'_> {
     pub(super) fn boolean(value: bool) -> Literal {
         Self::literal(value.to_string(), v::XSD_BOOLEAN)
     }
-    fn literal(text: String, datatype: &'static str) -> Literal {
+    pub(super) fn literal(text: String, datatype: &'static str) -> Literal {
         let literal = Literal::typed(text, Iri::<String>::known(datatype));
         literal.expect("the datatype needs no language")
     }
@@ -242,83 +248,5 @@ impl Evaluation<'_> {
             predicate: PredicatePattern::Iri(triple.predicate().clone()),
             object: Self::pattern(triple.object())?,
         })
-    }
-
-    /// The number of nodes that an expression gives.
-    fn count(&mut self, input: &Expression) -> Evaluated<Vec<Choice>> {
-        let number = |count: usize| {
-            let count = Self::literal(count.to_string(), v::XSD_INTEGER);
-            Choice::of(TermPattern::Literal(count))
-        };
-        if let Some(length) = self.length(input) {
-            // It fails if a part does.
-            self.nodes(input)?;
-            return Ok(vec![number(length)]);
-        }
-        let mut set = input;
-        while let Form::Distinct(inner) = set.form() {
-            set = inner;
-        }
-        // Only these give each node once. Other lists can have a node more often.
-        if !matches!(set.form(), Form::PathValues { .. } | Form::InstancesOf(_)) {
-            return self.unsupported(v::COUNT);
-        }
-        let mut choices = self.nodes(set)?;
-        let choice = match (choices.pop(), choices.is_empty()) {
-            (None, _) => return Ok(vec![number(0)]),
-            (Some(choice), true) => choice,
-            // A node of two choices would count twice.
-            _ => return self.unsupported(v::COUNT),
-        };
-        let TermPattern::Variable(counted) = choice.node else {
-            return Ok(vec![number(1)]);
-        };
-        if choice.elements.is_empty() {
-            return Ok(vec![number(1)]);
-        }
-        if !choice.elements.iter().all(RuleElement::is_plain) {
-            return self.unsupported(v::COUNT);
-        }
-        let focus = match &self.focus {
-            Some(TermPattern::Variable(focus)) => Some(focus.clone()),
-            _ => None,
-        };
-        self.refuse_new_starts(&choice.elements)?;
-        let arguments = self.arguments.iter().filter_map(|argument| match argument {
-            TermPattern::Variable(variable) => Some(variable.clone()),
-            _ => None,
-        });
-        let keys = focus
-            .into_iter()
-            .chain([Self::value_node()])
-            .chain(arguments);
-        let keys = keys.filter(|key| choice.elements.iter().any(|element| element.has(key)));
-        let mut keys: Vec<_> = keys.collect();
-        keys.dedup();
-        // A group with a key is only there if something matches.
-        let nothing = (!keys.is_empty()).then(|| Choice {
-            elements: vec![Element::absence(choice.elements.clone()).here()],
-            node: number(0).node,
-        });
-        let variable = self.fresh();
-        let group = Group {
-            keys,
-            pattern: choice.elements,
-            aggregates: vec![AggregateAssignment {
-                position: Position::START,
-                variable: variable.clone(),
-                call: AggregateCall {
-                    function: AggregateFunction::Count,
-                    // A path with several steps can lead to a node in several ways.
-                    distinct: true,
-                    argument: AggregateArgument::Variable(counted),
-                },
-            }],
-        };
-        let some = Choice {
-            elements: vec![Element::Group(group).here()],
-            node: TermPattern::Variable(variable),
-        };
-        Ok(std::iter::once(some).chain(nothing).collect())
     }
 }

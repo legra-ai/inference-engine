@@ -3,7 +3,7 @@ use super::{
     choice::Choice,
     evaluation::{Evaluated, Evaluation, Form},
 };
-use crate::shacl::{expression::Expression, vocabulary as v};
+use crate::shacl::{UnsupportedCase, expression::Expression, vocabulary as v};
 use crate::sparql_rl::{Element, RuleElement, TermPattern, Variable};
 use rdf_structural_model::Term;
 use std::collections::HashMap;
@@ -56,7 +56,7 @@ impl Evaluation<'_> {
                 }
                 return Ok(truth);
             }
-            _ => return self.unsupported(v::IF),
+            _ => return self.unsupported_case(v::IF, UnsupportedCase::Condition),
         };
         if let Some(length) = self.length(input) {
             // It fails if a part does.
@@ -84,7 +84,7 @@ impl Evaluation<'_> {
         for choice in choices {
             let mut presence = choice.presence();
             if !presence.iter().all(RuleElement::is_plain) {
-                return self.unsupported(property);
+                return self.unsupported_case(property, UnsupportedCase::Calculated);
             }
             self.name_anew(&mut presence);
             absent.push(Element::absence(presence).here());

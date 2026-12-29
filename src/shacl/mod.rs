@@ -78,6 +78,7 @@ mod target;
 pub(crate) mod tests;
 #[cfg(feature = "engine")]
 mod undescribed;
+mod unsupported_case;
 mod value_test;
 #[cfg_attr(not(feature = "engine"), allow(dead_code))]
 mod values;
@@ -118,6 +119,7 @@ pub use shapes::Shapes;
 pub(crate) use sparql::{Ignored, QueryBody, QueryConstraint, QueryKind};
 #[cfg(feature = "engine")]
 pub(crate) use undescribed::Undescribed;
+pub use unsupported_case::UnsupportedCase;
 pub use value_test::ValueTest;
 #[cfg(feature = "engine")]
 pub(crate) use written_path::{PathNode, PathStatements, ReadablePath};

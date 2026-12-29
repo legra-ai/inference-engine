@@ -1,0 +1,158 @@
+//! `shnex:count` of lists in which a node can be more than once (SHACL 1.2 Node Expressions, 16
+//! November 2026, "Count Expressions"): "computed as the length of N, which is 0 if N is empty."
+#![cfg(feature = "cli")]
+mod checked;
+use checked::{check, run};
+
+/// `:a` has three nodes in two properties, of which one is in both. `:b` has one, and `:c` none.
+const DATA: &str = ":a a :T ; :p :x , :y ; :q :y , :z . :b a :T ; :q :x . :c a :T .
+    :x :next :y . :y :next :x . ";
+const P: &str = "[ shnex:pathValues :p ]";
+const Q: &str = "[ shnex:pathValues :q ]";
+
+/// The number of nodes for `:a`, `:b` and `:c`, which a check and a triple rule both give.
+fn counts(functions: &str, list: &str) -> [usize; 3] {
+    let expression = format!("[ shnex:count {list} ]");
+    let shapes = format!(
+        "{functions} :S sh:targetClass :T ; sh:property
+            [ sh:path :none ; sh:values {expression} ; sh:in () ] ."
+    );
+    let checked = check(&shapes, DATA);
+    let shapes = format!(
+        "{functions} :S sh:targetClass :T ; sh:rule
+            [ a sh:TripleRule ; sh:predicate :r ; sh:object {expression} ] ."
+    );
+    let args = "data.ttl shapes.ttl --rules none --emit inferred --no-metadata --output-format nt";
+    let output = run(&shapes, DATA, args);
+    let errors = String::from_utf8_lossy(&output.stderr);
+    let is_good = output.status.success() && !errors.contains("no SHACL rule");
+    assert!(is_good, "{list}: {errors}");
+    let facts = String::from_utf8(output.stdout).unwrap();
+    // `<http://e.org/a> <http://e.org/r> "3"^^…`
+    let facts = facts.lines().map(|line| {
+        let node = line.split(['/', '>']).nth(3).unwrap();
+        format!("{node} {}", line.split('"').nth(1).unwrap())
+    });
+    let mut facts: Vec<_> = facts.collect();
+    facts.sort();
+    assert_eq!(facts, checked, "{list}");
+    let numbers: Vec<_> = checked
+        .iter()
+        .map(|one| one[2..].parse().unwrap())
+        .collect();
+    assert_eq!(checked.len(), 3, "{list}: {checked:?}");
+    numbers.try_into().unwrap()
+}
+
+#[test]
+fn a_node_counts_as_often_as_it_is_in_the_list() {
+    assert_eq!(
+        counts("", &format!("[ shnex:concat ( {P} {Q} ) ]")),
+        [4, 1, 0]
+    );
+    assert_eq!(
+        counts("", &format!("[ shnex:concat ( {P} {P} 1 1 ) ]")),
+        [6, 2, 2]
+    );
+    assert_eq!(
+        counts(
+            "",
+            &format!("[ shnex:concat ( {P} [ shnex:concat ( {Q} 1 ) ] ) ]")
+        ),
+        [5, 2, 1]
+    );
+    // The list has these two numbers, whatever they are.
+    let numbers = format!("[ shnex:concat ( [ shnex:count {P} ] [ shnex:count {Q} ] ) ]");
+    assert_eq!(counts("", &numbers), [2, 2, 2]);
+}
+#[test]
+fn a_set_has_each_node_once() {
+    assert_eq!(
+        counts(
+            "",
+            &format!("[ shnex:distinct [ shnex:concat ( {P} {Q} ) ] ]")
+        ),
+        [3, 1, 0]
+    );
+    assert_eq!(
+        counts("", "[ shnex:distinct [ shnex:concat ( 1 2 1 ) ] ]"),
+        [2, 2, 2]
+    );
+    let twice = format!("[ shnex:concat ( [ shnex:distinct {P} ] {Q} ) ]");
+    assert_eq!(counts("", &twice), [4, 1, 0]);
+}
+/// Several ways can lead to one node.
+#[test]
+fn a_path_gives_a_node_once() {
+    let path = |path: &str| counts("", &format!("[ shnex:pathValues {path} ]"));
+    assert_eq!(path("[ sh:alternativePath ( :p :q ) ]"), [3, 1, 0]);
+    assert_eq!(path("[ sh:zeroOrOnePath :p ]"), [3, 1, 1]);
+    assert_eq!(
+        path("( [ sh:alternativePath ( :p :q ) ] :next )"),
+        [2, 1, 0]
+    );
+    assert_eq!(
+        path("( [ sh:alternativePath ( :p :q ) ] [ sh:zeroOrMorePath :next ] )"),
+        [3, 2, 0]
+    );
+    assert_eq!(
+        path("[ sh:inversePath [ sh:alternativePath ( :p :q ) ] ]"),
+        [0, 0, 0]
+    );
+}
+#[test]
+fn each_branch_has_its_number() {
+    let when = |then: &str, other: &str| {
+        format!("[ shnex:if [ shnex:exists {P} ] ; shnex:then {then} ; shnex:else {other} ]")
+    };
+    assert_eq!(counts("", &when(Q, "( 1 2 3 )")), [2, 3, 3]);
+    let list = format!("[ shnex:concat ( {} {Q} ) ]", when(P, "7"));
+    assert_eq!(counts("", &list), [4, 2, 1]);
+    let without = format!("[ shnex:if [ shnex:exists {P} ] ; shnex:then {P} ]");
+    assert_eq!(counts("", &without), [2, 0, 0]);
+}
+#[test]
+fn a_function_gives_one_node_or_none() {
+    // Only `:b` has one value of `:q`, so this list is there for no other one.
+    let first = "[ shnex:pathValues :only ]";
+    let sum = format!("[ sparql:str ( {first} ) ]");
+    assert_eq!(
+        counts("", &format!("[ shnex:concat ( {sum} {P} ) ]")),
+        [2, 0, 0]
+    );
+    let function = ":both a sh:NamedParameterExpressionFunction ;
+        sh:parameter [ sh:path :one ; sh:keyParameter true ] , [ sh:path :other ] ;
+        sh:bodyExpression [ shnex:concat ( [ shnex:arg :one ] [ shnex:arg :other ] ) ] . ";
+    assert_eq!(
+        counts(function, &format!("[ :one {P} ; :other {Q} ]")),
+        [4, 1, 0]
+    );
+}
+/// The message says which case it is, as other ones can run.
+#[test]
+fn what_cannot_be_counted_is_named() {
+    let function = ":of a sh:ListParameterExpressionFunction ; sh:bodyExpression
+        [ shnex:count [ shnex:pathValues [ sh:zeroOrMorePath :p ] ; shnex:focusNode
+            [ shnex:arg 0 ] ] ] . ";
+    for (functions, input, expected) in [
+        (
+            "",
+            "[ shnex:count [ shnex:instancesOf ( :A :B ) ] ]",
+            "count> is not supported yet for the instances of several classes together",
+        ),
+        (
+            function,
+            "[ :of ( [ shnex:pathValues :q ] ) ]",
+            "count> is not supported yet for a path that can be empty and starts from",
+        ),
+    ] {
+        let shapes = format!(
+            "{functions} :S sh:targetClass :T ; sh:property
+                [ sh:path :none ; sh:values {input} ; sh:in () ] ."
+        );
+        let output = checked::run(&shapes, DATA, "check data.ttl --shapes shapes.ttl");
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{input}: {errors}");
+        assert!(errors.contains(expected), "{input}: {errors}");
+    }
+}

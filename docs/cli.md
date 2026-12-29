@@ -539,7 +539,7 @@ fact for each combination. What RDF does not allow, such as a literal as subject
 | `[ shnex:var "focusNode" ]`, or `sh:this` as in SHACL 1.0 | The target node |
 | `[ shnex:pathValues :child ]` | The values of a property of the target node, or of another node with `shnex:focusNode`, such as `[ shnex:pathValues :name ; shnex:focusNode [ shnex:pathValues :boss ] ]`. Without a start there are no values, and several starts end the run with an error. All [paths](#paths-in-rules) of SHACL are possible. |
 | `[ shnex:instancesOf :Person ]` | The instances of a class and its subclasses |
-| `[ shnex:count … ]` | How many nodes a path or a class gives, or `0` |
+| `[ shnex:count … ]` | How many nodes an expression gives, or `0`. In a list, as of `shnex:concat`, a node counts as often as it is there. With `shnex:distinct` around the list it counts once, but such a set can only have constants, or paths from the same start. |
 | `[ shnex:exists … ]` | `true` or `false` |
 | `[ shnex:if … ; shnex:then … ; shnex:else … ]` | One of two expressions. The condition is a `shnex:exists` or a function of SPARQL. |
 | `shnex:concat`, `shnex:distinct` | The nodes of several expressions, and each node once |
@@ -849,7 +849,7 @@ pattern. A pattern in between makes other solutions, also if it gives no variabl
 other node expressions, such as `shnex:sum`, and in queries for `GRAPH`, unless it is `GRAPH <urn:graph:base>`,
 for `SERVICE` and `RAND`, for `UUID` and `STRUUID` in a [query that takes more
 time](#queries-that-take-more-time), for functions that are not part of SPARQL, also [your own](#functions-of-your-own), and
-for more than about 30 variables together. A run with `--shapes`, or a `check`
+for more than about 30 variables together. If only some uses of a property are refused, the message says which. A run with `--shapes`, or a `check`
 that asks for the rules, ends with status 2. A normal run with such rules among its inputs writes its other
 facts, and its report has one warning that names the rule. SHACL rules and an `.srl` file
 do not run together, as nothing says which come first.

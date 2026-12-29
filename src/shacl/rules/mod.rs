@@ -13,6 +13,7 @@ mod calculation;
 mod calls;
 mod checks;
 mod choice;
+mod counts;
 mod derived;
 mod evaluated;
 #[cfg(test)]
