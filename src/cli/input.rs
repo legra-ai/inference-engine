@@ -40,12 +40,13 @@ fn input_name(path: &Path) -> String {
 /// Collects the statements of one input.
 pub(super) struct Statements<'a> {
     pub args: &'a Args,
-    pub scope: usize,
+    /// How the reader of the format names blank nodes.
+    pub labels: BlankLabels,
     pub batch: Batch,
 }
 impl Statements<'_> {
     pub fn state(&mut self, triple: &Triple<&str>, graph: &GraphName<&str>) -> io::Result<()> {
-        let labels = BlankLabels::Input(self.scope);
+        let labels = self.labels;
         let limits = self.args.term_limits();
         let subject = EncodedTerm::of_subject(triple.subject(), labels, limits.text)?;
         let predicate = EncodedTerm::of_iri(*triple.predicate(), limits.text)?;
@@ -201,7 +202,7 @@ impl Loader {
         let is_file = document.is_file;
         let statements = || Statements {
             args: &self.args,
-            scope: document.scope,
+            labels: BlankLabels::Document(document.scope),
             batch: self.storage.batch(),
         };
         let shared = RefCell::new(statements());

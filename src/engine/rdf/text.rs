@@ -4,7 +4,9 @@ use crate::engine::Limit;
 use rdf_line_codec::{
     IriView, LanguageView, LineEncoder, LiteralView, ObjectView, RdfVersion, WriteError,
 };
-use rdf_structural_model::{BlankNodeId, Literal, LiteralFacets, Subject, Term, Triple};
+use rdf_structural_model::{
+    BlankNodeId, BlankNodeLabel, Literal, LiteralFacets, Subject, Term, Triple,
+};
 use std::{
     fmt::{self, Write as _},
     io,
@@ -16,24 +18,32 @@ use std::{
 pub(crate) enum BlankLabels {
     /// As they are, for text that has the names already.
     Kept,
-    /// Those of an input, by its place on the command line.
+    /// Those of a source, by its number. Each one is the name of the node there, whatever it
+    /// looks like: N-Triples has no nodes without a name.
     Input(usize),
+    /// Those that a reader of Turtle or `TriG` gave, by the number of the source. The reader
+    /// makes labels for nodes without a name, such as `[ ]`.
+    Document(usize),
 }
 impl BlankLabels {
-    /// What a label of the Turtle reader starts with if the document has none, such as for
-    /// `[ ]`. The rest is a number. No document can write such a label.
-    const IMPLIED: &str = "[]";
-
     fn write(self, node: &BlankNodeId<&str>, text: &mut impl fmt::Write) -> fmt::Result {
         text.write_str("_:")?;
         self.write_label(node.label(), text)
     }
     fn write_label(self, label: &str, text: &mut impl fmt::Write) -> fmt::Result {
-        match (self, label.strip_prefix(Self::IMPLIED)) {
-            (Self::Input(input), None) => write!(text, "input{input}_{label}"),
-            // No name of a labelled node starts like this.
-            (Self::Input(input), Some(number)) => write!(text, "implied{input}_{number}"),
-            (Self::Kept, _) => text.write_str(label),
+        match self {
+            Self::Kept => text.write_str(label),
+            Self::Input(input) => write!(text, "input{input}_{label}"),
+            Self::Document(input) => match BlankNodeLabel::document_label(label) {
+                Some(own) => write!(text, "input{input}_{own}"),
+                // No name of a labelled node starts like this.
+                None => {
+                    let number = label
+                        .strip_prefix(BlankNodeLabel::RESERVED)
+                        .unwrap_or(label);
+                    write!(text, "implied{input}_{number}")
+                }
+            },
         }
     }
     /// The label of the dictionary for one of the source.
@@ -43,19 +53,14 @@ impl BlankLabels {
             .expect("a string takes everything");
         text
     }
-    /// The number of the source and the label there, for a label of the dictionary. `None`
-    /// for a node that the engine made.
-    pub fn input_of(label: &str) -> Option<(usize, String)> {
-        let (rest, implied) = match label.strip_prefix("input") {
-            Some(rest) => (rest, ""),
-            None => (label.strip_prefix("implied")?, Self::IMPLIED),
-        };
-        let (number, label) = rest.split_once('_')?;
-        Some((number.parse().ok()?, format!("{implied}{label}")))
+    /// The number of the source and the label there, for a label that [`Self::Input`] gave.
+    /// `None` for a node that the engine made.
+    pub fn input_of(label: &str) -> Option<(usize, &str)> {
+        let (number, label) = label.strip_prefix("input")?.split_once('_')?;
+        Some((number.parse().ok()?, label))
     }
     /// Whether N-Triples has a syntax for the label, behind the name of a source.
     pub fn can_write(label: &str) -> bool {
-        let label = label.strip_prefix(Self::IMPLIED).unwrap_or(label);
         let is_name = |c: char| c == '_' || c == '-' || c.is_ascii_alphanumeric();
         if label.chars().all(is_name) {
             return !label.is_empty();
