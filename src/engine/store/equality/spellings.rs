@@ -24,7 +24,8 @@ pub(in crate::engine::store) struct Spelled {
     /// Each literal that is not the only one with its value, and the first of these, which
     /// is there with itself.
     pub(super) literals: Pairs,
-    /// How many values that are.
+    /// How many values the first search found. It comes before the rules, so what these
+    /// calculate does not count.
     pub values: u64,
     /// The hash of each value that was compared, with its literals.
     pub(super) hashed: Hashed,
@@ -94,6 +95,7 @@ impl Spellings {
             ),
         };
         let (literals, values) = self.compare(self.shared(&hashed).await?).await?;
+        let values = known.map_or(values, |known| known.values);
         Ok(Spelled {
             literals,
             values,

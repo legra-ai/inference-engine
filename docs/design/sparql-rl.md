@@ -186,6 +186,8 @@ together.
 
 - The rows of a finished group are one for each column, and stand beside those of the triple terms. So the
   joins of the engine read them as they do facts. No proof has them.
+- A rule can know several keys of the group that it looks for. It then starts with the column in which the fewest rows have the
+  same value, by the first rows of each run. All groups can have the same first key, and each lookup would read all of them.
 - Solutions are sorted by the variables of `BY`, and folded in one pass. An error in an aggregate drops its group. With equality,
   equal terms are counted once by `DISTINCT`.
 - `SUM` adds exact decimals, and rounds only its result to the type that the values need. The
@@ -212,8 +214,11 @@ does not say which facts are from the input, so the library's own executor refus
 
 - **`FILTER` and `SET`** are calculated for groups of matches, whose texts are read together. A `FILTER`
   that needs no calculated value comes directly after the pattern that gives the last of its variables a
-  value, so the patterns after it are read only for the matches that are left. Everything else that a rule
-  calculates comes after its patterns and before its `NOT`s. A solution without a value, because of an error, is
+  value, so the patterns after it are read only for the matches that are left. A value that the next pattern or
+  group has too is calculated before that one is read, which is then a lookup. After `SET (?k := …)`, each match reads the rows
+  with its own `?k`, and not those of all matches. For this a rule can start with a pattern that has more rows than
+  another one: up to eight times as many, or any number if a match would otherwise read all rows of a pattern. Everything else
+  that a rule calculates comes after its patterns and before its `NOT`s. A solution without a value, because of an error, is
   dropped. A calculated literal goes into the dictionary in its canonical form, and RDFS types it as
   it does one of the input. If a pattern also gives the variable of a `SET` a value, the two have to be
   the same term.

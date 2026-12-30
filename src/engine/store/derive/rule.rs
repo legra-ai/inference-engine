@@ -1,6 +1,7 @@
 //! How the premises of a rule are read, one after the other.
 use super::{
     super::{key::Order, run::Copied},
+    ahead::{Advanced, Ahead},
     restated::Restatement,
     table::Table,
     triangle::Within,
@@ -48,6 +49,11 @@ pub(super) struct Step {
     equal: Vec<[usize; 2]>,
     /// Whether a row that is not RDF does not match.
     only_rdf: bool,
+    /// What to calculate before the premise is read, as it has these values.
+    // bounded: the calculations of one finite rule.
+    pub ahead: Vec<Advanced>,
+    /// Whether no value that is known limits its rows, so that each match reads all of them.
+    pub is_apart: bool,
     /// Matches to leave out after this step.
     // bounded: the premises of one finite rule.
     pub restated: Vec<Restatement>,
@@ -66,6 +72,7 @@ impl Step {
             }
         }
         let bound = slots.each_ref().map(|slot| slot.is_known(known));
+        let is_apart = !atom.is_joined(known);
         atom.learn(known);
         Self {
             premise,
@@ -73,6 +80,8 @@ impl Step {
             bound,
             equal,
             only_rdf: rule.only_rdf && atom.relation == Relation::Triple,
+            ahead: Vec::new(),
+            is_apart,
             restated: Vec::new(),
             within: None,
         }
@@ -165,20 +174,131 @@ impl Projection {
     }
 }
 
+/// What is known about the rows that a premise can match.
+#[derive(Clone, Copy)]
+pub(super) struct Size {
+    pub rows: u64,
+    /// About how many of them have the same value, for a column of a wide relation.
+    pub alike: u64,
+}
+impl Size {
+    /// So many rows are worth a look at the values.
+    pub const LARGE: u64 = 256;
+
+    pub const fn of(rows: u64) -> Self {
+        Self { rows, alike: 1 }
+    }
+}
+
 impl Rule<Id> {
+    /// Whether the premise is about one column of a wide row, and others are about its other
+    /// columns.
+    pub(super) fn has_other_columns(&self, premise: usize) -> bool {
+        self.premises[premise].relation == Relation::TripleTerm
+            && self.columns_beside(premise).next().is_some()
+    }
+    /// Whether the premise is a column of a wide row that is known. It has one value, while
+    /// another premise with as many known terms can have any number of rows.
+    fn is_in_known_row(&self, premise: usize, known: &[bool]) -> bool {
+        let row = self.premises[premise].slots.first();
+        row.is_some_and(|row| row.is_known(known)) && self.has_other_columns(premise)
+    }
+    /// The other premises about the same wide row.
+    fn columns_beside(&self, premise: usize) -> impl Iterator<Item = usize> {
+        let row = &self.premises[premise].fields::<3>()[0];
+        (0..self.premises.len()).filter(move |other| {
+            let atom = &self.premises[*other];
+            *other != premise
+                && atom.relation == Relation::TripleTerm
+                && atom.fields::<3>()[0] == *row
+        })
+    }
+    /// The same premise, or another column of the same row whose value is known too and leaves
+    /// fewer rows.
+    fn narrowest(&self, premise: usize, sizes: &[Size], known: &[bool]) -> usize {
+        let is_open = |premise: usize| {
+            let [row, _, value] = self.premises[premise].fields::<3>();
+            !row.is_known(known) && value.is_known(known)
+        };
+        if self.premises[premise].relation != Relation::TripleTerm || !is_open(premise) {
+            return premise;
+        }
+        let others = self.columns_beside(premise).filter(|other| is_open(*other));
+        let all = std::iter::once(premise).chain(others);
+        all.min_by_key(|one| sizes[*one].alike).unwrap_or(premise)
+    }
     /// Whether a match is useless if its conclusion is this premise, and can be such a match.
     pub(super) fn can_restate(&self, premise: &Atom<Id>) -> bool {
         !self.restates && premise.is_restated_by(&self.head)
     }
     /// The premises in the order in which they are read, from the driving one.
-    /// Next comes the premise with the most bound terms; of equals, the smallest. One that
-    /// has nothing to do with those before it waits, as each match would read all its rows.
-    pub(super) fn steps(&self, driving: usize, rows: &[u64]) -> Vec<Step> {
-        self.steps_in(&self.order(driving, |premise, known| {
-            let atom = &self.premises[premise];
-            let is_apart = !atom.is_joined(known);
-            (is_apart, Reverse(atom.bound(known)), rows[premise])
-        }))
+    /// Next comes the premise with the most bound terms; of equals, a column of a
+    /// wide row that is known, and then the smallest. One that has nothing to do with those before
+    /// it waits, as each match would read all its rows.
+    /// What can be calculated before a premise is known for it.
+    pub(super) fn steps(&self, driving: usize, sizes: &[Size]) -> Vec<Step> {
+        let mut known = vec![false; self.variables];
+        let mut steps = vec![Step::new(self, driving, &mut known)];
+        // bounded: the premises of one finite rule.
+        let mut left: Vec<_> = (0..sizes.len()).filter(|other| *other != driving).collect();
+        loop {
+            let ahead = Ahead::new(self, &known);
+            let best = left.iter().enumerate().min_by_key(|(_, premise)| {
+                let atom = &self.premises[**premise];
+                let is_apart = !atom.is_joined(&ahead.known);
+                let is_open = !self.is_in_known_row(**premise, &ahead.known);
+                let bound = Reverse(atom.bound(&ahead.known));
+                (is_apart, bound, is_open, sizes[**premise].rows)
+            });
+            let Some((place, _)) = best else {
+                break;
+            };
+            let premise = self.narrowest(left[place], sizes, &ahead.known);
+            left.retain(|other| *other != premise);
+            let needed = ahead.needed_by(&self.premises[premise]);
+            for advanced in &needed {
+                known[advanced.variable] = true;
+            }
+            steps.push(Step {
+                ahead: needed,
+                ..Step::new(self, premise, &mut known)
+            });
+        }
+        Restatement::assign(self, &mut steps);
+        steps
+    }
+    /// The steps from the premise with the fewest rows, whether these are new or not.
+    ///
+    /// A calculation goes one way only, so a rule that has some can need another start. A step
+    /// that reads all rows for each match is the worst. The next worst is a value that is
+    /// compared after both sides are read, but to avoid that is not worth many more rows.
+    pub(super) fn best_steps(&self, sizes: &[Size]) -> Option<Vec<Step>> {
+        /// How many times as many rows a better start may have.
+        const MORE: u64 = 8;
+        let fewest = (0..sizes.len()).min_by_key(|premise| sizes[*premise].rows)?;
+        if self.left_by(0) == 0 {
+            return Some(self.steps(fewest, sizes));
+        }
+        let plans = (0..sizes.len()).map(|first| {
+            let steps = self.steps(first, sizes);
+            let apart = steps[1..].iter().filter(|step| step.is_apart).count();
+            let advanced = steps.iter().flat_map(|step| &step.ahead);
+            let advanced = advanced.filter(|one| self.calculations[one.place].can_advance());
+            (
+                apart,
+                self.left_by(advanced.count()),
+                sizes[first].rows,
+                steps,
+            )
+        });
+        // bounded: one for each premise of a finite rule.
+        let mut plans: Vec<_> = plans.collect();
+        let apart = plans.iter().map(|plan| plan.0).min()?;
+        plans.retain(|plan| plan.0 == apart);
+        let fewest = plans.iter().map(|plan| plan.2).min()?;
+        plans.retain(|plan| plan.2 <= fewest.saturating_mul(MORE));
+        let best = plans.into_iter().min_by_key(|plan| (plan.1, plan.2));
+        best.map(|(.., steps)| steps)
     }
     /// The premises in some order.
     pub(super) fn steps_in(&self, order: &[usize]) -> Vec<Step> {

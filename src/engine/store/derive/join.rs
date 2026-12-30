@@ -8,7 +8,7 @@ use super::{
     filters::Calculations,
     gathered::Gathered,
     presence::{Runs, Sources},
-    rule::{Projection, Step},
+    rule::{Projection, Size, Step},
     triangle::{Driving, Triangle},
 };
 use crate::{
@@ -94,16 +94,19 @@ impl Join {
         for (premise, atom) in rule.premises.iter().enumerate() {
             let range = Self::covered(atom.constants());
             match runs.rows(atom.relation, (premise, added), range).await? {
-                Some(count) => rows.push(count),
+                Some(count) => rows.push(Size::of(count)),
                 None => return Ok(None),
             }
         }
-        // The premise with the fewest rows comes first, whether these are new or not.
-        let Some(first) = (0..rows.len()).min_by_key(|premise| rows[*premise]) else {
-            return Ok(None);
-        };
-        let steps = rule.steps(first, &rows);
-        Ok(Some(Self::new(rule, steps, runs, added)))
+        for (premise, atom) in rule.premises.iter().enumerate() {
+            if rows[premise].rows >= Size::LARGE && rule.has_other_columns(premise) {
+                let range = Self::covered(atom.constants());
+                let place = (premise, added);
+                rows[premise].alike = runs.alike(atom.relation, place, range).await?;
+            }
+        }
+        let steps = rule.best_steps(&rows);
+        Ok(steps.map(|steps| Self::new(rule, steps, runs, added)))
     }
     pub fn new(rule: &Rule<Id>, steps: Vec<Step>, runs: &Runs, added: usize) -> Self {
         let gathered = Gathered::new(rule, runs);

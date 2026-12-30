@@ -1,14 +1,16 @@
-//! Filters that a join tests before all of its premises are read.
+//! Filters that a join tests, and values that it calculates, before all of its premises are read.
 use super::rule::Step;
 use crate::{
     engine::id::Id,
     reasoning::program::{Calculation, Slot},
 };
+use std::collections::HashSet;
 
 /// What a join calculates, in the order in which it does so.
 pub(super) struct Calculations {
-    /// For each step, the filters that can be tested after it. A match that they drop reads
-    /// nothing for the steps that follow.
+    /// For each step, the filters that can be tested after it, and the values that the next one
+    /// needs. These values come first, as a filter can have one that a later calculation of the
+    /// rule gives. A match that is dropped reads nothing for the steps that follow.
     // bounded: the filters of one finite rule.
     early: Vec<Vec<Calculation<Id>>>,
     /// All others, once every premise is read.
@@ -20,14 +22,26 @@ impl Calculations {
     pub fn new(calculations: Vec<Calculation<Id>>, steps: &[Step], variables: usize) -> Self {
         // bounded: the variables of one finite rule.
         let mut known_after = vec![None; variables];
+        // bounded: as the calculations.
+        let mut advanced = HashSet::new();
+        // bounded: as the calculations, for finitely many steps.
+        let mut early = vec![Vec::new(); steps.len()];
         for (place, step) in steps.iter().enumerate() {
+            for one in &step.ahead {
+                // The first step has nothing before it from which a value could come.
+                known_after[one.variable].get_or_insert(place - 1);
+                advanced.insert(one.place);
+                early[place - 1].push(one.calculation.clone());
+            }
             for variable in step.variables() {
                 known_after[variable].get_or_insert(place);
             }
         }
-        let mut early = vec![Vec::new(); steps.len()];
         let mut last = Vec::new();
-        for calculation in calculations {
+        for (number, calculation) in calculations.into_iter().enumerate() {
+            if advanced.contains(&number) {
+                continue;
+            }
             let place = match &calculation {
                 Calculation::Keep(condition) => {
                     let mut place = Some(0);
@@ -48,7 +62,7 @@ impl Calculations {
         }
         Self { early, last }
     }
-    /// The filters for matches of the first `depth` steps, which no step before has tested.
+    /// The filters and values for matches of the first `depth` steps, which no step before has tested.
     pub fn after(&self, depth: usize) -> &[Calculation<Id>] {
         let last_step = depth.checked_sub(1);
         last_step.map_or(&[], |step| &self.early[step])
