@@ -2,7 +2,7 @@
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Seek, SeekFrom, Write},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf, Prefix},
 };
 use tempfile::NamedTempFile;
 
@@ -82,7 +82,7 @@ impl Goal {
 /// What a path stands for when its links are followed. The target may be absent.
 pub(super) enum LinkTarget {
     Stdout,
-    /// An open file of this process or another one.
+    /// An open file of this process or another one, or a device of Windows.
     Descriptor(PathBuf),
     Path(PathBuf),
 }
@@ -101,6 +101,7 @@ impl LinkTarget {
             }
             let folder = path.parent().unwrap_or(Path::new(""));
             if folder == Path::new("/dev/fd")
+                || Self::is_device(&path)
                 || (folder.starts_with("/proc") && folder.ends_with("fd"))
             {
                 return Ok(Self::Descriptor(path));
@@ -112,6 +113,13 @@ impl LinkTarget {
             }
         }
         Err(io::Error::other("too many symbolic links"))
+    }
+    /// Such as `NUL`, of which Windows does not always say that it is no file.
+    fn is_device(path: &Path) -> bool {
+        match path.components().next() {
+            Some(Component::Prefix(prefix)) => matches!(prefix.kind(), Prefix::DeviceNS(_)),
+            _ => false,
+        }
     }
 }
 

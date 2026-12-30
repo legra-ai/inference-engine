@@ -11,7 +11,6 @@ use std::{
 use tempfile::TempDir;
 
 const FACT: &str = "<urn:a> <urn:p> <urn:b> .\n";
-const BROKEN: &str = "<urn:a> <urn:p> <urn:b> .\nnot RDF\n";
 
 struct Folder(TempDir);
 impl Folder {
@@ -136,6 +135,8 @@ mod unix {
         os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink},
         sync::mpsc,
     };
+
+    const BROKEN: &str = "<urn:a> <urn:p> <urn:b> .\nnot RDF\n";
 
     fn mode(path: &Path) -> u32 {
         fs::metadata(path).unwrap().mode() & 0o7777
