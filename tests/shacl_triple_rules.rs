@@ -55,6 +55,8 @@ enum Expression {
     Count(Box<Expression>),
     IsIri(Box<Expression>),
     Instances(Vec<&'static str>),
+    /// A function of SPARQL that can have a result although an argument is an error.
+    WithErrors(&'static str, Vec<Expression>),
 }
 /// The nodes, or a failure.
 type Nodes = Result<Vec<String>, ()>;
@@ -136,7 +138,7 @@ impl Expression {
     }
     fn new(choice: &mut Choice, depth: usize) -> Self {
         let inner = |choice: &mut Choice| Box::new(Self::new(choice, depth - 1));
-        match choice.below(if depth == 0 { 7 } else { 19 }) {
+        match choice.below(if depth == 0 { 7 } else { 21 }) {
             0 => Self::Constant(Self::constant(choice)),
             1 => match choice.below(3) {
                 0 => Self::Empty,
@@ -168,7 +170,43 @@ impl Expression {
             13 => Self::Distinct(inner(choice)),
             14 => Self::Concat((0..choice.below(4)).map(|_| *inner(choice)).collect()),
             15 | 16 => Self::Count(inner(choice)),
-            _ => Self::IsIri(inner(choice)),
+            17 | 18 => Self::IsIri(inner(choice)),
+            _ => {
+                let functions = [
+                    ("coalesce", 1 + choice.below(3)),
+                    ("logical-and", 2),
+                    ("logical-or", 2),
+                    ("if", 3),
+                ];
+                let (name, arguments) = functions[choice.below(4)];
+                let arguments = (0..arguments).map(|_| *inner(choice)).collect();
+                Self::WithErrors(name, arguments)
+            }
+        }
+    }
+    /// What SPARQL says about these functions. No node and several are an error for them.
+    fn with_errors(name: &str, values: &[Option<String>]) -> Option<String> {
+        let truth = |value: &Option<String>| match value.as_deref()? {
+            TRUE => Some(true),
+            FALSE => Some(false),
+            // A number other than zero, and a text that is not empty.
+            text if text.starts_with('"') => Some(text != integer(0)),
+            _ => None,
+        };
+        let of = |holds| Some(if holds { TRUE } else { FALSE }.to_owned());
+        let decided = |decides| {
+            let sides = [&values[0], &values[1]].map(truth);
+            match sides.contains(&Some(decides)) {
+                true => of(decides),
+                false if sides.contains(&None) => None,
+                false => of(!decides),
+            }
+        };
+        match name {
+            "coalesce" => values.iter().flatten().next().cloned(),
+            "logical-and" => decided(false),
+            "logical-or" => decided(true),
+            _ => values[if truth(&values[0])? { 1 } else { 2 }].clone(),
         }
     }
     fn nodes(&self, data: &Data, focus: Option<&String>) -> Nodes {
@@ -219,6 +257,15 @@ impl Expression {
             Self::Instances(classes) => {
                 let nodes = classes.iter().flat_map(|class| data.instances(class));
                 nodes.collect::<BTreeSet<_>>().into_iter().collect()
+            }
+            Self::WithErrors(name, arguments) => {
+                let values = arguments.iter().map(|one| {
+                    let nodes = one.nodes(data, focus).ok()?;
+                    let [node] = &nodes[..] else { return None };
+                    Some(node.clone())
+                });
+                let values: Vec<_> = values.collect();
+                vec![Self::with_errors(name, &values).ok_or(())?]
             }
         })
     }
@@ -289,6 +336,11 @@ impl Writer {
                 let argument = self.expression(inner);
                 let arguments = self.list(&[argument]);
                 return self.node(&[(IS_IRI.to_owned(), arguments)]);
+            }
+            Expression::WithErrors(name, arguments) => {
+                let arguments: Vec<_> = arguments.iter().map(|one| self.expression(one)).collect();
+                let arguments = self.list(&arguments);
+                return self.node(&[(format!("<http://www.w3.org/ns/sparql#{name}>"), arguments)]);
             }
             Expression::If(condition, then, otherwise) => {
                 let condition = ("if", self.expression(condition));

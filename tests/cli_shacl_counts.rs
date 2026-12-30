@@ -8,13 +8,15 @@ use checked::{check, run};
 /// `:b` leads to `:a` in two ways, and `:a` to itself in one.
 const DATA: &str = ":a a :T ; :p :x , :y ; :q :y , :z ; :one :a .
     :b a :T ; :q :x ; :only 7 ; :one :a ; :two :a . :c a :T .
-    :x :next :y . :y :next :x . ";
+    :x :next :y . :y :next :x . :x :size 10 . ";
 const P: &str = "[ shnex:pathValues :p ]";
 const Q: &str = "[ shnex:pathValues :q ]";
 
 /// The number of nodes for `:a`, `:b` and `:c`, which a check and a triple rule both give.
 fn counts(functions: &str, list: &str) -> [usize; 3] {
-    let expression = format!("[ shnex:count {list} ]");
+    numbers(functions, &format!("[ shnex:count {list} ]"))
+}
+fn numbers(functions: &str, expression: &str) -> [usize; 3] {
     let shapes = format!(
         "{functions} :S sh:targetClass :T ; sh:property
             [ sh:path :none ; sh:values {expression} ; sh:in () ] ."
@@ -28,7 +30,7 @@ fn counts(functions: &str, list: &str) -> [usize; 3] {
     let output = run(&shapes, DATA, args);
     let errors = String::from_utf8_lossy(&output.stderr);
     let is_good = output.status.success() && !errors.contains("no SHACL rule");
-    assert!(is_good, "{list}: {errors}");
+    assert!(is_good, "{expression}: {errors}");
     let facts = String::from_utf8(output.stdout).unwrap();
     // `<http://e.org/a> <http://e.org/r> "3"^^…`
     let facts = facts.lines().map(|line| {
@@ -37,12 +39,12 @@ fn counts(functions: &str, list: &str) -> [usize; 3] {
     });
     let mut facts: Vec<_> = facts.collect();
     facts.sort();
-    assert_eq!(facts, checked, "{list}");
+    assert_eq!(facts, checked, "{expression}");
     let numbers: Vec<_> = checked
         .iter()
         .map(|one| one[2..].parse().unwrap())
         .collect();
-    assert_eq!(checked.len(), 3, "{list}: {checked:?}");
+    assert_eq!(checked.len(), 3, "{expression}: {checked:?}");
     numbers.try_into().unwrap()
 }
 
@@ -145,40 +147,54 @@ fn a_function_gives_one_node_or_none() {
         [4, 1, 0]
     );
 }
-/// The message says which case it is, as other ones can run.
+/// Such a path ends at its start as well, which counts once, also if no statement has it.
 #[test]
-fn what_cannot_be_counted_is_named() {
+fn a_path_without_a_step_counts_its_start_once() {
+    let from = |start: &str| {
+        let path = "[ sh:zeroOrMorePath :next ]";
+        counts(
+            "",
+            &format!("[ shnex:pathValues {path} ; shnex:focusNode {start} ]"),
+        )
+    };
+    // `:x` and `:y` lead to each other.
+    assert_eq!(from(":x"), [2, 2, 2]);
+    assert_eq!(from("[ sparql:iri ( \"http://e.org/x\" ) ]"), [2, 2, 2]);
+    assert_eq!(from(":nowhere"), [1, 1, 1]);
+    assert_eq!(
+        from("[ sparql:iri ( \"http://e.org/nowhere\" ) ]"),
+        [1, 1, 1]
+    );
+    assert_eq!(from("[ sparql:plus ( 40 2 ) ]"), [1, 1, 1]);
+    // The graph has these two, so there are two ways to the same node.
+    assert_eq!(from("[ sparql:plus ( 5 5 ) ]"), [1, 1, 1]);
+    assert_eq!(from("[ sparql:iri ( \"http://e.org/a\" ) ]"), [1, 1, 1]);
+    assert_eq!(from("[ shnex:pathValues :one ]"), [1, 1, 0]);
     let function = ":of a sh:ListParameterExpressionFunction ; sh:bodyExpression
         [ shnex:count [ shnex:pathValues [ sh:zeroOrMorePath :p ] ; shnex:focusNode
             [ shnex:arg 0 ] ] ] . ";
-    for (functions, input, expected) in [
+    let of = |argument: &str| numbers(function, &format!("[ :of ( {argument} ) ]"));
+    assert_eq!(of("[ shnex:var \"focusNode\" ]"), [3, 1, 1]);
+    assert_eq!(of("[ sparql:iri ( \"http://e.org/nowhere\" ) ]"), [1, 1, 1]);
+    assert_eq!(of("42"), [1, 1, 1]);
+}
+/// The message says which case it is, as other ones can run.
+#[test]
+fn what_cannot_be_counted_is_named() {
+    for (input, expected) in [
         (
-            "",
             "[ shnex:count [ shnex:instancesOf ( :A :B ) ] ]",
             "count> is not supported yet for the instances of several classes together",
         ),
-        // Such a path ends at its start in two ways, if the graph has the node, but in one node.
         (
-            "",
-            "[ shnex:count [ shnex:pathValues [ sh:zeroOrMorePath :next ] ; shnex:focusNode
-                [ sparql:iri ( \"http://e.org/x\" ) ] ] ]",
-            "count> is not supported yet for nodes that depend on a count, a calculation",
-        ),
-        (
-            "",
             "[ shnex:count [ shnex:pathValues :p ; shnex:focusNode
                 [ shnex:if [ shnex:exists [ shnex:pathValues :one ] ] ;
                     shnex:then [ shnex:pathValues :one ] ; shnex:else :b ] ] ]",
             "count> is not supported yet for nodes that depend on a count, a calculation",
         ),
-        (
-            function,
-            "[ :of ( [ shnex:pathValues :q ] ) ]",
-            "count> is not supported yet for a path that can be empty and starts from",
-        ),
     ] {
         let shapes = format!(
-            "{functions} :S sh:targetClass :T ; sh:property
+            ":S sh:targetClass :T ; sh:property
                 [ sh:path :none ; sh:values {input} ; sh:in () ] ."
         );
         let output = run(&shapes, DATA, "check data.ttl --shapes shapes.ttl");
@@ -186,7 +202,7 @@ fn what_cannot_be_counted_is_named() {
         assert_eq!(output.status.code(), Some(2), "{input}: {errors}");
         assert!(errors.contains(expected), "{input}: {errors}");
         let shapes = format!(
-            "{functions} :S sh:targetClass :T ; sh:rule
+            ":S sh:targetClass :T ; sh:rule
                 [ a sh:TripleRule ; sh:predicate :r ; sh:object {input} ] ."
         );
         let output = run(&shapes, DATA, "data.ttl --shapes shapes.ttl");
