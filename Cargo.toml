@@ -40,7 +40,7 @@ tempfile = { version = "3", optional = true }
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "sync", "time"], optional = true }
 url = { version = "2.5", optional = true }
 uuid = { version = "1", features = ["v7", "v8"], optional = true }
-datalog-structural-model = "3.2.59"
+datalog-structural-model = "3.2.63"
 blake3 = "1.8"
 md-5 = "0.11"
 num-bigint = "0.5.1"
