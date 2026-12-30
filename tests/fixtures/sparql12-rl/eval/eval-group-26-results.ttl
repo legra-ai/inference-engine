@@ -1,2 +1,0 @@
-PREFIX :    <http://example/>
-:a :count 2 .

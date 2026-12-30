@@ -21,7 +21,6 @@ const EXPECTED: Expected = Expected(&[
 #[tokio::main]
 async fn main() -> ExitCode {
     let suite = ShaclSuite::w3c_shacl12().expect("the suite is in the crate");
-    EXPECTED
-        .run(Shacl, suite.checks(Part::InferenceRules12))
-        .await
+    let checks = suite.checks(Part::InferenceRules12);
+    Expected::run(Shacl, [(checks, &EXPECTED)]).await
 }

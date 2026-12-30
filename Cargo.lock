@@ -1696,6 +1696,7 @@ dependencies = [
  "shacl-conformance",
  "shacl-structural-model",
  "sort-governor",
+ "sparql-conformance",
  "sysinfo",
  "tempfile",
  "tokio",
@@ -2969,6 +2970,15 @@ dependencies = [
  "oxrdf",
  "rand",
  "spargebra",
+]
+
+[[package]]
+name = "sparql-conformance"
+version = "0.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "98c061bd63b76b75c76d17fa5c98875bf55704171ab4d0c4ca589d1bf7074681"
+dependencies = [
+ "conformance-core",
 ]
 
 [[package]]

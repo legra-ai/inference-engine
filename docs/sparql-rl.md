@@ -450,9 +450,12 @@ patterns states one for each pair of matches. `--max-inferred` and `--max-steps`
 
 ## How it is tested
 
-- `tests/sparql12_rl_w3c.rs` runs the W3C tests of the same revision for reading rules: all 212
-  syntax tests, 86 well-formedness tests and 21 stratification tests give the expected outcome.
-- `tests/sparql12_rl_evaluation.rs` runs the 75 evaluation tests through the command. All pass.
+- `tests/sparql12_rl_conformance.rs` runs the W3C tests of the same revision, which the development
+  dependency `sparql-conformance` has. All 212 syntax tests, 86 well-formedness tests, 21
+  stratification tests and 75 evaluation tests pass. `tests/sparql12_rl_command.rs` runs some of them
+  through the command.
+- `tests/sparql12_rl_texts.rs` translates the rules of each evaluation test. It also reads every text
+  of the suite after a cut, and without one of its characters.
 - `tests/sparql_rl_random.rs` compares generated rules, with and without `NOT`, with an evaluation
   that tries every match. `tests/sparql_rl_not_library.rs` does so for the library.
 - `tests/sparql_rl_calculations.rs` has cases for `FILTER`, `SET` and new terms with equal values, named

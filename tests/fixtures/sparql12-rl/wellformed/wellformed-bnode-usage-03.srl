@@ -1,2 +1,0 @@
-PREFIX :    <http://example/>
-RULE { :x :q ?o } WHERE { _:b :p1 1 ; :p2 ?o . ?s :p3 _:b }

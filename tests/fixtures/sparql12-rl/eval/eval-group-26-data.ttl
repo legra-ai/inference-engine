@@ -1,3 +1,0 @@
-PREFIX :    <http://example/>
-:a a :C ; :score 3 , 7 .
-:b a :C .

@@ -35,5 +35,5 @@ async fn main() -> ExitCode {
     let known = include_str!("owl2_conformance_support/known-failures.toml");
     let known = KnownFailures::from_toml(known).expect("the known failures can be read");
     let checks = suite.rl_with_rdf_based_semantics().known_failures(known);
-    EXPECTED.run(Owl2Rl, checks).await
+    Expected::run(Owl2Rl, [(checks, &EXPECTED)]).await
 }

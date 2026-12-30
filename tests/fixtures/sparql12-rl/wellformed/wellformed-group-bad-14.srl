@@ -1,5 +1,0 @@
-PREFIX :    <http://example/>
-RULE { ?x :n ?n } WHERE {
-  GROUP BY ?x { ?x :p ?y } [ ?n := COUNT(*) ]
-  GROUP BY ?x { ?x :q ?y } [ ?n := COUNT(*) ]
-}

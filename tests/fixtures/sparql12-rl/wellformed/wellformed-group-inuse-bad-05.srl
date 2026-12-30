@@ -1,2 +1,0 @@
-PREFIX :    <http://example/>
-RULE { ?s :n ?n } WHERE { ?s :p 1 . NOT { ?s :q ?y } GROUP BY ?s { ?s :r ?y } [ ?n := COUNT(*) ] }

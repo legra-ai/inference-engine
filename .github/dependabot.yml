@@ -22,6 +22,7 @@ updates:
         - shacl-conformance
         - shacl-structural-model
         - sort-governor
+        - sparql-conformance
         - xsd-datatypes
     commit-message:
       prefix: build(deps)
@@ -40,6 +41,7 @@ updates:
           - shacl-conformance
           - shacl-structural-model
           - sort-governor
+          - sparql-conformance
           - xsd-datatypes
       rust-updates:
         patterns: ["*"]

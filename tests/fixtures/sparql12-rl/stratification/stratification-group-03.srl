@@ -1,2 +1,0 @@
-PREFIX :    <http://example/>
-RULE { ?x :n ?n } WHERE GROUND { GROUP BY ?x { ?x :n ?y } [ ?n := COUNT(*) ] }
