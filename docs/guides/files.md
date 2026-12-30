@@ -94,12 +94,14 @@ ex:Fido a ex:Animal .
 
 ## Replace a file only on success
 
-Output is written while the command works. If it fails halfway, the file is incomplete. With
-`--buffer-output` the old file stays until the new one is complete:
+With `-o`, the old file stays until the new one is complete. If the command fails, nothing changes:
 
 ```sh
-inference-engine schema.ttl data.ttl --buffer-output -o complete.nq
+inference-engine schema.ttl data.ttl -o complete.nq
 ```
+
+On stdout the result comes out while the command works. Add `--buffer-output` to hold it back there too, or
+`--direct-output` to see it grow in the file.
 
 ## Named graphs
 
