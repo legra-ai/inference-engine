@@ -18,6 +18,7 @@ updates:
         - rdf-reasoning
         - rdf-structural-model
         - rdf-turtle-codec
+        - rdfs-conformance
         - rhusky
         - shacl-conformance
         - shacl-structural-model
@@ -37,6 +38,7 @@ updates:
           - rdf-reasoning
           - rdf-structural-model
           - rdf-turtle-codec
+          - rdfs-conformance
           - rhusky
           - shacl-conformance
           - shacl-structural-model

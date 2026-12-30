@@ -19,10 +19,10 @@ prove that every possible graph is handled correctly.
 
 | Tests | Result | What they are about |
 | --- | --- | --- |
-| RDF 1.2, simple entailment | 19 pass | Whether one graph follows from another by matching alone. |
-| RDF 1.2, RDFS | 2 pass | Triple terms, and the range of `rdf:reifies`. |
-| RDF 1.2, with extra datatypes | 8 pass | Seven about values of `rdf:JSON`, and one about a wrong `xsd:integer` in a triple term. |
-| RDF 1.1, all 48 active tests | 48 pass | The older tests, run with the rules of RDF 1.2. [Each result](rdfs-inherited.md) is listed. |
+| RDF 1.2, simple entailment (`tests/rdfs_conformance.rs`) | 19 of 19 pass | Whether one graph follows from another by matching alone. |
+| RDF 1.2, RDFS (the same file, and `tests/rdfs_closure_conformance.rs`) | 2 of 2 pass | Triple terms, and the range of `rdf:reifies`. |
+| RDF 1.2, with extra datatypes (`tests/rdfs_conformance.rs`) | 8 of 8 pass | Seven about values of `rdf:JSON`, and one about a wrong `xsd:integer` in a triple term. |
+| RDF 1.1, all 48 active tests (the same two files) | 48 of 48 pass | The older tests, run with the rules of RDF 1.2. [Each result](rdfs-inherited.md) is listed. |
 | OWL 2 RL (`tests/owl2_conformance.rs`, `tests/owl2_command.rs`) | 82 of 98 checks pass | The rules cannot find what nine others expect, and seven checks are wrong themselves. [Each one](owl2-rl.md#w3c-test-cases) is explained. |
 | SPARQL 1.2 RL, reading rules (`tests/sparql12_rl_conformance.rs`) | 319 of 319 pass | 212 about syntax, 86 about well-formed rules and 21 about rules with `NOT`. |
 | SPARQL 1.2 RL, running rules (the same file, and `tests/sparql12_rl_command.rs`) | 75 of 75 pass | The library finds exactly the expected facts. For four cases the command is asked too. |
@@ -98,7 +98,7 @@ Our tests use small graphs. They do not show that every database works, or how f
 cargo test --locked --test owl2_conformance --test owl2_command
 cargo test --locked --test shacl_conformance --test shacl_command
 cargo test --locked --test sparql12_rl_conformance --test sparql12_rl_command
-cargo test --locked --test w3c_simple
+cargo test --locked --test rdfs_conformance --test rdfs_closure_conformance
 cargo test --locked --test rdf12_authored -- --nocapture
 cargo test --locked --features oxigraph-disk-tests --test schema_free_ground_disk --test ordinary_schema_disk --test rdfs_closure_disk
 ```

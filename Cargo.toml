@@ -67,6 +67,7 @@ oxttl = { version = "0.2.5", features = ["rdf-12"] }
 oxrdf = { version = "0.3.5", features = ["rdf-12"] }
 oxrdfio = { version = "0.2.7", features = ["rdf-12", "async-tokio"] }
 owl2-conformance = "0.0.14"
+rdfs-conformance = "0.0.3"
 shacl-conformance = "0.0.3"
 sparql-conformance = "0.0.3"
 oxigraph = { version = "0.5.14", default-features = false, features = ["rdf-12"] }
@@ -80,6 +81,14 @@ required-features = ["cli"]
 name = "owl2_conformance"
 harness = false
 required-features = ["engine"]
+
+[[test]]
+name = "rdfs_conformance"
+harness = false
+
+[[test]]
+name = "rdfs_closure_conformance"
+harness = false
 
 [[test]]
 name = "shacl_conformance"

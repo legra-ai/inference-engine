@@ -1685,6 +1685,7 @@ dependencies = [
  "rdf-reasoning",
  "rdf-structural-model",
  "rdf-turtle-codec",
+ "rdfs-conformance",
  "redb",
  "regex-automata",
  "rhusky",
@@ -2589,6 +2590,15 @@ dependencies = [
  "memchr",
  "rhusky",
  "winnow",
+]
+
+[[package]]
+name = "rdfs-conformance"
+version = "0.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d523e34313b688b7a68b84c40b9a27d4bf0aa5b73fdb14710d91deb3584f4b67"
+dependencies = [
+ "conformance-core",
 ]
 
 [[package]]
