@@ -46,7 +46,7 @@ impl Writer {
             .name("inference-engine-output".into())
             .spawn(move || {
                 let mut received = received;
-                let mut write = || -> io::Result<()> {
+                let write = || -> io::Result<()> {
                     while let Some(message) = received.blocking_recv() {
                         match message {
                             Message::Bytes(bytes) => limit.write(&bytes, &mut destination)?,

@@ -170,7 +170,7 @@ pub(super) struct Args {
     #[arg(long, value_name = "POLICY")]
     pub numeric_identity: Option<NumericIdentityPolicy>,
     /// Stage output on disk; publish only after successful parsing and inference.
-    /// File replacement is atomic; stdout writes cannot be rolled back.
+    /// File replacement is atomic and keeps mode and links; stdout writes cannot be rolled back.
     #[arg(long)]
     pub buffer_output: bool,
     /// Directory for scratch files, used when memory is short and removed at the end.

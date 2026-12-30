@@ -8,6 +8,9 @@ use std::{
     time::Duration,
 };
 
+/// Long enough for a slow machine. The first start of a new program can take seconds on macOS.
+const PATIENCE: Duration = Duration::from_secs(60);
+
 fn piped(args: &[&str], input: &[u8]) -> std::process::Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_inference-engine"));
     piped_input::run(command.args(args), input)
@@ -61,7 +64,13 @@ fn direct_output_arrives_before_stdin_eof_and_buffered_output_waits() {
         });
         input.write_all(b"<urn:a> <urn:p> <urn:b> .\n").unwrap();
         input.flush().unwrap();
-        let before = receiver.recv_timeout(Duration::from_secs(3));
+        // Buffered output must not come, so that wait always takes its full time.
+        let wait = if buffered {
+            Duration::from_secs(3)
+        } else {
+            PATIENCE
+        };
+        let before = receiver.recv_timeout(wait);
         drop(input);
         let output = child.wait_with_output().unwrap();
         reader.join().unwrap();
@@ -181,7 +190,7 @@ fn a_closed_downstream_pipe_fails_without_panicking_or_waiting_for_more_input() 
     let waiter = std::thread::spawn(move || {
         sender.send(child.wait_with_output().unwrap()).unwrap();
     });
-    let result = receiver.recv_timeout(Duration::from_secs(3));
+    let result = receiver.recv_timeout(PATIENCE);
     // Release stdin even on a regression so the child and waiter can terminate.
     drop(input);
     waiter.join().unwrap();

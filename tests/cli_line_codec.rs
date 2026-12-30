@@ -150,7 +150,8 @@ fn stalled_stdout_stops_the_input_producer_without_a_graph_sized_queue() {
         let result = stdout.read_until(b'\n', &mut line);
         let _ = sender.send((result, line, stdout)); // Receiver may time out during cleanup.
     });
-    let first = receiver.recv_timeout(Duration::from_secs(5));
+    // The first start of a new program can take seconds on macOS.
+    let first = receiver.recv_timeout(Duration::from_secs(60));
     let active = first
         .as_ref()
         .is_ok_and(|(result, bytes, _)| result.as_ref().is_ok_and(|n| *n > 0) && !bytes.is_empty());
