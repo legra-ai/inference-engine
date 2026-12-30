@@ -1,4 +1,5 @@
 //! Records in the output format, and where they go.
+use super::buffered::Buffered;
 use super::codec_io::{Blocking, complete};
 use super::id::TermClass;
 use super::{args::Args, format::Format};
@@ -7,10 +8,9 @@ use rdf_line_codec::{LineSyntax, LineWriter, RdfVersion};
 use std::num::NonZeroUsize;
 use std::{
     fs::File,
-    io::{self, Seek, SeekFrom, Write},
-    path::{Path, PathBuf},
+    io::{self, Write},
+    path::Path,
 };
-use tempfile::NamedTempFile;
 
 impl Term<'_> {
     /// Whether the line syntax writes the text exactly as the dictionary has it.
@@ -25,23 +25,12 @@ impl Term<'_> {
 pub(super) enum Destination {
     Stdout(io::Stdout),
     File(File),
-    Buffered {
-        file: NamedTempFile,
-        path: Option<PathBuf>,
-    },
+    Buffered(Buffered),
 }
 impl Destination {
     pub fn create(args: &Args, path: Option<&Path>, scratch: &Path) -> io::Result<Self> {
         if args.buffer_output {
-            let parent = path.map_or(scratch, |p| {
-                p.parent()
-                    .filter(|p| !p.as_os_str().is_empty())
-                    .unwrap_or(Path::new("."))
-            });
-            return Ok(Self::Buffered {
-                file: NamedTempFile::new_in(parent)?,
-                path: path.map(Path::to_owned),
-            });
+            return Ok(Self::Buffered(Buffered::create(path, scratch)?));
         }
         Ok(match path {
             Some(path) => Self::File(File::create(path)?),
@@ -55,27 +44,15 @@ impl Destination {
                 w.flush()
             }
             Self::File(w) => w.write_all(bytes),
-            Self::Buffered { file, .. } => file.write_all(bytes),
+            Self::Buffered(w) => w.write(bytes),
         }
     }
     /// Publish a buffered output.
-    pub fn finish(&mut self) -> io::Result<()> {
-        let Self::Buffered { file, path } = self else {
-            return Ok(());
-        };
-        file.as_file().sync_all()?;
-        if let Some(path) = path {
-            // Persisting takes the file by value; an empty one takes its place.
-            let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
-            let empty = NamedTempFile::new_in(parent.unwrap_or(Path::new(".")))?;
-            let file = std::mem::replace(file, empty);
-            file.persist(path).map_err(|e| e.error)?;
-            return Ok(());
+    pub fn finish(self) -> io::Result<()> {
+        match self {
+            Self::Buffered(output) => output.publish(),
+            Self::Stdout(_) | Self::File(_) => Ok(()),
         }
-        file.as_file_mut().seek(SeekFrom::Start(0))?;
-        let mut stdout = io::stdout().lock();
-        io::copy(file.as_file_mut(), &mut stdout)?;
-        stdout.flush()
     }
 }
 /// Stops an output at a number of bytes, after its last complete line.

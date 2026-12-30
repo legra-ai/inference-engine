@@ -1205,6 +1205,23 @@ replaces the old file in one step when all went well. To keep an old result when
 `-o` and not `>`, because the shell empties the file before the command starts. On stdout, an error while
 the finished result is copied can still leave a part of it. The output cannot be one of the input files.
 
+What happens to the file that you name with `-o` or `--metadata-output`:
+
+- **Mode**: an existing file keeps its mode, and a new file gets the usual one. Until the result is complete,
+  only you can read the temporary file.
+- **Owner and group** stay the same if you are allowed to give a file to them. If not, the file is yours, and
+  its mode counts for your group. Access control lists and other extra attributes are not kept.
+- **Symbolic link**: the link stays, and the file that it points to is replaced, or made if it is absent.
+- **Hard link**: the other names of the file keep the old content.
+- **Named pipe or device**, such as `/dev/null` or `/dev/stdout`: it gets the result when that is complete.
+  A reader of a pipe gets nothing of a run that fails.
+
+The command stops before it reads any data if you cannot write the file, or cannot create files in its
+folder. In a folder that takes no new files, leave `--buffer-output` out.
+
+If you stop the command with Ctrl-C, the temporary file can stay behind. Its name starts with `.tmp`, and
+you can delete it.
+
 You get the same facts either way.
 
 ## Working storage and limits

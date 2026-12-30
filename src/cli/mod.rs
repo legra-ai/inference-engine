@@ -2,6 +2,7 @@
 mod allocator;
 mod args;
 mod base;
+mod buffered;
 mod check;
 mod codec_io;
 mod format;
