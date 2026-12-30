@@ -397,3 +397,75 @@ fn a_check_makes_one_node_for_each_use() {
 fn check_apart(shapes: &str, data: &str) -> Vec<String> {
     results(&run(shapes, data, "check data.ttl --shapes shapes.ttl"))
 }
+/// A new term has no triples, so such a path leads from it to itself, and to nothing else.
+#[test]
+fn a_path_from_a_new_term_can_be_an_argument() {
+    let functions = format!(
+        "{CALLED} :same a sh:ListParameterExpressionFunction ; sh:bodyExpression [ shnex:arg 0 ] .
+         :new a sh:ListParameterExpressionFunction ; sh:bodyExpression [ sparql:bnode () ] .
+         :end a sh:ListParameterExpressionFunction ; sh:bodyExpression [ shnex:pathValues
+            [ sh:zeroOrMorePath :next ] ; shnex:focusNode [ sparql:bnode () ] ] ."
+    );
+    let data = ":a a :T ; :next :b , :c . :b a :T . :c :next :d .";
+    let mut cases: Vec<(String, &str)> = Vec::new();
+    for path in [
+        "sh:zeroOrMorePath :next",
+        "sh:zeroOrOnePath :next",
+        "sh:zeroOrMorePath [ sh:inversePath :next ]",
+    ] {
+        let from =
+            |start: &str| format!("[ shnex:pathValues [ {path} ] ; shnex:focusNode {start} ]");
+        for (new, made) in MAKERS {
+            cases.push((format!("[ :same ( {} ) ]", from(new)), made));
+            // A path from the end of a path, and one from the result of a function.
+            cases.push((from(&from(new)), made));
+            cases.push((from(&format!("[ :same ( {new} ) ]")), made));
+        }
+        let node = from("[ sparql:bnode () ]");
+        cases.push((format!("[ sparql:isBlank ( {node} ) ]"), "true"));
+        cases.push((format!("[ sparql:sameTerm ( {node} {node} ) ]"), "false"));
+        cases.push((format!("[ :twice ( {node} ) ]"), "true"));
+        cases.push((format!("[ :same ( {} ) ]", from("[ :new () ]")), "node"));
+        let branch = format!(
+            "[ shnex:if [ shnex:exists [ shnex:pathValues :none ] ] ; shnex:then 1 ; shnex:else {node} ]"
+        );
+        cases.push((format!("[ :same ( {branch} ) ]"), "node"));
+        cases.push((
+            format!("[ :same ( [ shnex:concat ( {node} [ shnex:pathValues :none ] ) ] ) ]"),
+            "node",
+        ));
+    }
+    cases.push(("[ :end () ]".to_owned(), "node"));
+    for (expression, expected) in &cases {
+        let shapes = format!("{functions}{}", rule(expression));
+        let all = values(&shapes, data, RULE_ARGS);
+        let found: Vec<_> = all.values().flatten().map(|value| kind(value)).collect();
+        assert_eq!(found, [*expected; 2], "{expression}: {all:?}");
+        let different: BTreeSet<_> = all.values().flatten().collect();
+        let is_new = ["iri", "text", "node", "longer"].contains(expected);
+        assert_eq!(different.len(), if is_new { 2 } else { 1 }, "{all:?}");
+    }
+    // In a check, too.
+    let shapes = |values: &str| {
+        format!(
+            "{functions} :S sh:targetClass :T ; sh:property
+            [ sh:path :none ; sh:values {values} ; sh:nodeKind sh:IRI ] ."
+        )
+    };
+    assert_eq!(
+        check_apart(&shapes("[ :same ( [ :end () ] ) ]"), data).len(),
+        2
+    );
+    // Two new terms are still several nodes, and so are the nodes of a path from a known one.
+    for several in [
+        "[ :same ( [ shnex:concat ( [ :end () ] [ :end () ] ) ] ) ]",
+        // As a member, the empty list is the node `rdf:nil`.
+        "[ :same ( [ shnex:concat ( [ :end () ] () ) ] ) ]",
+        "[ :same ( [ shnex:pathValues [ sh:zeroOrMorePath :next ] ] ) ]",
+    ] {
+        let output = run(&format!("{functions}{}", rule(several)), data, RULE_ARGS);
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{several}: {errors}");
+        assert!(errors.contains("here are several"), "{several}: {errors}");
+    }
+}
