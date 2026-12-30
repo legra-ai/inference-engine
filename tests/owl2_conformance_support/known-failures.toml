@@ -1,0 +1,46 @@
+# Entailments of the RDF-Based Semantics that no rule of OWL 2 RL has. docs/owl2-rl.md explains them.
+
+[[failure]]
+check = "New-Feature-DisjointObjectProperties-001/entails"
+result = "nothing-found"
+reason = "Only `dt-diff` concludes that things are different, and only for literals."
+
+[[failure]]
+check = "New-Feature-ReflexiveProperty-001/entails"
+result = "nothing-found"
+reason = "`owl:ReflexiveProperty` is not in OWL 2 RL, and no rule reads it."
+
+[[failure]]
+check = "WebOnt-I5.8-006/entails"
+result = "nothing-found"
+reason = "No rule compares the values of two datatypes, so none concludes a range from them."
+
+[[failure]]
+check = "WebOnt-I5.8-008/entails"
+result = "nothing-found"
+reason = "No rule compares the values of two datatypes, so none concludes a range from them."
+
+[[failure]]
+check = "WebOnt-I5.8-009/entails"
+result = "nothing-found"
+reason = "No rule compares the values of two datatypes, so none concludes a range from them."
+
+[[failure]]
+check = "WebOnt-differentFrom-001/entails"
+result = "nothing-found"
+reason = "Only `dt-diff` concludes that things are different, and only for literals."
+
+[[failure]]
+check = "chain2trans1/entails"
+result = "nothing-found"
+reason = "No rule concludes that a property is transitive."
+
+[[failure]]
+check = "owl2-rl-rules-fp-differentFrom/entails"
+result = "nothing-found"
+reason = "Only `dt-diff` concludes that things are different, and only for literals."
+
+[[failure]]
+check = "owl2-rl-rules-ifp-differentFrom/entails"
+result = "nothing-found"
+reason = "Only `dt-diff` concludes that things are different, and only for literals."

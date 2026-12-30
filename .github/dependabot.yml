@@ -13,6 +13,7 @@ updates:
       exclude:
         - datalog-structural-model
         - iri-rfc3987
+        - owl2-conformance
         - rdf-line-codec
         - rdf-reasoning
         - rdf-structural-model
@@ -29,6 +30,7 @@ updates:
         patterns:
           - datalog-structural-model
           - iri-rfc3987
+          - owl2-conformance
           - rdf-line-codec
           - rdf-reasoning
           - rdf-structural-model

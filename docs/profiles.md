@@ -66,7 +66,8 @@ Rust programs can also ask whether a graph follows under RDFS. That works for [m
 | [`owl2-rl-rdf-rules`](https://ekgf.org/conformance-profiles/owl2-rl-rdf-rules/) | Runs the rules | Yes | All [78 rules](owl2-rl.md). The rule that says that two values differ (`dt-diff`) is used for checks, and its facts are not written. |
 | [`owl2-rl-rdf-rules-rdfs`](https://ekgf.org/conformance-profiles/owl2-rl-rdf-rules-rdfs/) | Runs the rules, with all of RDFS | Yes | The default, and what `--rules owl2-rl` runs. The same facts are left out as for RDFS. |
 
-- 82 of the 98 checks in the W3C tests for OWL 2 RL pass. The other 16 expect facts that [no rule can find](owl2-rl.md#w3c-test-cases).
+- 82 of the 98 checks in the W3C tests for OWL 2 RL pass. Nine others expect facts that no rule can find, and seven are
+  [wrong themselves](owl2-rl.md#w3c-test-cases).
 - [`owl2-rl`](https://ekgf.org/conformance-profiles/owl2-rl/) without "rules" is something else: which *ontologies* are allowed. The engine takes every
   ontology, and does not check that.
 - OWL 2 DL, EL and QL are not supported as such. Rules still find a part of what follows.

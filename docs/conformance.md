@@ -23,7 +23,7 @@ prove that every possible graph is handled correctly.
 | RDF 1.2, RDFS | 2 pass | Triple terms, and the range of `rdf:reifies`. |
 | RDF 1.2, with extra datatypes | 8 pass | Seven about values of `rdf:JSON`, and one about a wrong `xsd:integer` in a triple term. |
 | RDF 1.1, all 48 active tests | 48 pass | The older tests, run with the rules of RDF 1.2. [Each result](rdfs-inherited.md) is listed. |
-| OWL 2 RL | 82 of 98 checks pass | The other 16 ask for more than the rules can find. [Each one](owl2-rl.md#w3c-test-cases) is explained. |
+| OWL 2 RL (`tests/owl2_conformance.rs`, `tests/owl2_command.rs`) | 82 of 98 checks pass | The rules cannot find what nine others expect, and seven checks are wrong themselves. [Each one](owl2-rl.md#w3c-test-cases) is explained. |
 | SPARQL 1.2 RL, reading rules (`tests/sparql12_rl_w3c.rs`) | 319 of 319 pass | 212 about syntax, 86 about well-formed rules and 21 about rules with `NOT`. |
 | SPARQL 1.2 RL, running rules (`tests/sparql12_rl_evaluation.rs`) | 75 of 75 pass | The command finds exactly the expected facts. |
 | W3C suites for SHACL Core 1.0 and 1.2 (`src/engine/store/validation/tests/w3c.rs`) | 260 of 260 pass, 98 of them for 1.0 | [Checking shapes](cli.md#check-data-against-shapes) gives the expected results in these cases. |
@@ -95,6 +95,7 @@ Our tests use small graphs. They do not show that every database works, or how f
 ## Run the tests yourself
 
 ```sh
+cargo test --locked --test owl2_conformance --test owl2_command
 cargo test --locked --test w3c_simple
 cargo test --locked --test rdf12_authored -- --nocapture
 cargo test --locked --features oxigraph-disk-tests --test schema_free_ground_disk --test ordinary_schema_disk --test rdfs_closure_disk
