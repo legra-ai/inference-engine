@@ -88,8 +88,10 @@ impl Evaluation<'_> {
                 let starts = self.nodes(start)?;
                 self.check(&PartName::Known(v::FOCUS_NODE), start, &starts, failure)?;
                 // No statement has to have what is calculated. A path without a step ends there.
+                let given = [Target::node(), Self::value_node()];
+                let calculated = starts.iter().filter_map(Choice::calculated);
                 self.bound
-                    .extend(starts.iter().filter_map(Choice::calculated));
+                    .extend(calculated.filter(|start| !given.contains(start)));
                 starts
             }
         };

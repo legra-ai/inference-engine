@@ -108,6 +108,14 @@ fn a_path_can_start_from_what_is_calculated() {
     assert_eq!(from(any, &count), ["a 1", "b 0", "c 1"]);
     let text = format!("[ sparql:str ( {KNOWN} ) ]");
     assert_eq!(from("[ sh:zeroOrOnePath :name ]", &text), ["a x", "c text"]);
+    // The target node is known before, also in a branch.
+    let itself = "[ shnex:if [ shnex:exists [ shnex:pathValues :also ] ] ;
+        shnex:then [ shnex:var \"focusNode\" ] ]";
+    assert_eq!(from(any, itself), ["a a"]);
+    let count = format!(
+        "[ shnex:count [ shnex:pathValues {any} ; shnex:focusNode [ shnex:var \"focusNode\" ] ] ]"
+    );
+    assert_eq!(values("", &count, DATA), ["a 1", "b 1", "c 1"]);
     // An argument of a function is calculated in the same way.
     let function = ":of a sh:ListParameterExpressionFunction ; sh:bodyExpression
         [ shnex:pathValues [ sh:zeroOrMorePath :next ] ; shnex:focusNode [ shnex:arg 0 ] ] . ";
