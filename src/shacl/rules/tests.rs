@@ -1,7 +1,10 @@
 use super::{InferenceRules, Purpose};
 use crate::{
     reasoning::Layer,
-    shacl::{EvaluationFailure, IllFormed, ShapeError, ShapeProblem, Shapes, tests::graph},
+    shacl::{
+        EvaluationFailure, IllFormed, ShapeError, ShapeProblem, Shapes, UnsupportedCase,
+        tests::graph,
+    },
     sparql_rl::RuleLimits,
 };
 use std::collections::BTreeSet;
@@ -360,7 +363,7 @@ fn a_triple_rule_becomes_one_for_each_way_to_a_triple() {
 }
 #[test]
 fn expressions_that_cannot_be_used_are_refused() {
-    use ShapeProblem::{Failure, IllFormed as Ill, TooLarge, Unsupported};
+    use ShapeProblem::{Failure, IllFormed as Ill, TooLarge, Unsupported, UnsupportedCase as Case};
     let deep = format!("{} 1 {}", "[ shnex:distinct ".repeat(70), "]".repeat(70));
     let wide = "[ sh:alternativePath ( :p :r ) ] ".repeat(20);
     let endless = "_:a . _:a shnex:distinct _:a . :X sh:deactivated true";
@@ -375,9 +378,24 @@ fn expressions_that_cannot_be_used_are_refused() {
         ("[ sparql:rand () ]", "rand", Unsupported),
         ("[ shnex:sum (1 2) ]", "sum", Unsupported),
         (
-            "[ shnex:count [ shnex:concat ( [ shnex:pathValues :p ] 1 ) ] ]",
+            "[ shnex:count [ shnex:distinct [ shnex:concat ( [ shnex:pathValues :p ] 1 ) ] ] ]",
             "count",
-            Unsupported,
+            Case(UnsupportedCase::MixedSet),
+        ),
+        (
+            "[ shnex:count [ shnex:instancesOf (:A :B) ] ]",
+            "count",
+            Case(UnsupportedCase::SeveralClasses),
+        ),
+        (
+            "[ shnex:if [ shnex:pathValues :p ] ; shnex:then 1 ]",
+            "if",
+            Case(UnsupportedCase::Condition),
+        ),
+        (
+            "[ shnex:exists [ sparql:str ( [ shnex:count [ shnex:pathValues :p ] ] ) ] ]",
+            "exists",
+            Case(UnsupportedCase::Calculated),
         ),
         (
             "[ shnex:pathValues [ sh:zeroOrMorePath :p ] ; shnex:focusNode <<( :a :p :b )>> ]",

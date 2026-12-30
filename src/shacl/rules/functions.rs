@@ -100,7 +100,7 @@ impl Evaluation<'_> {
         Ok(())
     }
     /// Whether an expression gives no more than one node in any graph.
-    fn is_one_at_most(&self, expression: &Expression) -> bool {
+    pub(super) fn is_one_at_most(&self, expression: &Expression) -> bool {
         match expression.form() {
             // A call with several fails itself.
             Form::Sparql { .. } | Form::CustomList { .. } => true,

@@ -7,7 +7,9 @@ use super::{
     choice::Choice,
     evaluation::{Evaluated, Evaluation},
 };
-use crate::shacl::{EvaluationFailure, ShapeProblem, expression::Expression, vocabulary as v};
+use crate::shacl::{
+    EvaluationFailure, ShapeProblem, UnsupportedCase, expression::Expression, vocabulary as v,
+};
 use crate::sparql_rl::{RuleElement, RuleLimits, TermPattern};
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
@@ -120,7 +122,7 @@ impl Evaluation<'_> {
             _ => false,
         };
         match elements.iter().any(is_new) {
-            true => self.unsupported(v::COUNT),
+            true => self.unsupported_case(v::COUNT, UnsupportedCase::CalculatedStart),
             false => Ok(()),
         }
     }

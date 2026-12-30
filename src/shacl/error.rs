@@ -1,6 +1,6 @@
+use super::{EvaluationFailure, UnsupportedCase, ill_formed::IllFormed, pattern::PatternError};
 #[cfg(feature = "engine")]
 use super::{KnownCheck, PartName, Shape, Undescribed};
-use super::{evaluation_failure::EvaluationFailure, ill_formed::IllFormed, pattern::PatternError};
 use crate::sparql_rl::{CheckError, ConstructError};
 #[cfg(feature = "engine")]
 use crate::sparql_syntax::query::QueryError;
@@ -112,6 +112,8 @@ pub enum ShapeProblem {
     IllFormed(IllFormed),
     /// This version does not have the construct yet.
     Unsupported,
+    /// This version has the construct, but not for this case.
+    UnsupportedCase(UnsupportedCase),
     /// An expression reads this property, for which a shape calculates values. This version does
     /// not calculate one from the other yet.
     ReadsCalculated(Iri<String>),
@@ -309,6 +311,7 @@ impl fmt::Display for ShapeError {
                 " is true for <{parameter}>, which belongs to the function <{other}> as well"
             ),
             ShapeProblem::Unsupported => f.write_str(" is not supported yet"),
+            ShapeProblem::UnsupportedCase(case) => write!(f, " is not supported yet {case}"),
             ShapeProblem::Pattern(error) => write!(f, ": {error}"),
             ShapeProblem::Query(error) => write!(f, ": {error}"),
             #[cfg(feature = "engine")]

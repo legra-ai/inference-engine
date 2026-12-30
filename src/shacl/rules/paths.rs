@@ -22,6 +22,7 @@ pub(super) struct Step<'p> {
 #[derive(Clone)]
 enum StepKind<'p> {
     Property(&'p Iri<String>),
+    /// Also a whole path, for a relation with each end once.
     Repeated(Path),
 }
 impl Step<'_> {
@@ -77,8 +78,21 @@ impl Evaluation<'_> {
         path: &ShaclPath,
         start: Option<&Expression>,
     ) -> Evaluated<Vec<Choice>> {
-        let starts = match start {
-            None => self.start()?,
+        let starts = self.starts(start)?;
+        let ways = self.ways(path, false)?;
+        self.refuse_too_many(starts.len().saturating_mul(ways.len()))?;
+        let mut all = Vec::new();
+        for start in &starts {
+            for way in &ways {
+                all.extend(self.walk(start.clone(), way)?);
+            }
+        }
+        Ok(all)
+    }
+    /// The node from which a path starts, in as many choices as there are ways to it.
+    fn starts(&mut self, start: Option<&Expression>) -> Evaluated<Vec<Choice>> {
+        match start {
+            None => self.start(),
             Some(start) => {
                 let failure = EvaluationFailure::SeveralFocusNodes;
                 if self.length(start).is_some_and(|length| length > 1) {
@@ -92,18 +106,30 @@ impl Evaluation<'_> {
                 let calculated = starts.iter().filter_map(Choice::calculated);
                 self.bound
                     .extend(calculated.filter(|start| !given.contains(start)));
-                starts
-            }
-        };
-        let ways = self.ways(path, false)?;
-        self.refuse_too_many(starts.len().saturating_mul(ways.len()))?;
-        let mut all = Vec::new();
-        for start in &starts {
-            for way in &ways {
-                all.extend(self.walk(start.clone(), way)?);
+                Ok(starts)
             }
         }
-        Ok(all)
+    }
+    /// The nodes at the end of a path, for counting. A choice has all of them, unless another
+    /// one starts from the same node.
+    pub(super) fn whole_path(
+        &mut self,
+        path: &ShaclPath,
+        start: Option<&Expression>,
+    ) -> Evaluated<Vec<Choice>> {
+        let ways = self.ways(path, false)?;
+        if let [way] = &ways[..] {
+            let starts = self.starts(start)?.into_iter();
+            let ends = starts.map(|start| self.walk(start, way));
+            return ends.filter_map(Result::transpose).collect();
+        }
+        let whole = Step {
+            kind: StepKind::Repeated(path.into()),
+            is_inverse: false,
+        };
+        let starts = self.starts(start)?.into_iter();
+        let ends = starts.map(|start| self.walk(start, std::slice::from_ref(&whole)));
+        ends.filter_map(Result::transpose).collect()
     }
     /// The sequences of properties that a path stands for.
     pub(super) fn ways<'p>(
