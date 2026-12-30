@@ -71,8 +71,16 @@ impl Evaluation<'_> {
         Ok(results)
     }
     /// A variable for a new term. A calculation can be there several times, and each time it
-    /// would make another term.
+    /// would make another term. What is translated again has the terms that it had before.
     pub(super) fn new_term(&mut self, operation: Operation) -> Choice {
+        if let Some(place) = self.again
+            && let Some(Element::Set(made)) = self.made.get(place).map(|made| &made.element)
+        {
+            let node = TermPattern::Variable(made.variable.clone());
+            let elements = vec![self.made[place].clone()];
+            self.again = Some(place + 1);
+            return Choice { elements, node };
+        }
         let (variable, expression) = (self.fresh(), operation.call(Vec::new()));
         let node = TermPattern::Variable(variable.clone());
         let made = Element::Set(Assignment {
@@ -99,8 +107,23 @@ impl Evaluation<'_> {
         }
         self.refuse_too_many(self.checks.len())
     }
+    /// The choices of an expression that fails if it gives several nodes.
+    pub(super) fn one_node(
+        &mut self,
+        part: &PartName,
+        expression: &Expression,
+        failure: EvaluationFailure,
+    ) -> Evaluated<Vec<Choice>> {
+        let place = self.place();
+        let choices = self.nodes(expression)?;
+        let after = self.again.replace(place);
+        let checked = self.check(part, expression, &choices, failure);
+        self.again = after;
+        checked?;
+        Ok(choices)
+    }
     /// Look for several nodes of an expression that has to give one. These are its choices.
-    pub(super) fn check(
+    fn check(
         &mut self,
         part: &PartName,
         argument: &Expression,
@@ -110,7 +133,7 @@ impl Evaluation<'_> {
         if self.is_checked || self.is_one_at_most(argument) {
             return Ok(());
         }
-        // The same patterns with other variables.
+        // The same patterns with other variables, but the same new terms.
         self.is_checked = true;
         let several = self.several(argument, choices);
         self.is_checked = false;
@@ -137,7 +160,7 @@ impl Evaluation<'_> {
         }
     }
     /// Patterns of which one matches if an expression gives more than one node. `choices` are
-    /// its own.
+    /// its own, and the next new term is its first one.
     fn several(
         &mut self,
         expression: &Expression,
@@ -154,8 +177,11 @@ impl Evaluation<'_> {
                 // The same node counts as often as it is there.
                 let mut before: Vec<Choice> = Vec::new();
                 for member in members {
+                    let place = self.again;
                     let nodes = self.nodes(member)?;
+                    let after = std::mem::replace(&mut self.again, place);
                     found.extend(self.several(member, &nodes)?);
+                    self.again = after;
                     let pairs = before.len().saturating_mul(nodes.len());
                     self.refuse_too_many(found.len().saturating_add(pairs))?;
                     for one in &before {
@@ -174,8 +200,12 @@ impl Evaluation<'_> {
                 for (conditions, branch) in cases {
                     let Some(branch) = branch else { continue };
                     let several = self.under(&conditions, |evaluation| {
+                        let place = evaluation.again;
                         let nodes = evaluation.nodes(branch)?;
-                        evaluation.several(branch, &nodes)
+                        let after = std::mem::replace(&mut evaluation.again, place);
+                        let several = evaluation.several(branch, &nodes)?;
+                        evaluation.again = after;
+                        Ok(several)
                     })?;
                     let more = conditions.len().saturating_mul(several.len());
                     self.refuse_too_many(found.len().saturating_add(more))?;

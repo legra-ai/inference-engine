@@ -48,6 +48,8 @@ pub(super) struct Evaluation<'g> {
     /// What gives a variable a new term.
     // bounded: by the size of one expression, as the bodies of functions.
     pub made: Vec<RuleElement>,
+    /// The place in `made` of the next new term, if what is translated now was translated before.
+    pub again: Option<usize>,
 }
 impl<'g> Evaluation<'g> {
     pub fn new(
@@ -69,6 +71,7 @@ impl<'g> Evaluation<'g> {
             calls: Calls::default(),
             is_conditional: false,
             made: Vec::new(),
+            again: None,
         }
     }
 }
@@ -87,6 +90,10 @@ impl Evaluation<'_> {
         let made = &self.made[..last.map_or(0, |last| last + 1)];
         let parts = parts.into_iter().filter(|part| !made.contains(part));
         made.iter().chain(parts).cloned().collect()
+    }
+    /// The place in `made` of the next new term.
+    pub fn place(&self) -> usize {
+        self.again.unwrap_or(self.made.len())
     }
     pub fn nodes(&mut self, expression: &Expression) -> Evaluated<Vec<Choice>> {
         if let Some(constants) = self.constants(expression) {
