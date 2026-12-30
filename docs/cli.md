@@ -857,8 +857,35 @@ SHACL rule wrong. That is a violation in the report, and the graph gets no concl
 **A new blank node is made once** for a rule, a target node and a solution of its query, however often the
 rule runs. The draft makes another one each time, so that such a rule never ends without `sh:runOnce`.
 If an `OPTIONAL` finds a value only in a later round, that is another solution: it gets a second node, and the first one stays.
-A rule that makes new target nodes for itself, or that counts its own results, still never ends;
-`--max-rounds` stops it.
+
+**Some rules never end.** A rule that makes new target nodes for itself never does, and neither does one that counts its own results:
+
+```turtle
+:CountRule a sh:SPARQLRule ;
+    sh:construct "CONSTRUCT { ?x :size ?n } WHERE { SELECT ?x (COUNT(*) AS ?n) { ?x ?p ?y } GROUP BY ?x }" .
+```
+
+Each new `:size` is one more statement about `?x`, so there is a new number again. The command warns about such rules before they run:
+
+```text
+rule <https://example.org/CountRule> can give itself new values again and again, so the run may not end; --max-rounds limits it
+```
+
+If several rules do this together, one warning names them all. To repair it, name the properties to count, add
+`FILTER (?p != :size)`, or give the rule `sh:runOnce true`.
+
+A rule that counts with integers up to a limit, such as `BIND (?n + 1 AS ?m)` with `FILTER (?n < 10)`, has an
+end and gives no warning. The same holds for `?n - 1` with `?n > 0`, and for a limit of `?m`.
+
+It is a warning and no error, as other rules can have an end too: a sum along a tree stops at its root, and
+`?n * 2` stops with `FILTER (?n < 10)`. With `--max-rounds` it is only in the report, as a [note](#notes-in-the-report).
+
+No warning does not mean that there is an end. These are not checked:
+
+- [queries that take more time](#queries-that-take-more-time)
+- circles that lead through RDFS, OWL 2 RL or N3 rules, or through values that shapes calculate
+- terms inside a triple term, which a rule can put into another one again and again
+- a layer with so many rules that the check itself would take long
 
 **`NOW()` is one time for the whole run**, so every rule and every solution has the same value. That is also so in
 queries of shapes. `BNODE("x")` gives one new blank node for each text and solution.

@@ -23,6 +23,7 @@
 //! ```
 
 mod checked;
+mod components;
 mod construct;
 mod dependency;
 // Queries of SHACL rules use the rest of it, and only the engine runs those.
@@ -70,6 +71,8 @@ pub(crate) use crate::sparql_syntax::{
 };
 #[cfg(feature = "engine")]
 pub(crate) use construct::{BoundValue, ConstructQuery, Origin, RuleFocus};
+#[cfg(feature = "engine")]
+pub(crate) use dependency::Growth;
 pub(crate) use element::{
     AggregateAssignment, Assignment, Conforming, Constructed, Element, Group, MatchedGraph,
     Negation, PathStart, RepeatedPath, RuleElement, Target,

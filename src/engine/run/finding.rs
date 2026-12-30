@@ -49,7 +49,10 @@ pub struct Finding {
 impl Finding {
     /// The severity of the result for it in a report. `None` if it is a note about the check.
     pub(super) fn result_severity(&self) -> Option<shacl::Severity> {
-        if self.kind == FindingKind::WithoutEffect {
+        if matches!(
+            self.kind,
+            FindingKind::WithoutEffect | FindingKind::EndlessRules
+        ) {
             return None;
         }
         Some(match &self.details {
@@ -98,6 +101,9 @@ pub enum FindingKind {
     /// with a link to shapes that were not loaded, or with a term of SHACL that is ignored. This
     /// is a note about the check, and no result in a report.
     WithoutEffect,
+    /// SHACL rules can go on for ever to give each other new terms, or one of them itself. It is
+    /// told before the rules run, and is a note too.
+    EndlessRules,
 }
 /// Which part of a shape does not hold.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -117,6 +123,8 @@ impl FindingKind {
     pub(crate) const OVERTURNED_RULE: &str =
         "https://ekgf.org/ontology/data-quality#RuleOverturnedByLaterFacts";
 
+    pub(crate) const ENDLESS_RULES: &str = "https://ekgf.org/ontology/data-quality#RulesMayNotEnd";
+
     /// The IRI of the kind, in the EKGF Data Quality Ontology or in SHACL.
     #[must_use]
     pub fn iri(&self) -> &str {
@@ -124,6 +132,7 @@ impl FindingKind {
             Self::Problem(kind) => kind.iri(),
             Self::Shape(constraint) => &constraint.component,
             Self::OverturnedRule => Self::OVERTURNED_RULE,
+            Self::EndlessRules => Self::ENDLESS_RULES,
             Self::UnusedShapes | Self::UnusedRules | Self::WithoutEffect => {
                 "https://ekgf.org/ontology/data-quality#StatementWithoutEffect"
             }
@@ -143,6 +152,7 @@ impl FindingKind {
             Self::UnusedRules => "Rules not used",
             Self::OverturnedRule => "Rule overturned by later facts",
             Self::WithoutEffect => "Statement without effect",
+            Self::EndlessRules => "Rules that may not end",
         }
     }
     /// How serious it is.
@@ -153,7 +163,7 @@ impl FindingKind {
             Self::Shape(constraint) => constraint.severity,
             Self::OverturnedRule => Severity::Violation,
             Self::Problem(_) | Self::UnusedShapes | Self::UnusedRules => Severity::Warning,
-            Self::WithoutEffect => Severity::Information,
+            Self::WithoutEffect | Self::EndlessRules => Severity::Information,
         }
     }
 }
@@ -204,6 +214,12 @@ pub enum FindingDetails {
     UnboundVariable {
         /// Its name, without `?`.
         variable: String,
+    },
+    /// SHACL rules that may go on for ever.
+    EndlessRules {
+        /// All of them. The first one is the focus of the finding.
+        // bounded: the rules of the shapes graph.
+        rules: Vec<Term>,
     },
     /// Statements that the selected rules do not use.
     WithoutEffect {

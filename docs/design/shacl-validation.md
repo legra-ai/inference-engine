@@ -151,7 +151,11 @@ that the expression gives and the value does not conform to. The graph is in `dc
 These are notes: statements that no rule uses, links that are not followed, constraint components and terms of SHACL without an effect,
 variables of a rule that have no value, results that are there more than 1,000 times, and personal data in the metadata of the run
 ([ADR 0013](../adr/0013-run-metadata.md)). The last one also has a line on stderr, even with `--quiet`. In the library a note is a finding of the
-kind `WithoutEffect`. [Command line](../cli.md#notes-in-the-report) has a query that lists all notes.
+kind `WithoutEffect`.
+
+[Rules that may not end](shacl-rules.md#rules-that-may-not-end) are a note too. Its `sh:sourceConstraintComponent` is
+`ekg-data-quality:RulesMayNotEnd`, its focus node is the first of these rules, and its message names them all. In the library its kind is
+`EndlessRules`. [Command line](../cli.md#notes-in-the-report) has a query that lists all notes.
 
 ## Terms that are not used
 

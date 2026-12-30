@@ -96,7 +96,11 @@ impl From<&Finding> for Reported {
             kind: finding.kind.iri().to_owned(),
             severity: match finding.kind.severity() {
                 // A note about the check is no result, and has none.
-                _ if finding.kind == FindingKind::WithoutEffect => "",
+                _ if finding.kind == FindingKind::WithoutEffect
+                    || finding.kind == FindingKind::EndlessRules =>
+                {
+                    ""
+                }
                 Severity::Violation => "Violation",
                 Severity::Warning => "Warning",
                 Severity::Information => "Info",

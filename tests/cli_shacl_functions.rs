@@ -644,3 +644,22 @@ fn a_default_value_can_wait_for_a_call_with_several_nodes() {
     );
     assert_eq!(text.matches("e.org/copy>").count(), 2, "{text}");
 }
+/// Such a rule can be one that never ends, as if the expression of the function stood in it.
+#[test]
+fn a_function_that_makes_terms_can_keep_a_rule_going() {
+    for (body, is_told) in [
+        ("[ sparql:multiply ( [ shnex:arg 0 ] 2 ) ]", true),
+        ("[ shnex:arg 0 ]", false),
+    ] {
+        let shapes = format!(
+            ":next {LIST} {body} . :S sh:targetClass :T ; sh:rule [ a sh:TripleRule ;
+                sh:predicate :r ; sh:object [ :next ( [ shnex:pathValues :r ] ) ] ] ."
+        );
+        let args = "data.ttl shapes.ttl --rules none --emit inferred --no-metadata";
+        let output = run(&shapes, ":a a :T ; :r 1 .", args);
+        let errors = String::from_utf8(output.stderr).unwrap();
+        // With a second value the function has two nodes for one argument, which ends the run.
+        assert_eq!(output.status.success(), !is_told, "{errors}");
+        assert_eq!(errors.contains("the run may not end"), is_told, "{errors}");
+    }
+}

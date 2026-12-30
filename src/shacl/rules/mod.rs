@@ -15,6 +15,7 @@ mod checks;
 mod choice;
 mod count;
 mod derived;
+mod endless;
 mod errors;
 mod evaluated;
 #[cfg(test)]
@@ -42,6 +43,7 @@ pub(crate) use calculated::{CalculatedValues, Switched};
 #[cfg(feature = "engine")]
 pub(crate) use calculation::{CalculatedList, CalculatedNodes, FailureQuery};
 pub(crate) use checks::{KnownCheck, PartName};
+pub(crate) use endless::Endless;
 pub(crate) use evaluated::RuleQuery;
 pub(crate) use program::{InferenceRules, Purpose};
 pub(crate) use unmade::Unmade;

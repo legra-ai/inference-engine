@@ -213,6 +213,7 @@ impl Task {
         }
         self.load(statements).await?;
         let found = self.shacl(shapes).await?;
+        self.endless(found.endless).await?;
         let mut rules = self.rules.clone();
         if let Some(program) = found.program {
             rules.program = Some(program);

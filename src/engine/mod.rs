@@ -61,7 +61,7 @@ pub use run::{
 };
 pub use settings::ScratchFiles;
 pub(crate) use settings::Settings;
-pub(crate) use shacl_rules::{RulesOutcome, RulesWanted, ShaclRules};
+pub(crate) use shacl_rules::{AppliedRules, RulesOutcome, RulesWanted, ShaclRules};
 pub use shapes_on::ShapesOn;
 pub(crate) use shapes_on::{Seen, View as ShapesView};
 pub(crate) use short::Short;

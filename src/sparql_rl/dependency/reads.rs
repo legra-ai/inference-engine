@@ -78,17 +78,22 @@ impl<'a> Reads<'a> {
             Path::Negated(_) => self.any(None),
         }
     }
-    /// Any triple, or any with this property.
     fn any(&mut self, property: Option<&Iri<String>>) {
+        self.found
+            .push((Cow::Owned(TriplePattern::any(property)), self.kind));
+    }
+}
+impl TriplePattern {
+    /// Any triple, or any with this property.
+    pub(super) fn any(property: Option<&Iri<String>>) -> Self {
         let variable = |name: &str| Variable::new(name.to_owned());
-        let pattern = TriplePattern {
+        Self {
             subject: TermPattern::Variable(variable("subject")),
             predicate: match property {
                 Some(property) => PredicatePattern::Iri(property.clone()),
                 None => PredicatePattern::Variable(variable("predicate")),
             },
             object: TermPattern::Variable(variable("object")),
-        };
-        self.found.push((Cow::Owned(pattern), self.kind));
+        }
     }
 }
