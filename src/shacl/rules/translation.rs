@@ -6,7 +6,6 @@ use crate::sparql_rl::{
     TriplePattern,
 };
 use iri_rfc3987::Iri;
-use std::collections::HashSet;
 
 /// Writes the rules of one rule or shape for the nodes of one place.
 pub(super) struct Translation<'g, 'l> {
@@ -35,19 +34,7 @@ impl<'g, 'l> Translation<'g, 'l> {
             }
         };
         Self {
-            evaluation: Evaluation {
-                rule: owner,
-                focus,
-                most: limits.rules(),
-                names: 0,
-                checks: Vec::new(),
-                is_checked: false,
-                known,
-                arguments: Vec::new(),
-                bound: HashSet::new(),
-                called: 0,
-                is_conditional: false,
-            },
+            evaluation: Evaluation::new(owner, known, focus, limits.rules()),
             start,
             runs_for,
             limits,
@@ -60,8 +47,21 @@ impl<'g, 'l> Translation<'g, 'l> {
         head: TriplePattern,
         parts: impl IntoIterator<Item = &'e Vec<RuleElement>>,
     ) -> Result<(Rule, RuleFocus), ShapeError> {
-        let parts = parts.into_iter().flatten().cloned();
-        let body: Vec<_> = self.start.iter().cloned().chain(parts).collect();
+        let parts: Vec<_> = parts.into_iter().flatten().cloned().collect();
+        // The engine makes a new term for each match of what stands before. An expression is
+        // evaluated once for a focus node, however many ways lead to a condition in it. All
+        // rules for it have the same terms at the same places, so two of them are never one.
+        let made = &self.evaluation.made;
+        let last = made.iter().rposition(|term| parts.contains(term));
+        let made = &made[..last.map_or(0, |last| last + 1)];
+        let parts = parts.iter().filter(|part| !made.contains(part));
+        let body: Vec<_> = self
+            .start
+            .iter()
+            .chain(made)
+            .chain(parts)
+            .cloned()
+            .collect();
         if body.len() > self.limits.body_elements() {
             let owner = self.evaluation.rule;
             return Err(owner.error(v::OBJECT, ShapeProblem::TooLarge));

@@ -83,6 +83,11 @@ with the same checks and errors.
   first case. The cases of all arguments multiply, so an expression with many parts
   can need more rules than the limit, and is refused. Only the whole expression has a check. What is still refused as an argument is a
   `shnex:concat` whose length depends on the data, and a condition or a `shnex:count` with a part that fails for some nodes only.
+- **`uuid`, `struuid` and `bnode` without an argument** make a new term. An expression is evaluated once for a focus node, and the
+  engine makes a new term for each match of what stands before it in a rule. So the new terms stand first, straight after the focus node, and
+  a condition with several matches does not make more. Each has a variable, as a calculation can be in a rule several times, for its value and for
+  whether it is an error. If an expression becomes several rules, all have its new terms in the same order, up to the last one that the
+  rule uses. The place in the rule is a part of what makes a term, so a term is the same in all of them, and two are never one.
 - **Paths with `*`, `+` and `?`** become [relations with recursive rules](#repeated-paths).
 - **A `BIND` that can fail** splits a query. In SPARQL the solution goes on without the value, and a triple of the template that
   needs it is left out. A rule drops such a solution. So the query becomes one rule for the solutions with a value, and one

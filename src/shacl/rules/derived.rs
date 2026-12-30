@@ -12,8 +12,7 @@ use crate::shacl::{
     vocabulary as v,
 };
 use crate::sparql_rl::{
-    BuiltInFunction, Element, PredicatePattern, Rule, RuleElement, RuleFocus, TermPattern,
-    TriplePattern,
+    Element, PredicatePattern, Rule, RuleElement, RuleFocus, TermPattern, TriplePattern,
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
@@ -178,14 +177,8 @@ impl<'g> DerivedReader<'_, 'g> {
                 function,
                 arguments,
             } => {
-                let new = [
-                    BuiltInFunction::BNode,
-                    BuiltInFunction::Uuid,
-                    BuiltInFunction::StrUuid,
-                ];
                 let operation = Operation::of(*function);
-                let makes = matches!(operation, Some(Operation::Call(one)) if new.contains(&one));
-                makes || any(arguments)
+                operation.is_some_and(Operation::makes_terms) || any(arguments)
             }
             Form::CustomList {
                 function,

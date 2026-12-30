@@ -39,6 +39,9 @@ impl Evaluation<'_> {
         let calls = self.combinations(&part, arguments)?;
         let operation = Operation::of(function);
         let operation = operation.expect("the reader refuses all others");
+        if operation.makes_terms() && arguments.is_empty() {
+            return Ok(vec![self.new_term(operation)]);
+        }
         let mut results = Vec::with_capacity(calls.len());
         for Call {
             mut elements,
@@ -65,6 +68,19 @@ impl Evaluation<'_> {
             });
         }
         Ok(results)
+    }
+    /// A variable for a new term. A calculation can be there several times, and each time it
+    /// would make another term.
+    pub(super) fn new_term(&mut self, operation: Operation) -> Choice {
+        let (variable, expression) = (self.fresh(), operation.call(Vec::new()));
+        let node = TermPattern::Variable(variable.clone());
+        let made = Element::Set(Assignment {
+            variable,
+            expression,
+        });
+        let elements = vec![made.here()];
+        self.made.extend(elements.iter().cloned());
+        Choice { elements, node }
     }
     /// Remember a pattern that only matches if an expression fails.
     pub(super) fn fails(
