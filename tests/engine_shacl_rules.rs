@@ -207,3 +207,39 @@ async fn an_overturned_not_has_the_name_of_its_rule() {
     let expected = ["<urn:a>", TYPE, "<urn:K>"].map(|text| reader.term(text));
     assert_eq!((error.rule, error.facts), (None, vec![expected]));
 }
+
+#[tokio::test]
+async fn an_engine_with_steps_runs_again_with_other_data() {
+    let number = "^^<http://www.w3.org/2001/XMLSchema#integer>";
+    let step = |order: usize, query: &str| {
+        format!(
+            "<urn:S{order}> <{SH}targetSubjectsOf> <urn:p> .\n\
+             <urn:S{order}> <{SH}rule> <urn:R{order}> .\n\
+             <urn:R{order}> <{SH}order> \"{order}\"{number} .\n\
+             <urn:R{order}> <{SH}condition> <urn:C> .\n{}",
+            rule(&format!("R{order}"), query)
+        )
+    };
+    let rules = [
+        format!("<urn:C> <{SH}nodeKind> <{SH}IRI> .\n"),
+        step(1, "CONSTRUCT { $this <urn:q> 1 } { $this <urn:p> 7 }"),
+        step(2, "CONSTRUCT { $this <urn:r> <urn:z> } { $this <urn:q> 1 }"),
+        step(3, "CONSTRUCT { $this <urn:s> 7 } { $this <urn:r> <urn:z> }"),
+    ];
+    let reader = Reader::new();
+    let engine = engine(&[]).shapes(shapes(&reader.quads(&rules.concat())));
+    // The terms of the data have other numbers each time, and `<urn:z>` is not always there.
+    let first = format!("<urn:a> <urn:p> \"7\"{number} .\n");
+    let second = format!("<urn:z> <urn:o> <urn:y> .\n<urn:z> <urn:p> \"07\"{number} .\n{first}");
+    for data in [&first, &second, &first] {
+        let (end, results) = run(&engine, &reader.quads(data)).await;
+        assert!(matches!(end.unwrap(), RunEnd::Complete(_)));
+        let facts: HashSet<_> = results.facts.into_iter().collect();
+        let expected = format!(
+            "<urn:a> <urn:q> \"1\"{number} .\n<urn:a> <urn:r> <urn:z> .\n\
+             <urn:a> <urn:s> \"7\"{number} .\n"
+        );
+        let expected: HashSet<_> = reader.quads(&expected).into_iter().collect();
+        assert_eq!(facts, expected, "{data}");
+    }
+}

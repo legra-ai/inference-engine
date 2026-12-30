@@ -4,6 +4,8 @@ use super::{
     compiler::Constants, own::SharedRelations,
 };
 use datalog_structural_model::GroundAtom;
+#[cfg(feature = "engine")]
+use std::collections::BTreeSet;
 use std::collections::HashSet;
 
 impl RuleProgram {
@@ -30,25 +32,31 @@ impl RuleProgram {
     /// The relations with the nodes that conform to a condition, and the number of each.
     #[cfg(feature = "engine")]
     pub(crate) fn conforming(&self) -> impl Iterator<Item = (usize, usize)> {
-        let all = self.relations.conforming();
-        all.filter(|(place, _)| self.reads_group(*place))
+        let places = self.groups_read().into_iter();
+        places.filter_map(|place| Some((place, self.relations.condition(place)?)))
     }
     /// The relations with the triples of queries: the number of each query, and the place in its
     /// template.
     #[cfg(feature = "engine")]
     pub(crate) fn constructed(&self) -> impl Iterator<Item = (usize, [usize; 2])> {
-        let all = self.relations.constructed();
-        all.filter(|(place, _)| self.reads_group(*place))
+        let places = self.groups_read().into_iter();
+        places.filter_map(|place| Some((place, self.relations.template(place)?)))
     }
-    /// Whether a rule here reads it. A step knows the relations of all others, too.
+    /// The relations of this kind that a rule here reads, in their order. A step knows those of
+    /// all others, too.
     #[cfg(feature = "engine")]
-    fn reads_group(&self, place: usize) -> bool {
-        let mut premises = self.strata.iter().flatten().flat_map(|rule| &rule.premises);
-        premises.any(|premise| premise.relation == Relation::Group(place))
+    fn groups_read(&self) -> BTreeSet<usize> {
+        let premises = self.strata.iter().flatten().flat_map(|rule| &rule.premises);
+        // bounded: the premises of one finite program.
+        let groups = premises.filter_map(|premise| match premise.relation {
+            Relation::Group(place) => Some(place),
+            _ => None,
+        });
+        groups.collect()
     }
-    /// The same programs with one numbering of constants, relations and what a run watches, and a
-    /// program with all of their constants and relations, and all of their rules one after the
-    /// other.
+    /// The same programs with one numbering of relations and of what a run watches, and a program
+    /// with all of their constants and all of their rules one after the other. Each of the others
+    /// has only its own constants, since a run looks them up before each step.
     pub(crate) fn numbered_together<'a>(
         programs: impl Iterator<Item = &'a Self>,
     ) -> (Vec<Self>, Self) {
@@ -57,7 +65,7 @@ impl RuleProgram {
         let mut numbered = 0;
         let parts: Vec<_> = programs
             .map(|program| {
-                let mut parts = numbering.take_in(program);
+                let mut parts = numbering.with_relations(program);
                 // The store keeps what all of them used together.
                 let mut count = 0;
                 for watched in Self::revocable(&mut parts.strata) {
@@ -65,20 +73,19 @@ impl RuleProgram {
                     count += 1;
                 }
                 numbered += count;
-                (parts, program.goes_on)
+                let common = numbering.with_constants(&parts, &program.constants);
+                whole.facts.extend(common.facts);
+                whole.strata.extend(common.strata);
+                (parts, program)
             })
             .collect();
         numbering.give_to(&mut whole);
-        let programs = parts.into_iter().map(|(parts, goes_on)| {
-            whole.facts.extend(parts.facts.iter().cloned());
-            whole.strata.extend(parts.strata.iter().cloned());
-            Self {
-                constants: whole.constants.clone(),
-                relations: whole.relations.clone(),
-                facts: parts.facts,
-                strata: parts.strata,
-                goes_on,
-            }
+        let programs = parts.into_iter().map(|(parts, program)| Self {
+            constants: program.constants.clone(),
+            relations: whole.relations.clone(),
+            facts: parts.facts,
+            strata: parts.strata,
+            goes_on: program.goes_on,
         });
         // bounded: the layers of one rule set.
         let programs = programs.collect();
@@ -278,15 +285,14 @@ impl Numbering {
     /// The same rules, with the positions that some constants and relations have here. New
     /// ones are added.
     pub fn take_in(&mut self, program: &RuleProgram) -> Parts {
-        let constants = program.constants.iter();
-        // bounded: the constants of one finite program.
-        let positions: Vec<_> = constants
-            .map(|term| self.constants.position(term.clone()))
-            .collect();
+        let parts = self.with_relations(program);
+        self.with_constants(&parts, &program.constants)
+    }
+    /// The same rules, with the positions that their relations have here.
+    fn with_relations(&mut self, program: &RuleProgram) -> Parts {
         let relations = self.relations.include(&program.relations);
         let moved = |rules: &Vec<Rule<usize>>| {
-            let rules = rules.iter().map(|rule| {
-                let mut rule = rule.with(&positions);
+            let rules = rules.iter().cloned().map(|mut rule| {
                 rule.move_relations(&relations);
                 rule
             });
@@ -295,6 +301,22 @@ impl Numbering {
         Parts {
             facts: moved(&program.facts),
             strata: program.strata.iter().map(moved).collect(),
+        }
+    }
+    /// The same rules, with the positions that their constants have here.
+    fn with_constants(&mut self, parts: &Parts, constants: &[RuleConstant]) -> Parts {
+        let constants = constants.iter();
+        // bounded: the constants of one finite program.
+        let positions: Vec<_> = constants
+            .map(|term| self.constants.position(term.clone()))
+            .collect();
+        let moved = |rules: &Vec<Rule<usize>>| {
+            let rules = rules.iter().map(|rule| rule.with(&positions));
+            rules.collect()
+        };
+        Parts {
+            facts: moved(&parts.facts),
+            strata: parts.strata.iter().map(moved).collect(),
         }
     }
 }

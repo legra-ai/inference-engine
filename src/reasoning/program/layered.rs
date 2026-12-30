@@ -9,7 +9,7 @@ use std::sync::Arc;
 /// the strata of all layers together are no program that gives the same result.
 #[derive(Clone, Debug)]
 pub(crate) struct LayeredProgram {
-    /// At least one. They share their constants and relations.
+    /// At least one. They share their relations.
     // bounded: the rules of one finite rule set.
     layers: Vec<Layer<Arc<RuleProgram>>>,
     /// Everything that the layers mention.
@@ -63,7 +63,7 @@ impl<P> Layer<P> {
     }
 }
 impl LayeredProgram {
-    /// Number the constants and the relations of all layers together.
+    /// Number the relations of all layers together.
     pub fn new(layers: &[Layer<RuleProgram>]) -> Self {
         if let [Layer::Together(layer)] = layers {
             return Arc::new(layer.clone()).into();

@@ -19,6 +19,9 @@ pub(super) struct Env {
     pub tuples: TupleNames,
     /// Whoever has it can sort with every worker during a round.
     all_workers: Mutex<()>,
+    /// How often shapes were checked for some of their nodes.
+    #[cfg(test)]
+    pub checks: std::sync::atomic::AtomicUsize,
 }
 impl Env {
     pub fn new(budget: Budget, disk: Disk, max_steps: u64) -> Self {
@@ -28,6 +31,8 @@ impl Env {
             work: Arc::new(Work::new(max_steps)),
             tuples: TupleNames::new(),
             all_workers: Mutex::default(),
+            #[cfg(test)]
+            checks: Default::default(),
         }
     }
     /// Sort about `count` distinct rows on one of the workers, while others may sort

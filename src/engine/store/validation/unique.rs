@@ -50,13 +50,10 @@ impl Pass {
         }
         let mut aims = Aims::default();
         // bounded: by the constraints of the shapes, as is the other one.
-        let mut wanted = Vec::new();
-        for (number, (shape, _)) in self.plan.unique.iter().enumerate() {
-            let number = number as u64;
-            if asked.estimate([number, 0, 0, 0, 0]..[number + 1, 0, 0, 0, 0]) > 0 {
-                aims.add(*shape, Aim::Compare(number));
-                wanted.push(number);
-            }
+        let wanted = Self::numbers(&asked).await?;
+        for number in &wanted {
+            let (shape, _) = &self.plan.unique[*number as usize];
+            aims.add(*shape, Aim::Compare(*number));
         }
         self.aim(&aims).await?;
         let targets = Output::take(&self.output.compared).await?;
