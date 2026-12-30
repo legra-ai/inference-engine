@@ -73,9 +73,11 @@ pub(crate) use crate::sparql_syntax::{
 pub(crate) use construct::{BoundValue, ConstructQuery, Origin, RuleFocus};
 #[cfg(feature = "engine")]
 pub(crate) use dependency::Growth;
+#[cfg(feature = "engine")]
+pub(crate) use element::Source;
 pub(crate) use element::{
-    AggregateAssignment, Assignment, Conforming, Constructed, Element, Group, MatchedGraph,
-    Negation, PathStart, RepeatedPath, RuleElement, Target,
+    AggregateAssignment, Assignment, Combined, Conforming, Constructed, Element, Group,
+    MatchedGraph, Negation, PathStart, RepeatedPath, RuleElement, Target,
 };
 pub(crate) use rule::Rule;
 

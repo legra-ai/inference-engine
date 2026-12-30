@@ -121,7 +121,7 @@ triple terms. `IMPORTS` and [a few functions](sparql-rl.md#version-of-the-langua
 ## What comes next
 
 The rules of RDFS and OWL 2 RL and those of your own run. The next steps are **the rest of the
-rules in SHACL 1.2**, such as node expressions with `shnex:sum`, which are
+rules in SHACL 1.2**, such as node expressions with `shnex:orderBy`, which are
 [refused](cli.md#what-is-refused) so far, and functions that a shapes graph declares. For the Rust
 library, the next step is to answer more questions about RDFS graphs.
 

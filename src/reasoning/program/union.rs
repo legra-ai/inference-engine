@@ -6,7 +6,7 @@ use super::{
 use datalog_structural_model::GroundAtom;
 #[cfg(feature = "engine")]
 use std::collections::BTreeSet;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 impl RuleProgram {
     /// This program with facts of its own, such as those of the `DATA` blocks of a rule
@@ -90,7 +90,7 @@ impl RuleProgram {
         // bounded: the layers of one rule set.
         let programs = programs.collect();
         debug_assert!(
-            Self::are_told_apart(&mut whole.strata),
+            Self::are_told_apart(&whole.strata),
             "two layers have one number"
         );
         (programs, whole)
@@ -104,12 +104,30 @@ impl RuleProgram {
             negations.chain(grouping)
         })
     }
+    /// Rules that put their matches into the same groups have one number, as these are watched
+    /// together.
+    fn share_numbers(strata: &mut [Vec<Rule<usize>>]) {
+        // bounded: the rules of one finite program.
+        let mut known: HashMap<Relation, Option<usize>> = HashMap::new();
+        for rule in strata.iter_mut().flatten() {
+            if let Some(grouping) = &mut rule.grouping {
+                let shared = known.entry(rule.head.relation).or_insert(grouping.watched);
+                grouping.watched = *shared;
+            }
+        }
+    }
     /// Whether no two of them have the same number.
-    fn are_told_apart(strata: &mut [Vec<Rule<usize>>]) -> bool {
+    fn are_told_apart(strata: &[Vec<Rule<usize>>]) -> bool {
         // bounded: the rules of one finite program.
         let mut seen = HashSet::new();
-        let mut numbers = Self::revocable(strata).filter_map(|watched| *watched);
-        numbers.all(|number| seen.insert(number))
+        let mut groups = HashSet::new();
+        strata.iter().flatten().all(|rule| {
+            let mut negations = rule.negations.iter().filter_map(|one| one.watched);
+            let is_new = negations.all(|number| seen.insert(number));
+            let grouping = rule.grouping.as_ref().and_then(|one| one.watched);
+            let is_group = |number| !groups.insert(rule.head.relation) || seen.insert(number);
+            is_new && grouping.is_none_or(is_group)
+        })
     }
     /// This program, and another one that starts when this one is complete.
     pub(crate) fn then(mut self, later: &Self) -> Self {
@@ -183,8 +201,9 @@ impl RuleProgram {
                 *one = Some(first + own);
             }
         }
+        Self::share_numbers(&mut program.strata);
         debug_assert!(
-            Self::are_told_apart(&mut program.strata),
+            Self::are_told_apart(&program.strata),
             "two parts of a program have one number"
         );
         program

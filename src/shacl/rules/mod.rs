@@ -5,6 +5,7 @@
 //! rules of a layer then run together until nothing is new. If the result of one can depend on
 //! when it runs, the layer runs in steps, in the order that its author gave the rules.
 
+mod aggregates;
 mod branches;
 #[cfg(feature = "engine")]
 mod calculated;
@@ -23,6 +24,8 @@ mod evaluated;
 mod evaluated_tests;
 mod evaluation;
 mod functions;
+#[cfg(feature = "engine")]
+mod grouped;
 mod paths;
 mod place;
 mod program;

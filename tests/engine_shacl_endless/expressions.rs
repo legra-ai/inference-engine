@@ -33,6 +33,9 @@ async fn calculated_values_without_end_are_told() {
         COUNT.to_owned(),
         format!("[ sparql:plus ( {COUNT} 1 ) ]"),
         format!("[ shnex:count [ shnex:concat ( {OWN} {OWN} ) ] ]"),
+        format!("[ shnex:sum [ shnex:concat ( 1 {COUNT} ) ] ]"),
+        format!("[ shnex:max [ shnex:concat ( 1 {COUNT} ) ] ]"),
+        "[ shnex:sum [ shnex:concat ( 1 [ shnex:pathValues :n ] ) ] ]".to_owned(),
         format!("[ shnex:if {EXISTS} ; shnex:then {COUNT} ]"),
         format!("[ shnex:if [ shnex:exists {ABSENT} ] ; shnex:then 1 ; shnex:else {COUNT} ]"),
         format!("[ sparql:if ( {EXISTS} {COUNT} 0 ) ]"),
@@ -41,7 +44,8 @@ async fn calculated_values_without_end_are_told() {
             "[ sparql:coalesce ( {ABSENT} [ sparql:concat ( [ sparql:str ( {COUNT} ) ] ) ] ) ]"
         ),
     ] {
-        let found = told(&triple_rule(":q", &object, "")).await;
+        let predicate = if object.contains(":n ") { ":n" } else { ":q" };
+        let found = told(&triple_rule(predicate, &object, "")).await;
         assert_eq!(found, (vec![vec!["R".to_owned()]], false), "{object}");
     }
 }
@@ -81,6 +85,15 @@ async fn calculated_values_with_an_end_are_not_told() {
             "[ sparql:coalesce ( [ shnex:pathValues :one ] 1 ) ]".to_owned(),
         ),
         (":q", format!("[ sparql:logical-and ( {EXISTS} true ) ]")),
+        // One of the nodes is no new node.
+        (
+            ":n",
+            "[ shnex:max [ shnex:concat ( 1 [ shnex:pathValues :n ] ) ] ]".to_owned(),
+        ),
+        (
+            ":total",
+            "[ shnex:sum [ shnex:concat ( 1 [ shnex:pathValues :n ] ) ] ]".to_owned(),
+        ),
         // The count only decides which value it is.
         (":q", MANY.to_owned()),
         (":q", format!("[ sparql:if ( {MANY} 1 2 ) ]")),

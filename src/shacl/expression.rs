@@ -165,8 +165,13 @@ impl<'g> Reading<'g, '_> {
             v::EXISTS => Form::Exists(part.required(key)?),
             v::DISTINCT => Form::Distinct(part.required(key)?),
             v::INSTANCES_OF => Form::InstancesOf(part.required(key)?),
-            v::COUNT => Form::Aggregate {
-                aggregate: Aggregate::Count,
+            v::COUNT | v::SUM | v::MIN | v::MAX => Form::Aggregate {
+                aggregate: match *key {
+                    v::COUNT => Aggregate::Count,
+                    v::SUM => Aggregate::Sum,
+                    v::MIN => Aggregate::Min,
+                    _ => Aggregate::Max,
+                },
                 input: part.required(key)?,
             },
             v::CONCAT => Form::Concat(part.members(key)?),
@@ -186,7 +191,7 @@ pub(super) struct Part<'g, 'a> {
 }
 impl<'g> Part<'g, '_> {
     /// The property that says which expression it is, and the others that it can have.
-    const FORMS: [(&'static str, &'static [&'static str]); 9] = [
+    const FORMS: [(&'static str, &'static [&'static str]); 12] = [
         (v::VAR, &[]),
         (v::ARG, &[]),
         (v::PATH_VALUES, &[v::FOCUS_NODE]),
@@ -195,6 +200,9 @@ impl<'g> Part<'g, '_> {
         (v::DISTINCT, &[]),
         (v::CONCAT, &[]),
         (v::COUNT, &[]),
+        (v::SUM, &[]),
+        (v::MIN, &[]),
+        (v::MAX, &[]),
         (v::INSTANCES_OF, &[]),
     ];
 

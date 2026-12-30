@@ -397,7 +397,6 @@ fn expressions_that_cannot_be_used_are_refused() {
             Unsupported,
         ),
         ("[ sparql:rand () ]", "rand", Unsupported),
-        ("[ shnex:sum (1 2) ]", "sum", Unsupported),
         (
             "[ shnex:count [ shnex:distinct [ shnex:concat ( [ shnex:pathValues :p ] 1 ) ] ] ]",
             "count",
@@ -619,6 +618,32 @@ fn a_second_use_of_a_function_makes_no_second_check() {
         checks("[ sparql:concat ( [ :name () ] [ :name () ] ) ]"),
         once
     );
+}
+#[test]
+fn a_second_use_of_a_sum_makes_no_second_group() {
+    let total = ":total a sh:ListParameterExpressionFunction ; sh:bodyExpression
+        [ shnex:sum [ shnex:concat ( [ shnex:pathValues :p ] [ shnex:pathValues :q ] ) ] ] .";
+    let of = |more: &str| {
+        let sum = format!("[ sparql:plus ( [ :total () ] {more} ) ]");
+        sizes(&read(&format!("{}{total}", with_object(&sum))))
+    };
+    assert_eq!(of("[ :total () ]"), of("1"));
+}
+/// The largest of some nodes and 5 is always there, so nothing asks whether it is absent.
+#[test]
+fn a_largest_node_that_is_always_there_needs_no_default() {
+    let of = |nodes: &str, default: &str| {
+        sizes(&read(&format!(
+            "@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+            :S sh:targetClass :C ; sh:rule :R ; sh:property [ sh:path :p ; {default} sh:values
+                [ shnex:max [ shnex:concat ( [ shnex:pathValues :a ] {nodes} ) ] ] ] .
+            :R {COPY} ; sh:expectedPredicate :p ."
+        )))
+    };
+    let default = "sh:defaultValue 0 ;";
+    assert_eq!(of("5", default), of("5", ""));
+    let nodes = "[ shnex:pathValues :b ]";
+    assert_ne!(of(nodes, default), of(nodes, ""));
 }
 /// Without data nothing fails, so only the shapes can say it.
 #[test]

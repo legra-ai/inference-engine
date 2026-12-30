@@ -135,7 +135,7 @@ impl<'a> Compiler<'a> {
                 && index == group.repeated(body)
             {
                 // What comes first is a copy of the rule outside, with the same new terms.
-                places.skip(group.first_new_term());
+                places.skip(group.first_new_term(body));
             }
             match literal {
                 Literal::Positive(atom) => {

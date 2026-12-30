@@ -9,13 +9,14 @@ use super::{
     },
     Derivation, Event, Reading, Reservations,
     filters::Calculations,
+    groups::GroupingRule,
     rule::Size,
 };
 use crate::engine::ScratchFiles;
 use crate::{
     engine::id::{Id, TermClass},
     expressions::{Expression, Function},
-    reasoning::program::{self, Atom, Calculation, Rule, RuleReference, Slot},
+    reasoning::program::{self, Atom, Calculation, Grouping, Rule, RuleReference, Slot},
 };
 use datalog_structural_model::RuleIndex;
 use std::{collections::BTreeSet, num::NonZeroUsize, sync::Arc, time::Instant};
@@ -277,4 +278,27 @@ async fn closure_speed() {
             );
         }
     }
+}
+/// Rules of one relation put their matches into the same groups, which are made once.
+#[test]
+fn rules_of_one_relation_have_one_grouping() {
+    let of = |relation: usize, property: u64| {
+        let mut head = atom(0, 1, 1);
+        head.relation = program::Relation::Group(relation);
+        let grouping = Grouping {
+            keys: vec![0],
+            solution: vec![1],
+            aggregates: Vec::new(),
+            is_always_there: false,
+            watched: None,
+        };
+        Rule {
+            grouping: Some(grouping),
+            ..rule(head, vec![atom(0, property, 1)])
+        }
+    };
+    let [first, _] = rules();
+    let each = GroupingRule::each(&[of(7, 1), first, of(8, 2), of(7, 3)]);
+    let relations: Vec<_> = each.iter().map(|one| one.relation).collect();
+    assert_eq!(relations, [7, 8]);
 }

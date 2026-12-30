@@ -76,7 +76,7 @@ impl Rule {
                     let is_of_base = is_base || negation.graph == MatchedGraph::Base;
                     !(is_same || is_of_base && !negation.reads(&given))
                 }
-                Element::Group(_) => !is_same,
+                Element::Group(_) | Element::Combined(_) => !is_same,
             }
         })
     }

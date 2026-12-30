@@ -104,6 +104,17 @@ with the same checks and errors.
   no data can change, the other branch is not translated at all. If the data decides, an expression in a branch that always
   fails does not refuse the rule. It gives no node, and brings a check that matches where the condition holds. A `sh:defaultValue`
   is such a branch too: nodes with a value do not need it.
+- **`shnex:sum`, `shnex:min` and `shnex:max`** are one value of the different nodes of several patterns. These nodes
+  become one relation with a rule for each pattern, and all of these rules fill the same groups. A sum adds the parts of
+  its list one by one, as a count does, because a node can be in several of them. The sum of an empty list is 0, and an
+  empty list has no smallest or largest node. A node that is no number ends the run if a sum needs it, with an error that
+  names the node it is calculated for. The smallest and the largest are those of the order of SPARQL, which this engine
+  extends to all terms, so they never fail. The rules of one group run together, after all that they read is complete.
+  If an expression has one node at most, that node is its smallest and largest one, so nothing is grouped. Whether there is
+  a smallest node depends on the patterns of the nodes only. So `sh:defaultValue`, `sparql:coalesce` and conditions can ask for
+  one that is missing. A new term, as of `sparql:bnode`, cannot be one of several nodes: each rule that has the value would
+  make another term, so this is refused. A sum in an argument of `coalesce`, `if`, `&&` or `||` is refused if the data decides
+  whether it fails, as for all other failures there.
 - **Functions of SPARQL** in expressions are those of the rules, so nothing is calculated in a second way. An
   argument with several nodes and a function without a result are failures in the draft, and the data
   decides whether that happens. So such an expression brings a check with it: a rule that concludes

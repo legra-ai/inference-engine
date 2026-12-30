@@ -540,6 +540,8 @@ fact for each combination. What RDF does not allow, such as a literal as subject
 | `[ shnex:pathValues :child ]` | The values of a property of the target node, or of another node with `shnex:focusNode`, such as `[ shnex:pathValues :name ; shnex:focusNode [ shnex:pathValues :boss ] ]`. Without a start there are no values, and several starts end the run with an error. All [paths](#paths-in-rules) of SHACL are possible. |
 | `[ shnex:instancesOf :Person ]` | The instances of a class and its subclasses |
 | `[ shnex:count … ]` | How many nodes an expression gives, or `0`. In a list, as of `shnex:concat`, a node counts as often as it is there. With `shnex:distinct` around the list it counts once, but such a set can only have constants, or paths from the same start. |
+| `[ shnex:sum … ]` | The sum of all numbers in the list, or `0`. A path gives each number once, also if several nodes have it. A value that is no number [ends the run](#triple-rules). A rule that reads its own sums also keeps those of the rounds before, as a query does. |
+| `[ shnex:min … ]`, `[ shnex:max … ]` | The smallest or largest node, in the order of `ORDER BY` in SPARQL, or nothing if there is no node. This gives `0` then: `[ sparql:coalesce ( [ shnex:min [ shnex:pathValues :price ] ] 0 ) ]`. |
 | `[ shnex:exists … ]` | `true` or `false` |
 | `[ shnex:if … ; shnex:then … ; shnex:else … ]` | One of two expressions. The condition is a `shnex:exists` or a function of SPARQL. |
 | `shnex:concat`, `shnex:distinct` | The nodes of several expressions, and each node once |
@@ -602,7 +604,7 @@ In all other cases the function itself fails. A person with two full names gets 
 Each `sparql:uuid`, `sparql:struuid` and `sparql:bnode` without an argument makes one new term for each focus node, and in
 `sh:expression` for each value. All subjects of a triple rule get the same one. A check has only `sparql:bnode` of these three.
 
-Other expressions are [refused](#what-is-refused), such as `shnex:sum` and `shnex:filterShape`.
+Other expressions are [refused](#what-is-refused), such as `shnex:orderBy` and `shnex:filterShape`.
 So is one that the standard says must always fail, such as a path that starts from two nodes.
 
 #### Functions of your own
@@ -896,7 +898,7 @@ pattern. A pattern in between makes other solutions, also if it gives no variabl
 #### What is refused
 
 **All rules run or none.** If one of them needs something else, no SHACL rule runs. That is so for
-other node expressions, such as `shnex:sum`, and in queries for `GRAPH`, unless it is `GRAPH <urn:graph:base>`,
+other node expressions, such as `shnex:orderBy`, and in queries for `GRAPH`, unless it is `GRAPH <urn:graph:base>`,
 for `SERVICE` and `RAND`, for `UUID` and `STRUUID` in a [query that takes more
 time](#queries-that-take-more-time), for functions that are not part of SPARQL, also [your own](#functions-of-your-own), and
 for more than about 30 variables together. If only some uses of a property are refused, the message says which. A run with `--shapes`, or a `check`

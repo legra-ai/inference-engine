@@ -1,7 +1,7 @@
 //! The patterns that give the nodes of an expression.
 use crate::sparql_rl::{
-    Element, MatchedGraph, Negation, Position, PredicatePattern, RuleElement, TermPattern,
-    TriplePattern, Variable,
+    Combined, Element, Expression, MatchedGraph, Negation, Position, PredicatePattern, RuleElement,
+    Source, TermPattern, TriplePattern, Variable,
 };
 
 /// Nodes that one pattern gives.
@@ -31,13 +31,62 @@ impl Choice {
     }
     /// What has to match for the node to be there. A function has a result, or the run fails.
     pub fn presence(&self) -> Vec<RuleElement> {
-        let elements = self.elements.iter();
-        let patterns = elements.filter(|part| match &part.element {
-            // A pattern can go on from what a function gives.
-            Element::Set(set) => self.elements.iter().any(|part| part.has(&set.variable)),
-            _ => true,
-        });
-        patterns.cloned().collect()
+        let mut kept: Vec<RuleElement> = Vec::with_capacity(self.elements.len());
+        for part in self.elements.iter().rev() {
+            // What follows can go on from what a function gives.
+            let result = match &part.element {
+                Element::Set(set) => Some(&set.variable),
+                Element::Combined(combined) if combined.is_always_there() => {
+                    Some(&combined.variable)
+                }
+                _ => None,
+            };
+            if result.is_none_or(|result| kept.iter().any(|part| part.mentions(result))) {
+                kept.push(part.clone());
+            }
+        }
+        kept.reverse();
+        kept
+    }
+    /// The same as patterns of which at least one has to match. One value for several nodes is
+    /// there if any of these is.
+    pub fn presences(&self) -> Vec<Vec<RuleElement>> {
+        let presence = self.presence();
+        match &presence[..] {
+            [
+                RuleElement {
+                    element: Element::Combined(combined),
+                    ..
+                },
+            ] => {
+                let sources = combined.sources.iter().map(Self::from);
+                sources.flat_map(|source| source.presences()).collect()
+            }
+            _ => vec![presence],
+        }
+    }
+    pub(super) const fn is_constant(&self) -> bool {
+        self.elements.is_empty() && !matches!(self.node, TermPattern::Variable(_))
+    }
+    /// Whether the node or its pattern has a variable.
+    pub(super) fn mentions(&self, wanted: &Variable) -> bool {
+        matches!(&self.node, TermPattern::Variable(node) if node == wanted)
+            || self.elements.iter().any(|part| part.mentions(wanted))
+    }
+}
+impl From<&Source> for Choice {
+    fn from(source: &Source) -> Self {
+        Self {
+            elements: source.elements.clone(),
+            node: source.node.clone(),
+        }
+    }
+}
+impl Combined {
+    /// Whether one of its nodes is there for every graph and focus node.
+    fn is_always_there(&self) -> bool {
+        let mut sources = self.sources.iter().map(Choice::from);
+        sources.any(|source| source.presence().is_empty())
     }
 }
 impl Element {
@@ -86,6 +135,34 @@ impl RuleElement {
             Element::Target(target) => target.pattern.visit_variables(&mut look),
             _ => {}
         }
+        has
+    }
+}
+impl RuleElement {
+    /// Whether a variable is anywhere in it.
+    pub(super) fn mentions(&self, wanted: &Variable) -> bool {
+        let any = |parts: &[Self]| parts.iter().any(|part| part.mentions(wanted));
+        match &self.element {
+            Element::Filter(condition) => condition.mentions(wanted),
+            Element::Set(set) => set.variable == *wanted || set.expression.mentions(wanted),
+            Element::Not(negation) => any(&negation.body),
+            Element::Group(group) => {
+                let mut results = group.aggregates.iter();
+                group.keys.contains(wanted)
+                    || results.any(|one| one.variable == *wanted)
+                    || any(&group.pattern)
+            }
+            Element::Combined(combined) => {
+                combined.keys.contains(wanted) || combined.variable == *wanted
+            }
+            _ => self.has(wanted),
+        }
+    }
+}
+impl Expression {
+    fn mentions(&self, wanted: &Variable) -> bool {
+        let mut has = false;
+        self.visit_variables(&mut |variable| has |= variable == wanted);
         has
     }
 }

@@ -204,6 +204,12 @@ impl<'a> WellFormedness<'a> {
                     scope.reserve(names);
                 }
                 Element::Group(group) => self.group(position, group, scope)?,
+                Element::Combined(combined) => {
+                    for source in &combined.sources {
+                        self.sequence(&source.elements, &mut Scope::inside(scope, None))?;
+                    }
+                    scope.define(&combined.variable);
+                }
             }
             // Everything but a triple pattern ends the block of patterns.
             self.blocks += 1;

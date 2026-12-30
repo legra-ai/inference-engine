@@ -81,7 +81,7 @@ Rust programs can also ask whether a graph follows under RDFS. That works for [m
 | [`shacl10-sparql`](https://ekgf.org/conformance-profiles/shacl10-sparql/) | Checks data | Partly | Queries cannot have [`GRAPH` and three functions](cli.md#sparql-in-shapes). Where 1.0 and 1.2 differ, the engine does what 1.2 says. |
 | [`shacl12-sparql-validation`](https://ekgf.org/conformance-profiles/shacl12-sparql-validation/) | Checks data | Partly | The same. |
 | [`shacl12-sparql-node-expr`](https://ekgf.org/conformance-profiles/shacl12-sparql-node-expr/) | Calculates | Partly | [Queries as expressions](cli.md#queries-as-expressions) work, but not inside another expression. |
-| [`shacl12-node-expr`](https://ekgf.org/conformance-profiles/shacl12-node-expr/) | Calculates | Partly | [These expressions](cli.md#triple-rules) work. Others, such as `shnex:sum`, are refused. |
+| [`shacl12-node-expr`](https://ekgf.org/conformance-profiles/shacl12-node-expr/) | Calculates | Partly | [These expressions](cli.md#triple-rules) work. Others, such as `shnex:orderBy`, are refused. |
 | [`shacl12-inference-rules`](https://ekgf.org/conformance-profiles/shacl12-inference-rules/) | Runs the rules | Experimental | All 48 W3C tests pass. Some [expressions and functions](cli.md#what-is-refused) are refused. |
 
 Not supported: [`shacl12-sparql-functions`](https://ekgf.org/conformance-profiles/shacl12-sparql-functions/), [`shacl12-profiling`](https://ekgf.org/conformance-profiles/shacl12-profiling/),
