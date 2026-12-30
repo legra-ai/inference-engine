@@ -8,7 +8,7 @@ use iri_rfc3987::Iri;
 use shacl_structural_model::SparqlFunction;
 
 /// The property that says which part of an expression it is.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum PartName {
     Known(&'static str),
     /// A function of the shapes graph.
@@ -37,7 +37,7 @@ impl From<SparqlFunction> for PartName {
     }
 }
 /// When an expression fails.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(super) struct Check {
     /// It does if this matches.
     // bounded: by the size of one expression.

@@ -123,6 +123,10 @@ with the same checks and errors.
   whether it is an error. If an expression becomes several rules, all have its new terms in the same order, up to the last one that the
   rule uses. The place in the rule is a part of what makes a term, so a term is the same in all of them, and two are never one.
   A check does the same with its queries for an expression.
+- **Calls of functions of the shapes graph** put the body in their place, with the arguments as constants or variables. The body is
+  evaluated once for the same arguments, and each later call has the same patterns and variables. So equal parts of a rule, equal
+  rules and equal checks are recognized and kept once, and calls inside calls do not multiply them. Checks of two functions stay apart, as
+  the error names the function. A body with `UUID`, `STRUUID` or `BNODE` is evaluated for each call, as each makes a new term.
 - **Paths with `*`, `+` and `?`** become [relations with recursive rules](#repeated-paths).
 - **A `BIND` that can fail** splits a query. In SPARQL the solution goes on without the value, and a triple of the template that
   needs it is left out. A rule drops such a solution. So the query becomes one rule for the solutions with a value, and one

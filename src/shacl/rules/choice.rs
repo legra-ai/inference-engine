@@ -5,7 +5,7 @@ use crate::sparql_rl::{
 };
 
 /// Nodes that one pattern gives.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(super) struct Choice {
     // bounded: by the size of one expression.
     pub elements: Vec<RuleElement>,

@@ -5,7 +5,7 @@ use crate::sparql_syntax::{
 use iri_rfc3987::Iri;
 
 /// Which triples a pattern matches.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum MatchedGraph {
     /// The base graph, the `DATA` blocks and what rules inferred.
     Everything,
@@ -14,7 +14,7 @@ pub enum MatchedGraph {
 }
 
 /// One part of a rule body. The order matters.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct RuleElement {
     /// Where it stands in the text.
     pub position: Position,
@@ -23,7 +23,7 @@ pub struct RuleElement {
 }
 
 /// The kinds of parts of a rule body.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Element {
     /// A triple pattern. Its blank nodes behave like variables.
     Triple(TriplePattern),
@@ -48,7 +48,7 @@ pub enum Element {
 }
 
 /// A path that is no sequence of triple patterns.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct RepeatedPath {
     /// The path between two terms.
     pub pattern: PathPattern,
@@ -80,7 +80,7 @@ impl RepeatedPath {
     }
 }
 /// What leads to itself if a path has no steps.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum PathStart {
     /// Between two variables of a query, only the nodes of the graph. It does not matter whether
     /// one has a value already, such as `$this`.
@@ -94,7 +94,7 @@ pub enum PathStart {
 }
 
 /// A pattern that matches everything, whatever graph the rule reads.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct Target {
     /// It gives `$this` a value.
     pub pattern: TriplePattern,
@@ -103,7 +103,7 @@ pub struct Target {
 }
 
 /// The `sh:condition` of a rule. The executor finds the nodes for which it holds.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct Conforming {
     /// The node that the rule is for.
     pub node: TermPattern,
@@ -113,7 +113,7 @@ pub struct Conforming {
 
 /// The triples that a `CONSTRUCT` makes from one triple of its template. The executor evaluates
 /// the query.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct Constructed {
     /// The number of the query among those of the rules that run.
     pub query: usize,
@@ -148,7 +148,7 @@ impl Target {
 }
 
 /// `NOT { ... }`
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct Negation {
     /// What its patterns match.
     pub graph: MatchedGraph,
@@ -158,7 +158,7 @@ pub struct Negation {
 }
 
 /// `SET(?variable := expression)`
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct Assignment {
     /// The variable that gets a value.
     pub variable: Variable,
@@ -167,7 +167,7 @@ pub struct Assignment {
 }
 
 /// `GROUP BY ?key ... { ... } [ ?variable := COUNT(*) , ... ]`
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct Group {
     /// The distinct variables after `BY`. Without any there is always one group.
     // bounded: variables that one rule names.
@@ -181,7 +181,7 @@ pub struct Group {
 }
 
 /// `?variable := COUNT(*)` in a group.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct AggregateAssignment {
     /// Where it stands in the text.
     pub position: Position,
