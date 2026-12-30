@@ -728,3 +728,44 @@ fn a_failure_deep_inside_calls_is_found() {
                   and here are several, for <http://e.org/b> in the default graph";
     assert!(errors.contains(wanted), "{errors}");
 }
+/// The second use has a condition of its own, and fails for another node.
+#[test]
+fn a_failure_is_found_under_the_condition_of_each_use() {
+    let name = format!(":name {LIST} [ sparql:str ( [ shnex:pathValues :q ] ) ] . ");
+    let expression = "[ shnex:if [ shnex:exists [ shnex:pathValues :p ] ] ;
+        shnex:then [ :name () ] ; shnex:else [ :name () ] ]";
+    let good = ":a a :T ; :p 1 ; :q 5 . :b a :T ; :q 6 .";
+    assert_eq!(inferred(&name, expression, good), ["a 5", "b 6"]);
+    let shapes = format!(
+        "{name} :S sh:targetClass :T ; sh:rule
+            [ a sh:TripleRule ; sh:predicate :r ; sh:object {expression} ] ."
+    );
+    let args = "data.ttl shapes.ttl --rules none --emit inferred --no-metadata";
+    for (data, node) in [
+        (":a a :T ; :p 1 ; :q 5 , 6 . :b a :T ; :q 6 .", "a"),
+        (":a a :T ; :p 1 ; :q 5 . :b a :T ; :q 6 , 7 .", "b"),
+    ] {
+        let output = run(&shapes, data, args);
+        let errors = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(1), "{errors}");
+        let wanted = format!("here are several, for <http://e.org/{node}> in the default graph");
+        assert!(errors.contains(&wanted), "{errors}");
+        let failed = failure(&valued(&name, expression), data);
+        assert!(
+            failed.contains(&format!("for <http://e.org/{node}>")),
+            "{failed}"
+        );
+    }
+}
+#[test]
+fn functions_with_the_same_arguments_have_results_of_their_own() {
+    let functions = format!(
+        ":name {LIST} [ sparql:str ( [ shnex:arg 0 ] ) ] .
+         :size {LIST} [ sparql:strlen ( [ sparql:str ( [ shnex:arg 0 ] ) ] ) ] . "
+    );
+    let both = "[ sparql:concat ( [ :name ( 123 ) ] [ sparql:str ( [ :size ( 123 ) ] ) ] ) ]";
+    let data = ":a a :T ; :q 5 . :b a :T ; :q 66 .";
+    assert_eq!(inferred(&functions, both, data), ["a 1233", "b 1233"]);
+    let nested = "[ :name ( [ :size ( [ shnex:pathValues :q ] ) ] ) ]";
+    assert_eq!(inferred(&functions, nested, data), ["a 1", "b 2"]);
+}
