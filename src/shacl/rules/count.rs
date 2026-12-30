@@ -5,13 +5,15 @@
 use super::{
     choice::Choice,
     evaluation::{Evaluated, Evaluation, Form},
+    paths::PathEnds,
 };
 use crate::shacl::{
     UnsupportedCase, expression::Expression, operation::Operation, vocabulary as v,
 };
 use crate::sparql_rl::{
-    AggregateArgument, AggregateAssignment, AggregateCall, AggregateFunction, Assignment, Element,
-    Expression as Calculation, Group, Position, RuleElement, TermPattern, Variable,
+    AggregateArgument, AggregateAssignment, AggregateCall, AggregateFunction, Assignment,
+    BinaryOperator, Element, Expression as Calculation, Group, Position, RuleElement, TermPattern,
+    Variable,
 };
 use rdf_structural_model::Term;
 use shacl_structural_model::{ShaclPath, SparqlFunction};
@@ -46,6 +48,40 @@ impl Count {
         Self {
             elements: [condition, &self.elements].concat(),
             ..self.clone()
+        }
+    }
+}
+/// The number of values that a variable has.
+pub(super) struct Counted {
+    /// The pattern that gives the number, and its variable.
+    group: Group,
+    pub number: Variable,
+    /// Whether the pattern gives no number if there is no value.
+    pub has_keys: bool,
+}
+impl Counted {
+    pub fn into_element(self) -> RuleElement {
+        Element::Group(self.group).here()
+    }
+    /// Give this variable the least of the values, too. That is the only one if there is one.
+    pub fn with_least(&mut self, of: Variable, least: Variable) {
+        self.group.aggregates.push(AggregateAssignment {
+            position: Position::START,
+            variable: least,
+            call: AggregateCall {
+                function: AggregateFunction::Min,
+                distinct: false,
+                argument: AggregateArgument::Variable(of),
+            },
+        });
+    }
+    /// Compare the number with 1.
+    pub fn compared_to_one(&self, operator: BinaryOperator) -> Calculation {
+        let one = Evaluation::literal("1".to_owned(), v::XSD_INTEGER);
+        Calculation::Binary {
+            operator,
+            left: Box::new(Calculation::Variable(self.number.clone())),
+            right: Box::new(Calculation::Literal(one)),
         }
     }
 }
@@ -128,8 +164,7 @@ impl Evaluation<'_> {
                     };
                     paths.push(path.clone());
                 }
-                let ends = self.whole_path(&ShaclPath::Alternative(paths), None)?;
-                self.groups(ends)
+                self.path_counts(&ShaclPath::Alternative(paths), None)
             }
             Form::If {
                 condition,
@@ -157,14 +192,12 @@ impl Evaluation<'_> {
             }
             Form::PathValues {
                 path, focus_node, ..
-            } => {
-                let ends = self.whole_path(path, focus_node.as_deref())?;
-                self.groups(ends)
-            }
+            } => self.path_counts(path, focus_node.as_deref()),
             Form::InstancesOf(_) => {
                 let nodes = self.nodes(input)?;
-                match nodes.len() {
-                    0 | 1 => self.groups(nodes),
+                match &nodes[..] {
+                    [] => Ok(vec![Count::default()]),
+                    [nodes] => self.group(nodes, 0),
                     // An instance of two classes would count twice.
                     _ => self.unsupported_case(v::COUNT, UnsupportedCase::SeveralClasses),
                 }
@@ -182,50 +215,87 @@ impl Evaluation<'_> {
             _ => self.unsupported_case(v::COUNT, UnsupportedCase::Calculated),
         }
     }
-    /// The number of different nodes. If several choices give some, each gives all of them.
-    fn groups(&mut self, choices: Vec<Choice>) -> Evaluated<Vec<Count>> {
-        let mut counts = Vec::with_capacity(choices.len() + 1);
-        let is_single = choices.len() < 2;
-        let mut is_always_there = false;
-        for choice in &choices {
-            let TermPattern::Variable(counted) = &choice.node else {
-                return self.unsupported_case(v::COUNT, UnsupportedCase::Calculated);
-            };
-            if !choice.elements.iter().all(RuleElement::is_plain) {
-                return self.unsupported_case(v::COUNT, UnsupportedCase::Calculated);
+    /// The number of nodes at the end of a path. All ways to its start lead to one node, so they
+    /// give the same number.
+    fn path_counts(
+        &mut self,
+        path: &ShaclPath,
+        start: Option<&Expression>,
+    ) -> Evaluated<Vec<Count>> {
+        let starts = self.starts(start)?;
+        let mut all = Vec::new();
+        for start in &starts {
+            let counts = self.counts_from(path, start.node.clone())?;
+            self.refuse_too_many(all.len().saturating_add(counts.len()))?;
+            all.extend(counts.iter().map(|count| count.under(&start.elements)));
+        }
+        let is_there = starts.iter().any(|start| start.presence().is_empty());
+        if !is_there {
+            all.push(Count::of(0, self.none_of(v::COUNT, &starts)?));
+        }
+        Ok(all)
+    }
+    fn counts_from(&mut self, path: &ShaclPath, start: TermPattern) -> Evaluated<Vec<Count>> {
+        let PathEnds {
+            nodes,
+            can_be_empty,
+        } = self.ends(path, start.clone())?;
+        // Without a step, a node without statements leads to itself.
+        let without = usize::from(can_be_empty);
+        let Some(nodes) = nodes else {
+            return Ok(vec![Count::of(without, Vec::new())]);
+        };
+        // The start is from outside, as an argument is.
+        self.arguments.push(start);
+        let counts = self.group(&nodes, without);
+        self.arguments.pop();
+        counts
+    }
+    /// The number of different nodes of a pattern, and the one without a match.
+    fn group(&mut self, choice: &Choice, without: usize) -> Evaluated<Vec<Count>> {
+        let TermPattern::Variable(node) = &choice.node else {
+            unreachable!("a pattern gives the nodes");
+        };
+        let absence = self.none_of(v::COUNT, std::slice::from_ref(choice))?;
+        let counted = self.counted(choice.elements.clone(), node.clone());
+        // Without a key there is always a group, which says 0 if nothing matches.
+        let has_match = Element::Filter(counted.compared_to_one(BinaryOperator::GreaterOrEqual));
+        let has_keys = counted.has_keys;
+        let mut some = Count {
+            known: 0,
+            more: vec![counted.number.clone()],
+            elements: vec![counted.into_element()],
+        };
+        if !has_keys {
+            if without == 0 {
+                return Ok(vec![some]);
             }
-            self.refuse_new_starts(&choice.elements)?;
-            let keys = self.keys(&choice.elements);
-            // Without a key there is always a group, which says 0 if nothing matches.
-            is_always_there |= keys.is_empty();
-            if keys.is_empty() && !is_single {
-                return self.unsupported_case(v::COUNT, UnsupportedCase::Calculated);
-            }
-            let variable = self.fresh();
-            let group = Group {
+            some.elements.push(has_match.here());
+        }
+        Ok(vec![some, Count::of(without, absence)])
+    }
+    /// Count the values that a variable of plain patterns has, for each focus node.
+    pub(super) fn counted(&mut self, pattern: Vec<RuleElement>, variable: Variable) -> Counted {
+        let keys = self.keys(&pattern);
+        let number = self.fresh();
+        Counted {
+            has_keys: !keys.is_empty(),
+            group: Group {
                 keys,
-                pattern: choice.elements.clone(),
+                pattern,
                 aggregates: vec![AggregateAssignment {
                     position: Position::START,
-                    variable: variable.clone(),
+                    variable: number.clone(),
                     call: AggregateCall {
                         function: AggregateFunction::Count,
                         // A path with several steps can lead to a node in several ways.
                         distinct: true,
-                        argument: AggregateArgument::Variable(counted.clone()),
+                        argument: AggregateArgument::Variable(variable),
                     },
                 }],
-            };
-            counts.push(Count {
-                elements: vec![Element::Group(group).here()],
-                known: 0,
-                more: vec![variable],
-            });
+            },
+            number,
         }
-        if !is_always_there {
-            counts.push(Count::of(0, self.none_of(v::COUNT, &choices)?));
-        }
-        Ok(counts)
     }
     /// What a pattern has a value for from outside: the nodes that it is about.
     fn keys(&self, elements: &[RuleElement]) -> Vec<Variable> {

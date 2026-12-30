@@ -12,9 +12,9 @@ use crate::shacl::{
     vocabulary as v,
 };
 use crate::sparql_rl::{
-    AggregateArgument, BuiltInCall, BuiltInFunction, Element as Part, Expression, Group as Counted,
-    Path, PathPattern, Position, Repetition, RuleElement, RuleLimits, Target, TermPattern,
-    TriplesItem, UnaryOperator, Variable,
+    AggregateArgument, AggregateFunction, BuiltInCall, BuiltInFunction, Element as Part,
+    Expression, Group as Counted, Path, PathPattern, PathStart, Position, Repetition, RuleElement,
+    RuleLimits, Target, TermPattern, TriplesItem, UnaryOperator, Variable,
 };
 use crate::sparql_syntax::query::{
     Aggregate, AggregateKind, Computed, ComputedKind, Duplicates, Element, ElementKind, Group,
@@ -217,8 +217,9 @@ impl<'g> Translation<'g> {
                     ElementKind::Triples(vec![TriplesItem::Triple(pattern.clone())])
                 }
                 Part::Path(path) => {
-                    let path = self.whole_path(&path.pattern, &mut parts);
-                    elements.extend(self.path(path).into_iter().map(Self::here));
+                    let whole = self.whole_path(&path.pattern, &mut parts);
+                    let kinds = self.path(path.start, whole);
+                    elements.extend(kinds.into_iter().map(Self::here));
                     continue;
                 }
                 Part::Filter(expression) => ElementKind::Filter(Self::plain(expression.clone())),
@@ -245,11 +246,12 @@ impl<'g> Translation<'g> {
     /// A path that can be empty leads from a node to itself. In SPARQL that needs a statement
     /// with the node, and a focus node, a value node, a constant or what is calculated can be in
     /// none.
-    fn path(&mut self, mut pattern: PathPattern) -> Vec<ElementKind> {
+    fn path(&mut self, start: PathStart, mut pattern: PathPattern) -> Vec<ElementKind> {
         let TermPattern::Variable(end) = pattern.object.clone() else {
             return vec![Self::steps(pattern)];
         };
-        if !pattern.path.can_be_empty() {
+        // Otherwise the evaluation has a case of its own for a node without statements.
+        if start == PathStart::Node || !pattern.path.can_be_empty() {
             return vec![Self::steps(pattern)];
         }
         let start = Expression::from(pattern.subject.clone());
@@ -352,8 +354,11 @@ impl<'g> Translation<'g> {
                         position: Position::START,
                         variable,
                         kind: ComputedKind::Aggregate(Aggregate {
-                            // A rule has no other aggregate for an expression.
-                            kind: AggregateKind::Count,
+                            kind: match one.call.function {
+                                AggregateFunction::Count => AggregateKind::Count,
+                                AggregateFunction::Min => AggregateKind::Min,
+                                _ => unreachable!("an expression only counts, and takes the least"),
+                            },
                             distinct: one.call.distinct,
                             argument: Some(Box::new(argument)),
                         }),

@@ -22,8 +22,7 @@ pub(super) struct Step<'p> {
 #[derive(Clone)]
 enum StepKind<'p> {
     Property(&'p Iri<String>),
-    /// Also a whole path, for a relation with each end once.
-    Repeated(Path),
+    Repeated(Path, PathStart),
 }
 impl Step<'_> {
     fn element(&self, here: TermPattern, next: TermPattern) -> Element {
@@ -39,7 +38,7 @@ impl Step<'_> {
                     object,
                 })
             }
-            StepKind::Repeated(path) => {
+            StepKind::Repeated(path, start) => {
                 let path = path.clone();
                 let pattern = PathPattern {
                     subject: here,
@@ -49,10 +48,16 @@ impl Step<'_> {
                     },
                     object: next,
                 };
-                Element::Path(RepeatedPath::new(pattern, PathStart::Value))
+                Element::Path(RepeatedPath::new(pattern, *start))
             }
         }
     }
+}
+/// Where a path leads from one node.
+pub(super) struct PathEnds {
+    /// `None` if no graph has such a path.
+    pub nodes: Option<Choice>,
+    pub can_be_empty: bool,
 }
 impl From<&ShaclPath> for Path {
     fn from(path: &ShaclPath) -> Self {
@@ -90,7 +95,7 @@ impl Evaluation<'_> {
         Ok(all)
     }
     /// The node from which a path starts, in as many choices as there are ways to it.
-    fn starts(&mut self, start: Option<&Expression>) -> Evaluated<Vec<Choice>> {
+    pub(super) fn starts(&mut self, start: Option<&Expression>) -> Evaluated<Vec<Choice>> {
         match start {
             None => self.start(),
             Some(start) => {
@@ -110,26 +115,28 @@ impl Evaluation<'_> {
             }
         }
     }
-    /// The nodes at the end of a path, for counting. A choice has all of them, unless another
-    /// one starts from the same node.
-    pub(super) fn whole_path(
-        &mut self,
-        path: &ShaclPath,
-        start: Option<&Expression>,
-    ) -> Evaluated<Vec<Choice>> {
-        let ways = self.ways(path, false)?;
-        if let [way] = &ways[..] {
-            let starts = self.starts(start)?.into_iter();
-            let ends = starts.map(|start| self.walk(start, way));
-            return ends.filter_map(Result::transpose).collect();
+    /// The nodes to which a path leads from another one, each once, so that they can be counted.
+    /// Not among them is a start without any statement, if the path can be empty.
+    pub(super) fn ends(&mut self, path: &ShaclPath, start: TermPattern) -> Evaluated<PathEnds> {
+        let mut ways = self.ways(path, false)?;
+        let whole = Path::from(path);
+        let can_be_empty = whole.can_be_empty();
+        if can_be_empty || ways.len() > 1 {
+            // A relation has each pair of nodes once, however many ways there are.
+            let start = match can_be_empty {
+                true => PathStart::Node,
+                false => PathStart::Value,
+            };
+            ways = vec![vec![Step {
+                kind: StepKind::Repeated(whole, start),
+                is_inverse: false,
+            }]];
         }
-        let whole = Step {
-            kind: StepKind::Repeated(path.into()),
-            is_inverse: false,
-        };
-        let starts = self.starts(start)?.into_iter();
-        let ends = starts.map(|start| self.walk(start, std::slice::from_ref(&whole)));
-        ends.filter_map(Result::transpose).collect()
+        let way = ways.first().expect("a path stands for a sequence");
+        Ok(PathEnds {
+            nodes: self.walk(Choice::of(start), way)?,
+            can_be_empty,
+        })
     }
     /// The sequences of properties that a path stands for.
     pub(super) fn ways<'p>(
@@ -173,7 +180,7 @@ impl Evaluation<'_> {
                 all
             }
             ShaclPath::ZeroOrMore(_) | ShaclPath::OneOrMore(_) => vec![vec![Step {
-                kind: StepKind::Repeated(path.into()),
+                kind: StepKind::Repeated(path.into(), PathStart::Value),
                 is_inverse,
             }]],
         })
@@ -189,11 +196,11 @@ impl Evaluation<'_> {
                 (StepKind::Property(_), _) if step.is_inverse => {}
                 // Nothing else is a subject.
                 (StepKind::Property(_), _) => return Ok(None),
-                (StepKind::Repeated(_), TermPattern::Triple(_)) => {
+                (StepKind::Repeated(..), TermPattern::Triple(_)) => {
                     return self.unsupported(v::PATH_VALUES);
                 }
                 // Without a step, it leads from a literal to itself.
-                (StepKind::Repeated(_), _) => {}
+                (StepKind::Repeated(..), _) => {}
             }
             choice.elements.push(step.element(here, next).here());
         }

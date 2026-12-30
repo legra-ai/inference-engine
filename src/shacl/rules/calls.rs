@@ -7,9 +7,7 @@ use super::{
     choice::Choice,
     evaluation::{Evaluated, Evaluation},
 };
-use crate::shacl::{
-    EvaluationFailure, ShapeProblem, UnsupportedCase, expression::Expression, vocabulary as v,
-};
+use crate::shacl::{EvaluationFailure, ShapeProblem, expression::Expression};
 use crate::sparql_rl::{RuleElement, RuleLimits, TermPattern};
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
@@ -63,16 +61,7 @@ impl Evaluation<'_> {
             arguments,
         } in self.combinations(&part, arguments)?
         {
-            self.called = self.called.saturating_add(body.node_count());
-            if self.called > Self::CALLED || elements.len() > RuleLimits::standard().body_elements()
-            {
-                return Err(self.rule.error(function.as_str(), ShapeProblem::TooLarge));
-            }
-            for argument in &arguments {
-                if let TermPattern::Variable(variable) = argument {
-                    self.bound.insert(variable.clone());
-                }
-            }
+            self.enter(function, body, &elements, &arguments)?;
             let around = std::mem::replace(&mut self.arguments, arguments);
             // It is not evaluated without its arguments.
             let nodes = self.under(std::slice::from_ref(&elements), |evaluation| {
@@ -90,6 +79,25 @@ impl Evaluation<'_> {
             }));
         }
         Ok(results)
+    }
+    /// The body of a function is evaluated for these arguments, and that can be too much.
+    pub(super) fn enter(
+        &mut self,
+        function: &Iri<String>,
+        body: &Expression,
+        elements: &[RuleElement],
+        arguments: &[TermPattern],
+    ) -> Evaluated<()> {
+        self.called = self.called.saturating_add(body.node_count());
+        if self.called > Self::CALLED || elements.len() > RuleLimits::standard().body_elements() {
+            return Err(self.rule.error(function.as_str(), ShapeProblem::TooLarge));
+        }
+        for argument in arguments {
+            if let TermPattern::Variable(variable) = argument {
+                self.bound.insert(variable.clone());
+            }
+        }
+        Ok(())
     }
     /// The node that is an argument of the function around it. `None` if there are not so many.
     pub(super) fn argument(&self, key: &ArgumentKey<Term, Iri<String>>) -> Option<&TermPattern> {
@@ -110,20 +118,6 @@ impl Evaluation<'_> {
             TermPattern::Iri(iri) => Some(Term::Iri(iri.clone())),
             TermPattern::Literal(literal) => Some(Term::Literal(literal.clone())),
             _ => None,
-        }
-    }
-    /// A path of no steps starts from it, or it is counted for, but no statement has to have it.
-    pub(super) fn refuse_new_starts(&self, elements: &[RuleElement]) -> Evaluated<()> {
-        let is_new = |element: &RuleElement| match &element.element {
-            crate::sparql_rl::Element::Path(path) if path.pattern.path.can_be_empty() => {
-                matches!(&path.pattern.subject, TermPattern::Variable(start)
-                    if self.bound.contains(start))
-            }
-            _ => false,
-        };
-        match elements.iter().any(is_new) {
-            true => self.unsupported_case(v::COUNT, UnsupportedCase::CalculatedStart),
-            false => Ok(()),
         }
     }
 }

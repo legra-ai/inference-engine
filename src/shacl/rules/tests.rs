@@ -393,9 +393,25 @@ fn expressions_that_cannot_be_used_are_refused() {
             Case(UnsupportedCase::Condition),
         ),
         (
-            "[ shnex:exists [ sparql:str ( [ shnex:count [ shnex:pathValues :p ] ] ) ] ]",
+            "[ shnex:exists [ shnex:if [ shnex:exists [ shnex:pathValues :p ] ] ;
+                shnex:else [ shnex:pathValues :r ] ] ]",
             "exists",
             Case(UnsupportedCase::Calculated),
+        ),
+        (
+            "[ sparql:coalesce ( [ shnex:concat ( [ shnex:pathValues :p ] 1 ) ] 1 ) ]",
+            "concat",
+            Case(UnsupportedCase::ListWithErrors),
+        ),
+        (
+            "[ sparql:coalesce ( [ shnex:distinct [ shnex:concat ( [ shnex:pathValues :p ] 1 ) ] ] 1 ) ]",
+            "distinct",
+            Case(UnsupportedCase::ListWithErrors),
+        ),
+        (
+            "[ sparql:coalesce ( [ shnex:count [ sparql:str ( [ shnex:pathValues :p ] ) ] ] 1 ) ]",
+            "count",
+            Case(UnsupportedCase::PartWithErrors),
         ),
         (
             "[ shnex:pathValues [ sh:zeroOrMorePath :p ] ; shnex:focusNode <<( :a :p :b )>> ]",

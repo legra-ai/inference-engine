@@ -13,8 +13,9 @@ mod calculation;
 mod calls;
 mod checks;
 mod choice;
-mod counts;
+mod count;
 mod derived;
+mod errors;
 mod evaluated;
 #[cfg(test)]
 mod evaluated_tests;
@@ -26,6 +27,7 @@ mod program;
 mod reader;
 mod rule;
 mod selection;
+mod single;
 mod template;
 mod temporary;
 #[cfg(test)]
