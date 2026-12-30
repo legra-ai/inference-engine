@@ -1,7 +1,7 @@
 //! Functions that make a new term, inside `coalesce`, `if`, `&&` and `||` of node expressions.
 #![cfg(feature = "cli")]
 mod checked;
-use checked::{check, run};
+use checked::{check, results, run};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// `:a` has an identifier and `:b` has none.
@@ -328,4 +328,72 @@ fn a_check_can_use_a_new_node() {
         let wanted = format!("{} is not supported yet", name.to_uppercase());
         assert!(errors.contains(&wanted), "{errors}");
     }
+}
+/// A check has several queries for one expression.
+#[test]
+fn a_check_makes_one_node_for_each_use() {
+    let data = ":a a :T ; :many 1 , 2 , 3 . :b a :T .";
+    let new = "[ sparql:bnode () ]";
+    let many = "[ shnex:exists [ shnex:pathValues :many ] ]";
+    let [three, none] = [3, 0].map(|count| format!("sh:minCount {count} ; sh:maxCount {count}"));
+    let cases = [
+        // Three matches, and nothing for the other node.
+        ("[ shnex:if MANY ; shnex:then NEW ]", "sh:maxCount 1", ""),
+        ("[ shnex:if MANY ; shnex:then NEW ]", none.as_str(), "a"),
+        ("[ sparql:if ( MANY NEW 1 ) ]", "sh:maxCount 1", ""),
+        (
+            "[ sparql:coalesce ( [ shnex:if MANY ; shnex:then NEW ] 1 ) ]",
+            "sh:maxCount 1",
+            "",
+        ),
+        // Each use is another node, in all of the queries.
+        (
+            "[ shnex:concat ( NEW NEW [ sparql:coalesce ( NEW ) ] ) ]",
+            three.as_str(),
+            "",
+        ),
+        (
+            "[ shnex:concat ( [ shnex:if MANY ; shnex:then NEW ] NEW NEW ) ]",
+            three.as_str(),
+            "b",
+        ),
+        (
+            "[ shnex:concat ( [ shnex:if MANY ; shnex:then NEW ] NEW NEW ) ]",
+            "sh:maxCount 2",
+            "a",
+        ),
+    ];
+    for (pattern, constraint, expected) in cases {
+        let values = pattern.replace("MANY", many).replace("NEW", new);
+        let shapes = format!(
+            ":S sh:targetClass :T ; sh:property [ sh:path :none ; sh:values {values} ; {constraint} ] ."
+        );
+        let found: Vec<_> = check(&shapes, data)
+            .iter()
+            .map(|one| one.trim().to_owned())
+            .collect();
+        let expected: Vec<_> = expected.split_whitespace().collect();
+        assert_eq!(found, expected, "{pattern} with {constraint}");
+    }
+    // Only a list of one `true` is right, and two of them are two nodes.
+    let is_new =
+        format!("[ sparql:isBlank ( [ shnex:if {many} ; shnex:then {new} ; shnex:else {new} ] ) ]");
+    let shapes = |list: &str| format!(":S sh:targetClass :T ; sh:expression {list} .");
+    assert!(check(&shapes(&is_new), data).is_empty());
+    let twice = format!("[ shnex:concat ( {is_new} {is_new} ) ]");
+    assert_eq!(check(&shapes(&twice), data), ["a a", "b b"]);
+    // Two focus nodes do not share a node.
+    let values = format!("[ shnex:if {many} ; shnex:then {new} ; shnex:else {new} ]");
+    let shapes = format!(
+        ":S sh:targetClass :T ; sh:property [ sh:path :none ; sh:values {values} ; sh:nodeKind sh:IRI ] ."
+    );
+    let found = check_apart(&shapes, data);
+    assert_eq!(found.len(), 2, "{found:?}");
+    let nodes: BTreeSet<_> = found.iter().filter_map(|one| one.split_once(' ')).collect();
+    let nodes: BTreeSet<_> = nodes.into_iter().map(|(_, node)| node).collect();
+    assert_eq!(nodes.len(), 2, "{found:?}");
+}
+/// The results of one run. Another run can give other labels.
+fn check_apart(shapes: &str, data: &str) -> Vec<String> {
+    results(&run(shapes, data, "check data.ttl --shapes shapes.ttl"))
 }
