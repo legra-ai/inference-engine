@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
-      - uses: legra-ai/github-actions/.github/actions/prepare-cargo-release@33590a6d4073e2e34ceff1a38f4a077117f1e771
+      - uses: legra-ai/github-actions/.github/actions/prepare-cargo-release@47a89acec11023b1fcd47cb22159964a48d0171a
         id: release
         with:
           release-bump: patch
@@ -85,7 +85,7 @@ jobs:
           private-key: ${{ secrets.RELEASE_WRITER_APP_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
-      - uses: legra-ai/github-actions/.github/actions/prepare-cargo-release@33590a6d4073e2e34ceff1a38f4a077117f1e771
+      - uses: legra-ai/github-actions/.github/actions/prepare-cargo-release@47a89acec11023b1fcd47cb22159964a48d0171a
         id: release
         with:
           release-bump: patch
@@ -162,7 +162,7 @@ jobs:
         run: |
           sudo apt-get update || exit 1
           sudo apt-get install -y clang libclang-dev ccache || exit 1
-      - uses: legra-ai/github-actions/.github/actions/test-cargo-package@33590a6d4073e2e34ceff1a38f4a077117f1e771
+      - uses: legra-ai/github-actions/.github/actions/test-cargo-package@47a89acec11023b1fcd47cb22159964a48d0171a
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: python3 ${{ github.workspace }}/scripts/shard-tests.py record
           TEST_SHARDS: /tmp/package-tests
@@ -457,7 +457,7 @@ jobs:
           node-version: '24'
           registry-url: https://registry.npmjs.org
       - run: python3 scripts/release-version.py
-      - uses: legra-ai/github-actions/.github/actions/tag-tested-release@33590a6d4073e2e34ceff1a38f4a077117f1e771
+      - uses: legra-ai/github-actions/.github/actions/tag-tested-release@47a89acec11023b1fcd47cb22159964a48d0171a
         with:
           version: ${{ needs.prepare.outputs.version }}
           revision: ${{ needs.prepare.outputs.revision }}
@@ -482,7 +482,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.writer.outputs.token }}
         run: python3 scripts/standalone.py upload --output release-packages --revision ${{ needs.prepare.outputs.revision }}
-      - uses: legra-ai/github-actions/.github/actions/publish-tested-crate@33590a6d4073e2e34ceff1a38f4a077117f1e771
+      - uses: legra-ai/github-actions/.github/actions/publish-tested-crate@47a89acec11023b1fcd47cb22159964a48d0171a
         with:
           crate: inference-engine
           version: ${{ needs.prepare.outputs.version }}
@@ -502,14 +502,14 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: pending-packages/
-      - uses: legra-ai/github-actions/.github/actions/verify-registry-publication@33590a6d4073e2e34ceff1a38f4a077117f1e771
+      - uses: legra-ai/github-actions/.github/actions/verify-registry-publication@47a89acec11023b1fcd47cb22159964a48d0171a
         with:
           registry: npm
           package: inference-engine
           version: ${{ needs.prepare.outputs.version }}
           revision: ${{ needs.prepare.outputs.revision }}
           archive: release-packages.zip
-      - uses: legra-ai/github-actions/.github/actions/verify-registry-publication@33590a6d4073e2e34ceff1a38f4a077117f1e771
+      - uses: legra-ai/github-actions/.github/actions/verify-registry-publication@47a89acec11023b1fcd47cb22159964a48d0171a
         with:
           registry: pypi
           package: inference-engine
