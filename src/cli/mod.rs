@@ -23,7 +23,7 @@ mod summary;
 mod writer;
 use crate::engine::{
     Evaluation, ShapesFailure, ShapesOutcome, Validation, choice, datatypes, finding, id, profile,
-    source, spelled, store, thread, work,
+    source, spelled, store, thread,
 };
 use args::{Args, Emit};
 use check::{Outcome, Purpose};
@@ -38,7 +38,6 @@ use spelled::SpelledValues;
 use std::{ffi::OsString, io, sync::Arc};
 use store::Handle;
 use summary::Summary;
-use work::Work;
 
 /// Run the command with arguments excluding its executable name and return an exit code.
 ///
@@ -131,14 +130,12 @@ async fn execute(
     shapes: Option<ShapeFiles>,
 ) -> anyhow::Result<Outcome> {
     let run = Run::start();
-    let work = Arc::new(Work::new(args.max_steps.get()));
     match &files {
         Some(files) => storage.name_terms(&files.program).await?,
         None => storage.expect_rules().await,
     }
     let loader = input::Loader {
         storage: storage.clone(),
-        work: work.clone(),
         first_scope: 0,
         args: args.clone(),
     };
@@ -157,7 +154,7 @@ async fn execute(
     }
     let shown_to = shacl.validation.as_ref().map(Validation::shown_to);
     rules.shown_to = shown_to.unwrap_or_default();
-    let mut evaluation = Evaluation::new(storage.clone(), rules, work).await?;
+    let mut evaluation = Evaluation::new(storage.clone(), rules).await?;
     let Shacl {
         mut validation,
         mut outcome,

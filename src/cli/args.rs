@@ -189,7 +189,8 @@ pub(super) struct Args {
     /// Maximum inferred facts of all graphs together; unlimited by default.
     #[arg(long, default_value_t = NonZeroU64::MAX, hide_default_value = true)]
     pub max_inferred: NonZeroU64,
-    /// Maximum work steps of all graphs together; unlimited by default.
+    /// Maximum work steps of all graphs together, about one for each row that is looked
+    /// at; unlimited by default. The number of a run can differ a little with --workers.
     #[arg(long, default_value_t = NonZeroU64::MAX, hide_default_value = true)]
     pub max_steps: NonZeroU64,
     /// Maximum size of the scratch files. By default it can grow until little
@@ -233,6 +234,7 @@ impl Args {
             },
             max_scratch_bytes: self.max_scratch_bytes.get(),
             max_inferred: self.max_inferred.get(),
+            max_steps: self.max_steps.get(),
             terms: self.term_limits(),
             emit: self.emit,
             same_as: rules.equality().then(|| self.same_as()),

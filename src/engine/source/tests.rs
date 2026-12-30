@@ -31,8 +31,7 @@ impl Fixture {
     }
     async fn store(&self, after: Option<GraphId>) -> Store {
         let graph = self.storage.next_graph(after).await.unwrap().unwrap();
-        let work = Arc::new(Work::new(100_000));
-        Store::new(self.storage.clone(), graph, work)
+        Store::new(self.storage.clone(), graph)
     }
 }
 async fn count(source: &Snapshot, pattern: [Option<Id>; 3]) -> usize {

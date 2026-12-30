@@ -14,7 +14,6 @@ use super::{
     source::Store,
     store::{Graph, Handle},
     validation::Validation,
-    work::Work,
 };
 use crate::reasoning::{
     EqualityConflicts, LayeredProgram, LayeredReasoner, OverturnedNegation, OwlViolations,
@@ -105,7 +104,6 @@ enum Plan {
 /// Reasons over the graphs of a loaded store, one by one.
 pub(crate) struct Evaluation {
     storage: Handle,
-    work: Arc<Work>,
     plan: Plan,
     /// Whether later facts can make a conclusion of the program wrong.
     is_revocable: bool,
@@ -125,11 +123,7 @@ pub(crate) struct Evaluation {
 }
 impl Evaluation {
     /// Prepare to reason over what the store has. Everything is loaded.
-    pub async fn new(
-        storage: Handle,
-        rules: Rules,
-        work: Arc<Work>,
-    ) -> Result<Self, EvaluationError> {
+    pub async fn new(storage: Handle, rules: Rules) -> Result<Self, EvaluationError> {
         storage
             .settle_equality(&rules.selection, rules.shown_to)
             .await?;
@@ -151,7 +145,6 @@ impl Evaluation {
             graphs: 0,
             after: None,
             storage,
-            work,
         };
         let hides_axioms = rules.closure && !rules.include_axioms;
         let program = rules.program;
@@ -166,7 +159,7 @@ impl Evaluation {
         Ok(evaluation)
     }
     fn store(&self, graph: Graph) -> Store {
-        Store::new(self.storage.clone(), graph, self.work.clone())
+        Store::new(self.storage.clone(), graph)
     }
     /// The next graph of the input, which nothing is derived from yet.
     pub async fn next_graph(&mut self) -> io::Result<Option<Store>> {

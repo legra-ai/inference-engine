@@ -54,7 +54,7 @@ fn rules() -> [Rule<Id>; 2] {
 pub(in crate::engine::store) fn env(workers: usize, memory: Option<u64>) -> Arc<Env> {
     let budget = Budget::new(memory, NonZeroUsize::new(workers));
     let disk = Disk::new(ScratchFiles::System, u64::MAX, &budget).unwrap();
-    Arc::new(Env::new(budget, disk))
+    Arc::new(Env::new(budget, disk, u64::MAX))
 }
 /// Rows with a large join for one round, and the rule for it.
 pub(in crate::engine::store) fn chain(count: u64) -> (Vec<Key>, [Rule<Id>; 2]) {
@@ -73,6 +73,7 @@ async fn round(
         hidden: Arc::new([]),
         review: None,
         reports: false,
+        counts: true,
     };
     let reading = Reading::of(rules, view, earlier);
     let round = Derivation::start(env, reading, nothing).await;

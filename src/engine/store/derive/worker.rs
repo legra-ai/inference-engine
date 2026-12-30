@@ -12,7 +12,7 @@ use super::{
     table::Table,
 };
 use crate::{
-    engine::id::Id,
+    engine::{id::Id, work::Pace},
     reasoning::{Evidence, Inference, Premises},
 };
 use std::{io, sync::Arc};
@@ -30,7 +30,7 @@ pub(super) struct Worker {
     buffer: Vec<Key>,
     seen: Seen,
     pub(super) cursors: Cursors,
-    pub(super) matches: u64,
+    pub(super) pace: Pace,
     pub(super) calculator: Option<Calculator>,
     /// What this adds beside facts, if a rule of the round has any.
     pub(super) writing: Option<Writing>,
@@ -67,7 +67,7 @@ impl Worker {
             buffer: Vec::new(),
             seen: Seen::new(round.driving),
             cursors: Cursors::default(),
-            matches: 0,
+            pace: Pace::new(round.steps.clone()),
             calculator: round.calculating.as_ref().map(Calculator::new),
             writing: round
                 .aside
@@ -85,7 +85,7 @@ impl Worker {
         }
         self.derived.extend(&self.buffer).await?;
         self.derived.flush().await?;
-        round.count(self.matches);
+        round.count(self.pace.end()?);
         let aside = match self.writing {
             Some(writing) => Some(writing.flush().await?),
             None => None,
@@ -128,7 +128,7 @@ impl Worker {
         // bounded: GROUP_ROWS partial matches.
         let mut group = Table::new(rule.variables);
         while let Some(keys) = rows.next().await? {
-            self.matches += keys.len() as u64;
+            self.pace.rows(keys.len() as u64).await?;
             for key in keys {
                 let row = key.triple(part.order);
                 let differs = |(bound, term): (&Option<Id>, &Id)| bound.is_some_and(|b| b != *term);
@@ -298,26 +298,30 @@ impl Worker {
     ) -> io::Result<()> {
         let join = &round.joins[number];
         let step = &join.steps[depth];
+        // A block can have many matches, so there are pauses in it too.
+        let together = (Pace::ROWS as usize / group.len().max(1)).max(1);
         while let Some(keys) = rows.next().await? {
-            self.matches += (keys.len() * group.len()) as u64;
-            for key in keys {
-                let row = key.triple(order);
-                if !step.admits(&row) || round.hides(&row) {
-                    continue;
-                }
-                if join.is_last(depth) {
-                    for bindings in group.rows() {
-                        if self.concludes(round, join, &row, bindings) == Derived::Waiting {
-                            self.deliver(round, join, &row, bindings).await?;
-                        }
+            for keys in keys.chunks(together) {
+                self.pace.rows((keys.len() * group.len()) as u64).await?;
+                for key in keys {
+                    let row = key.triple(order);
+                    if !step.admits(&row) || round.hides(&row) {
+                        continue;
                     }
-                    continue;
-                }
-                for bindings in group.rows() {
-                    step.bind(&row, bindings, next);
-                    // A premise that only tests matches never has more than it got.
-                    if next.len() > GROUP_ROWS {
-                        Box::pin(self.descend(round, (number, depth + 1), next)).await?;
+                    if join.is_last(depth) {
+                        for bindings in group.rows() {
+                            if self.concludes(round, join, &row, bindings) == Derived::Waiting {
+                                self.deliver(round, join, &row, bindings).await?;
+                            }
+                        }
+                        continue;
+                    }
+                    for bindings in group.rows() {
+                        step.bind(&row, bindings, next);
+                        // A premise that only tests matches never has more than it got.
+                        if next.len() > GROUP_ROWS {
+                            Box::pin(self.descend(round, (number, depth + 1), next)).await?;
+                        }
                     }
                 }
             }

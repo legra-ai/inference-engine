@@ -327,7 +327,7 @@ impl Worker {
         // bounded: one for each match of a group.
         let mut sought: Vec<_> = sought.zip(0..).collect();
         sought.sort_unstable();
-        self.matches += sought.len() as u64;
+        self.pace.rows(sought.len() as u64).await?;
         // bounded: as `sought`.
         let mut excluded = vec![false; group.len()];
         for keys in &absence.runs {

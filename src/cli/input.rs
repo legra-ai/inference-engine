@@ -9,7 +9,6 @@ use super::{
     mark::after_mark,
     metadata::{DocumentKind, Fingerprint, Input, SourceFile},
     store::{Batch, EncodedTerm, Handle, LoadError},
-    work::Work,
 };
 use crate::engine::rdf::BlankLabels;
 use iri_rfc3987::Iri;
@@ -73,7 +72,6 @@ impl Statements<'_> {
 /// Reads the inputs on a thread of its own and parses them on the workers.
 pub(super) struct Loader {
     pub storage: Handle,
-    pub work: Arc<Work>,
     /// The number of the first input, which its blank nodes have in their labels.
     pub first_scope: usize,
     pub args: Arc<Args>,
@@ -211,7 +209,7 @@ impl Loader {
                 return Ok(());
             }
             let batch = shared.replace(statements()).batch;
-            self.work.steps(batch.rows() as u64)?;
+            self.storage.work().steps(batch.rows() as u64)?;
             let sent = batches.blocking_send(runtime.spawn(async { batch }));
             sent.map_err(|_| io::Error::other("the run has stopped"))
         };
@@ -335,7 +333,8 @@ impl Parts<'_> {
             return Ok(());
         }
         let (parser, path) = (self.parser.clone(), self.path.clone());
-        let (work, batch) = (self.loader.work.clone(), self.loader.storage.batch());
+        let storage = &self.loader.storage;
+        let (work, batch) = (storage.work().clone(), storage.batch());
         let task = self.runtime.spawn(async move {
             let mut batch = parser.parse(&lines, batch);
             if let Err(error) = work.steps(batch.rows() as u64) {

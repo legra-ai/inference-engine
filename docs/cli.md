@@ -1241,7 +1241,7 @@ The others are off until you set them:
 | `--max-document-bytes` | Bytes read from each input. |
 | `--max-inferred` | Facts inferred in all graphs together. |
 | `--max-rounds` | Rounds of each run of the rules. The `rdfs` profile can run its rules more than once for a graph. |
-| `--max-steps` | Work steps of all graphs together. |
+| `--max-steps` | Work steps of all graphs together, about one for each row that is looked at. The number of a run can differ a little with `--workers`, so leave some room. |
 | `--max-scratch-bytes` | Size of all scratch files together. A run that fits in memory uses none. |
 | `--max-output-bytes` | Bytes written to the output. |
 
