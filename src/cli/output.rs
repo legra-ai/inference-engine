@@ -1,5 +1,5 @@
 //! Records in the output format, and where they go.
-use super::buffered::Buffered;
+use super::buffered::{Buffered, Goal};
 use super::codec_io::{Blocking, complete};
 use super::id::TermClass;
 use super::{args::Args, format::Format};
@@ -29,12 +29,17 @@ pub(super) enum Destination {
 }
 impl Destination {
     pub fn create(args: &Args, path: Option<&Path>, scratch: &Path) -> io::Result<Self> {
-        if args.buffer_output {
-            return Ok(Self::Buffered(Buffered::create(path, scratch)?));
-        }
-        Ok(match path {
-            Some(path) => Self::File(File::create(path)?),
-            None => Self::Stdout(io::stdout()),
+        let goal = match path {
+            Some(path) if args.holding.is_direct() => {
+                return Ok(Self::File(File::create(path)?));
+            }
+            Some(path) => Goal::at(path)?,
+            None => Goal::Stdout,
+        };
+        Ok(match goal {
+            Goal::Stdout if !args.holding.has_all() => Self::Stdout(io::stdout()),
+            Goal::Stream(stream) if !args.holding.has_all() => Self::File(stream.begin()?),
+            goal => Self::Buffered(Buffered::create(goal, scratch)?),
         })
     }
     fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
@@ -47,8 +52,14 @@ impl Destination {
             Self::Buffered(w) => w.write(bytes),
         }
     }
-    /// Publish a buffered output.
-    pub fn finish(self) -> io::Result<()> {
+    /// Make a buffered output ready, so that [`Self::publish`] can hardly fail.
+    pub fn complete(&self) -> io::Result<()> {
+        match self {
+            Self::Buffered(output) => output.complete(),
+            Self::Stdout(_) | Self::File(_) => Ok(()),
+        }
+    }
+    pub fn publish(self) -> io::Result<()> {
         match self {
             Self::Buffered(output) => output.publish(),
             Self::Stdout(_) | Self::File(_) => Ok(()),

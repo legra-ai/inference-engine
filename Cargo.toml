@@ -75,7 +75,7 @@ required-features = ["cli"]
 
 [features]
 default = ["cli"]
-cli = ["engine", "dep:anyhow", "dep:clap", "dep:libc", "dep:rdf-turtle-codec", "dep:url", "dep:uuid", "dep:gix", "dep:gethostname"]
+cli = ["engine", "dep:anyhow", "dep:clap", "dep:libc", "dep:rdf-turtle-codec", "dep:url", "dep:uuid", "dep:gix", "dep:gethostname", "dep:rustix"]
 engine = ["dep:chrono", "dep:fs4", "dep:rdf-line-codec", "dep:sort-governor", "dep:sysinfo", "dep:tempfile", "dep:tokio"]
 xpath-back-references = ["dep:fancy-regex"]
 oxigraph-disk-tests = ["oxigraph/rocksdb"]
@@ -99,6 +99,9 @@ all = "deny"
 
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
 libc = { version = "0.2", optional = true }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+rustix = { version = "1.1.6", default-features = false, features = ["fs", "std"], optional = true }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 sysinfo = { version = "0.40", default-features = false, features = ["system"], optional = true }

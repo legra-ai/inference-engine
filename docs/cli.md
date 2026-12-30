@@ -1029,7 +1029,8 @@ it has no value, so nothing follows from its value. Everything else works as usu
 Each error is one result in the [validation report](#metadata-about-the-run) at
 the end of the output, and stderr shows the number of errors of each kind. The
 exit status is 0, so pipes keep working. Use [`check`](#check-data-without-writing-facts)
-to fail with a report of every error, or `--strict` to stop with status 1 at the first. Add `--buffer-output` if you do not want an incomplete output in that case.
+to fail with a report of every error, or `--strict` to stop with status 1 at the first. Add `--buffer-output` if you do not
+want an incomplete output on stdout in that case.
 
 ### What the output cannot have
 
@@ -1212,41 +1213,59 @@ cat facts.nt | inference-engine | another-rdf-tool
 cat facts.nt | inference-engine --output-format nt > expanded.nt
 ```
 
-If something goes wrong, the exit status is not 0. By then the output can already have a part of the
-result, and an existing output file is already overwritten. In a pipe, most shells only report the status
-of the last command. Turn on `pipefail` to see an error of an earlier one.
+If something goes wrong, the exit status is not 0. A file that you name with `-o` or `--metadata-output` then
+still has its old content, or is not there if it is new. On stdout, a part of the result can already have come out.
+In a pipe, most shells only report the status of the last command. Turn on `pipefail` to see an error of an
+earlier one.
 
-Use `--buffer-output` to get output only if everything succeeded:
+| Option | A file of `-o` or `--metadata-output` | Stdout, a pipe or a device |
+| --- | --- | --- |
+| None | Changes when the result is complete | Gets the result while the command works |
+| `--buffer-output` | The same | Gets the result when it is complete |
+| `--direct-output` | Is emptied at the start and filled while the command works | Gets the result while the command works |
 
 ```sh
-cat facts.nt | inference-engine --buffer-output > expanded.nq
-inference-engine --buffer-output schema.ttl facts.ttl -o expanded.nq
+inference-engine schema.ttl facts.ttl -o expanded.nq
+cat facts.nt | inference-engine --buffer-output | another-rdf-tool
 ```
 
-The result is first written to a temporary file. With `-o` that file is in the folder of the output, and
-replaces the old file in one step when all went well. To keep an old result when something fails, use
-`-o` and not `>`, because the shell empties the file before the command starts. On stdout, an error while
-the finished result is copied can still leave a part of it. The output cannot be one of the input files.
+Use `-o` and not `>` to keep an old result when something fails, because the shell empties the file before the
+command starts. The output cannot be one of the input files. With `--buffer-output`, an error while the finished
+result is copied to stdout can still leave a part of it.
 
-What happens to the file that you name with `-o` or `--metadata-output`:
+Use `--direct-output` to read the file while the command works, or if the disk has no room for the old and the new
+result together.
+
+### How a file is replaced
+
+The new result is kept in the folder of the output and takes space there, though `ls` does not show it. If the
+command is stopped, also with `kill -9`, the system removes it. When all outputs are complete, each replaces its old file in
+one step.
+
+Some systems cannot keep a file without a name: Windows, the own file layer of a container, and disks such as
+exFAT. There the result has a name such as `.expanded.nq.a1B2c3.partial` from the start. Such a file can stay after an
+interruption, and you can delete it.
+
+**Sometimes the result is copied into the old file instead.** That happens at the end too, but a full disk or an
+interruption during that copy leaves an incomplete file. The complete result is then beside it, in a file such as
+`.expanded.nq.a1B2c3.partial`, and in the scratch folder if the folder of the output takes no new files. An error message
+names that file. The result is copied if:
+
+- the file has other names (hard links), so that all of them get the new content,
+- its owner or group cannot be kept,
+- it has an access control list or other extra attributes that a new file would not get (on Linux),
+- the system does not allow the replacement. Examples are a folder that takes no new files, a single file that is mounted
+  into a container, and on Windows a file that another program has open.
+
+What else happens to the file:
 
 - **Mode**: an existing file keeps its mode, and a new file gets the usual one. Until the result is complete,
-  only you can read the temporary file.
-- **Owner and group** stay the same if you are allowed to give a file to them. If the group cannot stay, the
-  new group gets no more rights than everybody has.
-- **Access control lists** and other extra attributes are not kept. On Linux, the group can then get more
-  rights than the list gave it. Check the rights of such a file afterwards, or write it without
-  `--buffer-output`.
+  only you can read it.
+- **Access control lists** and other extra attributes are lost on macOS and Windows. Write such a file with
+  `--direct-output`.
 - **Symbolic link**: the link stays, and the file that it points to is replaced, or made if it is absent.
-- **Hard link**: the other names of the file keep the old content.
-- **Named pipe or device**, such as `/dev/null` or `/dev/stdout`: it gets the result when that is complete.
-  A reader of a pipe gets nothing of a run that fails.
 
-The command stops before it reads any data if you cannot write the file, or cannot create files in its
-folder. In a folder that takes no new files, leave `--buffer-output` out.
-
-If you stop the command with Ctrl-C, the temporary file can stay behind. Its name starts with `.tmp`, and
-you can delete it.
+The command stops before it reads any data if you cannot write the file.
 
 You get the same facts either way.
 

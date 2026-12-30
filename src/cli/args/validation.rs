@@ -1,6 +1,6 @@
 //! Which arguments do not go together.
 use super::Args;
-use crate::cli::{buffered::LinkTarget, format::Format, rule_files::RuleChoice};
+use crate::cli::{format::Format, link_target::LinkTarget, rule_files::RuleChoice};
 use anyhow::Context;
 use std::{
     fs::File,

@@ -151,24 +151,24 @@ fn inferred_records_stream_before_a_later_reasoning_failure() {
 }
 
 #[test]
-fn direct_file_failure_keeps_a_prefix_and_buffered_failure_preserves_old_file() {
+fn a_failure_keeps_the_old_file_unless_the_output_goes_there_directly() {
     let directory = tempfile::tempdir().unwrap();
     let output = directory.path().join("out.nt");
-    for buffered in [false, true] {
+    for direct in [false, true] {
         std::fs::write(&output, "previous result").unwrap();
         let mut args = vec!["--output", output.to_str().unwrap()];
-        if buffered {
-            args.push("--buffer-output");
+        if direct {
+            args.push("--direct-output");
         }
         let result = piped(&args, b"<urn:a> <urn:p> <urn:b> .\nnot RDF\n");
         assert!(!result.status.success());
         assert!(result.stdout.is_empty());
         assert_eq!(
             std::fs::read_to_string(&output).unwrap(),
-            if buffered {
-                "previous result"
-            } else {
+            if direct {
                 "<urn:a> <urn:p> <urn:b> .\n"
+            } else {
+                "previous result"
             }
         );
     }

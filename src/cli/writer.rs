@@ -19,8 +19,10 @@ pub(super) type WriterThread = JoinHandle<()>;
 
 enum Message {
     Bytes(Vec<u8>),
-    /// Everything before is written, and complete.
-    Finish(oneshot::Sender<()>),
+    /// Everything before is written, and nothing follows.
+    Complete(oneshot::Sender<()>),
+    /// The output has its place.
+    Publish(oneshot::Sender<()>),
 }
 
 #[derive(Clone)]
@@ -50,8 +52,12 @@ impl Writer {
                     while let Some(message) = received.blocking_recv() {
                         match message {
                             Message::Bytes(bytes) => limit.write(&bytes, &mut destination)?,
-                            Message::Finish(done) => {
-                                destination.finish()?;
+                            Message::Complete(done) => {
+                                destination.complete()?;
+                                let _ = done.send(());
+                            }
+                            Message::Publish(done) => {
+                                destination.publish()?;
                                 // The run may have been abandoned.
                                 let _ = done.send(());
                                 return Ok(());
@@ -80,9 +86,15 @@ impl Writer {
         let sent = self.messages.send(Message::Bytes(bytes)).await;
         sent.map_err(|_| self.failure())
     }
-    pub async fn finish(&self) -> io::Result<()> {
+    pub async fn complete(&self) -> io::Result<()> {
+        self.ask(Message::Complete).await
+    }
+    pub async fn publish(&self) -> io::Result<()> {
+        self.ask(Message::Publish).await
+    }
+    async fn ask(&self, message: impl FnOnce(oneshot::Sender<()>) -> Message) -> io::Result<()> {
         let (done, finished) = oneshot::channel();
-        let sent = self.messages.send(Message::Finish(done)).await;
+        let sent = self.messages.send(message(done)).await;
         sent.map_err(|_| self.failure())?;
         finished.await.map_err(|_| self.failure())
     }

@@ -7,7 +7,7 @@ const FACT: &str = "<urn:a> <urn:p> <urn:b> .\n";
 /// The output that exists keeps its text, and no new one is left.
 fn an_unusable_input_changes_nothing(folder: &Path, inputs: &[&Path], unusable: &str) {
     for exists in [true, false] {
-        for buffered in [true, false] {
+        for holding in [None, Some("--buffer-output"), Some("--direct-output")] {
             let outputs = ["out.nt", "meta.nq"].map(|name| folder.join(name));
             for output in &outputs {
                 match exists {
@@ -17,7 +17,7 @@ fn an_unusable_input_changes_nothing(folder: &Path, inputs: &[&Path], unusable: 
             }
             let done = Command::new(env!("CARGO_BIN_EXE_inference-engine"))
                 .args(inputs)
-                .args(buffered.then_some("--buffer-output"))
+                .args(holding)
                 .arg("-o")
                 .arg(&outputs[0])
                 .arg("--metadata-output")

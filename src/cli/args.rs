@@ -1,3 +1,4 @@
+mod holding;
 mod validation;
 
 pub(super) use super::choice::{Emit, SameAs};
@@ -16,6 +17,7 @@ use crate::engine::{
 };
 use crate::shacl::{self, DisallowedSeverities};
 use clap::Parser;
+use holding::Holding;
 use rdf_reasoning::{NumericIdentityPolicy, RdfMappedDatatypeSet};
 use std::{
     num::{NonZeroU32, NonZeroU64, NonZeroUsize},
@@ -35,7 +37,7 @@ The output ends with metadata about the run: data quality findings, provenance a
 a description of each input. In nq and trig it is in a named graph of its own.
 Turtle/N-Triples inputs share the default graph. Named graphs are isolated.
 Assertions stream during parsing; inference follows input EOF. Diagnostics use stderr.
-Use --buffer-output to withhold data until parsing and inference succeed.
+A file of -o keeps its old content until the run succeeds; --buffer-output does this for stdout too.
 --rules rdfs computes the finite RDFS closure and reports datatype errors;
 rdfs-subclass, rdfs-core, owl-relational and owl-equality run only their rules,
 without axioms or datatypes. owl-equality, for owl:sameAs, functional properties,
@@ -169,10 +171,8 @@ pub(super) struct Args {
     /// for literals such as 1, 01 and 1.0, which are then one term for the rules.
     #[arg(long, value_name = "POLICY")]
     pub numeric_identity: Option<NumericIdentityPolicy>,
-    /// Stage output on disk; publish only after successful parsing and inference.
-    /// File replacement is atomic and keeps mode and links; stdout writes cannot be rolled back.
-    #[arg(long)]
-    pub buffer_output: bool,
+    #[command(flatten)]
+    pub holding: Holding,
     /// Directory for scratch files, used when memory is short and removed at the end.
     #[arg(long)]
     pub scratch_dir: Option<PathBuf>,
