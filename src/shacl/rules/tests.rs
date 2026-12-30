@@ -77,8 +77,29 @@ fn layers_are_in_the_order_of_their_numbers() {
         let Layer::Together(program) = layer else {
             panic!("the order of these rules makes no difference");
         };
-        assert_eq!(program.constants(), rules.program.whole().constants());
+        // The property that its rules read, and the one that they conclude.
+        assert_eq!(program.constants().len(), 2);
     }
+}
+#[test]
+fn a_step_has_only_its_own_constants() {
+    let steps = |rules: usize| {
+        let rule = |number| {
+            format!(
+                ":S{number} sh:targetClass :C{number} ; sh:rule [ a sh:SPARQLRule ;
+                    sh:order {number} ; sh:condition [ sh:minCount 0 ; sh:path :p ] ;
+                    sh:construct \"CONSTRUCT {{ $this :q{number} ?y }} {{ $this :p{number} ?y }}\" ] .\n"
+            )
+        };
+        let rules = read(&(0..rules).map(rule).collect::<String>());
+        let layers = rules.program.layers().iter();
+        // bounded: the rules of this test.
+        let steps = layers
+            .flat_map(Layer::programs)
+            .map(|step| step.constants().len());
+        steps.collect::<Vec<_>>()
+    };
+    assert_eq!(steps(20), steps(40)[..20]);
 }
 #[test]
 fn deactivated_rules_do_not_have_to_be_correct() {

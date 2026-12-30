@@ -2,7 +2,7 @@
 use super::{Relation, relation::CONCLUDED_TRIPLE_RELATION};
 use datalog_structural_model::{Literal, Program, RuleHead};
 use rdf_reasoning::TRIPLE_RELATION;
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 /// The start of the name of a relation with a class and all classes below it, which is the
 /// rest. The executor finds its rows, and no rule concludes one.
@@ -26,8 +26,9 @@ pub(crate) const PATHS: &str = "urn:inference-engine:sparql-rl:path:";
 /// number of positions. The rows are no facts of the graph, and no proof has them.
 #[derive(Clone, Debug, Default)]
 pub(in crate::reasoning) struct OwnRelations {
+    // The steps and layers of one rule set share them.
     // bounded: at most one per rule of a finite program.
-    names: Vec<OwnName>,
+    names: Arc<Vec<OwnName>>,
 }
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 enum OwnName {
@@ -113,29 +114,25 @@ impl OwnRelations {
         let mut names = self.names.iter();
         names.any(|name| matches!(name, OwnName::Constructed(_)))
     }
-    /// The relations with conforming nodes, and the number of each condition.
+    /// The number of the condition, if the relation at this place has conforming nodes.
     #[cfg(feature = "engine")]
-    pub fn conforming(&self) -> impl Iterator<Item = (usize, usize)> {
-        let places = self.names.iter().enumerate();
-        places.filter_map(|(place, name)| match name {
-            OwnName::Conforming(name) => {
-                Some((place, name.strip_prefix(CONFORMING)?.parse().ok()?))
-            }
+    pub fn condition(&self, place: usize) -> Option<usize> {
+        match &self.names[place] {
+            OwnName::Conforming(name) => name.strip_prefix(CONFORMING)?.parse().ok(),
             _ => None,
-        })
+        }
     }
-    /// The relations with the triples of queries: the number of each query, and the place in its
-    /// template.
+    /// The number of the query and the place in its template, if the relation at this place has
+    /// the triples of a query.
     #[cfg(feature = "engine")]
-    pub fn constructed(&self) -> impl Iterator<Item = (usize, [usize; 2])> {
-        let places = self.names.iter().enumerate();
-        places.filter_map(|(place, name)| match name {
+    pub fn template(&self, place: usize) -> Option<[usize; 2]> {
+        match &self.names[place] {
             OwnName::Constructed(name) => {
                 let (query, triple) = name.strip_prefix(CONSTRUCTED)?.split_once(':')?;
-                Some((place, [query.parse().ok()?, triple.parse().ok()?]))
+                Some([query.parse().ok()?, triple.parse().ok()?])
             }
             _ => None,
-        })
+        }
     }
     pub fn have_paths(&self) -> bool {
         let mut names = self.names.iter();
@@ -170,7 +167,7 @@ impl OwnRelations {
         known.unwrap_or_else(|| self.add(name))
     }
     fn add(&mut self, name: OwnName) -> usize {
-        self.names.push(name);
+        Arc::make_mut(&mut self.names).push(name);
         self.names.len() - 1
     }
 }
