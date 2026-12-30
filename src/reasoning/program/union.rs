@@ -1,7 +1,7 @@
 //! Programs from parts that were compiled on their own.
 use super::{
     ProgramError, Relation, Rule, RuleConstant, RuleProgram, RuleReference, Slot,
-    compiler::Constants,
+    compiler::Constants, own::SharedRelations,
 };
 use datalog_structural_model::GroundAtom;
 use std::collections::HashSet;
@@ -53,10 +53,11 @@ impl RuleProgram {
         programs: impl Iterator<Item = &'a Self>,
     ) -> (Vec<Self>, Self) {
         let mut whole = Self::default();
+        let mut numbering = Numbering::of(&mut whole);
         let mut numbered = 0;
         let parts: Vec<_> = programs
             .map(|program| {
-                let mut parts = whole.take_in(program);
+                let mut parts = numbering.take_in(program);
                 // The store keeps what all of them used together.
                 let mut count = 0;
                 for watched in Self::revocable(&mut parts.strata) {
@@ -67,6 +68,7 @@ impl RuleProgram {
                 (parts, program.goes_on)
             })
             .collect();
+        numbering.give_to(&mut whole);
         let programs = parts.into_iter().map(|(parts, goes_on)| {
             whole.facts.extend(parts.facts.iter().cloned());
             whole.strata.extend(parts.strata.iter().cloned());
@@ -104,37 +106,14 @@ impl RuleProgram {
     }
     /// This program, and another one that starts when this one is complete.
     pub(crate) fn then(mut self, later: &Self) -> Self {
-        let moved = self.take_in(later);
+        let mut numbering = Numbering::of(&mut self);
+        let moved = numbering.take_in(later);
+        numbering.give_to(&mut self);
         self.facts.extend(moved.facts);
         self.strata.extend(moved.strata);
         self
     }
-    /// The same rules, with the positions that some constants and relations have here. New
-    /// ones are added.
-    pub(super) fn take_in(&mut self, other: &Self) -> Parts {
-        let mut constants = Constants::of(std::mem::take(&mut self.constants));
-        // bounded: the constants of one finite program.
-        let positions: Vec<_> = other
-            .constants
-            .iter()
-            .map(|term| constants.position(term.clone()))
-            .collect();
-        self.constants = constants.into_terms();
-        let relations = self.relations.include(&other.relations);
-        let moved = |rules: &Vec<Rule<usize>>| {
-            let rules = rules.iter().map(|rule| {
-                let mut rule = rule.with(&positions);
-                rule.move_relations(&relations);
-                rule
-            });
-            rules.collect()
-        };
-        Parts {
-            facts: moved(&other.facts),
-            strata: other.strata.iter().map(moved).collect(),
-        }
-    }
-    /// This program, and the rules of another one, for one common fixpoint. The other one is
+    /// This program, and the rules of others, for one common fixpoint. Each of the others is
     /// ordered into strata, but a conclusion of any stratum can be a premise of rules here.
     /// So the rules of each stratum go on in the later ones, and the run watches each `NOT` and
     /// `GROUP`.
@@ -142,36 +121,59 @@ impl RuleProgram {
     /// A rule with one of these starts after the others of its stratum. What these conclude is
     /// then no surprise for it.
     ///
-    /// Those here have the same numbers whatever the other program is, and those of the other
-    /// one follow in the order that they had. So no two layers have the same number.
-    pub(crate) fn extended_by(&self, other: &Self) -> Self {
+    /// The numbers of what is watched follow the strata, but those of the last program come after
+    /// all others, in the order that they had. So no two layers have the same number.
+    pub(crate) fn extended_by<'a>(&self, others: impl IntoIterator<Item = &'a Self>) -> Self {
         let mut program = self.clone();
-        let mut moved = program.take_in(other);
-        let mut own = 0;
-        for watched in Self::revocable(&mut program.strata) {
-            *watched = Some(own);
-            own += 1;
+        let mut numbering = Numbering::of(&mut program);
+        let ends_revocable = |rules: &Vec<Rule<usize>>| rules.iter().any(Rule::is_revocable);
+        let mut is_revocable = program.strata.last().is_some_and(ends_revocable);
+        // What comes later goes into later strata, so this is the order of the strata too.
+        let mut watched = 0;
+        for one in Self::revocable(&mut program.strata) {
+            *one = Some(watched);
+            watched += 1;
         }
-        // Either all of them have a number or none has: what was compiled has none, only
-        // compiled programs become a step, and here every one gets its number.
-        for (place, watched) in Self::revocable(&mut moved.strata).enumerate() {
-            *watched = Some(own + watched.unwrap_or(place));
-        }
-        program.facts.extend(moved.facts);
-        program.goes_on = true;
-        for rules in moved.strata {
-            let (revocable, others): (Vec<_>, Vec<_>) =
-                rules.into_iter().partition(Rule::is_revocable);
-            // Also a run without other rules can have facts to state and lists to read.
-            let is_first = program.strata.is_empty();
-            let last = program.strata.last_mut();
-            match last.filter(|rules| !rules.iter().any(Rule::is_revocable)) {
-                Some(last) => last.extend(others),
-                None if is_first || !others.is_empty() => program.strata.push(others),
-                None => {}
+        // The first number of the last program, and those that it had itself.
+        let mut first = watched;
+        // bounded: what one of the programs watches.
+        let mut last: Vec<Option<usize>> = Vec::new();
+        for other in others {
+            let mut moved = numbering.take_in(other);
+            first = watched;
+            last.clear();
+            for one in Self::revocable(&mut moved.strata) {
+                last.push(one.replace(watched));
+                watched += 1;
             }
-            if !revocable.is_empty() {
-                program.strata.push(revocable);
+            program.facts.extend(moved.facts);
+            program.goes_on = true;
+            for rules in moved.strata {
+                let (revocable, others): (Vec<_>, Vec<_>) =
+                    rules.into_iter().partition(Rule::is_revocable);
+                // Also a run without other rules can have facts to state and lists to read.
+                let is_first = program.strata.is_empty();
+                match program.strata.last_mut() {
+                    Some(stratum) if !is_revocable => stratum.extend(others),
+                    _ if is_first || !others.is_empty() => {
+                        program.strata.push(others);
+                        is_revocable = false;
+                    }
+                    _ => {}
+                }
+                if !revocable.is_empty() {
+                    program.strata.push(revocable);
+                    is_revocable = true;
+                }
+            }
+        }
+        numbering.give_to(&mut program);
+        for one in Self::revocable(&mut program.strata) {
+            let place = one.and_then(|number| number.checked_sub(first));
+            // Either all of them had a number or none had: what was compiled has none, only
+            // compiled programs become a step, and here every one gets its number.
+            if let Some(own) = place.and_then(|place| last[place]) {
+                *one = Some(first + own);
             }
         }
         debug_assert!(
@@ -254,6 +256,46 @@ impl RuleProgram {
     #[must_use]
     pub fn reads_triple_terms(&self) -> bool {
         self.strata.iter().flatten().any(Rule::reads_triple_terms)
+    }
+}
+/// One numbering of the constants and the relations of several programs.
+pub(super) struct Numbering {
+    constants: Constants,
+    relations: SharedRelations,
+}
+impl Numbering {
+    /// That of a program, which has none until it gets this one back.
+    pub fn of(program: &mut RuleProgram) -> Self {
+        Self {
+            constants: Constants::of(std::mem::take(&mut program.constants)),
+            relations: SharedRelations::of(std::mem::take(&mut program.relations)),
+        }
+    }
+    pub fn give_to(self, program: &mut RuleProgram) {
+        program.constants = self.constants.into_terms();
+        program.relations = self.relations.into_relations();
+    }
+    /// The same rules, with the positions that some constants and relations have here. New
+    /// ones are added.
+    pub fn take_in(&mut self, program: &RuleProgram) -> Parts {
+        let constants = program.constants.iter();
+        // bounded: the constants of one finite program.
+        let positions: Vec<_> = constants
+            .map(|term| self.constants.position(term.clone()))
+            .collect();
+        let relations = self.relations.include(&program.relations);
+        let moved = |rules: &Vec<Rule<usize>>| {
+            let rules = rules.iter().map(|rule| {
+                let mut rule = rule.with(&positions);
+                rule.move_relations(&relations);
+                rule
+            });
+            rules.collect()
+        };
+        Parts {
+            facts: moved(&program.facts),
+            strata: program.strata.iter().map(moved).collect(),
+        }
     }
 }
 /// Rules of one program in terms of another one.

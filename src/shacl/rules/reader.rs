@@ -172,9 +172,7 @@ impl<'g> RulesReader<'g> {
                 }
                 false => {
                     let programs = compiled.iter().flat_map(|(_, programs)| programs);
-                    Layer::Together(programs.fold(RuleProgram::default(), |all, program| {
-                        all.extended_by(program)
-                    }))
+                    Layer::Together(RuleProgram::default().extended_by(programs))
                 }
             });
         }

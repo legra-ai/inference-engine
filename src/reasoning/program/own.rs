@@ -2,6 +2,7 @@
 use super::{Relation, relation::CONCLUDED_TRIPLE_RELATION};
 use datalog_structural_model::{Literal, Program, RuleHead};
 use rdf_reasoning::TRIPLE_RELATION;
+use std::collections::HashMap;
 
 /// The start of the name of a relation with a class and all classes below it, which is the
 /// rest. The executor finds its rows, and no rule concludes one.
@@ -28,7 +29,7 @@ pub(in crate::reasoning) struct OwnRelations {
     // bounded: at most one per rule of a finite program.
     names: Vec<OwnName>,
 }
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 enum OwnName {
     Absent(String),
     /// The groups of a `GROUP`. The name is one within a single translation only.
@@ -172,17 +173,40 @@ impl OwnRelations {
         self.names.push(name);
         self.names.len() - 1
     }
+}
+
+/// The relations of several programs, which are found without a search.
+pub(super) struct SharedRelations {
+    all: OwnRelations,
+    // bounded: as `all`.
+    places: HashMap<OwnName, usize>,
+}
+impl SharedRelations {
+    /// Those of a program, which keep their places.
+    pub fn of(all: OwnRelations) -> Self {
+        let mut places = HashMap::new();
+        for (place, name) in all.names.iter().enumerate() {
+            places.entry(name.clone()).or_insert(place);
+        }
+        Self { all, places }
+    }
     /// Take in the relations of another program. The result has the new place of each.
-    pub fn include(&mut self, other: &Self) -> Vec<usize> {
+    pub fn include(&mut self, other: &OwnRelations) -> Vec<usize> {
         let places = other.names.iter().map(|name| match name {
             OwnName::Absent(_)
             | OwnName::Subclasses(_)
             | OwnName::Conforming(_)
             | OwnName::Constructed(_)
-            | OwnName::Path(_) => self.place(name.clone()),
-            OwnName::Group(_) => self.add(name.clone()),
+            | OwnName::Path(_) => {
+                let place = self.places.entry(name.clone());
+                *place.or_insert_with(|| self.all.add(name.clone()))
+            }
+            OwnName::Group(_) => self.all.add(name.clone()),
         });
         // bounded: the relations of the other program.
         places.collect()
+    }
+    pub fn into_relations(self) -> OwnRelations {
+        self.all
     }
 }
