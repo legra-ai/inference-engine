@@ -469,3 +469,34 @@ fn a_path_from_a_new_term_can_be_an_argument() {
         assert!(errors.contains("here are several"), "{several}: {errors}");
     }
 }
+/// An argument is translated a second time to look for another node. A condition in it then has
+/// to be about the same new terms, in the same order.
+#[test]
+fn a_condition_on_new_terms_in_an_argument_has_one_answer() {
+    let (iri, node) = ("[ sparql:uuid () ]", "[ sparql:bnode () ]");
+    let many = "[ shnex:pathValues [ sh:zeroOrMorePath :next ] ]";
+    // This makes a term, and gives no node.
+    let nothing = format!("[ sparql:str ( [ shnex:pathValues :next ; shnex:focusNode {iri} ] ) ]");
+    let is_node =
+        format!("[ shnex:if [ sparql:isBlank ( {node} ) ] ; shnex:then 1 ; shnex:else {many} ]");
+    let never = "[ shnex:exists [ shnex:pathValues :none ] ]";
+    for argument in [
+        format!(
+            "[ shnex:if [ sparql:sameTerm ( {node} {node} ) ] ; shnex:then {many} ; shnex:else 1 ]"
+        ),
+        format!(
+            "[ shnex:if [ sparql:logical-and ( [ sparql:isIRI ( {iri} ) ]
+                [ sparql:isBlank ( {node} ) ] ) ] ; shnex:then 1 ; shnex:else {many} ]"
+        ),
+        format!("[ shnex:concat ( {nothing} {is_node} ) ]"),
+        format!("[ shnex:if {never} ; shnex:then {nothing} ; shnex:else {is_node} ]"),
+    ] {
+        let shapes = format!(
+            ":same a sh:ListParameterExpressionFunction ; sh:bodyExpression [ shnex:arg 0 ] . {}",
+            rule(&format!("[ :same ( {argument} ) ]"))
+        );
+        let all = values(&shapes, ":a a :T ; :next :b , :c .", RULE_ARGS);
+        let found: Vec<_> = all.values().flatten().map(|value| kind(value)).collect();
+        assert_eq!(found, ["1"], "{argument}: {all:?}");
+    }
+}
