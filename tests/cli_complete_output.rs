@@ -244,11 +244,14 @@ mod windows {
         let folder = Folder::new();
         let output = folder.write("out.nt", "old");
         let usual = rights(&output, &[]);
-        let user = std::env::var("USERNAME").unwrap();
-        let only = format!("{user}:F");
-        rights(&output, &["/inheritance:r", "/grant:r", &only]);
+        // Everybody may read it, whatever that is called in the language of the system.
+        rights(&output, &["/grant", "*S-1-1-0:(R)"]);
         let before = rights(&output, &[]);
         assert_ne!(before, usual);
+        // A list that is not kept would be that of any new file.
+        let new = folder.write("new.nt", "");
+        assert_eq!(rights(&new, &[]), usual);
+        fs::remove_file(new).unwrap();
         let failed = Folder::run(&output, "<urn:a> <urn:p> <urn:b> .\nnot RDF\n");
         assert_eq!(failed.status.code(), Some(1));
         assert_eq!(fs::read_to_string(&output).unwrap(), "old");
