@@ -76,9 +76,11 @@ async fn the_command_finds_a_contradiction() {
 /// The cases in the table of a section of the documentation.
 fn documented(section: &str) -> BTreeSet<&'static str> {
     let page = include_str!("../docs/owl2-rl.md");
-    let (_, section) = page.split_once(&format!("### {section}\n")).unwrap();
-    let section = section.split("\n#").next().unwrap();
-    let rows = section.lines().filter(|line| line.starts_with("| `"));
+    let heading = format!("### {section}");
+    // By line, as Windows can have other line ends.
+    let lines = page.lines().skip_while(|line| *line != heading).skip(1);
+    let section = lines.take_while(|line| !line.starts_with('#'));
+    let rows = section.filter(|line| line.starts_with("| `"));
     rows.map(|line| line.split('`').nth(1).unwrap()).collect()
 }
 #[test]
