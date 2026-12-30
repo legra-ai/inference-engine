@@ -231,6 +231,33 @@ mod windows {
         assert_eq!(fs::read_to_string(&output).unwrap(), FACT);
         assert_eq!(folder.names(), ["out.nt"]);
     }
+    /// What `icacls` says about a file, without the path.
+    fn rights(path: &Path, args: &[&str]) -> String {
+        let done = Command::new("icacls").arg(path).args(args).output();
+        let done = done.unwrap();
+        assert!(done.status.success(), "{}", error(&done));
+        let text = String::from_utf8_lossy(&done.stdout).into_owned();
+        text.replace(path.to_str().unwrap(), "")
+    }
+    #[test]
+    fn a_file_keeps_its_access_control_list() {
+        let folder = Folder::new();
+        let output = folder.write("out.nt", "old");
+        let usual = rights(&output, &[]);
+        let user = std::env::var("USERNAME").unwrap();
+        let only = format!("{user}:F");
+        rights(&output, &["/inheritance:r", "/grant:r", &only]);
+        let before = rights(&output, &[]);
+        assert_ne!(before, usual);
+        let failed = Folder::run(&output, "<urn:a> <urn:p> <urn:b> .\nnot RDF\n");
+        assert_eq!(failed.status.code(), Some(1));
+        assert_eq!(fs::read_to_string(&output).unwrap(), "old");
+        assert_eq!(rights(&output, &[]), before);
+        Folder::succeed(&output);
+        assert_eq!(fs::read_to_string(&output).unwrap(), FACT);
+        assert_eq!(rights(&output, &[]), before);
+        assert_eq!(folder.names(), ["out.nt"]);
+    }
     #[test]
     fn an_unfinished_output_has_a_name_that_says_so() {
         let folder = Folder::new();

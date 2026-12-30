@@ -117,7 +117,7 @@ fn all_names_of_a_file_have_the_new_content() {
 }
 
 /// Runs a tool that is not on every machine.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn tool(name: &str, args: &[&str], path: &Path) -> Option<String> {
     let done = Command::new(name).args(args).arg(path).output().ok()?;
     let text = String::from_utf8(done.stdout).unwrap();
@@ -161,6 +161,59 @@ fn a_file_keeps_its_access_control_list_and_attributes() {
         Folder::succeed(&usual);
         assert_eq!(show(&usual), shown);
         assert_ne!(inode(&usual), before);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_file_keeps_its_access_control_list_and_attributes() {
+    let show = |path: &Path| {
+        let rights = Command::new("ls").arg("-le").arg(path).output().unwrap();
+        let rights = String::from_utf8(rights.stdout).unwrap();
+        // The first line has the size and the time.
+        let rights: Vec<_> = rights.lines().skip(1).map(str::to_owned).collect();
+        (rights, tool("xattr", &["-p", "user.note"], path))
+    };
+    let folder = Folder::new();
+    let output = folder.write("out.nt", "a longer text than the output has");
+    set_mode(&output, 0o640);
+    tool("chmod", &["+a", "everyone deny execute"], &output).unwrap();
+    tool("xattr", &["-w", "user.note", "kept"], &output).unwrap();
+    let (before, shown) = (inode(&output), show(&output));
+    assert_eq!(shown.0.len(), 1);
+    assert!(shown.1.is_some());
+    assert!(!Folder::run(&output, BROKEN).status.success());
+    assert_eq!(inode(&output), before);
+    Folder::succeed(&output);
+    assert_eq!(fs::read_to_string(&output).unwrap(), FACT);
+    assert_eq!((show(&output), mode(&output)), (shown, 0o640));
+    assert_ne!(inode(&output), before, "it is replaced in one step");
+    assert_eq!(folder.names(), ["out.nt"]);
+}
+
+/// It cannot be cloned, or its clone could not be renamed or deleted.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_file_that_cannot_be_read_or_deleted_is_written_in_place() {
+    let folder = Folder::new();
+    let output = folder.write("out.nt", "a longer text than the output has");
+    let before = inode(&output);
+    let check = |allow: &dyn Fn(), forbid: &dyn Fn()| {
+        for (input, text) in [(BROKEN, "a longer text than the output has"), (FACT, FACT)] {
+            forbid();
+            let done = Folder::run(&output, input);
+            assert_eq!(done.status.success(), input == FACT, "{}", error(&done));
+            allow();
+            assert_eq!(fs::read_to_string(&output).unwrap(), text);
+            assert_eq!(inode(&output), before);
+            assert_eq!(folder.names(), ["out.nt"]);
+        }
+        fs::write(&output, "a longer text than the output has").unwrap();
+    };
+    check(&|| set_mode(&output, 0o600), &|| set_mode(&output, 0o200));
+    let list = |args: &[&str]| tool("chmod", args, &output).map(drop).unwrap();
+    for entry in ["everyone deny read", "everyone deny delete"] {
+        check(&|| list(&["-N"]), &|| list(&["+a", entry]));
     }
 }
 

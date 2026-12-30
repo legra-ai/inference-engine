@@ -1240,29 +1240,33 @@ result together.
 
 The new result is kept in the folder of the output and takes space there, though `ls` does not show it. If the
 command is stopped, also with `kill -9`, the system removes it. When all outputs are complete, each replaces its old file in
-one step.
+one step, except in the cases below.
 
 Some systems cannot keep a file without a name: Windows, the own file layer of a container, and disks such as
 exFAT. There the result has a name such as `.expanded.nq.a1B2c3.partial` from the start. Such a file can stay after an
-interruption, and you can delete it.
+interruption, and you can delete it. On macOS, an interruption right at the start can leave a copy of the old file that
+ends in `.old`.
 
-**Sometimes the result is copied into the old file instead.** That happens at the end too, but a full disk or an
-interruption during that copy leaves an incomplete file. The complete result is then beside it, in a file such as
+**In some cases the result is copied into the old file instead**, so that nobody gets more
+rights to it than before. That happens at the end too, but a full disk or an interruption during that copy leaves an
+incomplete file. The complete result is then beside it, in a file such as
 `.expanded.nq.a1B2c3.partial`, and in the scratch folder if the folder of the output takes no new files. An error message
 names that file. The result is copied if:
 
 - the file has other names (hard links), so that all of them get the new content,
 - its owner or group cannot be kept,
-- it has an access control list or other extra attributes that a new file would not get (on Linux),
-- the system does not allow the replacement. Examples are a folder that takes no new files, a single file that is mounted
-  into a container, and on Windows a file that another program has open.
+- it is on Windows, where every existing file is copied into and keeps its access control list,
+- it has an access control list or other extra attributes that a new file would not get (on Linux), or it is on a
+  disk of macOS that cannot clone files, such as HFS+ or exFAT,
+- on macOS, you may write the file but not read it, or its access control list does not let you delete it,
+- the system does not allow the replacement. Examples are a folder that takes no new files, and a single file that is
+  mounted into a container.
 
 What else happens to the file:
 
 - **Mode**: an existing file keeps its mode, and a new file gets the usual one. Until the result is complete,
   only you can read it.
-- **Access control lists** and other extra attributes are lost on macOS and Windows. Write such a file with
-  `--direct-output`.
+- **Access control list** and other extra attributes: an existing file keeps them.
 - **Symbolic link**: the link stays, and the file that it points to is replaced, or made if it is absent.
 
 The command stops before it reads any data if you cannot write the file.

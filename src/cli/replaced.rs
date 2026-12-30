@@ -24,6 +24,12 @@ impl Replaced {
         Self { path, exists }
     }
     pub fn unfinished(&self, scratch: &Path) -> io::Result<Unfinished> {
+        if self.exists {
+            let successor = Unfinished::successor(&self.path);
+            if let Some(successor) = successor.map_err(|error| self.unchanged(&error))? {
+                return Ok(successor);
+            }
+        }
         match Unfinished::beside(&self.path) {
             // The folder takes no new files, but this one can be written.
             Err(_) if self.exists => {
@@ -46,17 +52,19 @@ impl Replaced {
     /// Replace the file in one step, or write into it if it would lose something or if the system
     /// refuses that.
     pub fn publish(self, unfinished: Unfinished) -> io::Result<()> {
+        let has_all = unfinished.is_successor();
         match unfinished.named() {
-            Ok(file) => match self.replace(file) {
+            Ok(file) => match self.replace(file, has_all) {
                 Ok(()) => Ok(()),
                 Err(complete) => self.write(complete.as_file().try_clone()?, Some(complete)),
             },
             Err(complete) => self.write(complete, None),
         }
     }
-    /// Gives the complete output back if it cannot replace the file.
-    fn replace(&self, file: NamedTempFile) -> Result<(), NamedTempFile> {
-        if !self.hand_over(file.as_file()).unwrap_or(false) {
+    /// Gives the complete output back if it cannot replace the file. `has_all` says that it has the
+    /// access control list and the attributes of the file.
+    fn replace(&self, file: NamedTempFile, has_all: bool) -> Result<(), NamedTempFile> {
+        if !self.hand_over(file.as_file(), has_all).unwrap_or(false) {
             return Err(file);
         }
         let replaced = file.persist(&self.path);
@@ -88,7 +96,7 @@ impl Replaced {
     /// Give the complete output all that the file has beside its content, or the mode of any new
     /// file. Whether that was possible.
     #[cfg(unix)]
-    fn hand_over(&self, file: &File) -> io::Result<bool> {
+    fn hand_over(&self, file: &File, has_all: bool) -> io::Result<bool> {
         use std::os::unix::fs::{MetadataExt, PermissionsExt, fchown};
         let old = match fs::metadata(&self.path) {
             Ok(old) => old,
@@ -112,14 +120,14 @@ impl Replaced {
         file.set_permissions(fs::Permissions::from_mode(old.mode() & 0o777))?;
         // After the mode, which is a part of an access control list.
         #[cfg(target_os = "linux")]
-        if !super::attributes::Attributes::are_kept(&self.path, file)? {
-            return Ok(false);
-        }
-        Ok(true)
+        let has_all = has_all || super::attributes::Attributes::are_kept(&self.path, file)?;
+        Ok(has_all)
     }
+    /// Nothing here can read an access control list, and without that of the old file others could
+    /// get more rights.
     #[cfg(not(unix))]
-    const fn hand_over(&self, _: &File) -> io::Result<bool> {
-        Ok(true)
+    fn hand_over(&self, _: &File, has_all: bool) -> io::Result<bool> {
+        Ok(has_all || !self.path.try_exists()?)
     }
     /// The mode of a new file. Only the system knows what it takes away from it.
     #[cfg(unix)]

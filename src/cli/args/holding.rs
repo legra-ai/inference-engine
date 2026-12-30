@@ -9,11 +9,11 @@ pub(in crate::cli) struct Holding {
     buffer_output: bool,
     /// Write to the files of -o and --metadata-output from the start, so that they can be read
     /// during the run. By default a file keeps its old content until the new one is complete, and
-    /// a run that fails leaves it as it was. The new one then replaces it in one step. Only if the
-    /// file has other names (hard links), if its owner, group or access list cannot be kept, or if
-    /// the system refuses, the complete result is copied into it. A full disk or an interruption during
-    /// that copy leaves the file incomplete; the complete result is then in a file beside it that
-    /// ends in .partial.
+    /// a run that fails leaves it as it was. The new one then replaces it in one step. The complete
+    /// result is copied into the file instead on Windows, if the file has other names (hard links),
+    /// if its owner, group or access list cannot be kept, or if the system refuses. A full disk or
+    /// an interruption during that copy leaves the file incomplete; the complete result is then in a
+    /// file beside it that ends in .partial.
     #[arg(long, conflicts_with = "buffer_output")]
     direct_output: bool,
 }
