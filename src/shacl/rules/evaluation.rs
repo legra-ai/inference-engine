@@ -3,6 +3,7 @@
 //! An expression gives a list of nodes, and a triple rule only needs to know which ones. So
 //! each expression becomes some `Choice`s, and its nodes are those of all choices together.
 use super::{
+    calls::Calls,
     checks::{Check, PartName},
     choice::Choice,
 };
@@ -40,8 +41,8 @@ pub(super) struct Evaluation<'g> {
     /// The variables that are an argument of any function, or a calculated start of a path.
     // bounded: `Evaluation::CALLED`.
     pub bound: HashSet<Variable>,
-    /// How many parts the bodies of all calls had.
-    pub called: usize,
+    /// The calls of functions of the shapes graph so far.
+    pub calls: Calls,
     /// Whether what is translated now is only evaluated for some graphs or focus nodes.
     pub is_conditional: bool,
     /// What gives a variable a new term.
@@ -65,7 +66,7 @@ impl<'g> Evaluation<'g> {
             known,
             arguments: Vec::new(),
             bound: HashSet::new(),
-            called: 0,
+            calls: Calls::default(),
             is_conditional: false,
             made: Vec::new(),
         }

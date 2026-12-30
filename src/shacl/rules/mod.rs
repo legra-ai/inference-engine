@@ -15,6 +15,7 @@ mod checks;
 mod choice;
 mod count;
 mod derived;
+mod distinct;
 mod endless;
 mod errors;
 mod evaluated;

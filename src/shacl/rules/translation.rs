@@ -1,5 +1,5 @@
 //! From node expressions to the rules for one place.
-use super::{checks::Checks, evaluation::Evaluation, place::Place};
+use super::{checks::Checks, distinct::Distinct, evaluation::Evaluation, place::Place};
 use crate::shacl::{ShapeError, ShapeProblem, functions::Known, values::Values, vocabulary as v};
 use crate::sparql_rl::{
     Element, MatchedGraph, Position, Rule, RuleElement, RuleFocus, RuleLimits, Target, TermPattern,
@@ -49,6 +49,7 @@ impl<'g, 'l> Translation<'g, 'l> {
     ) -> Result<(Rule, RuleFocus), ShapeError> {
         let parts = self.evaluation.ordered(parts.into_iter().flatten());
         let body: Vec<_> = self.start.iter().cloned().chain(parts).collect();
+        let body = body.distinct();
         if body.len() > self.limits.body_elements() {
             let owner = self.evaluation.rule;
             return Err(owner.error(v::OBJECT, ShapeProblem::TooLarge));
@@ -66,7 +67,7 @@ impl<'g, 'l> Translation<'g, 'l> {
     /// The rules that find out whether an expression so far has failed.
     pub fn checks(mut self, known: &mut Checks) -> Result<Vec<(Rule, RuleFocus)>, ShapeError> {
         // bounded: `RuleLimits::rules`.
-        let checks = std::mem::take(&mut self.evaluation.checks);
+        let checks = std::mem::take(&mut self.evaluation.checks).distinct();
         let mut rules = Vec::with_capacity(checks.len());
         for check in &checks {
             let focus = self.evaluation.focus.clone();

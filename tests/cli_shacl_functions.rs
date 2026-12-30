@@ -126,6 +126,9 @@ fn each_call_makes_nodes_of_its_own() {
     let made = format!(":made {LIST} [ sparql:struuid () ] . ");
     let same = "[ sparql:equals ( [ :made () ] [ :made () ] ) ]";
     assert_eq!(inferred(&made, same, PEOPLE), ["a false", "b false"]);
+    // Also inside a function that handles errors.
+    let inside = format!(":made {LIST} [ sparql:coalesce ( [ sparql:struuid () ] ) ] . ");
+    assert_eq!(inferred(&inside, same, PEOPLE), ["a false", "b false"]);
     // Two nodes with the same argument.
     let constant = inferred(&made, "[ :made ( 1 ) ]", PEOPLE);
     let ids: Vec<_> = constant.iter().map(|line| &line[2..]).collect();
@@ -662,4 +665,107 @@ fn a_function_that_makes_terms_can_keep_a_rule_going() {
         assert_eq!(output.status.success(), !is_told, "{errors}");
         assert_eq!(errors.contains("the run may not end"), is_told, "{errors}");
     }
+}
+#[test]
+fn the_parts_of_a_count_can_be_in_one_rule_with_its_absence() {
+    let number = format!(
+        ":number {LIST} [ sparql:plus ( [ shnex:arg 0 ]
+            [ shnex:count [ shnex:pathValues :q ] ] ) ] . "
+    );
+    let expression = "[ :number ( [ :number ( [ :number ( 1 ) ] ) ] ) ]";
+    let data = ":a a :T ; :q 5 , 6 . :b a :T .";
+    assert_eq!(inferred(&number, expression, data), ["a 7", "b 1"]);
+    // The same call twice.
+    let twice = "[ sparql:plus ( [ :number ( 1 ) ] [ :number ( 1 ) ] ) ]";
+    assert_eq!(inferred(&number, twice, data), ["a 6", "b 2"]);
+}
+/// A call of `:same` around another one, and so on.
+fn nested(depth: usize, argument: &str) -> String {
+    let (start, end) = ("[ :same ( ".repeat(depth), " ) ]".repeat(depth));
+    format!("{start}{argument}{end}")
+}
+/// The data decides which branch is used, and both give the argument.
+fn same() -> String {
+    let argument = "[ shnex:arg 0 ]";
+    format!(
+        ":same {LIST} [ shnex:if [ shnex:exists [ shnex:pathValues :p ] ] ;
+            shnex:then {argument} ; shnex:else {argument} ] ."
+    )
+}
+#[test]
+fn calls_in_calls_do_not_multiply_the_rules() {
+    let data = ":a a :T ; :q \"x\" ; :p 1 , 2 . :b a :T ; :q \"y\" . :c a :T .";
+    let expression = nested(30, "[ shnex:pathValues :q ]");
+    let expected = ["a x", "b y"];
+    assert_eq!(inferred(&same(), &expression, data), expected);
+    // Twice in one rule, and in a branch.
+    let both = format!("[ sparql:concat ( {expression} {expression} ) ]");
+    assert_eq!(inferred(&same(), &both, data), ["a xx", "b yy"]);
+    let branch = format!(
+        "[ shnex:if [ shnex:exists [ shnex:pathValues :q ] ] ;
+            shnex:then {expression} ; shnex:else \"other\" ]"
+    );
+    assert_eq!(inferred(&same(), &branch, data), ["a x", "b y", "c other"]);
+    let values: Vec<_> = values(&same(), &both, data);
+    assert_eq!(values.len(), 2, "{values:?}");
+}
+#[test]
+fn a_failure_deep_inside_calls_is_found() {
+    let expression = nested(30, "[ shnex:pathValues :q ]");
+    let shapes = format!(
+        "{} :S sh:targetClass :T ; sh:rule
+            [ a sh:TripleRule ; sh:predicate :r ; sh:object {expression} ] .",
+        same()
+    );
+    let output = run(
+        &shapes,
+        ":a a :T ; :q 1 . :b a :T ; :q 1 , 2 .",
+        "data.ttl shapes.ttl --rules none --emit inferred --no-metadata",
+    );
+    let errors = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(1), "{errors}");
+    let wanted = "<http://e.org/same> fails: an argument of a function has to be one node, \
+                  and here are several, for <http://e.org/b> in the default graph";
+    assert!(errors.contains(wanted), "{errors}");
+}
+/// The second use has a condition of its own, and fails for another node.
+#[test]
+fn a_failure_is_found_under_the_condition_of_each_use() {
+    let name = format!(":name {LIST} [ sparql:str ( [ shnex:pathValues :q ] ) ] . ");
+    let expression = "[ shnex:if [ shnex:exists [ shnex:pathValues :p ] ] ;
+        shnex:then [ :name () ] ; shnex:else [ :name () ] ]";
+    let good = ":a a :T ; :p 1 ; :q 5 . :b a :T ; :q 6 .";
+    assert_eq!(inferred(&name, expression, good), ["a 5", "b 6"]);
+    let shapes = format!(
+        "{name} :S sh:targetClass :T ; sh:rule
+            [ a sh:TripleRule ; sh:predicate :r ; sh:object {expression} ] ."
+    );
+    let args = "data.ttl shapes.ttl --rules none --emit inferred --no-metadata";
+    for (data, node) in [
+        (":a a :T ; :p 1 ; :q 5 , 6 . :b a :T ; :q 6 .", "a"),
+        (":a a :T ; :p 1 ; :q 5 . :b a :T ; :q 6 , 7 .", "b"),
+    ] {
+        let output = run(&shapes, data, args);
+        let errors = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(1), "{errors}");
+        let wanted = format!("here are several, for <http://e.org/{node}> in the default graph");
+        assert!(errors.contains(&wanted), "{errors}");
+        let failed = failure(&valued(&name, expression), data);
+        assert!(
+            failed.contains(&format!("for <http://e.org/{node}>")),
+            "{failed}"
+        );
+    }
+}
+#[test]
+fn functions_with_the_same_arguments_have_results_of_their_own() {
+    let functions = format!(
+        ":name {LIST} [ sparql:str ( [ shnex:arg 0 ] ) ] .
+         :size {LIST} [ sparql:strlen ( [ sparql:str ( [ shnex:arg 0 ] ) ] ) ] . "
+    );
+    let both = "[ sparql:concat ( [ :name ( 123 ) ] [ sparql:str ( [ :size ( 123 ) ] ) ] ) ]";
+    let data = ":a a :T ; :q 5 . :b a :T ; :q 66 .";
+    assert_eq!(inferred(&functions, both, data), ["a 1233", "b 1233"]);
+    let nested = "[ :name ( [ :size ( [ shnex:pathValues :q ] ) ] ) ]";
+    assert_eq!(inferred(&functions, nested, data), ["a 1", "b 2"]);
 }

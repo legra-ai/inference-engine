@@ -204,7 +204,8 @@ impl Evaluation<'_> {
         }
         let mut results = failed;
         for (elements, nodes) in calls {
-            self.enter(function, body, &elements, &nodes)?;
+            self.evaluates(function.as_str(), body)?;
+            self.enter(function, &elements, &nodes)?;
             let around = std::mem::replace(&mut self.arguments, nodes);
             let outcomes = self.outcomes(body);
             self.arguments = around;

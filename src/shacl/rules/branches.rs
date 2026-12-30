@@ -5,6 +5,7 @@
 use super::{
     checks::{Check, PartName},
     choice::Choice,
+    distinct::Distinct,
     evaluation::{Evaluated, Evaluation},
 };
 use crate::shacl::EvaluationFailure;
@@ -34,13 +35,15 @@ impl Evaluation<'_> {
     fn only_under(&mut self, conditions: &[Vec<RuleElement>], since: usize) -> Evaluated<()> {
         let checks = self.checks.split_off(since);
         self.refuse_too_many(since + checks.len().saturating_mul(conditions.len()))?;
+        let mut under = Vec::new();
         for condition in conditions {
-            self.checks.extend(checks.iter().map(|check| Check {
-                elements: [&condition[..], &check.elements].concat(),
+            under.extend(checks.iter().map(|check| Check {
+                elements: [&condition[..], &check.elements].concat().distinct(),
                 part: check.part.clone(),
                 failure: check.failure,
             }));
         }
+        self.checks.extend(under.distinct());
         Ok(())
     }
     /// What an expression gives that fails each time that it is evaluated.

@@ -582,3 +582,51 @@ fn queries_that_cannot_run_are_refused() {
         }
     }
 }
+#[test]
+fn equal_checks_of_two_functions_are_both_there() {
+    let object =
+        "[ shnex:if [ shnex:exists [ shnex:pathValues :p ] ] ; shnex:then [ sparql:concat (
+        [ :one ( ( 1 2 ) ) ] [ :two ( ( 1 2 ) ) ] [ :one ( ( 1 2 ) ) ] ) ] ]";
+    let functions = ":one a sh:ListParameterExpressionFunction ; sh:bodyExpression \"x\" .
+        :two a sh:ListParameterExpressionFunction ; sh:bodyExpression \"x\" .";
+    let rules = read(&format!("{}{functions}", with_object(object)));
+    let names = rules.checks.iter().map(|check| check.part.as_str());
+    let names: Vec<_> = names.collect();
+    let once = [
+        "http://example.org/one",
+        "http://example.org/two",
+        "http://www.w3.org/ns/sparql#concat",
+    ];
+    // Instances of a class and those of its subclasses are two places with rules of their own.
+    assert_eq!(names, [once, once].concat());
+}
+/// `:name` fails for a node with several values of `:q`, and `:never` has no result at all.
+const FAILING: &str = ":name a sh:ListParameterExpressionFunction ;
+        sh:bodyExpression [ sparql:str ( [ shnex:pathValues :q ] ) ] .
+    :never a sh:ListParameterExpressionFunction ; sh:bodyExpression [ sparql:str ( ( 1 2 ) ) ] .";
+
+#[test]
+fn a_second_use_of_a_function_makes_no_second_check() {
+    // `concat` can fail itself, so only those in the function count.
+    let checks = |object: &str| {
+        let rules = read(&format!("{}{FAILING}", with_object(object)));
+        let parts = rules.checks.iter().map(|check| check.part.as_str());
+        parts.filter(|part| part.ends_with("#str")).count()
+    };
+    let once = checks("[ :name () ]");
+    assert!(once > 0);
+    assert_eq!(
+        checks("[ sparql:concat ( [ :name () ] [ :name () ] ) ]"),
+        once
+    );
+}
+/// Without data nothing fails, so only the shapes can say it.
+#[test]
+fn a_function_that_always_fails_is_refused_after_a_use_under_a_condition() {
+    let under = "[ shnex:if [ shnex:exists [ shnex:pathValues :p ] ] ; shnex:then [ :never () ] ]";
+    read(&format!("{}{FAILING}", with_object(under)));
+    let both = format!("[ shnex:concat ( {under} [ :never () ] ) ]");
+    let error = error(&format!("{}{FAILING}", with_object(&both)));
+    let several = ShapeProblem::Failure(EvaluationFailure::SeveralValues);
+    assert_eq!(error.problem(), &several, "{error}");
+}

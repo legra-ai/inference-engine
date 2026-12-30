@@ -180,6 +180,7 @@ impl Evaluation<'_> {
         }
         let operation = Operation::of(function);
         let operation = operation.expect("the reader refuses all others");
+        self.calls.makers += usize::from(operation.makes_terms());
         if operation.makes_terms() && arguments.is_empty() {
             let Choice { elements, node } = self.new_term(operation);
             return Ok(vec![Outcome::of(elements, node)]);

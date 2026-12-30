@@ -39,6 +39,7 @@ impl Evaluation<'_> {
         let calls = self.combinations(&part, arguments)?;
         let operation = Operation::of(function);
         let operation = operation.expect("the reader refuses all others");
+        self.calls.makers += usize::from(operation.makes_terms());
         if operation.makes_terms() && arguments.is_empty() {
             return Ok(vec![self.new_term(operation)]);
         }

@@ -2,7 +2,7 @@
 //!
 //! The patterns are those that rules have for the same expressions. A query runs once for all
 //! focus nodes, and starts with each of them as the value of `$this`.
-use super::{checks::PartName, choice::Choice, evaluation::Evaluation};
+use super::{checks::PartName, choice::Choice, distinct::Distinct, evaluation::Evaluation};
 use crate::shacl::sparql::QueryReader;
 use crate::shacl::{
     EvaluationFailure, ShapeError,
@@ -158,7 +158,7 @@ impl<'g> Translation<'g> {
     }
     /// How the expression can fail that was evaluated.
     fn failures(&mut self) -> Result<Vec<FailureQuery>, ShapeError> {
-        let checks = std::mem::take(&mut self.evaluation.checks);
+        let checks = std::mem::take(&mut self.evaluation.checks).distinct();
         let failures = checks.iter().map(|check| {
             let elements = self.evaluation.ordered(&check.elements);
             Ok(FailureQuery {
@@ -196,6 +196,7 @@ impl<'g> Translation<'g> {
     }
     fn group(&mut self, parts: &[RuleElement]) -> Result<Group, ShapeError> {
         // bounded: by the size of one expression.
+        let parts = parts.to_vec().distinct();
         let mut elements = Vec::with_capacity(parts.len());
         let mut parts = parts.iter().peekable();
         while let Some(part) = parts.next() {

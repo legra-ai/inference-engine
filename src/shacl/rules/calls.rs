@@ -3,8 +3,9 @@
 //! A function that takes a list has its arguments before its body: each is one node, also if the
 //! body has it twice or not at all. The reader puts the body of the other ones in their place.
 use super::{
-    checks::PartName,
+    checks::{Check, PartName},
     choice::Choice,
+    distinct::Distinct,
     evaluation::{Evaluated, Evaluation},
 };
 use crate::shacl::{EvaluationFailure, ShapeProblem, expression::Expression};
@@ -12,13 +13,40 @@ use crate::sparql_rl::{RuleElement, RuleLimits, TermPattern};
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
 use shacl_structural_model::ArgumentKey;
+use std::collections::HashMap;
 
 /// What the arguments of a function can be together.
-#[derive(Default)]
+#[derive(Clone, Default, Eq, Hash, PartialEq)]
 pub(super) struct Call {
     // bounded: by the size of one expression, as the other one.
     pub elements: Vec<RuleElement>,
     pub arguments: Vec<TermPattern>,
+}
+/// A function with its arguments, and how it is evaluated.
+#[derive(Eq, Hash, PartialEq)]
+struct BodyCall {
+    function: PartName,
+    // bounded: by the size of one expression.
+    arguments: Vec<TermPattern>,
+    is_checked: bool,
+    is_conditional: bool,
+}
+/// What the body of a function gives.
+struct Body {
+    // bounded: `Evaluation::most`, as the other one.
+    nodes: Vec<Choice>,
+    checks: Vec<Check>,
+}
+/// What the bodies of functions gave so far. The same call has the same variables, so equal parts
+/// of a rule are recognized.
+#[derive(Default)]
+pub(super) struct Calls {
+    // bounded: `Evaluation::CALLED`.
+    known: HashMap<BodyCall, Body>,
+    /// How many parts the bodies had that were evaluated.
+    parts: usize,
+    /// How many functions so far make a new value each time, such as `UUID`.
+    pub makers: usize,
 }
 impl Evaluation<'_> {
     /// More parts of the bodies of all calls together are too many.
@@ -38,11 +66,11 @@ impl Evaluation<'_> {
             self.refuse_too_many(calls.len().saturating_mul(choices.len()))?;
             let longer = calls.iter().flat_map(|call| {
                 choices.iter().map(|choice| Call {
-                    elements: [&call.elements[..], &choice.elements].concat(),
+                    elements: [&call.elements[..], &choice.elements].concat().distinct(),
                     arguments: [&call.arguments[..], std::slice::from_ref(&choice.node)].concat(),
                 })
             });
-            calls = longer.collect();
+            calls = longer.collect::<Vec<_>>().distinct();
         }
         Ok(calls)
     }
@@ -61,35 +89,65 @@ impl Evaluation<'_> {
             arguments,
         } in self.combinations(&part, arguments)?
         {
-            self.enter(function, body, &elements, &arguments)?;
+            self.enter(function, &elements, &arguments)?;
             let around = std::mem::replace(&mut self.arguments, arguments);
             // It is not evaluated without its arguments.
-            let nodes = self.under(std::slice::from_ref(&elements), |evaluation| {
-                let nodes = evaluation.nodes(body)?;
-                // It is a result only if there is no other one.
-                evaluation.check(&part, body, &nodes, EvaluationFailure::SeveralValues)?;
-                Ok(nodes)
-            });
+            let conditions = std::slice::from_ref(&elements);
+            let nodes = self.under(conditions, |evaluation| evaluation.body(&part, body));
             self.arguments = around;
             let nodes = nodes?;
             self.refuse_too_many(results.len() + nodes.len())?;
             results.extend(nodes.into_iter().map(|choice| Choice {
-                elements: [&elements[..], &choice.elements].concat(),
+                elements: [&elements[..], &choice.elements].concat().distinct(),
                 node: choice.node,
             }));
         }
-        Ok(results)
+        Ok(results.distinct())
     }
-    /// The body of a function is evaluated for these arguments, and that can be too much.
+    /// What the body of a function gives for the arguments that it has now.
+    fn body(&mut self, part: &PartName, body: &Expression) -> Evaluated<Vec<Choice>> {
+        let call = BodyCall {
+            function: part.clone(),
+            arguments: self.arguments.clone(),
+            is_checked: self.is_checked,
+            is_conditional: self.is_conditional,
+        };
+        if let Some(known) = self.calls.known.get(&call) {
+            self.checks.extend(known.checks.iter().cloned());
+            let nodes = known.nodes.clone();
+            self.refuse_too_many(self.checks.len())?;
+            return Ok(nodes);
+        }
+        self.evaluates(part.as_str(), body)?;
+        let (since, makers) = (self.checks.len(), self.calls.makers);
+        let nodes = self.nodes(body)?;
+        // It is a result only if there is no other one.
+        self.check(part, body, &nodes, EvaluationFailure::SeveralValues)?;
+        if self.calls.makers == makers {
+            let known = Body {
+                nodes: nodes.clone(),
+                checks: self.checks[since..].to_vec(),
+            };
+            self.calls.known.insert(call, known);
+        }
+        Ok(nodes)
+    }
+    /// The body of a function is evaluated, and all of them together can be too much.
+    pub(super) fn evaluates(&mut self, function: &str, body: &Expression) -> Evaluated<()> {
+        self.calls.parts = self.calls.parts.saturating_add(body.node_count());
+        if self.calls.parts > Self::CALLED {
+            return Err(self.rule.error(function, ShapeProblem::TooLarge));
+        }
+        Ok(())
+    }
+    /// The body of a function has these arguments now, and their patterns can be too many.
     pub(super) fn enter(
         &mut self,
         function: &Iri<String>,
-        body: &Expression,
         elements: &[RuleElement],
         arguments: &[TermPattern],
     ) -> Evaluated<()> {
-        self.called = self.called.saturating_add(body.node_count());
-        if self.called > Self::CALLED || elements.len() > RuleLimits::standard().body_elements() {
+        if elements.len() > RuleLimits::standard().body_elements() {
             return Err(self.rule.error(function.as_str(), ShapeProblem::TooLarge));
         }
         for argument in arguments {
