@@ -62,6 +62,7 @@ fn body(literals: &[Literal]) -> Vec<String> {
                 body(&aggregate.inner_body).join(", ")
             )
         }
+        other => panic!("a kind that these rules do not use: {other:?}"),
     };
     literals.iter().map(each).collect()
 }
