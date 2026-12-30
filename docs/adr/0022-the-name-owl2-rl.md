@@ -48,10 +48,11 @@ It gets members only if the input or a rule names it, or with `--include-axioms`
 `Reasoner` runs rules, without axioms or datatypes, so its `profile()` never says OWL 2 RL. `Rdfs12Closure::with_profile` adds the rest, and
 `Rdfs12Closure::profile()` tells whether a closure has all of it. The comparison of values is up to the store, and the documentation of both says so.
 
-### The W3C test cases are pinned with their results
+### The W3C test cases come from a crate, and their results are pinned
 
-The approved cases with profile RL and the RDF-based semantics run with the tests, from the exact text of the W3C. A check that no rule of the standard can pass is
-listed by name with the reason. The test fails if another one fails, and also if a listed one starts to pass.
+The approved cases with profile RL and the RDF-based semantics run with the tests. The development dependency `owl2-conformance` has the exact text of
+the W3C and judges the answers. A check that no rule of the standard can pass is listed by name with the reason. The crate names the checks that are wrong
+under this semantics. The test fails if another check fails, if a listed or a wrong one starts to pass, and if the number of checks changes.
 
 ## Alternatives
 

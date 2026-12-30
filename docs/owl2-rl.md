@@ -198,21 +198,24 @@ The facts of `dt-diff` are [never in the output](#what-you-will-not-see-in-the-o
 
 ## W3C test cases
 
-The W3C published test cases for OWL 2. Of the approved ones, 68 are for OWL 2 RL on RDF graphs
-(profile RL, RDF-based semantics). They have 98 checks, and all of them run in the tests of
-this project:
+The W3C published test cases for OWL 2. This project runs those for OWL 2 RL on RDF graphs (profile RL, RDF-Based Semantics).
+They come from [`owl2-conformance`](https://github.com/EKGF/owl2-conformance), which has all approved test cases, asks the
+questions and judges the answers. Each check is a test of its own. The library answers all of them, and the command some:
 
-| Check | Pass | Do not pass |
-| --- | --- | --- |
-| There is no contradiction | 54 | 0 |
-| There is a contradiction | 14 | 0 |
-| A graph follows | 10 | 16 |
-| A graph does not follow | 4 | 0 |
-| All | 82 | 16 |
+| Question | Checks | Right answer | Nothing found, and that is right | Follows, but not found | The check is wrong |
+| --- | --- | --- | --- | --- | --- |
+| Is there no contradiction? | 54 | 0 | 54 | 0 | 0 |
+| Is there a contradiction? | 14 | 14 | 0 | 0 | 0 |
+| Does this follow? | 26 | 10 | 0 | 9 | 7 |
+| Does this not follow? | 4 | 0 | 4 | 0 | 0 |
 
-The test cases ask for everything that follows from OWL, and the 78 rules cannot find all of it.
-In these 16 cases no rule can lead to the expected fact, so no program with only these rules finds
-it.
+"Nothing found" has a column of its own, because a program that does nothing gets the same there. Rules can find a
+contradiction, but they cannot prove that there is none. So do not add up the columns.
+
+### What the rules do not find
+
+The test cases ask for everything that follows from OWL, and the 78 rules cannot find all of it. In these nine cases the expected
+fact does follow, but no rule leads to it. So no program with only these rules finds it.
 
 | Case | Expected | Why no rule finds it |
 | --- | --- | --- |
@@ -220,24 +223,35 @@ it.
 | `New-Feature-DisjointObjectProperties-001` | A father and a mother are different, if nobody can be both of the same person. | The same. |
 | `owl2-rl-rules-fp-differentFrom` | Two things with different values of a functional property are different. | The same. |
 | `owl2-rl-rules-ifp-differentFrom` | Two values of different things are different, for an inverse functional property. | The same. |
-| `New-Feature-DisjointDataProperties-002` | Some things are all different, in a new `owl:AllDifferent`. | No rule makes a list. |
-| `New-Feature-DisjointObjectProperties-002` | Some things are all different, in a new `owl:AllDifferent`. | No rule makes a list. |
-| `DisjointClasses-001` | A member of a class is in the complement of a disjoint class. | No rule concludes that a class is a complement. |
-| `DisjointClasses-003` | The same, for three disjoint classes. | The same. |
-| `New-Feature-ObjectQCR-002` | A thing is in the complement of a class, because it would have too many values. | The same. |
-| `WebOnt-I5.26-010` | There is a class of all things that have the property. | No rule makes a class that is not in the data. |
-| `WebOnt-I5.5-005` | There is a class that is the union of one class. | The same. |
 | `WebOnt-I5.8-006` | A property with the range `xsd:byte` also has the range `xsd:short`. | No rule compares the values of two datatypes. |
 | `WebOnt-I5.8-008` | A property with two datatypes as its ranges has a third, which has all values that are in both. | The same. |
 | `WebOnt-I5.8-009` | The same, with two ranges that only share the number 0. | The same. |
 | `New-Feature-ReflexiveProperty-001` | Everything is related to itself by a reflexive property. | `owl:ReflexiveProperty` is not in OWL 2 RL, and no rule reads it. |
 | `chain2trans1` | A property that contains its own chain is transitive. | No rule concludes that a property is transitive. The facts of such a property are all derived. |
 
-A test checks that this list stays correct. The W3C published three of the cases only in a syntax
-that is not RDF. For these, the tests have the same content in Turtle. The files come from the
-[W3C archive](https://www.w3.org/2009/11/owl-test/approved/all.rdf), copyright © 2009 World Wide
-Web Consortium, under the
-[W3C Document License](https://www.w3.org/copyright/document-license-2023/).
+The tests know this list. They fail if one of these is found after all, or if anything else is not.
+
+### Checks that are wrong
+
+In seven other cases the W3C says that something follows, and under the RDF-Based Semantics it does not. OWL 2 has two ways to
+say what an ontology means. The conclusions of these cases need a class, a restriction or a list that the data does not have. Under
+the Direct Semantics that is no problem, because there such a thing is only a way to write something down. Under the RDF-Based
+Semantics it must exist, and nothing makes it exist.
+
+The engine does not find these conclusions, and that is right.
+
+| Case | What the W3C expects |
+| --- | --- |
+| `DisjointClasses-001` | A member of a class is in the complement of a disjoint class. |
+| `DisjointClasses-003` | The same, for three disjoint classes. |
+| `New-Feature-ObjectQCR-002` | A thing is in the complement of a class, because it would have too many values. |
+| `New-Feature-DisjointDataProperties-002` | Some things are all different, in a new `owl:AllDifferent`. |
+| `New-Feature-DisjointObjectProperties-002` | The same, for things instead of texts. |
+| `WebOnt-I5.26-010` | There is a class of all things that have the property. |
+| `WebOnt-I5.5-005` | There is a class that is the union of one class. |
+
+This is the view of `owl2-conformance`, not of the W3C. It has the
+[proof](https://github.com/EKGF/owl2-conformance/tree/main/sources/w3c-owl2/evidence).
 
 [ADR 0017](adr/0017-owl2-rl-beyond-the-relational-core.md) and
 [ADR 0022](adr/0022-the-name-owl2-rl.md) have the decisions. [Equal terms and values](design/equality.md) and

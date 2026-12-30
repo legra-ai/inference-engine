@@ -65,13 +65,19 @@ postcard = { version = "1", features = ["alloc"] }
 tokio = { version = "1.54.1", features = ["macros", "rt", "fs", "sync"] }
 oxttl = { version = "0.2.5", features = ["rdf-12"] }
 oxrdf = { version = "0.3.5", features = ["rdf-12"] }
-oxrdfio = { version = "0.2.7", features = ["rdf-12"] }
+oxrdfio = { version = "0.2.7", features = ["rdf-12", "async-tokio"] }
+owl2-conformance = "0.0.14"
 oxigraph = { version = "0.5.14", default-features = false, features = ["rdf-12"] }
 
 [[bin]]
 name = "inference-engine"
 path = "src/main.rs"
 required-features = ["cli"]
+
+[[test]]
+name = "owl2_conformance"
+harness = false
+required-features = ["engine"]
 
 [features]
 default = ["cli"]
