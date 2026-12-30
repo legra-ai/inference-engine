@@ -186,9 +186,7 @@ impl Pass {
         for layer in 0..self.plan.layers.len() {
             let nodes = Output::take(&self.output.focus[layer]).await?;
             if !nodes.is_empty() {
-                // bounded: the shapes of the layer that have nodes.
-                let shapes: Vec<_> = Self::numbers(&nodes).await?;
-                let shapes: Vec<_> = shapes.into_iter().map(ShapeUse::from_number).collect();
+                let shapes = self.shapes_of(layer, &nodes).await?;
                 let exempt = self.exempt(&shapes, &nodes).await?;
                 let added = self.calculate(&shapes, &nodes, exempt.nodes.as_ref());
                 let added = added.await?;
