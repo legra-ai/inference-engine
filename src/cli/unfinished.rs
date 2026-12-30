@@ -10,9 +10,13 @@ use tempfile::{Builder, NamedTempFile};
 pub(super) enum Unfinished {
     /// It has no name, so the system removes it when the process ends, however that ends. It can
     /// get a name in its folder.
-    Unnamed(File, Place),
-    /// The same, made from the old file. It has the access control list and the attributes of that.
-    Successor(File, Place),
+    Unnamed {
+        file: File,
+        place: Place,
+        /// Whether it was made from the old file, and so has the access control list and the
+        /// attributes of that.
+        is_successor: bool,
+    },
     /// The same, where the system cannot give a name later. It stays if the process is stopped.
     Named(NamedTempFile),
     /// It has no name and needs none, since it is only copied.
@@ -30,7 +34,11 @@ impl Unfinished {
             && place.name(&tried, Place::COMPLETE).is_ok()
         {
             let file = tempfile::tempfile_in(&place.folder)?;
-            return Ok(Self::Unnamed(file, place));
+            return Ok(Self::Unnamed {
+                file,
+                place,
+                is_successor: false,
+            });
         }
         place
             .names(Place::COMPLETE)
@@ -62,7 +70,12 @@ impl Unfinished {
             );
             io::Error::new(error.kind(), text)
         })?;
-        Ok(file.set_len(0).ok().map(|()| Self::Successor(file, place)))
+        let emptied = file.set_len(0).is_ok();
+        Ok(emptied.then_some(Self::Unnamed {
+            file,
+            place,
+            is_successor: true,
+        }))
     }
     /// Only macOS can make one.
     #[cfg(not(target_os = "macos"))]
@@ -70,24 +83,30 @@ impl Unfinished {
         Ok(None)
     }
     pub const fn is_successor(&self) -> bool {
-        matches!(self, Self::Successor(..))
+        matches!(
+            self,
+            Self::Unnamed {
+                is_successor: true,
+                ..
+            }
+        )
     }
     pub fn file_mut(&mut self) -> &mut File {
         match self {
-            Self::Unnamed(file, _) | Self::Successor(file, _) | Self::Apart(file) => file,
+            Self::Unnamed { file, .. } | Self::Apart(file) => file,
             Self::Named(file) => file.as_file_mut(),
         }
     }
     pub fn into_file(self) -> File {
         match self {
-            Self::Unnamed(file, _) | Self::Successor(file, _) | Self::Apart(file) => file,
+            Self::Unnamed { file, .. } | Self::Apart(file) => file,
             Self::Named(file) => file.into_file(),
         }
     }
     /// Make sure that all of it is on the disk, or the renamed file could be empty after a crash.
     pub fn complete(&self) -> io::Result<()> {
         match self {
-            Self::Unnamed(file, _) | Self::Successor(file, _) => file.sync_all(),
+            Self::Unnamed { file, .. } => file.sync_all(),
             Self::Named(file) => file.as_file().sync_all(),
             Self::Apart(_) => Ok(()),
         }
@@ -95,7 +114,7 @@ impl Unfinished {
     /// The same file with a name, or as it is if it can have none.
     pub fn named(self) -> Result<NamedTempFile, File> {
         match self {
-            Self::Unnamed(file, place) | Self::Successor(file, place) => {
+            Self::Unnamed { file, place, .. } => {
                 place.name(&file, Place::COMPLETE).map_err(|_| file)
             }
             Self::Named(file) => Ok(file),
