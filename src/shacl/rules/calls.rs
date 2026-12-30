@@ -60,9 +60,7 @@ impl Evaluation<'_> {
     ) -> Evaluated<Vec<Call>> {
         let mut calls = vec![Call::default()];
         for argument in arguments {
-            let choices = self.nodes(argument)?;
-            let failure = EvaluationFailure::SeveralValues;
-            self.check(part, argument, &choices, failure)?;
+            let choices = self.one_node(part, argument, EvaluationFailure::SeveralValues)?;
             self.refuse_too_many(calls.len().saturating_mul(choices.len()))?;
             let longer = calls.iter().flat_map(|call| {
                 choices.iter().map(|choice| Call {
@@ -120,9 +118,8 @@ impl Evaluation<'_> {
         }
         self.evaluates(part.as_str(), body)?;
         let (since, makers) = (self.checks.len(), self.calls.makers);
-        let nodes = self.nodes(body)?;
         // It is a result only if there is no other one.
-        self.check(part, body, &nodes, EvaluationFailure::SeveralValues)?;
+        let nodes = self.one_node(part, body, EvaluationFailure::SeveralValues)?;
         if self.calls.makers == makers {
             let known = Body {
                 nodes: nodes.clone(),

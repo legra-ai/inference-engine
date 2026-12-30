@@ -122,7 +122,8 @@ with the same checks and errors.
   a condition with several matches does not make more. Each has a variable, as a calculation can be in a rule several times, for its value and for
   whether it is an error. If an expression becomes several rules, all have its new terms in the same order, up to the last one that the
   rule uses. The place in the rule is a part of what makes a term, so a term is the same in all of them, and two are never one.
-  A check does the same with its queries for an expression.
+  A check does the same with its queries for an expression. To find out whether an expression gives several nodes, it is translated a second
+  time. That has other variables, but the same new terms, or else a new term with a `*` path from it would be two nodes.
 - **Calls of functions of the shapes graph** put the body in their place, with the arguments as constants or variables. The body is
   evaluated once for the same arguments, and each later call has the same patterns and variables. So equal parts of a rule, equal
   rules and equal checks are recognized and kept once, and calls inside calls do not multiply them. Checks of two functions stay apart, as

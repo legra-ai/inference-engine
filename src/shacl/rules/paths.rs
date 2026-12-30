@@ -104,8 +104,7 @@ impl Evaluation<'_> {
                     return self.failing(PartName::Known(v::FOCUS_NODE), failure);
                 }
                 // Each choice is for other cases, or else the check finds two nodes.
-                let starts = self.nodes(start)?;
-                self.check(&PartName::Known(v::FOCUS_NODE), start, &starts, failure)?;
+                let starts = self.one_node(&PartName::Known(v::FOCUS_NODE), start, failure)?;
                 // No statement has to have what is calculated. A path without a step ends there.
                 let given = [Target::node(), Self::value_node()];
                 let calculated = starts.iter().filter_map(Choice::calculated);
