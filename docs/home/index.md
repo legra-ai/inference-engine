@@ -205,7 +205,7 @@ Write them in SPARQL 1.2 RL: calculate, count, or find what is missing. All 394 
 
 ### SHACL rules
 
-Keep rules next to your shapes, as queries or as triples. All 49 W3C tests pass.
+Keep rules next to your shapes, as queries or as triples. All 48 W3C tests pass.
 
 [`shacl12-inference-rules`](https://ekgf.org/conformance-profiles/shacl12-inference-rules/) [`shacl12-node-expr`](https://ekgf.org/conformance-profiles/shacl12-node-expr/) [`shacl12-sparql-node-expr`](https://ekgf.org/conformance-profiles/shacl12-sparql-node-expr/)
 

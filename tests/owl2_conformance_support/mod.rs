@@ -1,7 +1,6 @@
 //! The engine with OWL 2 RL, as the runner of the suites asks it.
 #[path = "../conformance_support/mod.rs"]
-mod conformance_support;
-pub mod expected;
+pub mod conformance_support;
 mod premise;
 mod results;
 use conformance_support::Document;

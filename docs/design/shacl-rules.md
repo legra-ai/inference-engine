@@ -286,8 +286,9 @@ values that need the values of another such property, as the draft gives no orde
 
 ## How it is verified
 
-- All 49 W3C tests for SHACL Inference Rules pass. A case that expects a failure passes only if the engine fails for the reason that
-  the test is about.
+- All 48 W3C tests for SHACL Inference Rules pass. The development dependency `shacl-conformance` has them, asks the questions and
+  judges the answers. A case that expects a failure passes only if the engine refuses the rules, and not if it lacks something or
+  reaches a limit.
 - Random rule sets infer the same as a literal reading of the draft, which runs each query for each target node in each round with
   another SPARQL engine. [Conformance and testing](../conformance.md) has the numbers, also for triple rules and temporary facts.
 - The translated rules and the evaluator of queries are compared with each other, as [described above](#queries-that-become-no-rules).

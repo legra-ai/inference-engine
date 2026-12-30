@@ -19,6 +19,7 @@ updates:
         - rdf-structural-model
         - rdf-turtle-codec
         - rhusky
+        - shacl-conformance
         - shacl-structural-model
         - sort-governor
         - xsd-datatypes
@@ -36,6 +37,7 @@ updates:
           - rdf-structural-model
           - rdf-turtle-codec
           - rhusky
+          - shacl-conformance
           - shacl-structural-model
           - sort-governor
           - xsd-datatypes

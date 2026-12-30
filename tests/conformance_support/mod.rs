@@ -7,8 +7,11 @@ use owl2_conformance::conformance_core::{
 };
 use oxrdf::Triple;
 use oxrdfio::{RdfFormat, RdfParser, TokioAsyncReaderQuadParser};
+mod expected;
 mod sender;
 mod statements;
+pub use expected::Expected;
+#[allow(unused_imports, reason = "not each plug-in uses all of it")]
 pub use sender::{NotTaken, Sender};
 
 /// The name and the version of the engine.

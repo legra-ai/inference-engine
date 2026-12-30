@@ -1693,6 +1693,7 @@ dependencies = [
  "serde_json",
  "sha1",
  "sha2",
+ "shacl-conformance",
  "shacl-structural-model",
  "sort-governor",
  "sysinfo",
@@ -2833,6 +2834,15 @@ dependencies = [
  "cfg-if",
  "cpufeatures",
  "digest",
+]
+
+[[package]]
+name = "shacl-conformance"
+version = "0.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b8539f883ad5d561f3ae860527012d000ed1a00fd78851f02a58b71d0d0432bd"
+dependencies = [
+ "conformance-core",
 ]
 
 [[package]]

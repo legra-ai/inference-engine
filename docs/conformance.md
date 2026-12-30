@@ -30,7 +30,7 @@ prove that every possible graph is handled correctly.
 | W3C suites for SHACL SPARQL 1.0 and 1.2 (the same file) | 118 of 123 pass | [SPARQL in shapes](cli.md#sparql-in-shapes) gives the expected results, or refuses the query where the case wants that. In four cases for 1.0 the draft of 1.2 wants something else, which the command does. The other 5 need functions that a shapes graph declares. |
 | Random shapes (`src/engine/store/validation/tests/random.rs`) | All agree | For 150 random graphs with random shapes the results are the same as those of a plain evaluation, which follows the text of the standard node by node. |
 | Queries in shapes (`src/engine/store/validation/tests/queries.rs`) | All agree | For 60 random graphs, eleven queries find the same as the built-in constraints that mean the same, also inside of `sh:not` and `sh:or`. |
-| W3C tests for SHACL Inference Rules (`tests/shacl_rules_w3c.rs`) | 49 of 49 pass | The library infers the expected facts, gives the expected report, or refuses the rules for the reason that the test is about, with the [rules](cli.md#rules-in-shacl) in the data and apart from it. The three tests with calculated values run only with the shapes in the data. |
+| W3C tests for SHACL Inference Rules (`tests/shacl_conformance.rs`, `tests/shacl_command.rs`) | 48 of 48 pass | The library infers exactly the expected facts, gives the expected report, or refuses the rules where the case wants that. If the [rules](cli.md#rules-in-shacl) are in the data, they are also given apart from it, with the same result. |
 | Random SHACL rules (`tests/shacl_rules_reference.rs`) | All agree | For 600 random rule sets the library infers the same as a literal reading of the draft, which runs each query for each target node in each round with another SPARQL engine, and for 300 more together with `rdfs-core`. The rules of 1,300 more have random conditions, with nested shapes. Those that never end are left out. |
 | Random triple rules (`tests/shacl_triple_rules.rs`) | All agree | For 2,000 random triple rules the library infers what a plain evaluation of their node expressions gives, node by node, and it refuses or ends with an error exactly where that one fails. A rule that would fail for every node is also refused if there is no node. Rules with an expression that is not supported yet are left out. |
 | Errors in node expressions (`tests/cli_sparql_errors.rs`) | All agree | `coalesce`, `if`, `&&` and `\|\|` with 29 arguments in pairs, also inside one another, give what the tables of SPARQL say. Among the arguments are failures, paths without a node or with several, and calls. |
@@ -96,6 +96,7 @@ Our tests use small graphs. They do not show that every database works, or how f
 
 ```sh
 cargo test --locked --test owl2_conformance --test owl2_command
+cargo test --locked --test shacl_conformance --test shacl_command
 cargo test --locked --test w3c_simple
 cargo test --locked --test rdf12_authored -- --nocapture
 cargo test --locked --features oxigraph-disk-tests --test schema_free_ground_disk --test ordinary_schema_disk --test rdfs_closure_disk
