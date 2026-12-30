@@ -582,3 +582,21 @@ fn queries_that_cannot_run_are_refused() {
         }
     }
 }
+#[test]
+fn equal_checks_of_two_functions_are_both_there() {
+    let object =
+        "[ shnex:if [ shnex:exists [ shnex:pathValues :p ] ] ; shnex:then [ sparql:concat (
+        [ :one ( ( 1 2 ) ) ] [ :two ( ( 1 2 ) ) ] [ :one ( ( 1 2 ) ) ] ) ] ]";
+    let functions = ":one a sh:ListParameterExpressionFunction ; sh:bodyExpression \"x\" .
+        :two a sh:ListParameterExpressionFunction ; sh:bodyExpression \"x\" .";
+    let rules = read(&format!("{}{functions}", with_object(object)));
+    let names = rules.checks.iter().map(|check| check.part.as_str());
+    let names: Vec<_> = names.collect();
+    let once = [
+        "http://example.org/one",
+        "http://example.org/two",
+        "http://www.w3.org/ns/sparql#concat",
+    ];
+    // Instances of a class and those of its subclasses are two places with rules of their own.
+    assert_eq!(names, [once, once].concat());
+}
