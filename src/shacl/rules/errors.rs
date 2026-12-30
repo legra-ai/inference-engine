@@ -180,6 +180,10 @@ impl Evaluation<'_> {
         }
         let operation = Operation::of(function);
         let operation = operation.expect("the reader refuses all others");
+        if operation.makes_terms() && arguments.is_empty() {
+            let Choice { elements, node } = self.new_term(operation);
+            return Ok(vec![Outcome::of(elements, node)]);
+        }
         let mut all = vec![Arguments::default()];
         for argument in arguments {
             let outcomes = self.outcomes(argument)?;

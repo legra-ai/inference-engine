@@ -47,6 +47,11 @@ impl Operation {
             known.eq(name.map(|byte| byte.to_ascii_lowercase()))
         })
     }
+    /// Whether each use gives a term that nothing else has.
+    pub const fn makes_terms(self) -> bool {
+        type F = BuiltInFunction;
+        matches!(self, Self::Call(F::BNode | F::Uuid | F::StrUuid))
+    }
     pub fn takes(self, arguments: usize) -> bool {
         match self {
             Self::Unary(_) => arguments == 1,

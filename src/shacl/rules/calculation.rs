@@ -22,7 +22,6 @@ use crate::sparql_syntax::query::{
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
-use std::collections::HashSet;
 
 /// The nodes that an expression gives for a focus node.
 #[derive(Clone, Debug, PartialEq)]
@@ -150,20 +149,10 @@ struct Translation<'g> {
 }
 impl<'g> Translation<'g> {
     fn new(owner: Values<'g>, known: &'g Known<'g>) -> Self {
+        let focus = TermPattern::Variable(Target::node());
+        let most = RuleLimits::standard().rules();
         Self {
-            evaluation: Evaluation {
-                rule: owner,
-                focus: Some(TermPattern::Variable(Target::node())),
-                most: RuleLimits::standard().rules(),
-                names: 0,
-                checks: Vec::new(),
-                is_checked: false,
-                known,
-                arguments: Vec::new(),
-                bound: HashSet::new(),
-                called: 0,
-                is_conditional: false,
-            },
+            evaluation: Evaluation::new(owner, known, Some(focus), most),
             tests: 0,
         }
     }

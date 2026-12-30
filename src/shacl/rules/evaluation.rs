@@ -10,7 +10,7 @@ use crate::shacl::{
     EvaluationFailure, ShapeError, ShapeProblem, UnsupportedCase, expression::Expression,
     functions::Known, values::Values, vocabulary as v,
 };
-use crate::sparql_rl::{PredicatePattern, TermPattern, TriplePattern, Variable};
+use crate::sparql_rl::{PredicatePattern, RuleElement, TermPattern, TriplePattern, Variable};
 use iri_rfc3987::Iri;
 use rdf_structural_model::{Literal, Subject, Term, Triple};
 use shacl_structural_model::{Aggregate, ExpressionForm};
@@ -44,6 +44,32 @@ pub(super) struct Evaluation<'g> {
     pub called: usize,
     /// Whether what is translated now is only evaluated for some graphs or focus nodes.
     pub is_conditional: bool,
+    /// What gives a variable a new term.
+    // bounded: by the size of one expression, as the bodies of functions.
+    pub made: Vec<RuleElement>,
+}
+impl<'g> Evaluation<'g> {
+    pub fn new(
+        rule: Values<'g>,
+        known: &'g Known<'g>,
+        focus: Option<TermPattern>,
+        most: usize,
+    ) -> Self {
+        Self {
+            rule,
+            focus,
+            most,
+            names: 0,
+            checks: Vec::new(),
+            is_checked: false,
+            known,
+            arguments: Vec::new(),
+            bound: HashSet::new(),
+            called: 0,
+            is_conditional: false,
+            made: Vec::new(),
+        }
+    }
 }
 impl Evaluation<'_> {
     pub fn nodes(&mut self, expression: &Expression) -> Evaluated<Vec<Choice>> {
