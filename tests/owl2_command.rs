@@ -2,27 +2,16 @@
 //!
 //! `owl2_conformance.rs` asks the library about each case.
 #![cfg(feature = "cli")]
+mod conformance_case;
 mod owl2_rl_support;
+use conformance_case::ConformanceCase;
 use owl2_conformance::{
     W3c,
     conformance_core::{index::CheckKind, known::KnownFailures, profile::ProfileToken},
 };
 use owl2_rl_support::Engine;
 use std::collections::BTreeSet;
-use tokio::io::AsyncReadExt;
 
-/// The text of a document in N-Triples, which the crate has for each document in RDF/XML.
-async fn document(suite: &W3c, case: &str, name: &str) -> String {
-    let index = suite.suite().index();
-    let mut cases = index.cases.iter();
-    let case = cases.find(|known| known.id.as_str() == case).unwrap();
-    let mut documents = case.documents.iter();
-    let document = documents.find(|known| known.name.as_str() == name).unwrap();
-    let mut text = String::new();
-    let mut reader = suite.suite().open(document).await.unwrap();
-    reader.read_to_string(&mut text).await.unwrap();
-    text
-}
 /// Whether the command finds a contradiction.
 fn is_refuted(premise: &str) -> bool {
     let output = Engine::run(&["check", "--rules", "owl2-rl"], premise);
@@ -60,8 +49,10 @@ async fn the_command_finds_what_follows_and_nothing_else() {
         ("New-Feature-Keys-003", "conclusion-nt", true),
         ("New-Feature-Keys-004", "nonconclusion-nt", false),
     ] {
-        let premise = document(&suite, case, "premise-nt").await;
-        let goal = document(&suite, case, goal).await;
+        // The crate has each document in RDF/XML in N-Triples too.
+        let documents = ConformanceCase::of(suite.suite(), case);
+        let premise = documents.document("premise-nt").await;
+        let goal = documents.document(goal).await;
         assert!(!is_refuted(&premise), "{case}");
         assert_eq!(follows(&goal, &premise), expected, "{case}");
     }
@@ -69,7 +60,8 @@ async fn the_command_finds_what_follows_and_nothing_else() {
 #[tokio::test]
 async fn the_command_finds_a_contradiction() {
     let suite = W3c::open().unwrap();
-    let premise = document(&suite, "New-Feature-AsymmetricProperty-001", "premise-nt").await;
+    let case = ConformanceCase::of(suite.suite(), "New-Feature-AsymmetricProperty-001");
+    let premise = case.document("premise-nt").await;
     assert!(is_refuted(&premise));
 }
 

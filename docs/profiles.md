@@ -82,7 +82,7 @@ Rust programs can also ask whether a graph follows under RDFS. That works for [m
 | [`shacl12-sparql-validation`](https://ekgf.org/conformance-profiles/shacl12-sparql-validation/) | Checks data | Partly | The same. |
 | [`shacl12-sparql-node-expr`](https://ekgf.org/conformance-profiles/shacl12-sparql-node-expr/) | Calculates | Partly | [Queries as expressions](cli.md#queries-as-expressions) work, but not inside another expression. |
 | [`shacl12-node-expr`](https://ekgf.org/conformance-profiles/shacl12-node-expr/) | Calculates | Partly | [These expressions](cli.md#triple-rules) work. Others, such as `shnex:sum`, are refused. |
-| [`shacl12-inference-rules`](https://ekgf.org/conformance-profiles/shacl12-inference-rules/) | Runs the rules | Experimental | All 49 W3C tests pass. Some [expressions and functions](cli.md#what-is-refused) are refused. |
+| [`shacl12-inference-rules`](https://ekgf.org/conformance-profiles/shacl12-inference-rules/) | Runs the rules | Experimental | All 48 W3C tests pass. Some [expressions and functions](cli.md#what-is-refused) are refused. |
 
 Not supported: [`shacl12-sparql-functions`](https://ekgf.org/conformance-profiles/shacl12-sparql-functions/), [`shacl12-profiling`](https://ekgf.org/conformance-profiles/shacl12-profiling/),
 [`shacl12-ui`](https://ekgf.org/conformance-profiles/shacl12-ui/), [`shacl12-compact-syntax`](https://ekgf.org/conformance-profiles/shacl12-compact-syntax/) and [`shacl10-js`](https://ekgf.org/conformance-profiles/shacl10-js/).
