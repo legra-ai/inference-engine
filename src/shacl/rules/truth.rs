@@ -42,7 +42,9 @@ impl Evaluation<'_> {
                     fails: Vec::new(),
                 };
                 // Without a node it is not true either.
-                if !choices.iter().any(|choice| choice.presence().is_empty()) {
+                let is_there = self.length(condition).is_some()
+                    || choices.iter().any(|choice| choice.presence().is_empty());
+                if !is_there {
                     truth.fails.push(self.none_of(v::IF, &choices)?);
                 }
                 for choice in choices {

@@ -24,6 +24,9 @@ impl Evaluation<'_> {
         function: SparqlFunction,
         arguments: &[Box<Expression>],
     ) -> Evaluated<Vec<Choice>> {
+        if Self::handles_errors(function) {
+            return self.with_errors(function, arguments);
+        }
         let part = PartName::from(function);
         for argument in arguments {
             if self
@@ -223,7 +226,7 @@ impl Calculation {
         }
     }
     /// Whether it is an error. A value is always the same term as itself.
-    fn has_no_value(self) -> Self {
+    pub(super) fn has_no_value(self) -> Self {
         let same = |value: Self| BuiltInCall {
             function: BuiltInFunction::SameTerm,
             arguments: vec![value.clone(), value],

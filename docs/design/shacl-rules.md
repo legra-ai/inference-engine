@@ -63,7 +63,8 @@ with the same checks and errors.
   patterns of the queries only.
 - **Triple rules** become patterns, one rule for each way in which their expressions give a triple. An
   expression gives a list, and what counts here is which nodes are in it. `shnex:count` counts the list:
-  its parts one by one, and then adds them. A path with several ways to a node is one relation there, so the node counts once.
+  its parts one by one, and then adds them. A path with several ways to a node is one relation there, so the node counts once. The group is for each start, which is
+  evaluated outside. A path without a step has the start itself as a case of its own, if no statement has that node.
   A path that starts from the node of another expression brings a check for a second node with it. An expression that always fails is refused before the run.
 - **A branch without a use** is not evaluated, as the draft wants, so it cannot fail. For a `shnex:if` whose condition
   no data can change, the other branch is not translated at all. If the data decides, an expression in a branch that always
@@ -74,6 +75,14 @@ with the same checks and errors.
   decides whether that happens. So such an expression brings a check with it: a rule that concludes
   something only if the expression fails for a focus node. The run then ends with an error that names the
   function and the node. In a layer that runs in steps, the check is made with the step of its rule.
+- **`coalesce`, `if`, `&&` and `||`** can have a result although an argument is an error, has no node or has several.
+  The draft calls all three the same for them. So their arguments bring no checks. Each becomes one calculation for each case that
+  the data can be in, and the engine calculates with errors as in SPARQL. For a path, there are two cases: no node, and the least node, which is
+  an error unless the number of nodes is one. If the path starts from another expression,
+  that is evaluated first, and a start that is an error makes the path one. A path without a step leads to a node without statements by the
+  first case. The cases of all arguments multiply, so an expression with many parts
+  can need more rules than the limit, and is refused. Only the whole expression has a check. What is still refused as an argument is a
+  `shnex:concat` whose length depends on the data, and a condition or a `shnex:count` with a part that fails for some nodes only.
 - **Paths with `*`, `+` and `?`** become [relations with recursive rules](#repeated-paths).
 - **A `BIND` that can fail** splits a query. In SPARQL the solution goes on without the value, and a triple of the template that
   needs it is left out. A rule drops such a solution. So the query becomes one rule for the solutions with a value, and one

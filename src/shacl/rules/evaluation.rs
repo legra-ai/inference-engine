@@ -166,6 +166,16 @@ impl Evaluation<'_> {
         }
         match expression.form() {
             Form::Var(_) | Form::Exists(_) | Form::Arg(_) => Some(1),
+            // These always have a result, or fail. The others need a node of each argument.
+            Form::Sparql {
+                function,
+                arguments,
+            } => {
+                let mut lengths = arguments.iter().map(|argument| self.length(argument));
+                let is_one =
+                    Self::handles_errors(*function) || lengths.all(|length| length == Some(1));
+                is_one.then_some(1)
+            }
             Form::Aggregate {
                 aggregate: Aggregate::Count,
                 ..
@@ -223,7 +233,7 @@ impl Evaluation<'_> {
         let literal = Literal::typed(text, Iri::<String>::known(datatype));
         literal.expect("the datatype needs no language")
     }
-    fn constant(&self, term: &Term) -> Evaluated<Choice> {
+    pub(super) fn constant(&self, term: &Term) -> Evaluated<Choice> {
         let node = Self::pattern(term).ok_or_else(|| {
             // It is a triple term, in which a blank node is no constant.
             self.rule.error(v::OBJECT, ShapeProblem::Unsupported)

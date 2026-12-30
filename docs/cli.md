@@ -547,8 +547,7 @@ fact for each combination. What RDF does not allow, such as a literal as subject
 | `[ :area ( … … ) ]`, `[ :total … ]` | The result of [a function of your own](#functions-of-your-own) |
 
 The functions are those of [SPARQL 1.2 RL](sparql-rl.md), such as `sparql:plus`, `sparql:concat` and
-`sparql:less-than`, also `sparql:sameValue` and hashes such as `sparql:sha256`. The other ones are refused: `bound`,
-`coalesce`, `if`, `logical-and`, `logical-or` and `rand`.
+`sparql:less-than`, also `sparql:sameValue` and hashes such as `sparql:sha256`. Only `bound` and `rand` are refused.
 `sparql:sameValue` is like `=`, but `NaN` has the same value as itself. In a query, where SPARQL does not have
 `sameValue`, use `=`.
 
@@ -578,6 +577,27 @@ a rule of shape <http://example.org/PersonShape>: <http://www.w3.org/ns/shacl-no
 A path such as `( :boss :name )` gives the names of all of them. In a constraint, such as `sh:values` or `sh:expression`, the
 same failure is no violation: `check` writes no report, and ends with status 2 and a message with the node. A normal run goes
 on without the shapes, and says so in a warning.
+
+`sparql:coalesce`, `sparql:if`, `sparql:logical-and` and `sparql:logical-or` can have a result although an argument has
+none. This gives a person the full name, or else one that is made of two parts, or else `"unknown"`:
+
+```turtle
+sh:values [ sparql:coalesce (
+    [ shnex:pathValues :fullName ]
+    [ sparql:concat ( [ shnex:pathValues :first ] " " [ shnex:pathValues :last ] ) ]
+    "unknown"
+) ]
+```
+
+| Function | What it does with an argument that fails, that gives no node, or that gives several |
+| --- | --- |
+| `sparql:coalesce` | Goes on to the next one |
+| `sparql:if` | Ignores it, if it is the branch that is not used |
+| `sparql:logical-and` | Is `false` if the other one is |
+| `sparql:logical-or` | Is `true` if the other one is |
+
+In all other cases the function itself fails. A person with two full names gets the made one here, so check with
+`sh:maxCount` if there can be only one.
 
 Other expressions are [refused](#what-is-refused), such as `shnex:sum` and `shnex:filterShape`.
 So is one that the standard says must always fail, such as a path that starts from two nodes.
