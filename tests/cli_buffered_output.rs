@@ -216,6 +216,37 @@ mod unix {
     }
 
     #[test]
+    fn a_group_that_cannot_be_kept_gives_its_rights_to_no_other() {
+        let folder = Folder::new();
+        let output = folder.path("out.nt");
+        // On macOS, a file gets the group of its folder, and few users are in that of `/tmp`.
+        let elsewhere = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o664))
+            .tempfile_in("/tmp")
+            .unwrap();
+        set_mode(elsewhere.path(), 0o664);
+        if elsewhere.persist(&output).is_err() {
+            return; // Another disk.
+        }
+        let group = fs::metadata(&output).unwrap().gid();
+        let new = folder.write("new.nt", "");
+        if fs::metadata(&new).unwrap().gid() == group || chown(&new, None, Some(group)).is_ok() {
+            return;
+        }
+        for (old, expected) in [(0o664, 0o644), (0o640, 0o600)] {
+            let foreign = folder.path("foreign.nt");
+            // A copy would have a group of ours.
+            fs::rename(&output, &foreign).unwrap();
+            set_mode(&foreign, old);
+            fs::hard_link(&foreign, &output).unwrap();
+            Folder::succeed(&output);
+            assert_eq!(mode(&output), expected);
+            assert_ne!(fs::metadata(&output).unwrap().gid(), group);
+            fs::rename(&foreign, &output).unwrap();
+        }
+    }
+
+    #[test]
     fn links_are_followed_also_to_a_file_that_is_absent() {
         for exists in [true, false] {
             let folder = Folder::new();

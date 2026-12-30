@@ -1,9 +1,35 @@
 //! Which arguments do not go together.
 use super::Args;
 use crate::cli::{buffered::LinkTarget, format::Format, rule_files::RuleChoice};
-use std::path::{Path, PathBuf};
+use anyhow::Context;
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+};
 
 impl Args {
+    /// Opening an output empties it, so an input that cannot be read has to be known before.
+    fn validate_inputs(&self) -> anyhow::Result<()> {
+        for path in self.inputs.iter().filter(|p| p.as_os_str() != "-") {
+            self.validate_input(path)
+                .with_context(|| format!("reading {}", path.display()))?;
+        }
+        Ok(())
+    }
+    fn validate_input(&self, path: &Path) -> anyhow::Result<()> {
+        if self.input_format.is_none() {
+            Format::from_path(path)?;
+        }
+        let found = path.metadata()?;
+        if found.is_dir() {
+            anyhow::bail!("it is a directory");
+        }
+        // A pipe can be opened only once.
+        if found.is_file() {
+            File::open(path)?;
+        }
+        Ok(())
+    }
     /// A file that can be written without replacing an input.
     fn validate_destination(&self, path: &Path) -> anyhow::Result<()> {
         let parent = path
@@ -120,6 +146,9 @@ impl Args {
             anyhow::bail!("--shapes needs a file, not stdin");
         }
         self.validate_distributions()?;
+        if destination.is_some() || self.metadata_output.is_some() {
+            self.validate_inputs()?;
+        }
         if let Some(path) = destination {
             self.validate_destination(path)?;
         }

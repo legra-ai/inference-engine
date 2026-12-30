@@ -1209,8 +1209,11 @@ What happens to the file that you name with `-o` or `--metadata-output`:
 
 - **Mode**: an existing file keeps its mode, and a new file gets the usual one. Until the result is complete,
   only you can read the temporary file.
-- **Owner and group** stay the same if you are allowed to give a file to them. If not, the file is yours, and
-  its mode counts for your group. Access control lists and other extra attributes are not kept.
+- **Owner and group** stay the same if you are allowed to give a file to them. If the group cannot stay, the
+  new group gets no more rights than everybody has.
+- **Access control lists** and other extra attributes are not kept. On Linux, the group can then get more
+  rights than the list gave it. Check the rights of such a file afterwards, or write it without
+  `--buffer-output`.
 - **Symbolic link**: the link stays, and the file that it points to is replaced, or made if it is absent.
 - **Hard link**: the other names of the file keep the old content.
 - **Named pipe or device**, such as `/dev/null` or `/dev/stdout`: it gets the result when that is complete.

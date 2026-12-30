@@ -162,7 +162,7 @@ impl Replaced {
         })?;
         Ok(())
     }
-    /// Give the complete output the owner, group and mode of the file that it replaces, or the
+    /// Give the complete output the group, owner and mode of the file that it replaces, or the
     /// mode of any new file.
     #[cfg(unix)]
     fn share(&self, file: &File) -> io::Result<()> {
@@ -171,23 +171,66 @@ impl Replaced {
             Ok(old) => {
                 let new = file.metadata()?;
                 // Often only the administrator may do this.
+                let keeps_group =
+                    old.gid() == new.gid() || fchown(file, None, Some(old.gid())).is_ok();
                 if old.uid() != new.uid() {
                     let _ = fchown(file, Some(old.uid()), None);
                 }
-                if old.gid() != new.gid() {
-                    let _ = fchown(file, None, Some(old.gid()));
-                }
-                old.mode()
+                Mode(old.mode()).shared(keeps_group)
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 // Only the system knows what it takes away from the mode of a new file.
                 let new = tempfile::Builder::new()
                     .permissions(fs::Permissions::from_mode(0o666))
                     .tempfile_in(self.folder())?;
-                new.as_file().metadata()?.mode()
+                Mode(new.as_file().metadata()?.mode()).shared(true)
             }
             Err(error) => return Err(error),
         };
-        file.set_permissions(fs::Permissions::from_mode(mode & 0o777))
+        file.set_permissions(fs::Permissions::from_mode(mode.0))
+    }
+}
+
+/// Who may do what with a file.
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Mode(u32);
+#[cfg(unix)]
+impl Mode {
+    const ALL: u32 = 0o777;
+    const GROUP: u32 = 0o070;
+    const OTHERS: u32 = 0o007;
+
+    /// The mode of a file that replaces one with this mode. The members of another group could do
+    /// before what all others can, so they get no more than that.
+    const fn shared(self, keeps_group: bool) -> Self {
+        let mode = self.0 & Self::ALL;
+        if keeps_group {
+            return Self(mode);
+        }
+        let others = (mode & Self::OTHERS) << 3;
+        Self(mode & (!Self::GROUP | others))
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::Mode;
+
+    #[test]
+    fn another_group_gets_no_more_than_others_have() {
+        for (old, expected) in [
+            (0o640, 0o600),
+            (0o660, 0o600),
+            (0o664, 0o644),
+            (0o644, 0o644),
+            (0o604, 0o604),
+            (0o666, 0o666),
+            (0o600, 0o600),
+            (0o100_640, 0o600),
+        ] {
+            assert_eq!(Mode(old).shared(false), Mode(expected), "{old:o}");
+            assert_eq!(Mode(old).shared(true), Mode(old & 0o777));
+        }
     }
 }
