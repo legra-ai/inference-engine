@@ -43,6 +43,8 @@ mod stages;
 mod unfolded;
 #[cfg_attr(not(feature = "engine"), allow(dead_code))]
 mod union;
+#[cfg(test)]
+mod union_tests;
 
 pub(crate) use atom::{Atom, Bindings, Slot};
 pub(crate) use calculation::Calculation;

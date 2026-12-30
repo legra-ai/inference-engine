@@ -111,7 +111,7 @@ impl Reasoner {
         .into_iter()
         .flatten()
         {
-            *named = Arc::new(named.extended_by(program));
+            *named = Arc::new(named.extended_by([program]));
         }
         self.profile = None;
         self

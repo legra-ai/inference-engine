@@ -1,5 +1,5 @@
 //! Programs that run one after the other.
-use super::{Relation, Rule, RuleProgram};
+use super::{Relation, Rule, RuleProgram, union::Numbering};
 use std::sync::Arc;
 
 /// The rules of a caller, in layers. The next layer starts when the ones before it are
@@ -142,11 +142,12 @@ impl RuleProgram {
     /// `GROUP` are apart, since they have to start over each time; see [`Self::starts_over`].
     pub(crate) fn step(programs: &[Self]) -> Self {
         let mut step = Self::default();
+        let mut numbering = Numbering::of(&mut step);
         // bounded: the rules of one finite rule set, as all lists here.
         let mut defining: Vec<Vec<Rule<usize>>> = Vec::new();
         let mut concluding = Vec::new();
         for program in programs {
-            let parts = step.take_in(program);
+            let parts = numbering.take_in(program);
             step.facts.extend(parts.facts);
             for (place, rules) in parts.strata.into_iter().enumerate() {
                 if place == defining.len() {
@@ -160,6 +161,7 @@ impl RuleProgram {
                 }
             }
         }
+        numbering.give_to(&mut step);
         for rules in defining.into_iter().chain([concluding]) {
             let (mut over, mut on): (Vec<_>, Vec<_>) = rules
                 .into_iter()
