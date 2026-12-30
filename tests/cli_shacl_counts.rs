@@ -5,7 +5,9 @@ mod checked;
 use checked::{check, run};
 
 /// `:a` has three nodes in two properties, of which one is in both. `:b` has one, and `:c` none.
-const DATA: &str = ":a a :T ; :p :x , :y ; :q :y , :z . :b a :T ; :q :x . :c a :T .
+/// `:b` leads to `:a` in two ways, and `:a` to itself in one.
+const DATA: &str = ":a a :T ; :p :x , :y ; :q :y , :z ; :one :a .
+    :b a :T ; :q :x ; :only 7 ; :one :a ; :two :a . :c a :T .
     :x :next :y . :y :next :x . ";
 const P: &str = "[ shnex:pathValues :p ]";
 const Q: &str = "[ shnex:pathValues :q ]";
@@ -100,6 +102,21 @@ fn a_path_gives_a_node_once() {
         [0, 0, 0]
     );
 }
+/// The number is the same, however many ways there are to the start.
+#[test]
+fn a_start_that_is_found_twice_counts_once() {
+    let count = |path: &str, start: &str| {
+        counts(
+            "",
+            &format!("[ shnex:pathValues {path} ; shnex:focusNode {start} ]"),
+        )
+    };
+    // Also `:x` and `:y` lead to each other.
+    let several = "( :p [ sh:zeroOrMorePath :next ] )";
+    let either = "[ shnex:pathValues [ sh:alternativePath ( :one :two ) ] ]";
+    assert_eq!(count(":p", either), [2, 2, 0]);
+    assert_eq!(count(several, either), [2, 2, 0]);
+}
 #[test]
 fn each_branch_has_its_number() {
     let when = |then: &str, other: &str| {
@@ -113,12 +130,12 @@ fn each_branch_has_its_number() {
 }
 #[test]
 fn a_function_gives_one_node_or_none() {
-    // Only `:b` has one value of `:q`, so this list is there for no other one.
-    let first = "[ shnex:pathValues :only ]";
-    let sum = format!("[ sparql:str ( {first} ) ]");
+    // Only `:b` has a value of `:only`, so the function gives a node for `:b` and no other one.
+    let text = "[ sparql:str ( [ shnex:pathValues :only ] ) ]";
+    assert_eq!(counts("", text), [0, 1, 0]);
     assert_eq!(
-        counts("", &format!("[ shnex:concat ( {sum} {P} ) ]")),
-        [2, 0, 0]
+        counts("", &format!("[ shnex:concat ( {text} {P} ) ]")),
+        [2, 1, 0]
     );
     let function = ":both a sh:NamedParameterExpressionFunction ;
         sh:parameter [ sh:path :one ; sh:keyParameter true ] , [ sh:path :other ] ;
@@ -145,6 +162,13 @@ fn what_cannot_be_counted_is_named() {
             "",
             "[ shnex:count [ shnex:pathValues [ sh:zeroOrMorePath :next ] ; shnex:focusNode
                 [ sparql:iri ( \"http://e.org/x\" ) ] ] ]",
+            "count> is not supported yet for nodes that depend on a count, a calculation",
+        ),
+        (
+            "",
+            "[ shnex:count [ shnex:pathValues :p ; shnex:focusNode
+                [ shnex:if [ shnex:exists [ shnex:pathValues :one ] ] ;
+                    shnex:then [ shnex:pathValues :one ] ; shnex:else :b ] ] ]",
             "count> is not supported yet for nodes that depend on a count, a calculation",
         ),
         (
