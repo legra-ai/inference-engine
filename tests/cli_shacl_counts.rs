@@ -140,6 +140,13 @@ fn what_cannot_be_counted_is_named() {
             "[ shnex:count [ shnex:instancesOf ( :A :B ) ] ]",
             "count> is not supported yet for the instances of several classes together",
         ),
+        // Such a path ends at its start in two ways, if the graph has the node, but in one node.
+        (
+            "",
+            "[ shnex:count [ shnex:pathValues [ sh:zeroOrMorePath :next ] ; shnex:focusNode
+                [ sparql:iri ( \"http://e.org/x\" ) ] ] ]",
+            "count> is not supported yet for nodes that depend on a count, a calculation",
+        ),
         (
             function,
             "[ :of ( [ shnex:pathValues :q ] ) ]",
@@ -150,7 +157,15 @@ fn what_cannot_be_counted_is_named() {
             "{functions} :S sh:targetClass :T ; sh:property
                 [ sh:path :none ; sh:values {input} ; sh:in () ] ."
         );
-        let output = checked::run(&shapes, DATA, "check data.ttl --shapes shapes.ttl");
+        let output = run(&shapes, DATA, "check data.ttl --shapes shapes.ttl");
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{input}: {errors}");
+        assert!(errors.contains(expected), "{input}: {errors}");
+        let shapes = format!(
+            "{functions} :S sh:targetClass :T ; sh:rule
+                [ a sh:TripleRule ; sh:predicate :r ; sh:object {input} ] ."
+        );
+        let output = run(&shapes, DATA, "data.ttl --shapes shapes.ttl");
         let errors = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(2), "{input}: {errors}");
         assert!(errors.contains(expected), "{input}: {errors}");
