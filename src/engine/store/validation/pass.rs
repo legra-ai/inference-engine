@@ -186,9 +186,13 @@ impl Pass {
         for layer in 0..self.plan.layers.len() {
             let nodes = Output::take(&self.output.focus[layer]).await?;
             if !nodes.is_empty() {
-                let exempt = self.exempt(layer, &nodes).await?;
-                let added = self.calculate(layer, &nodes, exempt.nodes.as_ref()).await?;
-                self.check(layer, &nodes, &exempt, &added).await?;
+                // bounded: the shapes of the layer that have nodes.
+                let shapes: Vec<_> = Self::numbers(&nodes).await?;
+                let shapes: Vec<_> = shapes.into_iter().map(ShapeUse::from_number).collect();
+                let exempt = self.exempt(&shapes, &nodes).await?;
+                let added = self.calculate(&shapes, &nodes, exempt.nodes.as_ref());
+                let added = added.await?;
+                self.check(&shapes, &nodes, &exempt, &added).await?;
                 self.read_lists().await?;
                 self.read_reifiers().await?;
             }
@@ -230,22 +234,20 @@ impl Pass {
         };
         parts.map(|(from, to)| (before(from), before(to))).collect()
     }
-    /// Check the shapes of one layer, and give those below their focus nodes.
+    /// Check the shapes of one layer that have nodes, and give those below their focus nodes.
     async fn check(
         self: &Arc<Self>,
-        layer: usize,
+        shapes: &[ShapeUse],
         nodes: &Rows<3>,
         exempt: &Exempt,
         added: &Added,
     ) -> io::Result<()> {
-        let parts = self.plan.layers[layer].iter().flat_map(|shape| {
+        let parts = shapes.iter().flat_map(|shape| {
             let number = shape.number();
             let range = [number, 0, 0]..[number + 1, 0, 0];
-            // Most shapes of a large shapes graph are for nothing in the data.
-            let is_used = nodes.estimate(range.clone()) > 0;
-            let ranges = is_used.then(|| nodes.split(range, Self::PART));
+            let ranges = nodes.split(range, Self::PART).into_iter();
             let added = added.get(&number).cloned();
-            ranges.into_iter().flatten().map(move |(from, to)| Part {
+            ranges.map(move |(from, to)| Part {
                 shape: *shape,
                 nodes: nodes.clone(),
                 exempt: exempt.clone(),
@@ -266,6 +268,10 @@ impl Pass {
         bound.map(|[shape, node, _]| [shape, node, 0])
     }
     async fn check_part(self: Arc<Self>, part: Part) -> io::Result<()> {
+        #[cfg(test)]
+        self.env
+            .checks
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut check = PartCheck::open(&self, &part).await?;
         let mut waiting = Applied::default();
         let mut is_target = false;

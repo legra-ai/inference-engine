@@ -14,7 +14,7 @@ use crate::{
     shacl::Conditions,
 };
 use sort_governor::{ColumnCursor, ColumnSession};
-use std::{io, sync::Arc};
+use std::{collections::HashSet, io, sync::Arc};
 use tokio::sync::Mutex;
 
 /// The use of a shape and a node, or the number of a condition and a node.
@@ -71,6 +71,8 @@ impl KnownConditions {
         };
         let classes = graph.classes().filter(|all| all.renames().is_some());
         let roots = self.conditions.roots.iter();
+        // bounded: the conditions of one finite rule set.
+        let wanted: HashSet<_> = wanted.iter().collect();
         let roots = roots.filter(|(_, condition)| wanted.contains(condition));
         let results: Arc<Mutex<ResultSession>> = Arc::new(Mutex::new(env.sort_few()));
         let opening = Opening {
