@@ -31,8 +31,8 @@ anyhow = { version = "1", optional = true }
 chrono = { version = "0.4", default-features = false, features = ["std"], optional = true }
 clap = { version = "4.6", features = ["derive"], optional = true }
 iri-rfc3987 = "0.3.22"
-rdf-line-codec = { version = "0.0.41", optional = true }
-rdf-turtle-codec = { version = "0.0.66", optional = true }
+rdf-line-codec = { version = "0.0.42", optional = true }
+rdf-turtle-codec = { version = "0.0.67", optional = true }
 fs4 = { version = "1.1.1", default-features = false, optional = true }
 sha1 = "0.11"
 sha2 = "0.11"
