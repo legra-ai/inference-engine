@@ -88,6 +88,7 @@ with the same checks and errors.
   a condition with several matches does not make more. Each has a variable, as a calculation can be in a rule several times, for its value and for
   whether it is an error. If an expression becomes several rules, all have its new terms in the same order, up to the last one that the
   rule uses. The place in the rule is a part of what makes a term, so a term is the same in all of them, and two are never one.
+  A check does the same with its queries for an expression.
 - **Paths with `*`, `+` and `?`** become [relations with recursive rules](#repeated-paths).
 - **A `BIND` that can fail** splits a query. In SPARQL the solution goes on without the value, and a triple of the template that
   needs it is left out. A rule drops such a solution. So the query becomes one rule for the solutions with a value, and one

@@ -72,6 +72,21 @@ impl<'g> Evaluation<'g> {
     }
 }
 impl Evaluation<'_> {
+    /// The patterns of a case, with the new terms first.
+    ///
+    /// The engine makes a new term for each match of what stands before it. An expression is
+    /// evaluated once for a focus node, however many ways lead to a condition in it. All cases
+    /// have the same terms at the same places, so two of them are never one.
+    pub fn ordered<'e>(
+        &self,
+        parts: impl IntoIterator<Item = &'e RuleElement>,
+    ) -> Vec<RuleElement> {
+        let parts: Vec<_> = parts.into_iter().collect();
+        let last = self.made.iter().rposition(|term| parts.contains(&term));
+        let made = &self.made[..last.map_or(0, |last| last + 1)];
+        let parts = parts.into_iter().filter(|part| !made.contains(part));
+        made.iter().chain(parts).cloned().collect()
+    }
     pub fn nodes(&mut self, expression: &Expression) -> Evaluated<Vec<Choice>> {
         if let Some(constants) = self.constants(expression) {
             let choices = constants.iter().map(|term| self.constant(term));
