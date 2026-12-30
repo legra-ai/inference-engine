@@ -1,5 +1,5 @@
 //! The files that `--shapes` names.
-use super::{args::Args, input::Loader, metadata::Input, store::Handle, work::Work};
+use super::{args::Args, input::Loader, metadata::Input, store::Handle};
 use crate::engine::{ShapesApart, delivery::Nowhere};
 use std::sync::Arc;
 
@@ -31,7 +31,6 @@ impl ShapeFiles {
         let storage = Handle::open(args.shape_settings(), || Ok(Arc::new(Nowhere)))?;
         let loader = Loader {
             storage: storage.clone(),
-            work: Arc::new(Work::new(args.max_steps.get())),
             // Their blank nodes are none of the data.
             first_scope: args.inputs.len(),
             args: Arc::new(args.for_shapes()),

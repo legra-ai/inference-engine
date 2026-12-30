@@ -292,6 +292,10 @@ impl Worker {
         let calculator = calculator.ok_or_else(|| {
             io::Error::other("a round with calculations has nothing to calculate with")
         })?;
+        // Each of them takes far longer than a row that is only read.
+        const COST: usize = 16;
+        let cost = COST * steps.len() * matches.len();
+        self.pace.passed(cost as u64).await?;
         *matches = calculator.apply(steps, matches).await?;
         Ok(())
     }

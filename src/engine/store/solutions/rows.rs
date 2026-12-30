@@ -3,6 +3,7 @@
 //! They are stored in one of a few widths. The columns that are left over are 0, which takes next
 //! to no space once a run is compressed.
 use super::super::Env;
+use crate::engine::work::Pace;
 use sort_governor::{ColumnCursor, ColumnRun, ColumnSession};
 use std::{io, slice::ChunksExact, sync::Arc};
 
@@ -56,7 +57,11 @@ impl Rows {
             Self::Sixteen(rows) => (Cursor::Sixteen(Box::new(rows.cursor())), 16),
             Self::ThirtyTwo(rows) => (Cursor::ThirtyTwo(Box::new(rows.cursor())), 32),
         };
-        RowCursor { cursor, width }
+        RowCursor {
+            cursor,
+            width,
+            pace: Pace::new(None),
+        }
     }
 }
 
@@ -66,6 +71,7 @@ pub(super) struct RowSession {
     width: usize,
     // bounded: `TOGETHER` values and one row.
     waiting: Vec<u64>,
+    pace: Pace,
 }
 impl RowSession {
     /// Equal rows all stay.
@@ -81,26 +87,19 @@ impl RowSession {
             session,
             width,
             waiting: Vec::new(),
+            pace: Pace::new(Some(env.work.clone())),
         }
     }
     /// Only one of equal rows stays.
     pub fn distinct(env: &Arc<Env>, columns: usize) -> Self {
-        let Self {
-            session,
-            width,
-            waiting,
-        } = Self::new(env, columns);
-        let session = match session {
+        let all = Self::new(env, columns);
+        let session = match all.session {
             Session::Four(rows) => Session::Four(rows.distinct()),
             Session::Eight(rows) => Session::Eight(rows.distinct()),
             Session::Sixteen(rows) => Session::Sixteen(rows.distinct()),
             Session::ThirtyTwo(rows) => Session::ThirtyTwo(rows.distinct()),
         };
-        Self {
-            session,
-            width,
-            waiting,
-        }
+        Self { session, ..all }
     }
     /// Add a row. [`Self::settle`] has to follow now and then.
     pub fn push(&mut self, row: impl IntoIterator<Item = u64>) {
@@ -117,6 +116,8 @@ impl RowSession {
         Ok(())
     }
     async fn sort(&mut self) -> io::Result<()> {
+        let rows = self.waiting.len() / self.width;
+        self.pace.rows(rows as u64).await?;
         each_width!(&mut self.session, Session, session => {
             session.extend(self.waiting.as_chunks().0).await?;
         });
@@ -125,6 +126,7 @@ impl RowSession {
     }
     pub async fn finish(mut self) -> io::Result<Rows> {
         self.sort().await?;
+        self.pace.end()?;
         Ok(match self.session {
             Session::Four(session) => Rows::Four(session.finish().await?),
             Session::Eight(session) => Rows::Eight(session.finish().await?),
@@ -198,6 +200,7 @@ impl<'a> Block<'a> {
 pub(super) struct RowCursor {
     cursor: Cursor,
     width: usize,
+    pace: Pace,
 }
 impl RowCursor {
     /// The next rows, which are then passed. `None` at the end.
@@ -206,7 +209,10 @@ impl RowCursor {
         let values = each_width!(&mut self.cursor, Cursor, cursor => {
             cursor.next().await?.map(<[_]>::as_flattened)
         });
-        Ok(values.map(|values| Block { values, width }))
+        let block = values.map(|values| Block { values, width });
+        // Whoever reads them can leave all of them out, and then sorts none.
+        self.pace.passed(block.map_or(0, Block::len) as u64).await?;
+        Ok(block)
     }
     /// Move forward to the first row that does not come before these values, and look at the
     /// rows from there. They are not passed.

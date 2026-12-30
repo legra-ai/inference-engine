@@ -28,6 +28,7 @@ use crate::engine::{
     id::Id,
     rdf::TermSyntax,
     unused::OwlReading,
+    work::Work,
 };
 use crate::reasoning::{OverturnedNegation, Roots, RuleSelection};
 use sort_governor::{ColumnRow, ColumnRun};
@@ -233,7 +234,7 @@ impl Handle {
     ) -> io::Result<Self> {
         let budget = Budget::new(settings.memory, settings.workers);
         let disk = Disk::new(settings.scratch, settings.max_scratch_bytes, &budget)?;
-        let env = Arc::new(Env::new(budget, disk));
+        let env = Arc::new(Env::new(budget, disk, settings.max_steps));
         let identity = Identity {
             policy: settings.numeric_identity,
             map: settings.datatypes,
@@ -283,6 +284,10 @@ impl Handle {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         *spelled = Some(found);
+    }
+    /// The steps of the run.
+    pub fn work(&self) -> &Arc<Work> {
+        &self.0.env.work
     }
     pub fn workers(&self) -> usize {
         self.0.env.budget.workers()

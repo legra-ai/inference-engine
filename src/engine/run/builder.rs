@@ -259,7 +259,9 @@ impl Engine {
         self.limits.inferred = facts;
         self
     }
-    /// The most work steps, for all graphs together.
+    /// The most work steps, for all graphs together. That is about one for each row that is
+    /// looked at. The number of a run can differ a little with the number of workers, so leave
+    /// some room above what a run needs.
     pub const fn max_steps(mut self, steps: NonZeroU64) -> Self {
         self.limits.steps = steps;
         self
@@ -348,6 +350,7 @@ impl Engine {
                 scratch: self.scratch.clone(),
                 max_scratch_bytes: self.limits.scratch_bytes.get(),
                 max_inferred: self.limits.inferred.get(),
+                max_steps: self.limits.steps.get(),
                 terms: self.terms(),
                 emit: self.emit,
                 same_as: rules.equality().then_some(self.same_as),

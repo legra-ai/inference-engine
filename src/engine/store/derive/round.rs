@@ -13,7 +13,7 @@ use super::{
     table::Table,
 };
 use crate::{
-    engine::id::Id,
+    engine::{id::Id, work::Work as Steps},
     reasoning::{Inference, bulk::Review, program::Rule},
 };
 use std::{
@@ -91,6 +91,8 @@ pub(in crate::engine::store) struct Reservations {
     pub review: Option<Review<Id>>,
     /// Whether the caller gets each match with its premises, and no row is derived.
     pub reports: bool,
+    /// Whether the rows that are examined are steps of the run.
+    pub counts: bool,
 }
 
 pub(super) struct Round {
@@ -99,6 +101,8 @@ pub(super) struct Round {
     rules: Reservations,
     pub reviewed: mpsc::Sender<Inference<Id>>,
     pub matches: AtomicU64,
+    /// What counts the rows for the run. `None` for a search beside the reasoning.
+    pub steps: Option<Arc<Steps>>,
     /// Empty; each worker sorts its rows by the same rules.
     pub session: KeySession,
     /// The same for what a round has beside facts, if a rule has any.
@@ -130,6 +134,7 @@ impl Round {
             .collect();
         Self {
             env: env.clone(),
+            steps: rules.counts.then(|| env.work.clone()),
             rules,
             calculating,
             reviewed,

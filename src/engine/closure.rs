@@ -189,7 +189,7 @@ impl Closures {
         }
         let empty = store.storage.base(mentions);
         let empty = ClosureStore {
-            store: Store::new(store.storage.clone(), empty, store.work.clone()),
+            store: Store::new(store.storage.clone(), empty),
             blanks: BTreeMap::new(),
             empty: None,
         };

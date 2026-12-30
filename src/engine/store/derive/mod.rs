@@ -107,6 +107,7 @@ impl Derivation {
             hidden,
             review: None,
             reports: true,
+            counts: false,
         };
         let mut search = Self::with(env, reading, reservations, 1).await?;
         Ok(match search.next().await? {

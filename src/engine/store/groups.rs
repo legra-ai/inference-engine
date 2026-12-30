@@ -160,6 +160,7 @@ impl Graph {
             hidden: check.hidden.clone(),
             review: None,
             reports: false,
+            counts: false,
         };
         let mut derivation = Derivation::start(&env, reading, reservations).await?;
         let found = loop {

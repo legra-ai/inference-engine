@@ -16,7 +16,6 @@ use crate::{
         id::Id,
         source::Store,
         store::{Batch, Handle, LoadError, ReportedFinding, ReportedUse, Stated, TermLimits},
-        work::Work,
     },
     reasoning::ReasoningError,
     sparql_rl::ExecutableRuleSet,
@@ -138,7 +137,6 @@ impl Job {
                 return;
             }
         };
-        let work = Work::new(self.rules.limits.steps.get());
         let shapes = self.shapes;
         let task = Task {
             storage,
@@ -151,7 +149,6 @@ impl Job {
             with_imports: self.with_imports,
             terms,
             outputs: outputs.clone(),
-            work: Arc::new(work),
         };
         runtime.block_on(async {
             tokio::select! {
@@ -190,7 +187,6 @@ pub(super) struct Task {
     pub(super) with_imports: bool,
     terms: TermLimits,
     outputs: mpsc::Sender<Output>,
-    work: Arc<Work>,
 }
 impl Task {
     async fn run(self, shapes: Option<ShapesApart>, statements: mpsc::Receiver<Vec<Quad>>) {
@@ -225,7 +221,7 @@ impl Task {
         let shown_to = found.validation.as_ref().map(Validation::shown_to);
         rules.shown_to = shown_to.unwrap_or_default();
         let storage = self.storage.clone();
-        let mut evaluation = Evaluation::new(storage, rules, self.work.clone()).await?;
+        let mut evaluation = Evaluation::new(storage, rules).await?;
         let mut validation = found.validation;
         while let Some(mut store) = evaluation.next_graph().await? {
             if let Some(validation) = &mut validation {

@@ -18,6 +18,7 @@ impl Graph {
             hidden: round.hidden.clone(),
             review: round.review.clone(),
             reports: round.reports,
+            counts: true,
         };
         let earlier = round.earlier.map(AsView::as_view);
         let runs = |relation: &Relation| relation.runs().map(|(_, keys)| keys).collect();

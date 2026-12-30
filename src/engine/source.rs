@@ -35,11 +35,11 @@ pub(crate) struct Store {
     listed: Option<u64>,
 }
 impl Store {
-    pub fn new(storage: Handle, graph: Graph, work: Arc<Work>) -> Self {
+    pub fn new(storage: Handle, graph: Graph) -> Self {
         Self {
+            work: storage.work().clone(),
             storage,
             graph,
-            work,
             stored: StoredTriples::new(),
             novel: 0,
             derivation: None,
@@ -308,8 +308,8 @@ impl ReasoningStore for Store {
         match self.graph.advance(derivation).await? {
             Ok(inference) => Ok(RoundStep::Review(inference)),
             Err([novel, matches]) => {
+                // The workers have counted them.
                 self.derivation = None;
-                self.work.steps(matches)?;
                 self.novel += novel;
                 Ok(RoundStep::Done { matches })
             }
