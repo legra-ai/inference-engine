@@ -47,21 +47,8 @@ impl<'g, 'l> Translation<'g, 'l> {
         head: TriplePattern,
         parts: impl IntoIterator<Item = &'e Vec<RuleElement>>,
     ) -> Result<(Rule, RuleFocus), ShapeError> {
-        let parts: Vec<_> = parts.into_iter().flatten().cloned().collect();
-        // The engine makes a new term for each match of what stands before. An expression is
-        // evaluated once for a focus node, however many ways lead to a condition in it. All
-        // rules for it have the same terms at the same places, so two of them are never one.
-        let made = &self.evaluation.made;
-        let last = made.iter().rposition(|term| parts.contains(term));
-        let made = &made[..last.map_or(0, |last| last + 1)];
-        let parts = parts.iter().filter(|part| !made.contains(part));
-        let body: Vec<_> = self
-            .start
-            .iter()
-            .chain(made)
-            .chain(parts)
-            .cloned()
-            .collect();
+        let parts = self.evaluation.ordered(parts.into_iter().flatten());
+        let body: Vec<_> = self.start.iter().cloned().chain(parts).collect();
         if body.len() > self.limits.body_elements() {
             let owner = self.evaluation.rule;
             return Err(owner.error(v::OBJECT, ShapeProblem::TooLarge));

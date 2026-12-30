@@ -599,8 +599,8 @@ sh:values [ sparql:coalesce (
 In all other cases the function itself fails. A person with two full names gets the made one here, so check with
 `sh:maxCount` if there can be only one.
 
-Each `sparql:uuid`, `sparql:struuid` and `sparql:bnode` without an argument makes one new term for each focus node. All subjects of a
-triple rule get the same one. A check has only `sparql:bnode` of these three.
+Each `sparql:uuid`, `sparql:struuid` and `sparql:bnode` without an argument makes one new term for each focus node, and in
+`sh:expression` for each value. All subjects of a triple rule get the same one. A check has only `sparql:bnode` of these three.
 
 Other expressions are [refused](#what-is-refused), such as `shnex:sum` and `shnex:filterShape`.
 So is one that the standard says must always fail, such as a path that starts from two nodes.

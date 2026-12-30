@@ -160,12 +160,9 @@ impl<'g> Translation<'g> {
     fn failures(&mut self) -> Result<Vec<FailureQuery>, ShapeError> {
         let checks = std::mem::take(&mut self.evaluation.checks);
         let failures = checks.iter().map(|check| {
+            let elements = self.evaluation.ordered(&check.elements);
             Ok(FailureQuery {
-                query: Self::query(
-                    QueryForm::Ask,
-                    Projection::none(),
-                    self.group(&check.elements)?,
-                ),
+                query: Self::query(QueryForm::Ask, Projection::none(), self.group(&elements)?),
                 part: check.part.clone(),
                 failure: check.failure,
             })
@@ -173,6 +170,7 @@ impl<'g> Translation<'g> {
         failures.collect()
     }
     fn select(&mut self, choice: &Choice) -> Result<Query, ShapeError> {
+        let elements = self.evaluation.ordered(&choice.elements);
         let projected = Projected {
             position: Position::START,
             variable: Variable::new("result".to_owned()),
@@ -181,7 +179,7 @@ impl<'g> Translation<'g> {
         Ok(Self::query(
             QueryForm::Select,
             Projection::Some(vec![projected]),
-            self.group(&choice.elements)?,
+            self.group(&elements)?,
         ))
     }
     const fn query(form: QueryForm, projection: Projection, pattern: Group) -> Query {
