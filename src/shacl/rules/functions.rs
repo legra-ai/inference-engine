@@ -79,12 +79,13 @@ impl Evaluation<'_> {
         }
         self.refuse_too_many(self.checks.len())
     }
-    /// Look for several nodes of an argument, whose choices these are.
+    /// Look for several nodes of an expression that has to give one. These are its choices.
     pub(super) fn check(
         &mut self,
         part: &PartName,
         argument: &Expression,
         choices: &[Choice],
+        failure: EvaluationFailure,
     ) -> Evaluated<()> {
         if self.is_checked || self.is_one_at_most(argument) {
             return Ok(());
@@ -94,7 +95,7 @@ impl Evaluation<'_> {
         let several = self.several(argument, choices);
         self.is_checked = false;
         for elements in several? {
-            self.fails(elements, part, EvaluationFailure::SeveralValues)?;
+            self.fails(elements, part, failure)?;
         }
         Ok(())
     }

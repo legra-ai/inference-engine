@@ -537,7 +537,7 @@ fact for each combination. What RDF does not allow, such as a literal as subject
 | --- | --- |
 | An IRI, a literal, or a list such as `( :a :b )` | These nodes |
 | `[ shnex:var "focusNode" ]`, or `sh:this` as in SHACL 1.0 | The target node |
-| `[ shnex:pathValues :child ]` | The values of a property of the target node, or of another node with `shnex:focusNode`. All [paths](#paths-in-rules) of SHACL are possible. |
+| `[ shnex:pathValues :child ]` | The values of a property of the target node, or of another node with `shnex:focusNode`, such as `[ shnex:pathValues :name ; shnex:focusNode [ shnex:pathValues :boss ] ]`. Without a start there are no values, and several starts end the run with an error. All [paths](#paths-in-rules) of SHACL are possible. |
 | `[ shnex:instancesOf :Person ]` | The instances of a class and its subclasses |
 | `[ shnex:count … ]` | How many nodes a path or a class gives, or `0` |
 | `[ shnex:exists … ]` | `true` or `false` |
@@ -557,6 +557,27 @@ is no result, as when a text is multiplied. The error names the function and the
 of the output [can be there](#direct-or-buffered-output).
 The branch of a `shnex:if` that is not used is not evaluated, so it cannot fail, and neither can a `sh:defaultValue` for a
 node that has a value. If some nodes should get nothing, leave out `shnex:then` or `shnex:else`.
+
+**A path can start from the node of another expression**, but from one only. This rule gives people the name of their boss:
+
+```turtle
+:PersonShape sh:targetClass :Person ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:predicate :bossName ;
+        sh:object [ shnex:pathValues :name ; shnex:focusNode [ shnex:pathValues :boss ] ] ;
+    ] .
+```
+
+Somebody without a `:boss` gets no `:bossName`. If `:ada` has two, the run ends with status 1 and this message:
+
+```text
+a rule of shape <http://example.org/PersonShape>: <http://www.w3.org/ns/shacl-node-expr#focusNode> fails: a path has to start from one node, and here are several, for <http://example.org/ada> in the default graph
+```
+
+A path such as `( :boss :name )` gives the names of all of them. In a constraint, such as `sh:values` or `sh:expression`, the
+same failure is no violation: `check` writes no report, and ends with status 2 and a message with the node. A normal run goes
+on without the shapes, and says so in a warning.
 
 Other expressions are [refused](#what-is-refused), such as `shnex:sum` and `shnex:filterShape`.
 So is one that the standard says must always fail, such as a path that starts from two nodes.

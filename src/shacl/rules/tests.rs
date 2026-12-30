@@ -385,11 +385,6 @@ fn expressions_that_cannot_be_used_are_refused() {
             Unsupported,
         ),
         (
-            "[ shnex:pathValues :p ; shnex:focusNode [ shnex:pathValues :p ] ]",
-            "focusNode",
-            Unsupported,
-        ),
-        (
             "[ shnex:pathValues :p ; shnex:focusNode (:a :b) ]",
             "focusNode",
             Failure(EvaluationFailure::SeveralFocusNodes),
