@@ -130,11 +130,13 @@ impl Batch {
                 None => break,
             }
         }
+        // Before anything changes, so that a batch goes on without a term that has no room.
+        let end = u32::try_from(self.texts.len() + text.len()).map_err(io::Error::other)?;
         self.index.insert(hash, next);
         let members = self.bits(term.members);
         self.texts.push_str(text);
         self.terms.push(LocalTerm {
-            end: u32::try_from(self.texts.len()).map_err(io::Error::other)?,
+            end,
             class: term.class,
             hash: TextHash::of(&self.hasher, text),
             mentions: term.mentions,

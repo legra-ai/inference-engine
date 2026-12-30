@@ -347,8 +347,8 @@ that differ in nothing but a spelling.
 Two facts of the input that differ only in the spelling stay two facts, in all forms. The
 run does not decide which one the author meant.
 
-A line on stderr counts the values that are written in several ways, after the line about
-combined names, and `--quiet` leaves it out. It is no finding: the data is not wrong.
+A line on stderr counts the values of the input that are written in several ways, after the line about
+combined names, and `--quiet` leaves it out. What rules calculate does not count. The line is no finding: the data is not wrong.
 
 ## Proofs
 
