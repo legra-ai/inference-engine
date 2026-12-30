@@ -1,4 +1,6 @@
-use super::vocabulary::{NODE_VALIDATOR, PROPERTY_VALIDATOR, RULE, SPARQL, SUBCLASS, VALIDATOR};
+use super::vocabulary::{
+    NODE_VALIDATOR, PROPERTY, PROPERTY_VALIDATOR, RULE, SPARQL, SUBCLASS, VALIDATOR,
+};
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
 use std::{
@@ -11,7 +13,14 @@ use std::{
 const MAXIMUM_STATEMENTS: usize = ShapesGraph::MOST;
 
 /// The properties for which a node is asked who has it: there can be as many rules as statements.
-const OWNING: [&str; 5] = [RULE, SPARQL, VALIDATOR, NODE_VALIDATOR, PROPERTY_VALIDATOR];
+const OWNING: [&str; 6] = [
+    RULE,
+    SPARQL,
+    VALIDATOR,
+    NODE_VALIDATOR,
+    PROPERTY_VALIDATOR,
+    PROPERTY,
+];
 
 /// The predicate and the object of a subject.
 type Statement = (Iri<String>, Term);
