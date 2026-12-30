@@ -41,7 +41,8 @@ pub(super) enum Role {
     /// The join after this one has the same first step. Each match of that goes on with
     /// the one of the two that has fewer rows to read.
     Choosing(Driving),
-    /// The join before this one chooses it for some matches.
+    /// A join before this one gives it some matches: it chooses, or they have a value that
+    /// cannot be calculated ahead.
     Chosen,
 }
 /// Some rows that drive a join, for one worker.
@@ -75,21 +76,29 @@ impl Join {
                 continue;
             }
             for added in 0..driven {
-                let Some(join) = Self::over(rule, &mut runs, added).await? else {
+                let Some((join, waiting)) = Self::over(rule, &mut runs, added).await? else {
                     continue;
                 };
                 match Triangle::of(&join) {
                     Some(triangle) if checks && triangle.is_wide(&join, &mut runs).await? => {
                         joins.extend(triangle.joins(rule, &runs, env).await?);
                     }
-                    _ => joins.push(join),
+                    _ => {
+                        joins.push(join);
+                        joins.extend(waiting);
+                    }
                 }
             }
         }
         Ok(joins)
     }
-    /// The join for the added rows of one premise. `None` if a premise has no rows.
-    async fn over(rule: &Rule<Id>, runs: &mut Runs, added: usize) -> io::Result<Option<Self>> {
+    /// The join for the added rows of one premise, and those for matches whose values cannot
+    /// be calculated ahead. `None` if a premise has no rows.
+    async fn over(
+        rule: &Rule<Id>,
+        runs: &mut Runs,
+        added: usize,
+    ) -> io::Result<Option<(Self, Vec<Self>)>> {
         let mut rows = Vec::with_capacity(rule.premises.len());
         for (premise, atom) in rule.premises.iter().enumerate() {
             let range = Self::covered(atom.constants());
@@ -105,8 +114,23 @@ impl Join {
                 rows[premise].alike = runs.alike(atom.relation, place, range).await?;
             }
         }
-        let steps = rule.best_steps(&rows);
-        Ok(steps.map(|steps| Self::new(rule, steps, runs, added)))
+        let Some(steps) = rule.best_steps(&rows) else {
+            return Ok(None);
+        };
+        let waiting = rule.steps_without_ahead(&steps, &rows).into_iter();
+        let waiting = waiting.map(|steps| Self {
+            role: Role::Chosen,
+            ..Self::new(rule, steps, runs, added)
+        });
+        // bounded: one per premise of a finite rule.
+        let waiting = waiting.collect();
+        Ok(Some((Self::new(rule, steps, runs, added), waiting)))
+    }
+    /// How many joins after this one is the one for matches whose values cannot be calculated
+    /// before the premise at `depth`.
+    pub fn waits(&self, depth: usize) -> usize {
+        let steps = self.steps[..=depth].iter();
+        steps.filter(|step| !step.ahead.is_empty()).count()
     }
     pub fn new(rule: &Rule<Id>, steps: Vec<Step>, runs: &Runs, added: usize) -> Self {
         let gathered = Gathered::new(rule, runs);

@@ -237,12 +237,34 @@ impl Rule<Id> {
     /// it waits, as each match would read all its rows.
     /// What can be calculated before a premise is known for it.
     pub(super) fn steps(&self, driving: usize, sizes: &[Size]) -> Vec<Step> {
-        let mut known = vec![false; self.variables];
-        let mut steps = vec![Step::new(self, driving, &mut known)];
+        self.steps_after(&[driving], sizes, true)
+    }
+    /// For each step that calculates something before it, the steps of a match for which that
+    /// cannot be done. The premises before it are read already. Those after it come in the best
+    /// order for a rule that calculates everything at the end.
+    pub(super) fn steps_without_ahead(&self, steps: &[Step], sizes: &[Size]) -> Vec<Vec<Step>> {
         // bounded: the premises of one finite rule.
-        let mut left: Vec<_> = (0..sizes.len()).filter(|other| *other != driving).collect();
+        let order: Vec<_> = steps.iter().map(|step| step.premise).collect();
+        let places = (0..steps.len()).filter(|place| !steps[*place].ahead.is_empty());
+        places
+            .map(|place| self.steps_after(&order[..place], sizes, false))
+            .collect()
+    }
+    /// The order that starts with some premises, with or without values calculated ahead.
+    fn steps_after(&self, first: &[usize], sizes: &[Size], calculates: bool) -> Vec<Step> {
+        let mut known = vec![false; self.variables];
+        let step = |premise: &usize| Step::new(self, *premise, &mut known);
+        let mut steps: Vec<_> = first.iter().map(step).collect();
+        // bounded: the premises of one finite rule.
+        let mut left: Vec<_> = (0..sizes.len())
+            .filter(|one| !first.contains(one))
+            .collect();
         loop {
-            let ahead = Ahead::new(self, &known);
+            let ahead = if calculates {
+                Ahead::new(self, &known)
+            } else {
+                Ahead::none(&known)
+            };
             let best = left.iter().enumerate().min_by_key(|(_, premise)| {
                 let atom = &self.premises[**premise];
                 let is_apart = !atom.is_joined(&ahead.known);

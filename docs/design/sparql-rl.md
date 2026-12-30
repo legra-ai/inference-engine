@@ -217,7 +217,9 @@ does not say which facts are from the input, so the library's own executor refus
   value, so the patterns after it are read only for the matches that are left. A value that the next pattern or
   group has too is calculated before that one is read, which is then a lookup. After `SET (?k := …)`, each match reads the rows
   with its own `?k`, and not those of all matches. For this a rule can start with a pattern that has more rows than
-  another one: up to eight times as many, or any number if a match would otherwise read all rows of a pattern. Everything else
+  another one: up to eight times as many, or any number if a match would otherwise read all rows of a pattern. Such a value
+  can be longer than the store allows, and a later pattern or `FILTER` can still drop the match. So only this match goes on without
+  the value, which is calculated after the patterns. It ends the run only if the match is complete. Everything else
   that a rule calculates comes after its patterns and before its `NOT`s. A solution without a value, because of an error, is
   dropped. A calculated literal goes into the dictionary in its canonical form, and RDFS types it as
   it does one of the input. If a pattern also gives the variable of a `SET` a value, the two have to be

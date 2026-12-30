@@ -8,11 +8,14 @@ use super::{
         run::Keys,
     },
     Derivation, Event, Reading, Reservations,
+    filters::Calculations,
+    rule::Size,
 };
 use crate::engine::ScratchFiles;
 use crate::{
     engine::id::{Id, TermClass},
-    reasoning::program::{self, Atom, Rule, RuleReference, Slot},
+    expressions::{Expression, Function},
+    reasoning::program::{self, Atom, Calculation, Rule, RuleReference, Slot},
 };
 use datalog_structural_model::RuleIndex;
 use std::{collections::BTreeSet, num::NonZeroUsize, sync::Arc, time::Instant};
@@ -186,6 +189,28 @@ async fn keys_without_rows_do_not_hide_those_that_have_some() {
         found.push(&env, keys).await.unwrap();
         assert_eq!(rows(&mut found).await, expected);
     }
+}
+/// A filter that needs nothing calculated comes first, so that a match which goes calculates
+/// nothing.
+#[test]
+fn a_filter_comes_before_a_value_that_it_does_not_need() {
+    let size = Size::of(1);
+    let mut rule = rule(atom(0, 9, 2), vec![atom(0, 1, 1), atom(2, 2, 3)]);
+    let is_literal = |variable| {
+        let variable = Expression::Operand(Slot::Variable(variable));
+        Calculation::Keep(Expression::Call(Function::IsLiteral, vec![variable]))
+    };
+    let value = Expression::Operand(Slot::Variable(1));
+    rule.calculations = vec![
+        Calculation::Meet(Slot::Variable(3), value.clone()),
+        is_literal(3),
+        is_literal(1),
+    ];
+    let steps = rule.steps(0, &[size; 2]);
+    let calculations = Calculations::new(rule.calculations.clone(), &steps, rule.variables);
+    let ordered = [is_literal(1), Calculation::Set(3, value), is_literal(3)];
+    assert_eq!(calculations.after(1), ordered);
+    assert!(calculations.last.is_empty());
 }
 
 /// `x 1 c, c 9 d → x 1 d`: property 1 gives the class, and 9 is an equivalence.

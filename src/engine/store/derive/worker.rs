@@ -197,7 +197,13 @@ impl Worker {
     ) -> io::Result<()> {
         while group.len() > 0 {
             let filters = round.joins[number].calculations.after(depth);
-            self.calculate(filters, group).await?;
+            let mut later = Table::new(round.joins[number].rule.variables);
+            self.calculate(filters, group, Some(&mut later)).await?;
+            if later.len() > 0 {
+                // They go on with a join that has read the same premises.
+                let number = number + round.joins[number].waits(depth);
+                Box::pin(self.look_up(round, (number, depth), &mut later)).await?;
+            }
             if depth == round.joins[number].steps.len() {
                 return self.complete(round, number, group).await;
             }

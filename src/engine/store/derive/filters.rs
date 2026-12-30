@@ -8,9 +8,9 @@ use std::collections::HashSet;
 
 /// What a join calculates, in the order in which it does so.
 pub(super) struct Calculations {
-    /// For each step, the filters that can be tested after it, and the values that the next one
-    /// needs. These values come first, as a filter can have one that a later calculation of the
-    /// rule gives. A match that is dropped reads nothing for the steps that follow.
+    /// For each step, the filters that can be tested after it, then the values that the next one
+    /// needs, and then the filters that have one of these. A match that is dropped calculates and
+    /// reads nothing more.
     // bounded: the filters of one finite rule.
     early: Vec<Vec<Calculation<Id>>>,
     /// All others, once every premise is read.
@@ -20,21 +20,24 @@ pub(super) struct Calculations {
 impl Calculations {
     /// `calculations` are in the order of the rule, which has some number of variables.
     pub fn new(calculations: Vec<Calculation<Id>>, steps: &[Step], variables: usize) -> Self {
+        // After which step a variable has its value, and whether that is calculated then.
         // bounded: the variables of one finite rule.
         let mut known_after = vec![None; variables];
         // bounded: as the calculations.
         let mut advanced = HashSet::new();
         // bounded: as the calculations, for finitely many steps.
         let mut early = vec![Vec::new(); steps.len()];
+        // bounded: as `early`.
+        let mut ahead = vec![Vec::new(); steps.len()];
         for (place, step) in steps.iter().enumerate() {
             for one in &step.ahead {
                 // The first step has nothing before it from which a value could come.
-                known_after[one.variable].get_or_insert(place - 1);
+                known_after[one.variable].get_or_insert((place - 1, true));
                 advanced.insert(one.place);
-                early[place - 1].push(one.calculation.clone());
+                ahead[place - 1].push(one.calculation.clone());
             }
             for variable in step.variables() {
-                known_after[variable].get_or_insert(place);
+                known_after[variable].get_or_insert((place, false));
             }
         }
         let mut last = Vec::new();
@@ -44,7 +47,7 @@ impl Calculations {
             }
             let place = match &calculation {
                 Calculation::Keep(condition) => {
-                    let mut place = Some(0);
+                    let mut place = Some((0, false));
                     condition.visit(&mut |slot| {
                         if let Slot::Variable(variable) = slot {
                             let known = known_after[*variable];
@@ -55,10 +58,17 @@ impl Calculations {
                 }
                 Calculation::Set(..) | Calculation::Meet(..) => None,
             };
-            match place.and_then(|place| early.get_mut(place)) {
+            let filters = place.and_then(|(place, is_ahead)| {
+                let filters = if is_ahead { &mut ahead } else { &mut early };
+                filters.get_mut(place)
+            });
+            match filters {
                 Some(filters) => filters.push(calculation),
                 None => last.push(calculation),
             }
+        }
+        for (filters, ahead) in early.iter_mut().zip(ahead) {
+            filters.extend(ahead);
         }
         Self { early, last }
     }

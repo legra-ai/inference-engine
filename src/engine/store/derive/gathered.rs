@@ -287,7 +287,7 @@ impl Worker {
         let Some(gathered) = &join.gathered else {
             unreachable!("other rules conclude from their last premise");
         };
-        self.calculate(&join.calculations.last, group).await?;
+        self.calculate(&join.calculations.last, group, None).await?;
         for absence in &gathered.absences {
             *group = self.without_excluded(round, absence, group).await?;
         }

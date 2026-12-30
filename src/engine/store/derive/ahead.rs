@@ -101,6 +101,13 @@ impl<'a> Ahead<'a> {
         }
         Self { known, all }
     }
+    /// Nothing is calculated before every premise is read.
+    pub const fn none(known: &'a [bool]) -> Self {
+        Self {
+            known: Cow::Borrowed(known),
+            all: Vec::new(),
+        }
+    }
     /// Those that a premise needs, so that all it can have of these values is known.
     pub fn needed_by(self, premise: &Atom<Id>) -> Vec<Advanced> {
         let mut wanted = vec![false; self.known.len()];
