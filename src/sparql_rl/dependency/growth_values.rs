@@ -140,7 +140,39 @@ impl Effect {
             | F::Sha512 => Self::New,
             F::BNode | F::Rand | F::StrUuid | F::Uuid => Self::OfSolution,
             F::If => Self::Choice,
-            _ => Self::Form,
+            // A function that is new here has to be in one of these lists.
+            F::Abs
+            | F::Ceil
+            | F::Coalesce
+            | F::Datatype
+            | F::Day
+            | F::Floor
+            | F::Hours
+            | F::Iri
+            | F::Lang
+            | F::LangDir
+            | F::LCase
+            | F::Minutes
+            | F::Month
+            | F::Now
+            | F::Object
+            | F::Predicate
+            | F::Round
+            | F::Seconds
+            | F::Str
+            | F::StrAfter
+            | F::StrBefore
+            | F::StrDt
+            | F::StrLang
+            | F::StrLangDir
+            | F::StrLen
+            | F::Subject
+            | F::SubStr
+            | F::Timezone
+            | F::Tz
+            | F::UCase
+            | F::Uri
+            | F::Year => Self::Form,
         }
     }
 }

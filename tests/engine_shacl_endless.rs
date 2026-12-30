@@ -1,6 +1,8 @@
 //! SHACL rules that go on for ever are told before they run.
 #![cfg(feature = "cli")]
 mod engine_support;
+#[path = "engine_shacl_endless/expressions.rs"]
+mod expressions;
 use engine_support::{Batches, Reader, command, written};
 use inference_engine::{
     engine::{Collected, Engine, FindingDetails, FindingKind, RunEnd},
