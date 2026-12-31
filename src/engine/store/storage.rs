@@ -22,6 +22,9 @@ pub(super) struct Env {
     /// How often shapes were checked for some of their nodes.
     #[cfg(test)]
     pub checks: std::sync::atomic::AtomicUsize,
+    /// How often a class was looked up for a condition or for the rules.
+    #[cfg(test)]
+    pub class_lookups: std::sync::atomic::AtomicUsize,
 }
 impl Env {
     pub fn new(budget: Budget, disk: Disk, max_steps: u64) -> Self {
@@ -33,6 +36,8 @@ impl Env {
             all_workers: Mutex::default(),
             #[cfg(test)]
             checks: Default::default(),
+            #[cfg(test)]
+            class_lookups: Default::default(),
         }
     }
     /// Sort about `count` distinct rows on one of the workers, while others may sort

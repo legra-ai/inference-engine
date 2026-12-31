@@ -73,8 +73,8 @@ impl Pass {
     /// Find the values that are no instances of the classes that they should have.
     pub async fn test_classes(&self) -> io::Result<()> {
         let mut found = self.found();
-        let mut instances = self.instances.0.cursor();
-        let mut last = None;
+        let mut instances = self.instances.cursor();
+        let mut last: Option<([u64; 2], bool)> = None;
         let mut rows = Output::take(&self.output.classes).await?.cursor();
         while let Some(rows) = rows.next().await? {
             for [set, value, shape, place, focus, times] in rows {
@@ -82,6 +82,11 @@ impl Pass {
                 let is_instance = match last {
                     Some((known, is_instance)) if known == wanted => is_instance,
                     _ => {
+                        let is_same = last.is_some_and(|([known, _], _)| known == *set);
+                        if !is_same {
+                            self.instances
+                                .expect(u32::try_from(*set).map_err(io::Error::other)?)?;
+                        }
                         let next = instances.seek(&wanted).await?;
                         next.is_some_and(|rows| rows[0] == wanted)
                     }

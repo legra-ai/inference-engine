@@ -95,6 +95,7 @@ impl Validator {
             storage: &self.storage,
             plan,
             graph,
+            shapes: None,
             statements,
             hierarchy: &self.hierarchy,
             classes,

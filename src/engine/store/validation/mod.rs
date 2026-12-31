@@ -30,6 +30,7 @@ mod places;
 mod plan;
 mod prepared;
 mod queries;
+mod reach;
 mod reifiers;
 mod results;
 mod shape_use;
