@@ -44,6 +44,7 @@ file system, so none is left behind, even if the process is killed.
 | focus, path, value | As in the validation report, each if there is one. |
 | contradicts | The class, property, restriction or assertion that the statement contradicts, if there is one. |
 | statement | The triple that shows the problem, if there is one, and whether the input has that triple in that graph. |
+| hidden | Terms with the problem that the statement does not show: the two that it makes equal, or a literal inside a triple term. |
 | graph | The graph that was checked. |
 
 - **Stated or not.** The engine knows the rows of the input, so it answers this when it delivers the finding. A triple
