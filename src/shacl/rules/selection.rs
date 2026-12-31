@@ -1,7 +1,7 @@
 //! Which rules run.
 use super::Purpose;
 use crate::shacl::{
-    Entailment, IllFormed, ShapeError, ShapeProblem, ShapesGraph, discovery::Kinds, error::Role,
+    Entailment, IllFormed, ShapeError, ShapeProblem, ShapesGraph, discovery::Kinds, role::Role,
     values::Values, vocabulary as v,
 };
 use rdf_structural_model::Term;

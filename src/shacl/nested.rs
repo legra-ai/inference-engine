@@ -5,7 +5,7 @@ use super::{
 };
 use rdf_structural_model::Term;
 use shacl_structural_model::Component;
-use std::collections::HashSet;
+use std::{collections::HashSet, slice};
 
 impl ShapesGraph {
     /// The shapes that a shape refers to, sometimes twice.
@@ -139,37 +139,39 @@ impl<'g> Values<'g> {
 }
 impl Reader<'_> {
     /// Where the shapes are that a constraint refers to.
-    pub(super) fn nested(&self, values: Values<'_>, constraint: &Constraint) -> Nested {
-        let places = |shapes: &[Term]| shapes.iter().map(|shape| self.place(shape)).collect();
-        match constraint {
-            Component::Node(shape)
-            | Component::Not(shape)
-            | Component::SomeValue(shape)
-            | Component::MemberShape(shape)
-            | Component::ReifierShape { shape, .. } => Nested {
-                members: places(std::slice::from_ref(shape)),
-                siblings: Vec::new(),
-            },
-            Component::And(shapes) | Component::Or(shapes) | Component::Xone(shapes) => Nested {
-                members: places(shapes),
-                siblings: Vec::new(),
-            },
+    pub(super) fn nested(
+        &self,
+        values: Values<'_>,
+        constraint: &Constraint,
+    ) -> Result<Nested, ShapeError> {
+        let (property, shapes) = match constraint {
+            Component::Node(shape) => (v::NODE, slice::from_ref(shape)),
+            Component::Not(shape) => (v::NOT, slice::from_ref(shape)),
+            Component::SomeValue(shape) => (v::SOME_VALUE, slice::from_ref(shape)),
+            Component::MemberShape(shape) => (v::MEMBER_SHAPE, slice::from_ref(shape)),
+            Component::ReifierShape { shape, .. } => (v::REIFIER_SHAPE, slice::from_ref(shape)),
+            Component::QualifiedValueShape { shape, .. } => (v::QUALIFIED, slice::from_ref(shape)),
+            Component::And(shapes) => (v::AND, shapes.as_slice()),
+            Component::Or(shapes) => (v::OR, shapes.as_slice()),
+            Component::Xone(shapes) => (v::XONE, shapes.as_slice()),
+            _ => return Ok(Nested::default()),
+        };
+        let place = |shape| self.place(values, property, shape);
+        let siblings = match constraint {
             Component::QualifiedValueShape {
-                shape, disjoint, ..
+                shape,
+                disjoint: true,
+                ..
             } => {
-                let siblings = disjoint.then(|| self.siblings(values.id, shape));
-                Nested {
-                    members: places(std::slice::from_ref(shape)),
-                    siblings: siblings.unwrap_or_default(),
-                }
+                let found = self.graph().siblings(values.id).into_iter();
+                let others = found.filter(|sibling| *sibling != shape);
+                others.map(place).collect::<Result<_, _>>()?
             }
-            _ => Nested::default(),
-        }
-    }
-    /// The other qualified shapes of the shapes that have this property shape.
-    fn siblings(&self, property_shape: &Term, own: &Term) -> Vec<Option<super::ShapeIndex>> {
-        let found = self.graph().siblings(property_shape).into_iter();
-        let others = found.filter(|shape| *shape != own);
-        others.map(|shape| self.place(shape)).collect()
+            _ => Vec::new(),
+        };
+        Ok(Nested {
+            members: shapes.iter().map(place).collect::<Result<_, _>>()?,
+            siblings,
+        })
     }
 }

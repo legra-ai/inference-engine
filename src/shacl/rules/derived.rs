@@ -4,10 +4,10 @@ use super::{
 };
 use crate::shacl::{
     ShapeError, ShapeProblem,
-    error::Role,
     expression::{Expression, ExpressionReader},
     functions::Scope,
     operation::Operation,
+    role::Role,
     values::Values,
     vocabulary as v,
 };

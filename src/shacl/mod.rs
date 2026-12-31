@@ -67,6 +67,7 @@ mod prefixes;
 mod reader;
 mod recursion;
 mod relation;
+mod role;
 #[cfg(feature = "engine")]
 mod rules;
 mod shape;

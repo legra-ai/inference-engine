@@ -1,4 +1,6 @@
-use super::{EvaluationFailure, UnsupportedCase, ill_formed::IllFormed, pattern::PatternError};
+use super::{
+    EvaluationFailure, UnsupportedCase, ill_formed::IllFormed, pattern::PatternError, role::Role,
+};
 #[cfg(feature = "engine")]
 use super::{KnownCheck, PartName, Shape, Undescribed};
 use crate::sparql_rl::{CheckError, ConstructError};
@@ -9,38 +11,6 @@ use rdf_structural_model::Term;
 #[cfg(feature = "engine")]
 use shacl_structural_model::ShaclPath;
 use std::{error::Error, fmt};
-
-/// What a node of the shapes graph is read as.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Role {
-    Shape,
-    Rule,
-    Template,
-    RuleSet,
-    /// Something that declares prefixes.
-    Prefixes,
-    /// A value of `sh:sparql`.
-    Constraint,
-    Component,
-    Validator,
-    /// One that is made of a node expression.
-    Function,
-}
-impl Role {
-    const fn word(self) -> &'static str {
-        match self {
-            Self::Shape => "shape",
-            Self::Rule => "rule",
-            Self::Template => "rule template",
-            Self::RuleSet => "rule set",
-            Self::Prefixes => "prefixes of",
-            Self::Constraint => "SPARQL constraint",
-            Self::Component => "constraint component",
-            Self::Validator => "validator",
-            Self::Function => "function",
-        }
-    }
-}
 
 /// What tells people which node without an IRI is meant.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -96,6 +66,7 @@ impl fmt::Display for ShapeName {
             }
             (_, Some(Hint::Property(path))) => match self.role {
                 Role::Shape => write!(f, "a shape for the property <{path}>"),
+                #[cfg(feature = "engine")]
                 _ => write!(f, "a {word} of a shape for the property <{path}>"),
             },
             (Term::BlankNode(node), None) => write!(f, "{word} _:{}", node.label()),
@@ -182,6 +153,8 @@ pub enum ShapeProblem {
     /// A node expression is a blank node without a statement that this version knows, or a
     /// condition is a node without any.
     NothingKnown,
+    /// It names a shape that this program left out by mistake. Every node would conform to it.
+    NotRead,
     /// It is nested too deep, or too large, or contains itself.
     TooLarge,
     /// The processor of a rule set refuses its rules.
@@ -364,6 +337,10 @@ impl fmt::Display for ShapeError {
             ShapeProblem::NothingKnown => f.write_str(
                 " has a node about which nothing is known, such as [], or a call of a function \
                  without a definition",
+            ),
+            ShapeProblem::NotRead => f.write_str(
+                " depends on a shape that was not read. This is a mistake in this program, so please \
+                 report it",
             ),
             ShapeProblem::TooLarge => f.write_str(
                 " is nested deeper or larger than this version allows, or contains itself",

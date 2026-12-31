@@ -6,10 +6,10 @@ use super::{
 use crate::shacl::{
     IllFormed, OrderedValue, ShapeError, ShapeProblem, ShapesGraph,
     discovery::Kinds,
-    error::Role,
     expression::ExpressionReader,
     functions::{Known, Scope},
     prefixes::Declarations,
+    role::Role,
     values::Values,
     vocabulary as v,
 };
