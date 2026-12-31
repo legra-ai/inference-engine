@@ -3,14 +3,17 @@ use super::{documents::Documents, refusal::Refusal};
 use inference_engine::engine::{
     Collected, Engine, EngineError, FindingDetails, FindingKind, RunEnd, Statements,
 };
-use rdf_structural_model::{GraphName, Quad, Subject, Term};
+use inference_engine::shacl::DisallowedSeverities;
+use rdf_structural_model::{BlankNodeId, GraphName, Quad, Subject, Term};
 use shacl_conformance::conformance_core::judge::{Answer, ProductErrorKind};
-use std::num::NonZeroUsize;
+use std::{collections::HashSet, num::NonZeroUsize};
 
-#[derive(Clone, Copy)]
+const NOTE: &str = "https://ekgf.org/ontology/data-quality#Note";
+
+#[derive(Clone)]
 pub enum Task {
-    /// The report.
-    Validation,
+    /// The report. Results with these severities make that the data does not conform.
+    Validation(DisallowedSeverities),
     /// What the rules infer.
     Derivation,
 }
@@ -23,7 +26,10 @@ impl Task {
             .workers(NonZeroUsize::MIN)
             .memory(64 << 20);
         match self {
-            Self::Validation => engine.findings_only().report_in(GraphName::Default),
+            Self::Validation(disallowed) => engine
+                .findings_only()
+                .conformance_disallows(disallowed)
+                .report_in(GraphName::Default),
             Self::Derivation => engine,
         }
     }
@@ -32,16 +38,27 @@ impl Task {
 /// The facts of a run.
 pub struct Found(Vec<Quad>);
 impl Found {
-    /// Run the rules. If they are in the data, also run them from there, which must give the same.
+    /// Use the shapes. If they are in the data, also use them from there, which must give the same.
     pub async fn of(task: Task, documents: &Documents) -> Result<Self, Answer> {
-        let engine = task.engine().shapes(documents.shapes()?);
+        let engine = task.clone().engine().shapes(documents.shapes()?);
         let found = Self::with(engine, documents).await;
         if documents.is_one() {
             let own = Self::with(task.engine(), documents).await;
-            let [found, own] =
+            let [apart, own] =
                 [&found, &own].map(|found| found.as_ref().ok().map(Self::unlabelled));
-            if found != own {
-                let both = format!("{own:?} with the rules in the data, and {found:?} apart");
+            if apart != own {
+                let [apart, own] = [apart, own].map(Option::unwrap_or_default);
+                let only = |these: &[String], others: &[String]| {
+                    let only = these.iter().filter(|fact| !others.contains(fact));
+                    only.cloned().collect::<Vec<_>>().join(", ")
+                };
+                let both = format!(
+                    "{} facts with the shapes in the data, only there [{}]; {} apart, only there [{}]",
+                    own.len(),
+                    only(&own, &apart),
+                    apart.len(),
+                    only(&apart, &own)
+                );
                 return Err(Answer::error(ProductErrorKind::Internal, both));
             }
         }
@@ -76,13 +93,38 @@ impl Found {
         }
         Ok(Self(results.facts))
     }
-    /// The facts in an order, with blank nodes that all look the same.
+    /// The nodes with what the report notes about the documents, such as an import that is not
+    /// loaded. That can depend on where the shapes are, and `shacl_reports.rs` tests it.
+    // bounded: by the statements of a test case.
+    fn notes(&self) -> HashSet<&BlankNodeId> {
+        let notes = self.0.iter().filter_map(|fact| {
+            let triple = fact.triple();
+            match (triple.subject(), triple.object()) {
+                (Subject::BlankNode(node), Term::Iri(class)) if class.as_str() == NOTE => {
+                    Some(node)
+                }
+                _ => None,
+            }
+        });
+        notes.collect()
+    }
+    /// The facts in an order, without notes, and with blank nodes that all look the same.
     fn unlabelled(&self) -> Vec<String> {
+        let notes = self.notes();
+        let is_about_note = |fact: &&Quad| {
+            let triple = fact.triple();
+            let subject =
+                matches!(triple.subject(), Subject::BlankNode(node) if notes.contains(node));
+            let object = matches!(triple.object(), Term::BlankNode(node) if notes.contains(node));
+            subject || object
+        };
         let term = |term: &Term| match term {
             Term::BlankNode(_) => "_:".to_owned(),
+            Term::Iri(iri) => format!("<{iri}>"),
             term => format!("{term:?}"),
         };
-        let facts = self.0.iter().map(|fact| {
+        let facts = self.0.iter().filter(|fact| !is_about_note(fact));
+        let facts = facts.map(|fact| {
             let triple = fact.triple();
             let subject = match triple.subject() {
                 Subject::BlankNode(_) => "_:".to_owned(),

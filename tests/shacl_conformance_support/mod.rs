@@ -1,9 +1,10 @@
-//! The engine with SHACL rules, as the runner of the suites asks it.
+//! The engine with shapes and SHACL rules, as the runner of the suites asks it.
 #[path = "../conformance_support/mod.rs"]
 pub mod conformance_support;
 mod documents;
 mod found;
 mod refusal;
+mod severities;
 use conformance_support::{Document, Sender};
 use documents::Documents;
 use found::{Found, Task};
@@ -13,7 +14,7 @@ use shacl_conformance::conformance_core::{
     product::{Asked, FactSink, Product, ProductIdentity, Question, Reply},
 };
 
-/// SHACL rules, and shapes for what they infer, through the library.
+/// Shapes and SHACL rules, through the library.
 pub struct Shacl;
 impl Product for Shacl {
     fn identity(&self) -> Option<ProductIdentity> {
@@ -27,16 +28,18 @@ impl Product for Shacl {
             Asked::Validation {
                 data,
                 shapes,
-                // The default of the engine is that of SHACL 1.2.
-                disallowed_severities: None,
-            } => (Task::Validation, Reply::Report, data, shapes),
+                disallowed_severities: severities,
+            } => match severities::disallowed(question, severities.as_deref()) {
+                Ok(disallowed) => (Task::Validation(disallowed), Reply::Report, data, shapes),
+                Err(answer) => return answer.into(),
+            },
             Asked::Derivation { data, rules } => {
                 let reply = Reply::Facts {
                     contradiction: false,
                 };
                 (Task::Derivation, reply, data, rules)
             }
-            _ => return Answer::Unsupported("rules answer no such question".to_owned()).into(),
+            _ => return Answer::Unsupported("shapes answer no such question".to_owned()).into(),
         };
         let answered = async {
             let documents = Documents::read(question, data, shapes).await?;

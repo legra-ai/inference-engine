@@ -1,5 +1,0 @@
-1.2/functions/blankNodeArgument-001 5 sh:bodyExpression
-1.2/functions/instanceCount-example 5 sh:bodyExpression
-1.2/functions/langLabelCount-example 5 sh:bodyExpression
-1.2/functions/singleInstanceOf-001 5 sh:bodyExpression
-1.2/functions/spacedConcat-example 5 sh:bodyExpression

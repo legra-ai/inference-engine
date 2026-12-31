@@ -26,8 +26,8 @@ prove that every possible graph is handled correctly.
 | OWL 2 RL (`tests/owl2_conformance.rs`, `tests/owl2_command.rs`) | 82 of 98 checks pass | The rules cannot find what nine others expect, and seven checks are wrong themselves. [Each one](owl2-rl.md#w3c-test-cases) is explained. |
 | SPARQL 1.2 RL, reading rules (`tests/sparql12_rl_conformance.rs`) | 319 of 319 pass | 212 about syntax, 86 about well-formed rules and 21 about rules with `NOT`. |
 | SPARQL 1.2 RL, running rules (the same file, and `tests/sparql12_rl_command.rs`) | 75 of 75 pass | The library finds exactly the expected facts. For four cases the command is asked too. |
-| W3C suites for SHACL Core 1.0 and 1.2 (`src/engine/store/validation/tests/w3c.rs`) | 260 of 260 pass, 98 of them for 1.0 | [Checking shapes](cli.md#check-data-against-shapes) gives the expected results in these cases. |
-| W3C suites for SHACL SPARQL 1.0 and 1.2 (the same file) | 118 of 123 pass | [SPARQL in shapes](cli.md#sparql-in-shapes) gives the expected results, or refuses the query where the case wants that. In four cases for 1.0 the draft of 1.2 wants something else, which the command does. The other 5 need functions that a shapes graph declares. |
+| W3C suites for SHACL Core 1.0 and 1.2 (`tests/shacl_conformance.rs`, `tests/shacl_command.rs`) | 270 of 270 pass, 96 of them for 1.0 | [Checking shapes](cli.md#check-data-against-shapes) gives the expected report. Shapes in the data are also given apart from it, with the same results. For two more cases for 1.0 [no answer is known to be right](#shacl-cases-without-the-expected-result). |
+| W3C suites for SHACL SPARQL 1.0 and 1.2 (the same files) | 113 of 122 pass | [SPARQL in shapes](cli.md#sparql-in-shapes) gives the expected report, or refuses the query where the case wants that. [Each of the other nine](#shacl-cases-without-the-expected-result) is explained. |
 | Random shapes (`src/engine/store/validation/tests/random.rs`) | All agree | For 150 random graphs with random shapes the results are the same as those of a plain evaluation, which follows the text of the standard node by node. |
 | Queries in shapes (`src/engine/store/validation/tests/queries.rs`) | All agree | For 60 random graphs, eleven queries find the same as the built-in constraints that mean the same, also inside of `sh:not` and `sh:or`. |
 | W3C tests for SHACL Inference Rules (`tests/shacl_conformance.rs`, `tests/shacl_command.rs`) | 48 of 48 pass | The library infers exactly the expected facts, gives the expected report, or refuses the rules where the case wants that. If the [rules](cli.md#rules-in-shacl) are in the data, they are also given apart from it, with the same result. |
@@ -52,6 +52,32 @@ and compare two ways to get the answer.
 | Default options (`tests/cli_defaults.rs`) | 60 random graphs agree | The output has all facts, except those that [ADR 0014](adr/0014-command-line-defaults.md) leaves out. |
 | Random SPARQL RL rules (`tests/sparql_rl_random.rs`, `tests/sparql_rl_not_library.rs`) | All agree | 40 sets of rules without `NOT` and 40 with it give the same facts as a simple program that tries every match. That is also so with 1 MiB of memory, with the input in another order, and with equal names. The library does the same for 60 sets with `NOT`. |
 | A real database on disk (Oxigraph with RocksDB) | 29 pass | The engine reads only the selected graph, and gives the right answer after the database is closed and opened again, and after facts are added or removed. |
+
+### SHACL cases without the expected result
+
+Five cases for SHACL 1.2 use a function in SPARQL that the shapes graph declares itself, with `sh:bodyExpression`. The
+engine does not have such functions. It says so and gives no report:
+
+| Case | What its function does |
+| --- | --- |
+| `blankNodeArgument-001` | Returns its argument. A call with a blank node has to be an error in SPARQL. |
+| `instanceCount-example` | Counts the instances of a class, also those of its subclasses, with a node expression. |
+| `langLabelCount-example` | Counts the labels of a node in one language, with a query. The language can be left out. |
+| `singleInstanceOf-001` | Finds the only instance of a class, with a query. None or several have to be an error. |
+| `spacedConcat-example` | Puts a space between two texts, with an expression in SPARQL. |
+
+Four cases for SHACL 1.0 want something that the [draft of 1.2](https://www.w3.org/TR/shacl12-sparql/) changed. The engine
+does what 1.2 says:
+
+| Case | SHACL 1.0 | SHACL 1.2 |
+| --- | --- | --- |
+| `pre-binding-006`, `unsupported-sparql-004` | A sub-`SELECT` has to select `$this`. | There is no such rule, so the query is used. |
+| `unsupported-sparql-002` | `VALUES` is forbidden. | It is only forbidden for a variable that has its value from outside, such as `$this`. The query is used. |
+| `shapesGraph-001` | An engine can offer `$shapesGraph`, or refuse the query. | The variable is gone. The query is refused. |
+
+In two more cases for SHACL Core 1.0, `path-strange-001` and `path-strange-002`, a path is a list and an inverse path at
+once. The standard does not say what that means, and the suite for 1.2 no longer has them. The engine takes the list, as these
+cases expect.
 
 ## What an answer means
 
