@@ -59,7 +59,7 @@ async fn main() -> ExitCode {
         let checks = suite.checks(regime, Version::Rdf12);
         checks.expected_results(expected.iter().copied())
     });
-    let runner = Runner::new(Decisions);
+    let runner = Runner::new(Decisions::BothAnswer);
     selections
         .into_iter()
         .fold(runner, Runner::select)
