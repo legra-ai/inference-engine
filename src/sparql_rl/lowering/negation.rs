@@ -84,6 +84,7 @@ impl ElementVariables {
                 // None of these can be inside a NOT or GROUP.
                 Element::Not(_)
                 | Element::Group(_)
+                | Element::Combined(_)
                 | Element::Conforming(_)
                 | Element::Constructed(_) => {}
             }

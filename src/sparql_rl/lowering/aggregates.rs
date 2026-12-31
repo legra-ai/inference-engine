@@ -118,6 +118,10 @@ impl AggregateCall {
             }
             AggregateArgument::Variable(variable) => variable,
         };
+        self.computation_over(argument.into())
+    }
+    /// The same with the values of another variable.
+    pub(super) fn computation_over(&self, argument: VariableSymbol) -> AggregateComputation {
         AggregateComputation::Fold {
             aggregator: match self.function {
                 AggregateFunction::Count if self.distinct => Aggregator::CountDistinct,
@@ -126,7 +130,7 @@ impl AggregateCall {
                 AggregateFunction::Max => Aggregator::MaxAll,
                 AggregateFunction::Sum => Aggregator::SumAll,
             },
-            input: BindExpr::Term(Term::Variable(argument.into())),
+            input: BindExpr::Term(Term::Variable(argument)),
         }
     }
 }

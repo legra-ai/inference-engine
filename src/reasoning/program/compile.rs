@@ -6,9 +6,11 @@ use super::{
     unfolded::Unfolded,
 };
 use crate::reasoning::{ExecutionProfile, RuleSelection};
-use datalog_structural_model::{self as datalog, Program, RuleIndex};
+use datalog_structural_model::{
+    self as datalog, Literal, PredicateSymbol, Program, RuleHead, RuleIndex,
+};
 use rdf_reasoning::{OwlCardinalityRuleId, OwlContradictionRuleId, OwlListRuleId, RuleId};
-use std::num::NonZeroUsize;
+use std::{collections::HashMap, num::NonZeroUsize};
 
 /// A checked rule program that this engine can execute.
 ///
@@ -177,6 +179,15 @@ impl RuleProgram {
         let order = program.stratify().map_err(ProgramError::Invalid)?;
         let mut facts = Vec::new();
         let mut strata = vec![Vec::new(); order.strata.len()];
+        // The rules that put their matches into the same groups run together, when all of them can.
+        // bounded: the groups of one finite program.
+        let mut complete: HashMap<&PredicateSymbol, usize> = HashMap::new();
+        for (rule, stratum) in program.rules.iter().zip(&order.rule_stratum) {
+            if let ([Literal::Aggregate(_)], RuleHead::Atom(head)) = (&rule.body[..], &rule.head) {
+                let last = complete.entry(&head.predicate).or_default();
+                *last = (*last).max(*stratum);
+            }
+        }
         for (index, rule) in program.rules.iter().enumerate() {
             let id = unfolded.origin(index);
             let compiler = Compiler::new(id, signature, &mut constants, &unfolded, &relations);
@@ -186,7 +197,13 @@ impl RuleProgram {
             if rule.body.is_empty() && rules.iter().all(is_fact) {
                 facts.extend(rules);
             } else {
-                strata[order.rule_stratum[index]].extend(rules);
+                let last = match (&rule.body[..], &rule.head) {
+                    ([Literal::Aggregate(_)], RuleHead::Atom(head)) => {
+                        complete.get(&head.predicate)
+                    }
+                    _ => None,
+                };
+                strata[*last.unwrap_or(&order.rule_stratum[index])].extend(rules);
             }
         }
         // What a `GROUP` reads is in lower strata. The rules that read its groups can be in the

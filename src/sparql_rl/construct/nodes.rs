@@ -26,7 +26,11 @@ impl Nodes {
                 Element::Target(target) => self.pattern(&target.pattern, MatchedGraph::Everything),
                 Element::Triple(pattern) => self.pattern(pattern, graph),
                 Element::Path(path) => paths.push(path),
-                Element::Filter(_) | Element::Conforming(_) | Element::Constructed(_) => {}
+                // No query has a combined one.
+                Element::Filter(_)
+                | Element::Conforming(_)
+                | Element::Constructed(_)
+                | Element::Combined(_) => {}
                 Element::Set(set) => {
                     self.paths(std::mem::take(&mut paths), graph);
                     if let Expression::Variable(other) = &set.expression {

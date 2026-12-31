@@ -1,6 +1,9 @@
 //! Puts the rule of a relation in the place where other rules read the relation, and gives
 //! each `GROUP` a relation.
-use super::{Grouping, OwnRelations, RuleReference, own::PATHS};
+use super::{
+    Grouping, OwnRelations, RuleReference,
+    own::{GATHERED, PATHS},
+};
 use datalog_structural_model::{
     AggregateBody, Atom, Literal, PredicateSymbol, Program, Rule, RuleHead, RuleIndex, Term,
     VariableSymbol,
@@ -18,7 +21,8 @@ use std::borrow::Cow;
 ///
 /// A `GROUP` is the other way around. It becomes a rule of its own, whose relation has one row
 /// for each group. That rule belongs to a lower stratum, so the groups are complete before
-/// another rule reads them.
+/// another rule reads them. If the group is over a relation that several rules fill, it gets a rule
+/// for each of these, and all of them put their matches into the same groups.
 pub(super) struct Unfolded<'a> {
     /// The rules, each with its place in the program.
     // bounded: the rules of one finite program.
@@ -37,6 +41,19 @@ pub(super) struct Grouped {
     /// The variables that make a solution.
     // bounded: the variables of one finite rule.
     solution: Vec<VariableSymbol>,
+    /// What fills its relation, if several rules do.
+    // bounded: the rules of one finite program.
+    sources: Vec<Source>,
+    /// The number of the first of these, among the groups and all sources.
+    first_source: usize,
+}
+/// One rule of a relation that several rules fill.
+#[derive(Clone)]
+struct Source {
+    relation: Atom,
+    body: Vec<Literal>,
+    /// How many of its literals repeat what the rule has before the group.
+    repeated: usize,
 }
 impl<'a> Unfolded<'a> {
     /// Every rule as it is.
@@ -55,10 +72,22 @@ impl<'a> Unfolded<'a> {
         unfolded.take_out_groups(name);
         // bounded: the relations of one finite program.
         let mut read: Vec<Atom> = Vec::new();
+        // bounded: the rules of one finite program.
+        let mut sources: Vec<Source> = Vec::new();
         for place in 0..unfolded.rules.len() {
             // The rule of a relation comes before those that read it, so it is unfolded.
-            let body = &unfolded.rules[place].1.body;
-            let body = match body.as_slice() {
+            let rule = &unfolded.rules[place].1;
+            let gathered = match &rule.head {
+                RuleHead::Atom(head) if Self::is_gathered(head) => Some(head.clone()),
+                _ => None,
+            };
+            let before = rule.body.len();
+            let first = rule.body.first();
+            // It starts with the relation that has what comes before the group.
+            let goes_on = first.is_some_and(
+                |first| matches!(first, Literal::Positive(atom) if unfolded.is_inlined(atom)),
+            );
+            let body = match rule.body.as_slice() {
                 [Literal::Aggregate(group)] => {
                     let inner = unfolded.unfold(&group.inner_body, place, &mut read);
                     inner.map(|inner_body| {
@@ -73,11 +102,67 @@ impl<'a> Unfolded<'a> {
             if let Some(body) = body {
                 unfolded.rules[place].1.to_mut().body = body;
             }
+            if let Some(relation) = gathered {
+                let body = unfolded.rules[place].1.body.clone();
+                sources.push(Source {
+                    relation,
+                    repeated: match goes_on {
+                        true => body.len() + 1 - before,
+                        false => 0,
+                    },
+                    body,
+                });
+            }
         }
+        unfolded.gather(sources);
         unfolded
             .rules
             .retain(|(_, rule)| !matches!(&rule.head, RuleHead::Atom(head) if read.contains(head)));
         unfolded
+    }
+    fn is_gathered(atom: &Atom) -> bool {
+        atom.predicate.as_str().starts_with(GATHERED)
+    }
+    /// Give each group over a relation that several rules fill the bodies of these rules, one at
+    /// a time. All of them say with the same variables what they put into the relation.
+    fn gather(&mut self, sources: Vec<Source>) {
+        let rules = std::mem::take(&mut self.rules);
+        // Each has new terms of its own.
+        let mut first_new_term = self.groups.len();
+        for (origin, rule) in rules {
+            let relation = match rule.body.as_slice() {
+                [Literal::Aggregate(group)] => match group.inner_body.as_slice() {
+                    [Literal::Positive(atom)] if Self::is_gathered(atom) => Some((group, atom)),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let Some((group, relation)) = relation else {
+                let is_source =
+                    matches!(&rule.head, RuleHead::Atom(head) if Self::is_gathered(head));
+                if !is_source {
+                    self.rules.push((origin, rule));
+                }
+                continue;
+            };
+            let found = sources.iter().filter(|source| source.relation == *relation);
+            let found: Vec<_> = found.cloned().collect();
+            for source in &found {
+                let body = AggregateBody {
+                    inner_body: source.body.clone(),
+                    ..group.clone()
+                };
+                let rule = Rule::new(rule.head.clone(), vec![Literal::Aggregate(body)]);
+                self.rules.push((origin, Cow::Owned(rule)));
+            }
+            let mut groups = self.groups.iter_mut();
+            let known = groups.find(|known| rule.head == RuleHead::Atom(known.atom.clone()));
+            if let Some(known) = known {
+                known.first_source = first_new_term;
+                first_new_term += found.len();
+                known.sources = found;
+            }
+        }
     }
     /// The body of a rule at some place without relations of the program, but for those of
     /// groups and paths. `None` if it has none.
@@ -105,6 +190,7 @@ impl<'a> Unfolded<'a> {
     fn is_inlined(&self, atom: &Atom) -> bool {
         atom.predicate.as_str() != TRIPLE_RELATION
             && !atom.predicate.as_str().starts_with(PATHS)
+            && !Self::is_gathered(atom)
             && !self.groups.iter().any(|group| group.atom == *atom)
     }
     /// Give each `GROUP` a relation, and a rule for it before the first one that has it. A
@@ -181,6 +267,8 @@ impl Grouped {
             },
             number,
             rule,
+            sources: Vec::new(),
+            first_source: 0,
             solution: body.inner_bound_variables().into_iter().collect(),
             body: body.clone(),
         }
@@ -191,14 +279,23 @@ impl Grouped {
     /// How many literals of the unfolded body stand for the first one of the group. They
     /// repeat what the rule has before the group.
     pub fn repeated(&self, unfolded: &[Literal]) -> usize {
+        if let Some(place) = self.source(unfolded) {
+            return self.sources[place].repeated;
+        }
         let first = self.body.inner_body.first();
         match first == unfolded.first() {
             true => 0,
             false => unfolded.len() + 1 - self.body.inner_body.len(),
         }
     }
-    /// The number of the first new term of the group. A rule has far fewer outside of it.
-    pub const fn first_new_term(&self) -> usize {
-        (self.number + 1) << 16
+    fn source(&self, unfolded: &[Literal]) -> Option<usize> {
+        let mut sources = self.sources.iter();
+        sources.position(|source| source.body == *unfolded)
+    }
+    /// The number of the first new term of a rule of the group. A rule has far fewer outside of it.
+    pub fn first_new_term(&self, unfolded: &[Literal]) -> usize {
+        let source = self.source(unfolded);
+        let number = source.map_or(self.number, |place| self.first_source + place);
+        (number + 1) << 16
     }
 }

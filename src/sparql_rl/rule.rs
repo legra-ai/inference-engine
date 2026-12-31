@@ -29,8 +29,12 @@ impl Rule {
     /// blank node or a triple term with a variable.
     #[must_use]
     pub fn runs_once(&self) -> bool {
-        let computes =
-            |part: &RuleElement| matches!(part.element, Element::Set(_) | Element::Group(_));
+        let computes = |part: &RuleElement| {
+            matches!(
+                part.element,
+                Element::Set(_) | Element::Group(_) | Element::Combined(_)
+            )
+        };
         self.body.iter().any(computes) || self.head.iter().any(Self::makes_term)
     }
     fn makes_term(template: &TriplePattern) -> bool {

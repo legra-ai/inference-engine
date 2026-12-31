@@ -14,11 +14,11 @@ use crate::shacl::{
     vocabulary as v,
 };
 use crate::sparql_rl::{
-    Assignment, BuiltInFunction, Element, Expression as Calculation, RuleElement, TermPattern,
-    Variable,
+    AggregateFunction, Assignment, BuiltInFunction, Element, Expression as Calculation,
+    RuleElement, TermPattern, Variable,
 };
 use rdf_structural_model::{Literal, Term};
-use shacl_structural_model::SparqlFunction;
+use shacl_structural_model::{Aggregate, SparqlFunction};
 
 /// The value of an expression in some cases. For each focus node, exactly one value has patterns
 /// that match.
@@ -330,20 +330,25 @@ impl Evaluation<'_> {
                 _ => self.unsupported_case(v::DISTINCT, UnsupportedCase::ListWithErrors),
             },
             Form::Concat(_) => self.unsupported_case(v::CONCAT, UnsupportedCase::ListWithErrors),
-            // The others always give one node.
+            Form::Aggregate {
+                aggregate: aggregate @ (Aggregate::Min | Aggregate::Max),
+                input,
+            } => self.only_extreme((*aggregate).into(), expression, input),
             form => {
                 let property = match form {
                     Form::Var(_) => v::VAR,
                     Form::Exists(_) => v::EXISTS,
+                    Form::Aggregate { aggregate, .. } => {
+                        AggregateFunction::from(*aggregate).property()
+                    }
                     _ => v::COUNT,
                 };
                 let choices = self.without_failures(property, |one| one.nodes(expression))?;
-                let Some(choices) = choices else {
-                    return Ok(vec![Outcome::error(Vec::new())]);
-                };
-                let known = choices.into_iter();
-                let known = known.map(|choice| Outcome::of(choice.elements, choice.node));
-                Ok(known.collect())
+                let of = |choice: Choice| Outcome::of(choice.elements, choice.node);
+                Ok(match choices {
+                    Some(choices) => choices.into_iter().map(of).collect(),
+                    None => vec![Outcome::error(Vec::new())],
+                })
             }
         }
     }
@@ -370,27 +375,5 @@ impl Evaluation<'_> {
             None => decided.failures.push(Vec::new()),
         }
         Ok(decided)
-    }
-    /// What a part of an argument gives. `None` if it always fails.
-    pub(super) fn without_failures<T>(
-        &mut self,
-        property: &'static str,
-        evaluate: impl FnOnce(&mut Self) -> Evaluated<T>,
-    ) -> Evaluated<Option<T>> {
-        let since = self.checks.len();
-        let outside = (self.is_conditional, self.is_checked);
-        (self.is_conditional, self.is_checked) = (true, false);
-        let found = evaluate(self);
-        (self.is_conditional, self.is_checked) = outside;
-        let checks = self.checks.split_off(since);
-        let found = found?;
-        if checks.iter().any(|check| check.elements.is_empty()) {
-            return Ok(None);
-        }
-        // The data decides whether it fails, and a pattern cannot be a value of its own.
-        if !checks.is_empty() {
-            return self.unsupported_case(property, UnsupportedCase::PartWithErrors);
-        }
-        Ok(Some(found))
     }
 }

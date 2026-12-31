@@ -12,13 +12,13 @@ use crate::shacl::{
     vocabulary as v,
 };
 use crate::sparql_rl::{
-    AggregateArgument, AggregateFunction, BuiltInCall, BuiltInFunction, Element as Part,
-    Expression, Group as Counted, Path, PathPattern, PathStart, Position, Repetition, RuleElement,
-    RuleLimits, Target, TermPattern, TriplesItem, UnaryOperator, Variable,
+    BuiltInCall, BuiltInFunction, Element as Part, Expression, Path, PathPattern, PathStart,
+    Position, Repetition, RuleElement, RuleLimits, Target, TermPattern, TriplesItem, UnaryOperator,
+    Variable,
 };
 use crate::sparql_syntax::query::{
-    Aggregate, AggregateKind, Computed, ComputedKind, Duplicates, Element, ElementKind, Group,
-    GroupKey, Prebound, Projected, Projection, Query, QueryForm, Select, Value,
+    Computed, ComputedKind, Duplicates, Element, ElementKind, Group, Prebound, Projected,
+    Projection, Query, QueryForm, Select, Value,
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
@@ -142,10 +142,10 @@ impl CalculatedList {
 }
 
 /// Writes the patterns for one expression as queries.
-struct Translation<'g> {
-    evaluation: Evaluation<'g>,
+pub(super) struct Translation<'g> {
+    pub(super) evaluation: Evaluation<'g>,
     /// How many variables stand for an `EXISTS`, a count or the end of a path.
-    tests: usize,
+    pub(super) tests: usize,
 }
 impl<'g> Translation<'g> {
     fn new(owner: Values<'g>, known: &'g Known<'g>) -> Self {
@@ -188,18 +188,19 @@ impl<'g> Translation<'g> {
             select: Select::new(Position::START, Duplicates::Keep, projection, pattern),
         }
     }
-    const fn plain(expression: Expression) -> Value {
+    pub(super) const fn plain(expression: Expression) -> Value {
         Value {
             expression,
             computed: Vec::new(),
         }
     }
-    fn group(&mut self, parts: &[RuleElement]) -> Result<Group, ShapeError> {
+    pub(super) fn group(&mut self, all: &[RuleElement]) -> Result<Group, ShapeError> {
         // bounded: by the size of one expression.
-        let parts = parts.to_vec().distinct();
-        let mut elements = Vec::with_capacity(parts.len());
-        let mut parts = parts.iter().peekable();
+        let all = all.to_vec().distinct();
+        let mut elements = Vec::with_capacity(all.len());
+        let mut parts = all.iter().peekable();
         while let Some(part) = parts.next() {
+            let before = all.len() - parts.len() - 1;
             let kind = match &part.element {
                 Part::Triple(pattern) => {
                     ElementKind::Triples(vec![TriplesItem::Triple(pattern.clone())])
@@ -217,6 +218,7 @@ impl<'g> Translation<'g> {
                 }
                 Part::Target(target) => Self::instances(target),
                 Part::Group(counted) => self.counted(counted)?,
+                Part::Combined(combined) => self.combined(combined, &all[..before])?,
                 Part::Conforming(_) | Part::Constructed(_) => {
                     unreachable!("only rules have it")
                 }
@@ -225,7 +227,7 @@ impl<'g> Translation<'g> {
         }
         Ok(Group { elements })
     }
-    const fn here(kind: ElementKind) -> Element {
+    pub(super) const fn here(kind: ElementKind) -> Element {
         Element {
             position: Position::START,
             kind,
@@ -316,56 +318,6 @@ impl<'g> Translation<'g> {
             }));
         }
         ElementKind::Triples(items)
-    }
-    /// `{ SELECT $this (COUNT(DISTINCT ?node) AS ?number) { } GROUP BY $this }`
-    fn counted(&mut self, counted: &Counted) -> Result<ElementKind, ShapeError> {
-        let keys = counted.keys.iter();
-        let projected = keys.clone().map(|key| Projected {
-            position: Position::START,
-            variable: key.clone(),
-            value: None,
-        });
-        let mut projected: Vec<_> = projected.collect();
-        for one in &counted.aggregates {
-            let AggregateArgument::Variable(argument) = &one.call.argument else {
-                unreachable!("an expression counts the values of a variable");
-            };
-            let argument = Self::plain(Expression::Variable(argument.clone()));
-            self.tests += 1;
-            let variable = Variable::new(format!("test {}", self.tests));
-            projected.push(Projected {
-                position: Position::START,
-                variable: one.variable.clone(),
-                value: Some(Value {
-                    expression: Expression::Variable(variable.clone()),
-                    computed: vec![Computed {
-                        position: Position::START,
-                        variable,
-                        kind: ComputedKind::Aggregate(Aggregate {
-                            kind: match one.call.function {
-                                AggregateFunction::Count => AggregateKind::Count,
-                                AggregateFunction::Min => AggregateKind::Min,
-                                _ => unreachable!("an expression only counts, and takes the least"),
-                            },
-                            distinct: one.call.distinct,
-                            argument: Some(Box::new(argument)),
-                        }),
-                    }],
-                }),
-            });
-        }
-        let keys = keys.map(|key| GroupKey {
-            position: Position::START,
-            value: Self::plain(Expression::Variable(key.clone())),
-            variable: Some(key.clone()),
-        });
-        let keys: Vec<_> = keys.collect();
-        let pattern = self.group(&counted.pattern)?;
-        let projection = Projection::Some(projected);
-        let mut select = Select::new(Position::START, Duplicates::Keep, projection, pattern);
-        // Without a key there is one group, also if nothing matches.
-        select.keys = (!keys.is_empty()).then_some(keys);
-        Ok(ElementKind::Select(Box::new(select)))
     }
     /// `FILTER NOT EXISTS { }`
     fn absence(&mut self, body: &[RuleElement]) -> Result<ElementKind, ShapeError> {

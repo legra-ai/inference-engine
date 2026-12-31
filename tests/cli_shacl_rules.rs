@@ -805,7 +805,7 @@ fn a_triple_rule_infers_like_a_query() {
         :Parent rdfs:subClassOf :Person . :x :child :y .";
     let later = format!(
         "{prefix} :S sh:targetClass :Person ; sh:rule [ a sh:TripleRule ;
-        sh:predicate :p ; sh:object [ shnex:sum (1 2) ] ] ."
+        sh:predicate :p ; sh:object [ shnex:limit 1 ; shnex:nodes (1 2) ] ] ."
     );
     let folder = folder(&[
         ("data.ttl", data),
@@ -848,7 +848,7 @@ fn a_triple_rule_infers_like_a_query() {
     }
     let output = run(folder.path(), "data.ttl --shapes later.ttl");
     assert_eq!(status(&output), 2);
-    let message = "<http://www.w3.org/ns/shacl-node-expr#sum> is not supported yet";
+    let message = "<http://www.w3.org/ns/shacl-node-expr#limit> is not supported yet";
     assert!(errors(&output).contains(message), "{}", errors(&output));
 }
 
