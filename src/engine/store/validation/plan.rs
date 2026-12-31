@@ -19,7 +19,7 @@ use crate::{
 };
 use rdf_structural_model::Term;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     io,
 };
 
@@ -181,7 +181,7 @@ pub(super) struct Plan {
     pub queries: Vec<PlannedQuery>,
     /// The expressions of the shapes that calculate something, by the places of the shapes.
     // bounded: by the statements of the shapes graph.
-    pub calculated: HashMap<usize, PlannedExpressions>,
+    pub calculated: BTreeMap<usize, PlannedExpressions>,
     /// The terms that are `true` or `false`.
     // bounded: two spellings of each, and what stands for them.
     pub truth: HashMap<u64, bool>,
