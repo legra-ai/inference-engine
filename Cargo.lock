@@ -1748,7 +1748,7 @@ dependencies = [
 
 [[package]]
 name = "inference-engine"
-version = "0.1.127"
+version = "0.1.128"
 dependencies = [
  "anyhow",
  "blake3",
@@ -1796,7 +1796,7 @@ dependencies = [
 
 [[package]]
 name = "inference-engine-node"
-version = "0.1.127"
+version = "0.1.128"
 dependencies = [
  "inference-engine",
  "napi",
@@ -1807,7 +1807,7 @@ dependencies = [
 
 [[package]]
 name = "inference-engine-python"
-version = "0.1.127"
+version = "0.1.128"
 dependencies = [
  "inference-engine",
  "pyo3",
