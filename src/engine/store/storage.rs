@@ -4,6 +4,7 @@ use super::{
     disk::{Disk, ScratchFile},
     tuples::TupleNames,
 };
+use crate::{cooperative, engine::work::Work};
 use sort_governor::{ColumnSegment, ColumnSession, ColumnStorage, ColumnWriter, SorterError};
 use std::{fmt, io, sync::Arc};
 use tokio::sync::{Mutex, MutexGuard};
@@ -12,18 +13,31 @@ use tokio::sync::{Mutex, MutexGuard};
 pub(super) struct Env {
     pub budget: Budget,
     pub disk: Arc<Disk>,
+    /// The steps of the run.
+    pub work: Arc<Work>,
     /// Names rows of the relations that only a program knows.
     pub tuples: TupleNames,
     /// Whoever has it can sort with every worker during a round.
     all_workers: Mutex<()>,
+    /// How often shapes were checked for some of their nodes.
+    #[cfg(test)]
+    pub checks: std::sync::atomic::AtomicUsize,
+    /// How often a class was looked up for a condition or for the rules.
+    #[cfg(test)]
+    pub class_lookups: std::sync::atomic::AtomicUsize,
 }
 impl Env {
-    pub fn new(budget: Budget, disk: Disk) -> Self {
+    pub fn new(budget: Budget, disk: Disk, max_steps: u64) -> Self {
         Self {
             budget,
             disk: Arc::new(disk),
+            work: Arc::new(Work::new(max_steps)),
             tuples: TupleNames::new(),
             all_workers: Mutex::default(),
+            #[cfg(test)]
+            checks: Default::default(),
+            #[cfg(test)]
+            class_lookups: Default::default(),
         }
     }
     /// Sort about `count` distinct rows on one of the workers, while others may sort
@@ -205,7 +219,10 @@ impl ColumnWriter for RunWriter {
             Some(file) => Ok(file.clone()),
             None => Ok(known.insert(disk.file_for_run(large).await?).clone()),
         };
-        Ok(self.env.put(bytes, open).await?)
+        let place = self.env.put(bytes, open).await?;
+        // A long merge has no other place where it can end early.
+        cooperative::pause().await;
+        Ok(place)
     }
 }
 impl ColumnSegment for Place {

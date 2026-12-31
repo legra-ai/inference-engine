@@ -28,6 +28,8 @@ pub(crate) struct Settings {
     pub max_scratch_bytes: u64,
     /// Inferred facts of all graphs together.
     pub max_inferred: u64,
+    /// Work steps of all graphs together.
+    pub max_steps: u64,
     pub terms: TermLimits,
     pub emit: Emit,
     /// How the output has equal terms. `None` if no rule makes terms equal.
@@ -56,6 +58,7 @@ impl Default for Settings {
             scratch: ScratchFiles::System,
             max_scratch_bytes: u64::MAX,
             max_inferred: u64::MAX,
+            max_steps: u64::MAX,
             terms: TermLimits {
                 text: TERM.get(),
                 value: TERM,

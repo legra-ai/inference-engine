@@ -1,0 +1,22 @@
+# What follows in RDF because a datatype has few values. The closure does not try each value:
+# docs/adr/0009-rdfs-closure.md. `rdfs_rules_conformance.rs` has procedures that do.
+
+[[failure]]
+check = "few-both-truth-values/entails"
+result = "nothing-found"
+reason = "The value is one of the two truth values, and the graph does not say which."
+
+[[failure]]
+check = "few-only-zero/entails"
+result = "nothing-found"
+reason = "Only 0 is in both datatypes."
+
+[[failure]]
+check = "few-three-truth-values/entails"
+result = "nothing-found"
+reason = "Two of three truth values are the same, and the graph does not say which."
+
+[[failure]]
+check = "few-zero-duration/entails"
+result = "nothing-found"
+reason = "Only the duration zero is in both datatypes."

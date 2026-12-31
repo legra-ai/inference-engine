@@ -66,9 +66,12 @@ impl Metadata {
             if let RulesOutcome::Refused(refusal) = &shacl.rules {
                 report.refused(&mut output, "SHACL rule", refusal)?;
             }
-            if let RulesOutcome::Applied(_, unmade) = &shacl.rules {
-                for one in unmade {
+            if let RulesOutcome::Applied(applied) = &shacl.rules {
+                for one in &applied.unmade {
                     report.unmade(&mut output, one)?;
+                }
+                for one in &applied.endless {
+                    report.endless(&mut output, one)?;
                 }
             }
             match &shacl.shapes {

@@ -207,3 +207,103 @@ async fn an_overturned_not_has_the_name_of_its_rule() {
     let expected = ["<urn:a>", TYPE, "<urn:K>"].map(|text| reader.term(text));
     assert_eq!((error.rule, error.facts), (None, vec![expected]));
 }
+
+#[tokio::test]
+async fn an_engine_with_steps_runs_again_with_other_data() {
+    let number = "^^<http://www.w3.org/2001/XMLSchema#integer>";
+    let step = |order: usize, query: &str| {
+        format!(
+            "<urn:S{order}> <{SH}targetSubjectsOf> <urn:p> .\n\
+             <urn:S{order}> <{SH}rule> <urn:R{order}> .\n\
+             <urn:R{order}> <{SH}order> \"{order}\"{number} .\n\
+             <urn:R{order}> <{SH}condition> <urn:C> .\n{}",
+            rule(&format!("R{order}"), query)
+        )
+    };
+    let rules = [
+        format!("<urn:C> <{SH}nodeKind> <{SH}IRI> .\n"),
+        step(1, "CONSTRUCT { $this <urn:q> 1 } { $this <urn:p> 7 }"),
+        step(2, "CONSTRUCT { $this <urn:r> <urn:z> } { $this <urn:q> 1 }"),
+        step(3, "CONSTRUCT { $this <urn:s> 7 } { $this <urn:r> <urn:z> }"),
+    ];
+    let reader = Reader::new();
+    let engine = engine(&[]).shapes(shapes(&reader.quads(&rules.concat())));
+    // The terms of the data have other numbers each time, and `<urn:z>` is not always there.
+    let first = format!("<urn:a> <urn:p> \"7\"{number} .\n");
+    let second = format!("<urn:z> <urn:o> <urn:y> .\n<urn:z> <urn:p> \"07\"{number} .\n{first}");
+    for data in [&first, &second, &first] {
+        let (end, results) = run(&engine, &reader.quads(data)).await;
+        assert!(matches!(end.unwrap(), RunEnd::Complete(_)));
+        let facts: HashSet<_> = results.facts.into_iter().collect();
+        let expected = format!(
+            "<urn:a> <urn:q> \"1\"{number} .\n<urn:a> <urn:r> <urn:z> .\n\
+             <urn:a> <urn:s> \"7\"{number} .\n"
+        );
+        let expected: HashSet<_> = reader.quads(&expected).into_iter().collect();
+        assert_eq!(facts, expected, "{data}");
+    }
+}
+#[tokio::test]
+async fn the_classes_of_a_condition_are_those_of_the_data_of_a_run() {
+    let step = |order: usize, query: &str| {
+        format!(
+            "<urn:S{order}> <{SH}targetSubjectsOf> <urn:p> .\n\
+             <urn:S{order}> <{SH}rule> <urn:R{order}> .\n\
+             <urn:R{order}> <{SH}order> \"{order}\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n\
+             <urn:R{order}> <{SH}condition> <urn:C{order}> .\n\
+             <urn:C{order}> <{SH}class> <urn:Top> .\n{}",
+            rule(&format!("R{order}"), query)
+        )
+    };
+    let rules = [
+        step(
+            1,
+            "CONSTRUCT { $this <urn:q> <urn:y> } { $this <urn:p> ?y }",
+        ),
+        step(
+            2,
+            "CONSTRUCT { $this <urn:r> <urn:y> } { $this <urn:q> ?y }",
+        ),
+    ];
+    let reader = Reader::new();
+    let below = "<http://www.w3.org/2000/01/rdf-schema#subClassOf>";
+    // Each has the same nodes and classes, and another one of these is below `<urn:Top>`.
+    let nodes = format!(
+        "<urn:a> {TYPE} <urn:A> .\n<urn:a> <urn:p> <urn:y> .\n\
+         <urn:b> {TYPE} <urn:B> .\n<urn:b> <urn:p> <urn:y> .\n"
+    );
+    let graphs = [
+        (format!("{nodes}<urn:A> {below} <urn:Top> .\n"), &["a"][..]),
+        (
+            format!("<urn:B> {below} <urn:M> .\n<urn:M> {below} <urn:Top> .\n{nodes}"),
+            &["b"],
+        ),
+        (nodes.clone(), &[]),
+    ];
+    for sets in [&[][..], &["rdfs-subclass"], &["rdfs"], &["owl2-rl"]] {
+        let new = || engine(sets).shapes(shapes(&reader.quads(&rules.concat())));
+        let engine = new();
+        for (data, found) in graphs.iter().chain(graphs.iter().rev()) {
+            let data = reader.quads(data);
+            let facts = async |engine: &Engine| {
+                let (end, results) = run(engine, &data).await;
+                assert!(matches!(end.unwrap(), RunEnd::Complete(_)));
+                results.facts.into_iter().collect::<HashSet<_>>()
+            };
+            let ours = facts(&engine).await;
+            assert_eq!(ours, facts(&new()).await, "{sets:?}");
+            let expected = found.iter().map(|node| {
+                format!("<urn:{node}> <urn:q> <urn:y> .\n<urn:{node}> <urn:r> <urn:y> .\n")
+            });
+            let expected: HashSet<_> = reader
+                .quads(&expected.collect::<String>())
+                .into_iter()
+                .collect();
+            let of_rules = ours.into_iter().filter(|fact| {
+                let predicate = fact.triple().predicate().to_string();
+                ["urn:q", "urn:r"].contains(&predicate.as_str())
+            });
+            assert_eq!(of_rules.collect::<HashSet<_>>(), expected, "{sets:?}");
+        }
+    }
+}

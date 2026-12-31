@@ -2,25 +2,26 @@
 //!
 //! The patterns are those that rules have for the same expressions. A query runs once for all
 //! focus nodes, and starts with each of them as the value of `$this`.
-use super::{choice::Choice, evaluation::Evaluation};
+use super::{checks::PartName, choice::Choice, distinct::Distinct, evaluation::Evaluation};
 use crate::shacl::sparql::QueryReader;
 use crate::shacl::{
     EvaluationFailure, ShapeError,
-    expression::{ExpressionReader, Scope},
+    expression::ExpressionReader,
+    functions::{Known, Scope},
     values::Values,
     vocabulary as v,
 };
 use crate::sparql_rl::{
-    AggregateArgument, Element as Part, Expression, Group as Counted, Path, PathPattern, Position,
-    Repetition, RuleElement, RuleLimits, Target, TermPattern, TriplesItem, UnaryOperator, Variable,
+    BuiltInCall, BuiltInFunction, Element as Part, Expression, Path, PathPattern, PathStart,
+    Position, Repetition, RuleElement, RuleLimits, Target, TermPattern, TriplesItem, UnaryOperator,
+    Variable,
 };
 use crate::sparql_syntax::query::{
-    Aggregate, AggregateKind, Computed, ComputedKind, Duplicates, Element, ElementKind, Group,
-    GroupKey, Prebound, Projected, Projection, Query, QueryForm, Select, Value,
+    Computed, ComputedKind, Duplicates, Element, ElementKind, Group, Prebound, Projected,
+    Projection, Query, QueryForm, Select, Value,
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
-use std::collections::HashSet;
 
 /// The nodes that an expression gives for a focus node.
 #[derive(Clone, Debug, PartialEq)]
@@ -47,7 +48,7 @@ pub(crate) struct CalculatedList {
 pub(crate) struct FailureQuery {
     pub query: Query,
     /// The property that says which part of the expression it is.
-    pub property: &'static str,
+    pub part: PartName,
     pub failure: EvaluationFailure,
 }
 impl CalculatedNodes {
@@ -55,10 +56,10 @@ impl CalculatedNodes {
     pub(in crate::shacl) fn read<'g>(
         shape: Values<'g>,
         (property, node): (&'static str, &'g Term),
-        derived: &HashSet<&'g str>,
+        known: &Known<'g>,
         queries: &QueryReader<'g>,
     ) -> Result<Self, ShapeError> {
-        if let Some(query) = queries.expression(shape, node, &Self::prebound(), derived)? {
+        if let Some(query) = queries.expression(shape, node, &Self::prebound(), known)? {
             return Ok(Self {
                 nodes: vec![query],
                 failures: Vec::new(),
@@ -66,11 +67,13 @@ impl CalculatedNodes {
         }
         let reader = ExpressionReader {
             owner: shape,
-            derived,
+            known,
             scope: Scope::FocusNode,
         };
         let expression = reader.expression(property, node)?;
-        let mut translation = Translation::new(shape);
+        let mut translation = Translation::new(shape, known);
+        // Only nodes without a value need the default.
+        translation.evaluation.is_conditional = property == v::DERIVED[1];
         let choices = translation.evaluation.nodes(&expression)?;
         Ok(CalculatedNodes {
             failures: translation.failures()?,
@@ -97,10 +100,10 @@ impl CalculatedList {
     pub(in crate::shacl) fn read<'g>(
         shape: Values<'g>,
         (property, node): (&'static str, &'g Term),
-        derived: &HashSet<&'g str>,
+        known: &Known<'g>,
         queries: &QueryReader<'g>,
     ) -> Result<Self, ShapeError> {
-        if let Some(query) = queries.expression(shape, node, &Self::prebound(), derived)? {
+        if let Some(query) = queries.expression(shape, node, &Self::prebound(), known)? {
             return Ok(Self {
                 parts: vec![(0, query)],
                 is_whole: true,
@@ -109,11 +112,11 @@ impl CalculatedList {
         }
         let reader = ExpressionReader {
             owner: shape,
-            derived,
+            known,
             scope: Scope::ValueNode,
         };
         let expression = reader.expression(property, node)?;
-        let mut translation = Translation::new(shape);
+        let mut translation = Translation::new(shape, known);
         let parts = translation.evaluation.parts(&expression)?;
         let failures = translation.failures()?;
         let parts = parts.iter().enumerate();
@@ -139,42 +142,35 @@ impl CalculatedList {
 }
 
 /// Writes the patterns for one expression as queries.
-struct Translation<'g> {
-    evaluation: Evaluation<'g>,
-    /// How many variables stand for an `EXISTS` or a count.
-    tests: usize,
+pub(super) struct Translation<'g> {
+    pub(super) evaluation: Evaluation<'g>,
+    /// How many variables stand for an `EXISTS`, a count or the end of a path.
+    pub(super) tests: usize,
 }
 impl<'g> Translation<'g> {
-    fn new(owner: Values<'g>) -> Self {
+    fn new(owner: Values<'g>, known: &'g Known<'g>) -> Self {
+        let focus = TermPattern::Variable(Target::node());
+        let most = RuleLimits::standard().rules();
         Self {
-            evaluation: Evaluation {
-                rule: owner,
-                focus: Some(TermPattern::Variable(Target::node())),
-                most: RuleLimits::standard().rules(),
-                names: 0,
-                checks: Vec::new(),
-                is_checked: false,
-            },
+            evaluation: Evaluation::new(owner, known, Some(focus), most),
             tests: 0,
         }
     }
     /// How the expression can fail that was evaluated.
     fn failures(&mut self) -> Result<Vec<FailureQuery>, ShapeError> {
-        let checks = std::mem::take(&mut self.evaluation.checks);
+        let checks = std::mem::take(&mut self.evaluation.checks).distinct();
         let failures = checks.iter().map(|check| {
+            let elements = self.evaluation.ordered(&check.elements);
             Ok(FailureQuery {
-                query: Self::query(
-                    QueryForm::Ask,
-                    Projection::none(),
-                    self.group(&check.elements)?,
-                ),
-                property: check.property,
+                query: Self::query(QueryForm::Ask, Projection::none(), self.group(&elements)?),
+                part: check.part.clone(),
                 failure: check.failure,
             })
         });
         failures.collect()
     }
     fn select(&mut self, choice: &Choice) -> Result<Query, ShapeError> {
+        let elements = self.evaluation.ordered(&choice.elements);
         let projected = Projected {
             position: Position::START,
             variable: Variable::new("result".to_owned()),
@@ -183,7 +179,7 @@ impl<'g> Translation<'g> {
         Ok(Self::query(
             QueryForm::Select,
             Projection::Some(vec![projected]),
-            self.group(&choice.elements)?,
+            self.group(&elements)?,
         ))
     }
     const fn query(form: QueryForm, projection: Projection, pattern: Group) -> Query {
@@ -192,22 +188,29 @@ impl<'g> Translation<'g> {
             select: Select::new(Position::START, Duplicates::Keep, projection, pattern),
         }
     }
-    const fn plain(expression: Expression) -> Value {
+    pub(super) const fn plain(expression: Expression) -> Value {
         Value {
             expression,
             computed: Vec::new(),
         }
     }
-    fn group(&mut self, parts: &[RuleElement]) -> Result<Group, ShapeError> {
+    pub(super) fn group(&mut self, all: &[RuleElement]) -> Result<Group, ShapeError> {
         // bounded: by the size of one expression.
-        let mut elements = Vec::with_capacity(parts.len());
-        let mut parts = parts.iter().peekable();
+        let all = all.to_vec().distinct();
+        let mut elements = Vec::with_capacity(all.len());
+        let mut parts = all.iter().peekable();
         while let Some(part) = parts.next() {
+            let before = all.len() - parts.len() - 1;
             let kind = match &part.element {
                 Part::Triple(pattern) => {
                     ElementKind::Triples(vec![TriplesItem::Triple(pattern.clone())])
                 }
-                Part::Path(path) => Self::path(Self::whole_path(&path.pattern, &mut parts)),
+                Part::Path(path) => {
+                    let whole = self.whole_path(&path.pattern, &mut parts);
+                    let kinds = self.path(path.start, whole);
+                    elements.extend(kinds.into_iter().map(Self::here));
+                    continue;
+                }
                 Part::Filter(expression) => ElementKind::Filter(Self::plain(expression.clone())),
                 Part::Not(negation) => self.absence(&negation.body)?,
                 Part::Set(set) => {
@@ -215,6 +218,7 @@ impl<'g> Translation<'g> {
                 }
                 Part::Target(target) => Self::instances(target),
                 Part::Group(counted) => self.counted(counted)?,
+                Part::Combined(combined) => self.combined(combined, &all[..before])?,
                 Part::Conforming(_) | Part::Constructed(_) => {
                     unreachable!("only rules have it")
                 }
@@ -223,40 +227,63 @@ impl<'g> Translation<'g> {
         }
         Ok(Group { elements })
     }
-    const fn here(kind: ElementKind) -> Element {
+    pub(super) const fn here(kind: ElementKind) -> Element {
         Element {
             position: Position::START,
             kind,
         }
     }
     /// A path that can be empty leads from a node to itself. In SPARQL that needs a statement
-    /// with the node, and a focus node, a value node or a constant can be in none.
-    fn path(pattern: PathPattern) -> ElementKind {
-        let is_start = match &pattern.subject {
-            TermPattern::Variable(variable) => {
-                [Target::node(), Evaluation::value_node()].contains(variable)
+    /// with the node, and a focus node, a value node, a constant or what is calculated can be in
+    /// none.
+    fn path(&mut self, start: PathStart, mut pattern: PathPattern) -> Vec<ElementKind> {
+        let TermPattern::Variable(end) = pattern.object.clone() else {
+            return vec![Self::steps(pattern)];
+        };
+        // Otherwise the evaluation has a case of its own for a node without statements.
+        if start == PathStart::Node || !pattern.path.can_be_empty() {
+            return vec![Self::steps(pattern)];
+        }
+        let start = Expression::from(pattern.subject.clone());
+        let given = [Target::node(), Evaluation::value_node()];
+        match &pattern.subject {
+            TermPattern::Variable(variable) if !given.contains(variable) => {
+                if !self.evaluation.bound.contains(variable) {
+                    return vec![Self::steps(pattern)];
+                }
+                // A part of a `UNION` cannot see what is calculated before it.
+                self.tests += 1;
+                let other = Variable::new(format!("test {}", self.tests));
+                pattern.object = TermPattern::Variable(other.clone());
+                let end_or_start = Expression::BuiltIn(BuiltInCall {
+                    function: BuiltInFunction::Coalesce,
+                    arguments: vec![Expression::Variable(other), start],
+                    base: None,
+                });
+                vec![
+                    Self::either([Vec::new(), vec![Self::steps(pattern)]]),
+                    ElementKind::Bind(Self::plain(end_or_start), end),
+                ]
             }
-            _ => true,
-        };
-        let itself = match &pattern.object {
-            TermPattern::Variable(end) if is_start && pattern.path.can_be_empty() => {
-                let start = Self::plain(pattern.subject.clone().into());
-                Some(ElementKind::Bind(start, end.clone()))
+            _ => {
+                let itself = ElementKind::Bind(Self::plain(start), end);
+                vec![Self::either([vec![itself], vec![Self::steps(pattern)]])]
             }
-            _ => None,
-        };
-        let steps = ElementKind::Triples(vec![TriplesItem::Path(pattern)]);
-        let Some(itself) = itself else {
-            return steps;
-        };
-        let parts = [itself, steps].map(|kind| Group {
-            elements: vec![Self::here(kind)],
+        }
+    }
+    fn steps(pattern: PathPattern) -> ElementKind {
+        ElementKind::Triples(vec![TriplesItem::Path(pattern)])
+    }
+    fn either(parts: [Vec<ElementKind>; 2]) -> ElementKind {
+        let parts = parts.map(|kinds| Group {
+            elements: kinds.into_iter().map(Self::here).collect(),
         });
         ElementKind::Union(parts.into())
     }
     /// The path from here on, with the parts that go on where it ends. Nothing else has the
-    /// nodes in between.
+    /// nodes in between, but for an argument of a function.
     fn whole_path<'p>(
+        &self,
         first: &PathPattern,
         rest: &mut std::iter::Peekable<impl Iterator<Item = &'p RuleElement>>,
     ) -> PathPattern {
@@ -265,6 +292,7 @@ impl<'g> Translation<'g> {
         let mut steps = vec![whole.path];
         while let Some(Part::Path(next)) = rest.peek().map(|part| &part.element)
             && next.pattern.subject == whole.object
+            && !self.is_argument(&whole.object)
         {
             steps.push(next.pattern.path.clone());
             whole.object = next.pattern.object.clone();
@@ -275,6 +303,9 @@ impl<'g> Translation<'g> {
             _ => Path::Sequence(steps),
         };
         whole
+    }
+    fn is_argument(&self, node: &TermPattern) -> bool {
+        matches!(node, TermPattern::Variable(variable) if self.evaluation.bound.contains(variable))
     }
     fn instances(target: &Target) -> ElementKind {
         let mut items = vec![TriplesItem::Triple(target.pattern.clone())];
@@ -287,53 +318,6 @@ impl<'g> Translation<'g> {
             }));
         }
         ElementKind::Triples(items)
-    }
-    /// `{ SELECT $this (COUNT(DISTINCT ?node) AS ?number) { } GROUP BY $this }`
-    fn counted(&mut self, counted: &Counted) -> Result<ElementKind, ShapeError> {
-        let keys = counted.keys.iter();
-        let projected = keys.clone().map(|key| Projected {
-            position: Position::START,
-            variable: key.clone(),
-            value: None,
-        });
-        let mut projected: Vec<_> = projected.collect();
-        for one in &counted.aggregates {
-            let AggregateArgument::Variable(argument) = &one.call.argument else {
-                unreachable!("an expression counts the values of a variable");
-            };
-            let argument = Self::plain(Expression::Variable(argument.clone()));
-            self.tests += 1;
-            let variable = Variable::new(format!("test {}", self.tests));
-            projected.push(Projected {
-                position: Position::START,
-                variable: one.variable.clone(),
-                value: Some(Value {
-                    expression: Expression::Variable(variable.clone()),
-                    computed: vec![Computed {
-                        position: Position::START,
-                        variable,
-                        kind: ComputedKind::Aggregate(Aggregate {
-                            // A rule has no other aggregate for an expression.
-                            kind: AggregateKind::Count,
-                            distinct: one.call.distinct,
-                            argument: Some(Box::new(argument)),
-                        }),
-                    }],
-                }),
-            });
-        }
-        let keys = keys.map(|key| GroupKey {
-            position: Position::START,
-            value: Self::plain(Expression::Variable(key.clone())),
-            variable: Some(key.clone()),
-        });
-        let keys: Vec<_> = keys.collect();
-        let pattern = self.group(&counted.pattern)?;
-        let projection = Projection::Some(projected);
-        let mut select = Select::new(Position::START, Duplicates::Keep, projection, pattern);
-        // Without a key there is one group, also if nothing matches.
-        select.keys = (!keys.is_empty()).then_some(keys);
-        Ok(ElementKind::Select(Box::new(select)))
     }
     /// `FILTER NOT EXISTS { }`
     fn absence(&mut self, body: &[RuleElement]) -> Result<ElementKind, ShapeError> {

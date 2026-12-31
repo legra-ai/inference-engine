@@ -20,10 +20,7 @@ use crate::{
 use iri_rfc3987::Iri;
 use rdf_structural_model::{Literal, Term};
 use shacl_structural_model::{Closedness, Component, ShaclPath};
-use std::{
-    collections::{HashMap, HashSet},
-    io, iter,
-};
+use std::{collections::HashMap, io, iter};
 
 /// The property by which a node of the data names a shape for itself.
 pub(super) fn link() -> Term<&'static str> {
@@ -55,15 +52,17 @@ pub(super) struct Terms<'s> {
 impl<'s> Terms<'s> {
     pub async fn look_up(lexicon: &Lexicon, shapes: &'s Shapes, basis: Basis) -> io::Result<Self> {
         // bounded: by the statements of the shapes graph, as are the others.
-        let mut wanted = HashSet::new();
+        let mut wanted = Vec::new();
         // A focus node needs an identifier even if the data does not mention it. So does a
-        // class between two others.
-        let mut needed = HashSet::new();
+        // class between two others. Of two equal literals the first one that is entered can
+        // stand for both, so these are in the order of the shapes and not in one that changes
+        // from run to run.
+        let mut needed = Vec::new();
         needed.extend(shapes.hierarchy().iter().flatten().map(named));
-        wanted.insert(link());
-        wanted.insert(reifies());
+        wanted.push(link());
+        wanted.push(reifies());
         for allowing in &shapes.by_types().0 {
-            wanted.insert(allowing.id.borrowed());
+            wanted.push(allowing.id.borrowed());
             wanted.extend(allowing.properties.iter().map(named));
         }
         wanted.extend(shapes.deactivated().iter().map(named));
@@ -72,19 +71,19 @@ impl<'s> Terms<'s> {
             // It is the focus node of the expressions for its target nodes.
             let calculated = shape.calculated();
             if calculated.is_some_and(|calculated| !calculated.targets.is_empty()) {
-                needed.insert(shape.id().borrowed());
+                needed.push(shape.id().borrowed());
             }
             for path in shape.path().into_iter().chain(shape.other_paths()) {
                 Self::of_path(path, &mut wanted);
             }
             for target in shape.targets() {
                 match target {
-                    ShapeTarget::Node(node) => needed.insert(node.borrowed()),
+                    ShapeTarget::Node(node) => needed.push(node.borrowed()),
                     ShapeTarget::Class(iri)
                     | ShapeTarget::SubjectsOf(iri)
-                    | ShapeTarget::ObjectsOf(iri) => wanted.insert(named(iri)),
-                    ShapeTarget::Where(_) => false,
-                };
+                    | ShapeTarget::ObjectsOf(iri) => wanted.push(named(iri)),
+                    ShapeTarget::Where(_) => {}
+                }
             }
             for constraint in shape.constraints() {
                 match constraint {
@@ -93,7 +92,7 @@ impl<'s> Terms<'s> {
                     | Component::UniqueValuesFor(names) => {
                         wanted.extend(names.iter().map(named));
                     }
-                    Component::HasValue(value) => _ = wanted.insert(value.borrowed()),
+                    Component::HasValue(value) => wanted.push(value.borrowed()),
                     Component::In(members) => wanted.extend(members.iter().map(Term::borrowed)),
                     Component::Closed {
                         ignored_properties, ..
@@ -113,7 +112,7 @@ impl<'s> Terms<'s> {
             None
         };
         if basis == Basis::Inferred {
-            needed.extend(wanted.drain());
+            needed.append(&mut wanted);
         }
         let mut known = HashMap::new();
         let (batch, terms) = Self::batch(lexicon, wanted)?;
@@ -133,7 +132,7 @@ impl<'s> Terms<'s> {
                 let datatype = datatype.expect("the vocabulary has only IRIs");
                 let term = Literal::typed(text, datatype).expect("the datatype has no language");
                 let term: Term = Term::Literal(term);
-                let entered = Terms::enter(lexicon, HashSet::from([term.borrowed()])).await?;
+                let entered = Terms::enter(lexicon, vec![term.borrowed()]).await?;
                 truth.extend(entered.into_iter().map(|(_, id)| (id, is)));
             }
             truth
@@ -149,7 +148,7 @@ impl<'s> Terms<'s> {
     /// Put terms into the dictionary. Those that it has keep their identifiers.
     pub async fn enter(
         lexicon: &Lexicon,
-        terms: HashSet<Term<&'s str>>,
+        terms: Vec<Term<&'s str>>,
     ) -> io::Result<Vec<(Term<&'s str>, Id)>> {
         let (batch, terms) = Self::batch(lexicon, terms)?;
         let ids = lexicon.resolve(&[batch.seal()]).await?.swap_remove(0);
@@ -175,7 +174,7 @@ impl<'s> Terms<'s> {
     /// The terms and their places in a batch.
     fn batch(
         lexicon: &Lexicon,
-        terms: HashSet<Term<&'s str>>,
+        terms: Vec<Term<&'s str>>,
     ) -> io::Result<(Batch, impl Iterator<Item = (Term<&'s str>, u32)>)> {
         let mut batch = lexicon.batch();
         let mut places = Vec::with_capacity(terms.len());
@@ -192,9 +191,9 @@ impl<'s> Terms<'s> {
         self.known.get(&term.borrowed()).copied()
     }
     /// The properties of a path, which is not nested deep.
-    fn of_path(path: &'s ShaclPath, wanted: &mut HashSet<Term<&'s str>>) {
+    fn of_path(path: &'s ShaclPath, wanted: &mut Vec<Term<&'s str>>) {
         match path {
-            ShaclPath::Predicate(iri) => _ = wanted.insert(named(iri)),
+            ShaclPath::Predicate(iri) => wanted.push(named(iri)),
             ShaclPath::Sequence(paths) | ShaclPath::Alternative(paths) => {
                 paths.iter().for_each(|path| Self::of_path(path, wanted));
             }

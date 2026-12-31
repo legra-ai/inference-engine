@@ -7,7 +7,6 @@ mod plain;
 mod queries;
 mod random;
 mod reifiers;
-mod w3c;
 use super::{Basis, Hierarchy, ShapeResults, Validator, results::Violation};
 use crate::{
     engine::{
@@ -343,4 +342,23 @@ async fn a_nested_shape_counts_each_way_to_a_node() {
     let shapes = shapes_of(shape);
     let found = validate(Settings::default(), &[(None, &data)], &shapes).await;
     assert_eq!(found.into_values().collect::<Vec<_>>(), [5]);
+}
+
+#[tokio::test]
+async fn shapes_without_nodes_take_no_task() {
+    let shape = |number| {
+        // One of them has a target.
+        let class = if number == 50 { "C" } else { "None" };
+        format!(
+            ":S{number} sh:targetClass :{class}{number} ;
+                sh:property [ sh:path :p ; sh:minCount 1 ] .\n"
+        )
+    };
+    let shapes = shapes_of(&(0..100).map(shape).collect::<String>());
+    let data = triples(":a a :C50 .");
+    let storage = load(Settings::default(), &[(None, &data)]).await;
+    let results = validate_all(&storage, &shapes, Hierarchy::default()).await;
+    assert_eq!(found_in(&results).await.len(), 1);
+    let checks = &storage.0.env.checks;
+    assert_eq!(checks.load(std::sync::atomic::Ordering::Relaxed), 2);
 }

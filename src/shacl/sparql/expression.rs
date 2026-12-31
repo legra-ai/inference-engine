@@ -3,12 +3,12 @@ use super::{MessageTemplate, QueryBody, QueryConstraint, QueryReader};
 use crate::shacl::{
     ShapeError,
     annotation::{Annotations, Declared},
+    functions::Known,
     rules::{CalculatedList, CalculatedNodes},
     values::Values,
     vocabulary as v,
 };
 use iri_rfc3987::Iri;
-use std::collections::HashSet;
 
 impl<'g> QueryReader<'g> {
     /// The values of `sh:expression` and `sh:nodeByExpression`, without those that are always out of use.
@@ -16,7 +16,7 @@ impl<'g> QueryReader<'g> {
         &self,
         shape: Values<'g>,
         annotations: &Annotations<'g>,
-        derived: &HashSet<&'g str>,
+        known: &Known<'g>,
     ) -> Result<Vec<QueryConstraint>, ShapeError> {
         // bounded: by the statements of the shape.
         let mut found = Vec::new();
@@ -27,11 +27,11 @@ impl<'g> QueryReader<'g> {
                 continue;
             };
             let (component, body, prebound) = if kind == v::EXPRESSION {
-                let list = CalculatedList::read(shape, (kind, node), derived, self)?;
+                let list = CalculatedList::read(shape, (kind, node), known, self)?;
                 let body = QueryBody::Expression(list);
                 (v::EXPRESSION_COMPONENT, body, CalculatedList::prebound())
             } else {
-                let nodes = CalculatedNodes::read(shape, (kind, node), derived, self)?;
+                let nodes = CalculatedNodes::read(shape, (kind, node), known, self)?;
                 let body = QueryBody::NodeShapes(nodes);
                 let prebound = CalculatedNodes::prebound();
                 (v::NODE_BY_EXPRESSION_COMPONENT, body, prebound)

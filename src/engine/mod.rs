@@ -25,6 +25,7 @@ pub(crate) mod findings;
 pub(crate) mod id;
 mod limit;
 pub(crate) mod named_term;
+mod prepared;
 pub(crate) mod profile;
 pub(crate) mod rdf;
 mod repeats;
@@ -52,6 +53,7 @@ pub(crate) use delivery::Delivery;
 pub(crate) use evaluation::{Evaluation, Limits, Program, RuleNames, Rules};
 pub use finding::{FindingKind as ProblemKind, HiddenTerms};
 pub use limit::Limit;
+pub(crate) use prepared::PreparedRules;
 pub use profile::RuleSet;
 pub(crate) use repeats::Repeats;
 pub use run::{
@@ -61,7 +63,7 @@ pub use run::{
 };
 pub use settings::ScratchFiles;
 pub(crate) use settings::Settings;
-pub(crate) use shacl_rules::{RulesOutcome, RulesWanted, ShaclRules};
+pub(crate) use shacl_rules::{AppliedRules, RulesOutcome, RulesWanted, ShaclRules};
 pub use shapes_on::ShapesOn;
 pub(crate) use shapes_on::{Seen, View as ShapesView};
 pub(crate) use short::Short;

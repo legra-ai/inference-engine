@@ -1,6 +1,10 @@
 //! Node expressions of the shapes graph, as far as rules can have them.
 use super::{
-    IllFormed, ShapeError, ShapeProblem, operation::Operation, values::Values, vocabulary as v,
+    IllFormed, ShapeError, ShapeProblem,
+    functions::{Known, Open, Progress, Scope},
+    operation::Operation,
+    values::Values,
+    vocabulary as v,
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
@@ -8,7 +12,6 @@ use shacl_structural_model::{
     Aggregate, ConstantList, ExpressionForm, IfBranches, NodeExpression, ShaclPath, SparqlFunction,
     VariableName,
 };
-use std::collections::HashSet;
 
 /// An expression that calculates nodes.
 pub(super) type Expression = NodeExpression<Term>;
@@ -18,43 +21,43 @@ type Read<T> = Result<T, ShapeError>;
 
 /// Reads the expressions that belong to one node, such as a rule.
 #[derive(Clone, Copy)]
-pub(super) struct ExpressionReader<'g, 'd> {
+pub(super) struct ExpressionReader<'g, 'k> {
     /// The node, for messages.
     pub owner: Values<'g>,
-    /// Properties that shapes calculate, so their values are not only those of the data.
-    pub derived: &'d HashSet<&'g str>,
-    pub scope: Scope,
-}
-/// The variables that have a value where an expression stands.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Scope {
-    /// Only `focusNode`.
-    FocusNode,
-    /// `value` as well: the value node that a constraint is about.
-    #[cfg(feature = "engine")]
-    ValueNode,
-}
-impl Scope {
-    fn has(self, name: &VariableName) -> bool {
-        match self {
-            Self::FocusNode => name.is_focus_node(),
-            #[cfg(feature = "engine")]
-            Self::ValueNode => name.is_focus_node() || name.as_str() == v::VALUE_NAME,
-        }
-    }
+    pub known: &'k Known<'g>,
+    pub scope: Scope<'k>,
 }
 impl<'g> ExpressionReader<'g, '_> {
     /// The expression that is the value of a property, if there is one.
     pub fn value(self, property: &str) -> Read<Option<Expression>> {
         let value = self.owner.one(property)?;
-        let read = |node| self.read(property, node, Expression::MAX_DEPTH);
-        value.map(read).transpose()
+        value
+            .map(|node| self.expression(property, node))
+            .transpose()
     }
     /// The expression that a value of a property is.
-    #[cfg(feature = "engine")]
     pub fn expression(self, property: &str, node: &'g Term) -> Read<Expression> {
-        self.read(property, node, Expression::MAX_DEPTH)
+        let reading = Reading {
+            owner: self.owner,
+            known: self.known,
+            scope: self.scope,
+            progress: &Progress::default(),
+            open: None,
+        };
+        reading.read(property, node, Expression::MAX_DEPTH)
     }
+}
+/// Reads one expression, or the body of a function that it calls.
+#[derive(Clone, Copy)]
+pub(super) struct Reading<'g, 'a> {
+    pub owner: Values<'g>,
+    pub known: &'a Known<'g>,
+    pub scope: Scope<'a>,
+    pub progress: &'a Progress,
+    /// The functions whose bodies it is in.
+    pub open: Option<&'a Open<'a>>,
+}
+impl<'g> Reading<'g, '_> {
     fn too_large(self, property: &str) -> ShapeError {
         self.owner.error(property, ShapeProblem::TooLarge)
     }
@@ -69,7 +72,10 @@ impl<'g> ExpressionReader<'g, '_> {
         }
     }
     /// `depth` is how deep it can be nested. It can contain itself, and the calls need a stack.
-    fn read(self, property: &str, node: &'g Term, depth: usize) -> Read<Expression> {
+    pub fn read(self, property: &str, node: &'g Term, depth: usize) -> Read<Expression> {
+        if !self.progress.goes_on(depth) {
+            return Err(self.too_large(property));
+        }
         match node {
             Term::BlankNode(_) => {}
             // The draft reads any IRI as itself. But its vocabulary has this one, as deprecated,
@@ -134,8 +140,11 @@ impl<'g> ExpressionReader<'g, '_> {
             });
         }
         let Some((key, others)) = Part::FORMS.iter().find(|(key, _)| has(key)) else {
-            let unknown = about[0].0.as_str();
-            return Err(self.owner.error(unknown, ShapeProblem::Unsupported));
+            let unknown = || {
+                let unknown = about[0].0.as_str();
+                self.owner.error(unknown, ShapeProblem::Unsupported)
+            };
+            return part.call(about)?.ok_or_else(unknown);
         };
         let known = |name: &str| name == *key || others.contains(&name);
         if let Some((other, _)) = about.iter().find(|(name, _)| !known(name.as_str())) {
@@ -147,6 +156,7 @@ impl<'g> ExpressionReader<'g, '_> {
                 // A name without a value gives nothing.
                 _ => Form::Empty,
             },
+            v::ARG => part.argument()?,
             v::PATH_VALUES => Form::PathValues {
                 path: part.path()?,
                 path_node: None,
@@ -155,8 +165,13 @@ impl<'g> ExpressionReader<'g, '_> {
             v::EXISTS => Form::Exists(part.required(key)?),
             v::DISTINCT => Form::Distinct(part.required(key)?),
             v::INSTANCES_OF => Form::InstancesOf(part.required(key)?),
-            v::COUNT => Form::Aggregate {
-                aggregate: Aggregate::Count,
+            v::COUNT | v::SUM | v::MIN | v::MAX => Form::Aggregate {
+                aggregate: match *key {
+                    v::COUNT => Aggregate::Count,
+                    v::SUM => Aggregate::Sum,
+                    v::MIN => Aggregate::Min,
+                    _ => Aggregate::Max,
+                },
                 input: part.required(key)?,
             },
             v::CONCAT => Form::Concat(part.members(key)?),
@@ -169,21 +184,25 @@ impl<'g> ExpressionReader<'g, '_> {
 }
 
 /// A blank node that is an expression with parts.
-struct Part<'g, 'd> {
-    reader: ExpressionReader<'g, 'd>,
-    node: &'g Term,
-    depth: usize,
+pub(super) struct Part<'g, 'a> {
+    pub reader: Reading<'g, 'a>,
+    pub node: &'g Term,
+    pub depth: usize,
 }
 impl<'g> Part<'g, '_> {
     /// The property that says which expression it is, and the others that it can have.
-    const FORMS: [(&'static str, &'static [&'static str]); 8] = [
+    const FORMS: [(&'static str, &'static [&'static str]); 12] = [
         (v::VAR, &[]),
+        (v::ARG, &[]),
         (v::PATH_VALUES, &[v::FOCUS_NODE]),
         (v::EXISTS, &[]),
         (v::IF, &[v::THEN, v::ELSE]),
         (v::DISTINCT, &[]),
         (v::CONCAT, &[]),
         (v::COUNT, &[]),
+        (v::SUM, &[]),
+        (v::MIN, &[]),
+        (v::MAX, &[]),
         (v::INSTANCES_OF, &[]),
     ];
 
@@ -196,14 +215,14 @@ impl<'g> Part<'g, '_> {
             None => Ok(first),
         }
     }
-    fn key(&self, property: &str) -> Read<&'g Term> {
+    pub fn key(&self, property: &str) -> Read<&'g Term> {
         let missing = || self.reader.owner.ill_formed(property, IllFormed::Missing);
         self.one(property)?.ok_or_else(missing)
     }
     fn child(&self, property: &str, node: &'g Term) -> Read<Inner> {
         self.reader.read(property, node, self.depth).map(Box::new)
     }
-    fn optional(&self, property: &str) -> Read<Option<Inner>> {
+    pub fn optional(&self, property: &str) -> Read<Option<Inner>> {
         let value = self.one(property)?;
         value.map(|node| self.child(property, node)).transpose()
     }
@@ -211,7 +230,7 @@ impl<'g> Part<'g, '_> {
         self.child(property, self.key(property)?)
     }
     /// What a function gets: the members of a list, or else one node.
-    fn arguments(&self, property: &str, node: &'g Term) -> Read<Vec<Inner>> {
+    pub fn arguments(&self, property: &str, node: &'g Term) -> Read<Vec<Inner>> {
         let mut first = self.reader.owner.graph.objects(node, v::FIRST);
         if v::is(node, v::NIL) || first.next().is_some() {
             return self.listed(property, node);
@@ -244,7 +263,7 @@ impl<'g> Part<'g, '_> {
         let path = owner.property_path(v::PATH_VALUES, self.key(v::PATH_VALUES)?)?;
         // The values that a shape calculates count as well, but only for a single property.
         if let ShaclPath::Predicate(iri) = &path
-            && self.reader.derived.contains(iri.as_str())
+            && self.reader.known.derived.contains(iri.as_str())
         {
             return Err(owner.error(v::PATH_VALUES, ShapeProblem::ReadsCalculated(iri.clone())));
         }

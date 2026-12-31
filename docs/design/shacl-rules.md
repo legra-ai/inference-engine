@@ -45,6 +45,40 @@ Every variable of the `WHERE` part counts, also one that the template does not u
 `OPTIONAL` has no value in one round and has one in a later round, that is another solution, and there is a second node.
 The first one stays, as every conclusion does. The draft has the same two nodes, and more of them.
 
+## Rules that may not end
+
+A rule that counts its own results makes a new number in every round. The draft allows that, and without a limit nothing
+shows why the run goes on. So the engine looks for such rules before the run and warns.
+
+The test is that of weak acyclicity, which is known from the exchange of data between databases. Its graph has a node for
+the subject, predicate and object of each triple in the heads of a layer. If a rule reads a term that can come from one of these
+places and writes it to another, there is an edge between the two. If it makes a new term, there is a marked edge from every place
+that the new term depends on:
+
+- the variables of a calculation with `+`, `-`, `*`, `/`, `CONCAT`, `REPLACE`, `ENCODE_FOR_URI` or a hash. Other functions give a part or another
+  form of their argument, and of their own results they make no new terms without end. They count as copies, and so do `MIN` and `MAX`.
+- for `COUNT` and `SUM` all variables of the group but its keys, as each solution changes them
+- for a new blank node all variables of the solution
+
+A circle with a marked edge is a warning, one for each circle. Without one, the terms have an end, and so has the layer.
+
+- Only places that can match count: a pattern reads a head if the two unify and no `FILTER` on a property or class rules it out. A
+  variable that also has to match statements which no rule makes has only the terms of the input.
+- Rules with `sh:runOnce` are left out, and each layer is looked at by itself.
+- **A counter with a limit counts as a copy**, as it is the usual and right way to count: `?n + 1` with `FILTER (?n < 10)`. The step and the
+  limit are integers that are written out, the limit is in the direction of the step, and the filter is for the whole rule. Each result
+  is then no further from 0 than what was counted, or than one step after the limit. That also holds if other counters of the circle go
+  the other way. Any other new term in the circle still gives the warning.
+- **A circle is no proof.** `?n * 2` with `FILTER (?n < 10)` has an end, and so has a sum along a tree.
+- **What cannot be looked into gives no warning**, as a wrong one costs more trust than a missing one: queries for the store, terms inside triple
+  terms, the named rules, and values that shapes calculate. The [guide](../cli.md#the-order-of-rules-in-shacl) says so.
+- **Many rules that read the same property** do not each get an edge from every head with it. The heads lead to one shared triple, and
+  the patterns read that. So the work grows with the number of rules, also if all of them read any property.
+- On stderr the warning is there before the run, unless the caller gave `--max-rounds` and so knows about it. The library gives the
+  finding before the rules run.
+
+## Rule sets with a processor
+
 A rule set with `sh:ruleProcessor "SRL"` asks for the order of [SPARQL RL](../sparql-rl.md). It runs as such a file does,
 with the same checks and errors.
 
@@ -62,14 +96,49 @@ with the same checks and errors.
   severities count as [in a report](../adr/0028-shacl-reports.md#severities-and-the-exit-status). A rule set with `sh:ruleProcessor` cannot have conditions: the order that it finds is about the
   patterns of the queries only.
 - **Triple rules** become patterns, one rule for each way in which their expressions give a triple. An
-  expression gives a list, and what counts here is which nodes are in it. `shnex:count` counts the list,
-  so it is only for expressions that give each node once. A path that starts from the nodes of another path
-  is refused. An expression that always fails is refused before the run.
+  expression gives a list, and what counts here is which nodes are in it. `shnex:count` counts the list:
+  its parts one by one, and then adds them. A path with several ways to a node is one relation there, so the node counts once. The group is for each start, which is
+  evaluated outside. A path without a step has the start itself as a case of its own, if no statement has that node.
+  A path that starts from the node of another expression brings a check for a second node with it. An expression that always fails is refused before the run.
+- **A branch without a use** is not evaluated, as the draft wants, so it cannot fail. For a `shnex:if` whose condition
+  no data can change, the other branch is not translated at all. If the data decides, an expression in a branch that always
+  fails does not refuse the rule. It gives no node, and brings a check that matches where the condition holds. A `sh:defaultValue`
+  is such a branch too: nodes with a value do not need it.
+- **`shnex:sum`, `shnex:min` and `shnex:max`** are one value of the different nodes of several patterns. These nodes
+  become one relation with a rule for each pattern, and all of these rules fill the same groups. A sum adds the parts of
+  its list one by one, as a count does, because a node can be in several of them. The sum of an empty list is 0, and an
+  empty list has no smallest or largest node. A node that is no number ends the run if a sum needs it, with an error that
+  names the node it is calculated for. The smallest and the largest are those of the order of SPARQL, which this engine
+  extends to all terms, so they never fail. The rules of one group run together, after all that they read is complete.
+  If an expression has one node at most, that node is its smallest and largest one, so nothing is grouped. Whether there is
+  a smallest node depends on the patterns of the nodes only. So `sh:defaultValue`, `sparql:coalesce` and conditions can ask for
+  one that is missing. A new term, as of `sparql:bnode`, cannot be one of several nodes: each rule that has the value would
+  make another term, so this is refused. A sum in an argument of `coalesce`, `if`, `&&` or `||` is refused if the data decides
+  whether it fails, as for all other failures there.
 - **Functions of SPARQL** in expressions are those of the rules, so nothing is calculated in a second way. An
   argument with several nodes and a function without a result are failures in the draft, and the data
   decides whether that happens. So such an expression brings a check with it: a rule that concludes
   something only if the expression fails for a focus node. The run then ends with an error that names the
   function and the node. In a layer that runs in steps, the check is made with the step of its rule.
+- **`coalesce`, `if`, `&&` and `||`** can have a result although an argument is an error, has no node or has several.
+  The draft calls all three the same for them. So their arguments bring no checks. Each becomes one calculation for each case that
+  the data can be in, and the engine calculates with errors as in SPARQL. For a path, there are two cases: no node, and the least node, which is
+  an error unless the number of nodes is one. If the path starts from another expression,
+  that is evaluated first, and a start that is an error makes the path one. A path without a step leads to a node without statements by the
+  first case. The cases of all arguments multiply, so an expression with many parts
+  can need more rules than the limit, and is refused. Only the whole expression has a check. What is still refused as an argument is a
+  `shnex:concat` whose length depends on the data, and a condition or a `shnex:count` with a part that fails for some nodes only.
+- **`uuid`, `struuid` and `bnode` without an argument** make a new term. An expression is evaluated once for a focus node, and the
+  engine makes a new term for each match of what stands before it in a rule. So the new terms stand first, straight after the focus node, and
+  a condition with several matches does not make more. Each has a variable, as a calculation can be in a rule several times, for its value and for
+  whether it is an error. If an expression becomes several rules, all have its new terms in the same order, up to the last one that the
+  rule uses. The place in the rule is a part of what makes a term, so a term is the same in all of them, and two are never one.
+  A check does the same with its queries for an expression. To find out whether an expression gives several nodes, it is translated a second
+  time. That has other variables, but the same new terms, or else a new term with a `*` path from it would be two nodes.
+- **Calls of functions of the shapes graph** put the body in their place, with the arguments as constants or variables. The body is
+  evaluated once for the same arguments, and each later call has the same patterns and variables. So equal parts of a rule, equal
+  rules and equal checks are recognized and kept once, and calls inside calls do not multiply them. Checks of two functions stay apart, as
+  the error names the function. A body with `UUID`, `STRUUID` or `BNODE` is evaluated for each call, as each makes a new term.
 - **Paths with `*`, `+` and `?`** become [relations with recursive rules](#repeated-paths).
 - **A `BIND` that can fail** splits a query. In SPARQL the solution goes on without the value, and a triple of the template that
   needs it is left out. A rule drops such a solution. So the query becomes one rule for the solutions with a value, and one
@@ -228,8 +297,9 @@ values that need the values of another such property, as the draft gives no orde
 
 ## How it is verified
 
-- All 49 W3C tests for SHACL Inference Rules pass. A case that expects a failure passes only if the engine fails for the reason that
-  the test is about.
+- All 48 W3C tests for SHACL Inference Rules pass. The development dependency `shacl-conformance` has them, asks the questions and
+  judges the answers. A case that expects a failure passes only if the engine refuses the rules, and not if it lacks something or
+  reaches a limit.
 - Random rule sets infer the same as a literal reading of the draft, which runs each query for each target node in each round with
   another SPARQL engine. [Conformance and testing](../conformance.md) has the numbers, also for triple rules and temporary facts.
 - The translated rules and the evaluator of queries are compared with each other, as [described above](#queries-that-become-no-rules).

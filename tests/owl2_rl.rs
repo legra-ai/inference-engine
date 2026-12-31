@@ -51,6 +51,27 @@ fn every_rule_with_facts_has_them_from_its_block() {
         }
     }
 }
+/// The premises of all rules are in other graphs, about the same things.
+#[test]
+fn a_graph_gets_nothing_from_the_others() {
+    const ALONE: Case = Case {
+        rule: "alone",
+        blocks: &[],
+        premise: "",
+        conclusion: Conclusion::Facts(&[]),
+    };
+    let facts = |cases: &[&Case]| {
+        let mut facts = closures("owl2-rl", cases);
+        facts.retain(|fact| fact.ends_with(" <urn:alone> ."));
+        unlabelled(facts)
+    };
+    let alone = facts(&[&ALONE]);
+    assert!(!alone.is_empty());
+    assert_eq!(
+        facts(&Case::all().chain([&ALONE]).collect::<Vec<_>>()),
+        alone
+    );
+}
 /// Each contradiction is found with `owl2-rl`, and not without the blocks that have the rule.
 #[test]
 fn every_rule_that_concludes_false_has_a_finding_from_its_block() {

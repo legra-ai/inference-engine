@@ -1,4 +1,0 @@
-PREFIX :    <http://example/>
-:a :age 30 .
-:b :age 7 .
-:c :age 7 .

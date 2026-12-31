@@ -1,8 +1,7 @@
 //! The values of the properties of one shape, with the kinds that SHACL requires.
 use super::{
-    Count, IllFormed, OrderedValue, ShapeError, ShapeName, ShapeProblem, ShapesGraph,
-    error::{Hint, Role},
-    vocabulary as v,
+    Count, IllFormed, OrderedValue, ShapeError, ShapeName, ShapeProblem, ShapesGraph, error::Hint,
+    role::Role, vocabulary as v,
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::{Literal, Term};
@@ -26,36 +25,39 @@ pub(super) enum Switch<'t> {
 }
 impl<'g> Values<'g> {
     pub fn name(self) -> ShapeName {
-        let iri = |term: &Term| match term {
-            Term::Iri(iri) => Some(iri.clone()),
-            _ => None,
-        };
-        let property = |id| self.graph.objects(id, v::PATH).find_map(iri);
-        let owner = |properties: &[&str]| {
-            let mut subjects = self.graph.subjects();
-            subjects.find(|subject| {
-                let mut owned = properties.iter();
-                owned.any(|property| {
-                    self.graph
-                        .objects(subject, property)
-                        .any(|id| id == self.id)
-                })
-            })
-        };
         let hint = match self.role {
-            Role::Shape => property(self.id).map(Hint::Property),
-            Role::Rule => owner(&[v::RULE]).and_then(iri).map(Hint::Shape),
-            Role::Constraint => {
-                let shape = owner(&[v::SPARQL]);
-                shape.and_then(|shape| Hint::of_shape(shape, property(shape).as_ref()))
-            }
-            Role::Validator => {
-                let component = owner(&[v::VALIDATOR, v::NODE_VALIDATOR, v::PROPERTY_VALIDATOR]);
-                component.and_then(iri).map(Hint::Component)
-            }
-            _ => None,
+            Role::Shape => self.path_of(self.id).map(Hint::Property),
+            #[cfg(feature = "engine")]
+            _ => self.owner(),
         };
         ShapeName::new(self.role, self.id.clone(), hint)
+    }
+    /// The property that a shape is for.
+    fn path_of(self, shape: &Term) -> Option<Iri<String>> {
+        self.graph.objects(shape, v::PATH).find_map(Self::named)
+    }
+    fn named(term: &Term) -> Option<Iri<String>> {
+        match term {
+            Term::Iri(iri) => Some(iri.clone()),
+            _ => None,
+        }
+    }
+    /// What has the node, if it is no shape.
+    #[cfg(feature = "engine")]
+    fn owner(self) -> Option<Hint> {
+        let owner = |properties: &[&str]| self.graph.owners(properties, self.id).next();
+        match self.role {
+            Role::Rule => owner(&[v::RULE]).and_then(Self::named).map(Hint::Shape),
+            Role::Constraint => {
+                let shape = owner(&[v::SPARQL])?;
+                Hint::of_shape(shape, self.path_of(shape).as_ref())
+            }
+            Role::Validator => {
+                let component = owner(&v::VALIDATORS)?;
+                Self::named(component).map(Hint::Component)
+            }
+            _ => None,
+        }
     }
     pub fn error(self, property: &str, problem: ShapeProblem) -> ShapeError {
         let property = Iri::parse_owned(property.to_owned());

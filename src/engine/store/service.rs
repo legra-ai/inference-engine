@@ -28,6 +28,7 @@ use crate::engine::{
     id::Id,
     rdf::TermSyntax,
     unused::OwlReading,
+    work::Work,
 };
 use crate::reasoning::{OverturnedNegation, Roots, RuleSelection};
 use sort_governor::{ColumnRow, ColumnRun};
@@ -233,7 +234,7 @@ impl Handle {
     ) -> io::Result<Self> {
         let budget = Budget::new(settings.memory, settings.workers);
         let disk = Disk::new(settings.scratch, settings.max_scratch_bytes, &budget)?;
-        let env = Arc::new(Env::new(budget, disk));
+        let env = Arc::new(Env::new(budget, disk, settings.max_steps));
         let identity = Identity {
             policy: settings.numeric_identity,
             map: settings.datatypes,
@@ -283,6 +284,10 @@ impl Handle {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         *spelled = Some(found);
+    }
+    /// The steps of the run.
+    pub fn work(&self) -> &Arc<Work> {
+        &self.0.env.work
     }
     pub fn workers(&self) -> usize {
         self.0.env.budget.workers()
@@ -346,7 +351,7 @@ impl Handle {
         let found = &mut *found;
         let session = match self.0.finds_in_draft.load(Ordering::Relaxed) {
             true => (found.of_drafts).get_or_insert_with(|| self.0.env.sort_few()),
-            false => found.of_attempt.as_mut().unwrap_or(&mut found.all),
+            false => &mut found.of_graph,
         };
         Ok(session.extend(&[FindingRow::from(finding)]).await?)
     }
@@ -372,6 +377,7 @@ impl Handle {
     }
     async fn take_findings(&self) -> io::Result<FindingRun> {
         let mut findings = self.0.findings.lock().await;
+        findings.close_graph(&self.0.env).await?;
         let findings = std::mem::replace(&mut findings.all, self.0.env.sort_few());
         FindingRow::shown(findings.finish().await?, &self.0.env).await
     }

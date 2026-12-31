@@ -17,6 +17,8 @@ type FindingSession = ColumnSession<FindingRow, { FindingRow::COLUMNS }, Env>;
 /// The findings of a run until now.
 pub(super) struct FoundSoFar {
     pub all: FindingSession,
+    /// Those of the graph that is closed now. Its literals can still get another spelling.
+    pub of_graph: FindingSession,
     /// Those of a graph that may be derived again.
     pub of_attempt: Option<FindingSession>,
     /// Those about conclusions of rules on a draft. Such a conclusion can be a temporary fact.
@@ -26,9 +28,22 @@ impl FoundSoFar {
     pub fn new(env: &Arc<Env>) -> Self {
         Self {
             all: env.sort_few(),
+            of_graph: env.sort_few(),
             of_attempt: None,
             of_drafts: None,
         }
+    }
+    /// Count what was found about a graph that is complete, or that is given up.
+    pub async fn close_graph(&mut self, env: &Arc<Env>) -> io::Result<()> {
+        let found = std::mem::replace(&mut self.of_graph, env.sort_few());
+        self.add(found.finish().await?);
+        Ok(())
+    }
+    pub fn add(&mut self, found: FindingRun) {
+        self.of_attempt
+            .as_mut()
+            .unwrap_or(&mut self.all)
+            .push_run(found);
     }
 }
 impl ColumnRow<{ FindingRow::COLUMNS }> for FindingRow {
@@ -57,6 +72,8 @@ impl From<&Finding> for FindingRow {
     }
 }
 impl FindingRow {
+    /// The first column of the statement.
+    const STATEMENT: usize = 2;
     /// The columns of the two terms.
     const MEMBER: usize = 5;
     const OTHER: usize = 6;
@@ -116,6 +133,20 @@ impl FindingRow {
             shown.extend(&first).await?;
         }
         Ok(shown.finish().await?)
+    }
+    /// Whether it is about this graph.
+    pub fn is_about(&self, graph: GraphId) -> bool {
+        self.0[0] == graph.name().map_or(0, Id::number)
+    }
+    pub fn is_about_equal_terms(&self) -> bool {
+        let kind = FindingKind::ALL.get((self.0[1] / 2) as usize);
+        kind.is_some_and(|kind| kind.is_about_equal_terms())
+    }
+    /// The terms of the statement, and the two others. No term has the number 0.
+    pub fn terms(&mut self) -> impl Iterator<Item = &mut u64> {
+        self.0[Self::STATEMENT..=Self::OTHER]
+            .iter_mut()
+            .filter(|term| **term != 0)
     }
     /// With the two terms in the other order.
     const fn turned(mut self) -> Self {

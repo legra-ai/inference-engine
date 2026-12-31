@@ -4,7 +4,7 @@ default-members = ["."]
 resolver = "3"
 
 [workspace.package]
-version = "0.1.104"
+version = "0.1.132"
 edition = "2024"
 rust-version = "1.99.1"
 license = "MIT OR Apache-2.0"
@@ -24,15 +24,15 @@ documentation = "https://docs.rs/inference-engine"
 keywords = ["rdf", "rdfs", "owl", "datalog", "reasoning"]
 categories = ["science", "data-structures"]
 build = "build.rs"
-include = ["/Cargo.toml", "/Cargo.lock", "/build.rs", "/README.md", "/LICENSE-APACHE", "/LICENSE-MIT", "/src/**/*.rs", "/tests/**", "/docs/home/**", "/docs/guides/**", "/docs/library.md", "/docs/install.md", "/docs/cli.md", "/docs/equal-terms.md", "/docs/owl2-rl.md", "/docs/alpha-scope.md", "/docs/conformance.md", "/docs/rdfs-inherited.md", "/docs/rdfs-subclass.md", "/docs/rdfs-source.md", "/docs/rdfs-context.md", "/docs/shacl12.md", "/docs/sparql-rl.md", "/docs/rdfs-targets.md", "/docs/rdfs-ground.md", "/docs/rdfs-schema.md", "/docs/adr/**", "/docs/design/**", "/docs/isomorphism.md", "/docs/numeric-datatypes.md", "/docs/set-admission.md", "!**/__pycache__/**", "!**/*.pyc"]
+include = ["/Cargo.toml", "/Cargo.lock", "/build.rs", "/README.md", "/LICENSE-APACHE", "/LICENSE-MIT", "/src/**/*.rs", "/tests/**", "/docs/home/**", "/docs/guides/**", "/docs/library.md", "/docs/install.md", "/docs/cli.md", "/docs/equal-terms.md", "/docs/owl2-rl.md", "/docs/alpha-scope.md", "/docs/conformance.md", "/docs/profiles.md", "/docs/rdfs-inherited.md", "/docs/rdfs-subclass.md", "/docs/rdfs-source.md", "/docs/rdfs-context.md", "/docs/shacl12.md", "/docs/sparql-rl.md", "/docs/rdfs-targets.md", "/docs/rdfs-ground.md", "/docs/rdfs-schema.md", "/docs/adr/**", "/docs/design/**", "/docs/isomorphism.md", "/docs/numeric-datatypes.md", "/docs/set-admission.md", "!**/__pycache__/**", "!**/*.pyc"]
 
 [dependencies]
 anyhow = { version = "1", optional = true }
 chrono = { version = "0.4", default-features = false, features = ["std"], optional = true }
 clap = { version = "4.6", features = ["derive"], optional = true }
 iri-rfc3987 = "0.3.22"
-rdf-line-codec = { version = "0.0.41", optional = true }
-rdf-turtle-codec = { version = "0.0.66", optional = true }
+rdf-line-codec = { version = "0.0.42", optional = true }
+rdf-turtle-codec = { version = "0.0.69", optional = true }
 fs4 = { version = "1.1.1", default-features = false, optional = true }
 sha1 = "0.11"
 sha2 = "0.11"
@@ -40,7 +40,7 @@ tempfile = { version = "3", optional = true }
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "sync", "time"], optional = true }
 url = { version = "2.5", optional = true }
 uuid = { version = "1", features = ["v7", "v8"], optional = true }
-datalog-structural-model = "3.2.59"
+datalog-structural-model = "3.2.63"
 blake3 = "1.8"
 md-5 = "0.11"
 num-bigint = "0.5.1"
@@ -65,7 +65,11 @@ postcard = { version = "1", features = ["alloc"] }
 tokio = { version = "1.54.1", features = ["macros", "rt", "fs", "sync"] }
 oxttl = { version = "0.2.5", features = ["rdf-12"] }
 oxrdf = { version = "0.3.5", features = ["rdf-12"] }
-oxrdfio = { version = "0.2.7", features = ["rdf-12"] }
+oxrdfio = { version = "0.2.7", features = ["rdf-12", "async-tokio"] }
+owl2-conformance = "0.0.14"
+rdfs-conformance = "0.0.3"
+shacl-conformance = "0.0.3"
+sparql-conformance = "0.0.3"
 oxigraph = { version = "0.5.14", default-features = false, features = ["rdf-12"] }
 
 [[bin]]
@@ -73,9 +77,51 @@ name = "inference-engine"
 path = "src/main.rs"
 required-features = ["cli"]
 
+[[test]]
+name = "owl2_conformance"
+harness = false
+required-features = ["engine"]
+
+[[test]]
+name = "owl2_rules_conformance"
+harness = false
+required-features = ["engine"]
+
+[[test]]
+name = "rdfs_conformance"
+harness = false
+
+[[test]]
+name = "rdfs_closure_conformance"
+harness = false
+
+[[test]]
+name = "rdfs_rules_conformance"
+harness = false
+
+[[test]]
+name = "shacl_conformance"
+harness = false
+required-features = ["engine"]
+
+[[test]]
+name = "shacl_cases_conformance"
+harness = false
+required-features = ["engine"]
+
+[[test]]
+name = "shacl_expressions_conformance"
+harness = false
+required-features = ["engine"]
+
+[[test]]
+name = "sparql12_rl_conformance"
+harness = false
+required-features = ["engine"]
+
 [features]
 default = ["cli"]
-cli = ["engine", "dep:anyhow", "dep:clap", "dep:libc", "dep:rdf-turtle-codec", "dep:url", "dep:uuid", "dep:gix", "dep:gethostname"]
+cli = ["engine", "dep:anyhow", "dep:clap", "dep:libc", "dep:rdf-turtle-codec", "dep:url", "dep:uuid", "dep:gix", "dep:gethostname", "dep:rustix"]
 engine = ["dep:chrono", "dep:fs4", "dep:rdf-line-codec", "dep:sort-governor", "dep:sysinfo", "dep:tempfile", "dep:tokio"]
 xpath-back-references = ["dep:fancy-regex"]
 oxigraph-disk-tests = ["oxigraph/rocksdb"]
@@ -99,6 +145,9 @@ all = "deny"
 
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
 libc = { version = "0.2", optional = true }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+rustix = { version = "1.1.6", default-features = false, features = ["fs", "std"], optional = true }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 sysinfo = { version = "0.40", default-features = false, features = ["system"], optional = true }

@@ -5,9 +5,11 @@
 //! over each run. Each worker sorts what it derives and drops duplicates; one merge
 //! then combines the workers' rows without the known ones. The result is a set, so it
 //! does not depend on which worker did what.
+mod ahead;
 mod calculate;
 #[cfg(test)]
 mod cyclic;
+mod filters;
 mod gathered;
 mod groups;
 mod join;
@@ -16,6 +18,7 @@ mod presence;
 mod restated;
 mod round;
 mod rule;
+mod seen;
 mod table;
 #[cfg(test)]
 mod tests;
@@ -23,6 +26,7 @@ mod triangle;
 mod worker;
 use super::{
     Env,
+    equality::Written,
     key::Key,
     run::{KeySession, Keys},
 };
@@ -106,6 +110,7 @@ impl Derivation {
             hidden,
             review: None,
             reports: true,
+            counts: false,
         };
         let mut search = Self::with(env, reading, reservations, 1).await?;
         Ok(match search.next().await? {
@@ -130,7 +135,12 @@ impl Derivation {
         // bounded: the rules of one finite program.
         let rules: Vec<_> = reading.rules.iter().map(Rule::over_rows).collect();
         let runs = Runs::new(reading.view, reading.earlier, reading.own.clone());
-        let joins = Join::all(env, &rules, runs, reservations.reports).await?;
+        let mut joins = Join::all(env, &rules, runs, reservations.reports).await?;
+        if let Some((named, asked)) = &reading.asked {
+            for join in &mut joins {
+                join.written = Written::of(join.rule.id, asked, named);
+            }
+        }
         let gathered = || joins.iter().filter_map(|join| join.gathered.as_ref());
         let has_groups = gathered().any(Gathered::is_grouping);
         let writes = gathered().any(Gathered::writes);
@@ -155,7 +165,7 @@ impl Derivation {
             round,
             reviewed,
             workers,
-            groupings: reading.rules.iter().filter_map(GroupingRule::of).collect(),
+            groupings: GroupingRule::each(reading.rules),
             derived: derived.with_workers(count),
             aside: aside.map(|aside| aside.with_workers(count)),
         })

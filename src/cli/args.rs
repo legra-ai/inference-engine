@@ -1,3 +1,4 @@
+mod holding;
 mod validation;
 
 pub(super) use super::choice::{Emit, SameAs};
@@ -11,11 +12,12 @@ use super::{
     rule_files::RuleChoice,
 };
 use crate::engine::{
-    self, Limits, Program, ScratchFiles, Settings, ShapesOn, ShapesView, ShownTo,
+    self, Limits, PreparedRules, Program, ScratchFiles, Settings, ShapesOn, ShapesView, ShownTo,
     unvalued::Unvalued,
 };
 use crate::shacl::{self, DisallowedSeverities};
 use clap::Parser;
+use holding::Holding;
 use rdf_reasoning::{NumericIdentityPolicy, RdfMappedDatatypeSet};
 use std::{
     num::{NonZeroU32, NonZeroU64, NonZeroUsize},
@@ -35,7 +37,7 @@ The output ends with metadata about the run: data quality findings, provenance a
 a description of each input. In nq and trig it is in a named graph of its own.
 Turtle/N-Triples inputs share the default graph. Named graphs are isolated.
 Assertions stream during parsing; inference follows input EOF. Diagnostics use stderr.
-Use --buffer-output to withhold data until parsing and inference succeed.
+A file of -o keeps its old content until the run succeeds; --buffer-output does this for stdout too.
 --rules rdfs computes the finite RDFS closure and reports datatype errors;
 rdfs-subclass, rdfs-core, owl-relational and owl-equality run only their rules,
 without axioms or datatypes. owl-equality, for owl:sameAs, functional properties,
@@ -169,10 +171,8 @@ pub(super) struct Args {
     /// for literals such as 1, 01 and 1.0, which are then one term for the rules.
     #[arg(long, value_name = "POLICY")]
     pub numeric_identity: Option<NumericIdentityPolicy>,
-    /// Stage output on disk; publish only after successful parsing and inference.
-    /// File replacement is atomic; stdout writes cannot be rolled back.
-    #[arg(long)]
-    pub buffer_output: bool,
+    #[command(flatten)]
+    pub holding: Holding,
     /// Directory for scratch files, used when memory is short and removed at the end.
     #[arg(long)]
     pub scratch_dir: Option<PathBuf>,
@@ -189,7 +189,8 @@ pub(super) struct Args {
     /// Maximum inferred facts of all graphs together; unlimited by default.
     #[arg(long, default_value_t = NonZeroU64::MAX, hide_default_value = true)]
     pub max_inferred: NonZeroU64,
-    /// Maximum work steps of all graphs together; unlimited by default.
+    /// Maximum work steps of all graphs together, about one for each row that is looked
+    /// at; unlimited by default. The number of a run can differ a little with --workers.
     #[arg(long, default_value_t = NonZeroU64::MAX, hide_default_value = true)]
     pub max_steps: NonZeroU64,
     /// Maximum size of the scratch files. By default it can grow until little
@@ -233,6 +234,7 @@ impl Args {
             },
             max_scratch_bytes: self.max_scratch_bytes.get(),
             max_inferred: self.max_inferred.get(),
+            max_steps: self.max_steps.get(),
             terms: self.term_limits(),
             emit: self.emit,
             same_as: rules.equality().then(|| self.same_as()),
@@ -283,6 +285,7 @@ impl Args {
                 term_bytes: self.max_term_bytes,
                 depth: self.max_depth,
             },
+            prepared: PreparedRules::default(),
         }
     }
     /// The rules of a shapes graph that the run takes.

@@ -71,10 +71,14 @@ impl Outputs {
                 .write(results, shacl, origin, *style, writer)
                 .await?;
         }
-        if let Some(file) = &self.metadata {
-            file.writer.finish().await?;
+        let files = || self.metadata.iter().chain([&self.facts]);
+        // No old file is replaced before all new ones are complete.
+        for file in files() {
+            file.writer.complete().await?;
         }
-        self.facts.writer.finish().await?;
+        for file in files() {
+            file.writer.publish().await?;
+        }
         Ok(described)
     }
     /// Wait until everything is written. Drop every handle of the store first.

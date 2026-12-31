@@ -2,7 +2,9 @@
 use super::{
     super::{
         Env,
+        equality::{DraftedRow, WrittenTo},
         key::Order,
+        named::Named,
         relation::View,
         run::{KeySession, Keys},
     },
@@ -13,11 +15,12 @@ use super::{
     table::Table,
 };
 use crate::{
-    engine::id::Id,
+    engine::{id::Id, work::Work as Steps},
     reasoning::{Inference, bulk::Review, program::Rule},
 };
 use std::{
     collections::VecDeque,
+    io,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicU64, Ordering},
@@ -65,6 +68,8 @@ pub(in crate::engine::store) struct Reading<'a> {
     pub beside: Vec<Keys>,
     /// For rules that calculate something.
     pub calculating: Option<Calculating>,
+    /// Gets to know which literals of the rules they write.
+    pub asked: Option<(&'a Named, WrittenTo)>,
 }
 impl<'a> Reading<'a> {
     /// All of a graph that has not changed since the view, by rules without `NOT`.
@@ -78,6 +83,7 @@ impl<'a> Reading<'a> {
             own: Vec::new(),
             beside: Vec::new(),
             calculating: None,
+            asked: None,
         }
     }
 }
@@ -91,6 +97,8 @@ pub(in crate::engine::store) struct Reservations {
     pub review: Option<Review<Id>>,
     /// Whether the caller gets each match with its premises, and no row is derived.
     pub reports: bool,
+    /// Whether the rows that are examined are steps of the run.
+    pub counts: bool,
 }
 
 pub(super) struct Round {
@@ -99,6 +107,8 @@ pub(super) struct Round {
     rules: Reservations,
     pub reviewed: mpsc::Sender<Inference<Id>>,
     pub matches: AtomicU64,
+    /// What counts the rows for the run. `None` for a search beside the reasoning.
+    pub steps: Option<Arc<Steps>>,
     /// Empty; each worker sorts its rows by the same rules.
     pub session: KeySession,
     /// The same for what a round has beside facts, if a rule has any.
@@ -130,6 +140,7 @@ impl Round {
             .collect();
         Self {
             env: env.clone(),
+            steps: rules.counts.then(|| env.work.clone()),
             rules,
             calculating,
             reviewed,
@@ -187,6 +198,15 @@ impl Round {
         }
         self.changed.notify_waiters();
         true
+    }
+    /// Hand on what rules said about the literals that they wrote.
+    pub async fn keep_told(&self, told: &mut Vec<DraftedRow>) -> io::Result<()> {
+        // All of them write to the same draft.
+        let mut written = self.joins.iter().filter_map(|join| join.written.as_ref());
+        match written.next() {
+            Some(written) if !told.is_empty() => written.keep(told).await,
+            _ => Ok(()),
+        }
     }
     pub fn count(&self, matches: u64) {
         self.matches.fetch_add(matches, Ordering::Relaxed);

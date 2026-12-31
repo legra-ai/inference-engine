@@ -1,2 +1,0 @@
-PREFIX :    <http://example/>
-:o1 :total 11 .

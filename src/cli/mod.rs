@@ -1,13 +1,17 @@
 //! Shared native file-to-RDF command used by the Rust, Python and Node launchers.
 mod allocator;
 mod args;
+#[cfg(target_os = "linux")]
+mod attributes;
 mod base;
+mod buffered;
 mod check;
 mod codec_io;
 mod format;
 mod input;
 mod limited;
 mod lines;
+mod link_target;
 mod mark;
 mod metadata;
 mod notes;
@@ -16,14 +20,16 @@ mod outputs;
 mod overturned;
 mod problems;
 mod rdf;
+mod replaced;
 mod rule_files;
 mod shacl;
 mod shape_files;
 mod summary;
+mod unfinished;
 mod writer;
 use crate::engine::{
     Evaluation, ShapesFailure, ShapesOutcome, Validation, choice, datatypes, finding, id, profile,
-    source, spelled, store, thread, work,
+    source, spelled, store, thread,
 };
 use args::{Args, Emit};
 use check::{Outcome, Purpose};
@@ -38,14 +44,13 @@ use spelled::SpelledValues;
 use std::{ffi::OsString, io, sync::Arc};
 use store::Handle;
 use summary::Summary;
-use work::Work;
 
 /// Run the command with arguments excluding its executable name and return an exit code.
 ///
 /// Data uses OS stdout and diagnostics use OS stderr. Execution is isolated on a
 /// dedicated thread, so an embedding caller's async runtime is never nested.
-/// Direct output can contain a valid prefix on failure. Buffered mode withholds
-/// data until parsing, inference and serialization succeed.
+/// If a run fails, an output file keeps its old content. On stdout, or with `--direct-output`,
+/// a part of the result can be there already.
 ///
 /// With the GNU C library, this process returns freed blocks of 64 KiB and more to
 /// the system from now on, so that a memory limit is not used up by them.
@@ -131,14 +136,12 @@ async fn execute(
     shapes: Option<ShapeFiles>,
 ) -> anyhow::Result<Outcome> {
     let run = Run::start();
-    let work = Arc::new(Work::new(args.max_steps.get()));
     match &files {
         Some(files) => storage.name_terms(&files.program).await?,
         None => storage.expect_rules().await,
     }
     let loader = input::Loader {
         storage: storage.clone(),
-        work: work.clone(),
         first_scope: 0,
         args: args.clone(),
     };
@@ -157,7 +160,7 @@ async fn execute(
     }
     let shown_to = shacl.validation.as_ref().map(Validation::shown_to);
     rules.shown_to = shown_to.unwrap_or_default();
-    let mut evaluation = Evaluation::new(storage.clone(), rules, work).await?;
+    let mut evaluation = Evaluation::new(storage.clone(), rules).await?;
     let Shacl {
         mut validation,
         mut outcome,

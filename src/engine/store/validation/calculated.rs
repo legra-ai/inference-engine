@@ -19,16 +19,13 @@ impl Pass {
     /// Calculate the values that the shapes of a layer add for their focus nodes.
     pub async fn calculate(
         self: &Arc<Self>,
-        layer: usize,
+        shapes: &[ShapeUse],
         nodes: &Rows<3>,
         unmet: Option<&Rows<2>>,
     ) -> io::Result<Added> {
-        let shapes = self.plan.layers[layer].iter().copied();
-        let shapes = shapes.filter(|shape| {
-            let number = shape.number();
-            let is_used = || nodes.estimate([number, 0, 0]..[number + 1, 0, 0]) > 0;
+        let shapes = shapes.iter().copied().filter(|shape| {
             let planned = self.plan.calculated.get(&shape.place());
-            planned.is_some_and(PlannedExpressions::has_values) && is_used()
+            planned.is_some_and(PlannedExpressions::has_values)
         });
         // bounded: by the shapes.
         let shapes = shapes.collect::<Vec<_>>().into_iter();

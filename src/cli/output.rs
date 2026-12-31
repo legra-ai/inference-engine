@@ -1,4 +1,5 @@
 //! Records in the output format, and where they go.
+use super::buffered::{Buffered, Goal};
 use super::codec_io::{Blocking, complete};
 use super::id::TermClass;
 use super::{args::Args, format::Format};
@@ -7,10 +8,9 @@ use rdf_line_codec::{LineSyntax, LineWriter, RdfVersion};
 use std::num::NonZeroUsize;
 use std::{
     fs::File,
-    io::{self, Seek, SeekFrom, Write},
-    path::{Path, PathBuf},
+    io::{self, Write},
+    path::Path,
 };
-use tempfile::NamedTempFile;
 
 impl Term<'_> {
     /// Whether the line syntax writes the text exactly as the dictionary has it.
@@ -25,27 +25,24 @@ impl Term<'_> {
 pub(super) enum Destination {
     Stdout(io::Stdout),
     File(File),
-    Buffered {
-        file: NamedTempFile,
-        path: Option<PathBuf>,
-    },
+    Buffered(Buffered),
+    /// Called for each step.
+    #[cfg(test)]
+    Test(Box<dyn Fn() -> io::Result<()> + Send>),
 }
 impl Destination {
     pub fn create(args: &Args, path: Option<&Path>, scratch: &Path) -> io::Result<Self> {
-        if args.buffer_output {
-            let parent = path.map_or(scratch, |p| {
-                p.parent()
-                    .filter(|p| !p.as_os_str().is_empty())
-                    .unwrap_or(Path::new("."))
-            });
-            return Ok(Self::Buffered {
-                file: NamedTempFile::new_in(parent)?,
-                path: path.map(Path::to_owned),
-            });
-        }
-        Ok(match path {
-            Some(path) => Self::File(File::create(path)?),
-            None => Self::Stdout(io::stdout()),
+        let goal = match path {
+            Some(path) if args.holding.is_direct() => {
+                return Ok(Self::File(File::create(path)?));
+            }
+            Some(path) => Goal::at(path)?,
+            None => Goal::Stdout,
+        };
+        Ok(match goal {
+            Goal::Stdout if !args.holding.has_all() => Self::Stdout(io::stdout()),
+            Goal::Stream(stream) if !args.holding.has_all() => Self::File(stream.begin()?),
+            goal => Self::Buffered(Buffered::create(goal, scratch)?),
         })
     }
     fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
@@ -55,27 +52,27 @@ impl Destination {
                 w.flush()
             }
             Self::File(w) => w.write_all(bytes),
-            Self::Buffered { file, .. } => file.write_all(bytes),
+            Self::Buffered(w) => w.write(bytes),
+            #[cfg(test)]
+            Self::Test(step) => step(),
         }
     }
-    /// Publish a buffered output.
-    pub fn finish(&mut self) -> io::Result<()> {
-        let Self::Buffered { file, path } = self else {
-            return Ok(());
-        };
-        file.as_file().sync_all()?;
-        if let Some(path) = path {
-            // Persisting takes the file by value; an empty one takes its place.
-            let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
-            let empty = NamedTempFile::new_in(parent.unwrap_or(Path::new(".")))?;
-            let file = std::mem::replace(file, empty);
-            file.persist(path).map_err(|e| e.error)?;
-            return Ok(());
+    /// Make a buffered output ready, so that [`Self::publish`] can hardly fail.
+    pub fn complete(&self) -> io::Result<()> {
+        match self {
+            Self::Buffered(output) => output.complete(),
+            Self::Stdout(_) | Self::File(_) => Ok(()),
+            #[cfg(test)]
+            Self::Test(step) => step(),
         }
-        file.as_file_mut().seek(SeekFrom::Start(0))?;
-        let mut stdout = io::stdout().lock();
-        io::copy(file.as_file_mut(), &mut stdout)?;
-        stdout.flush()
+    }
+    pub fn publish(self) -> io::Result<()> {
+        match self {
+            Self::Buffered(output) => output.publish(),
+            Self::Stdout(_) | Self::File(_) => Ok(()),
+            #[cfg(test)]
+            Self::Test(step) => step(),
+        }
     }
 }
 /// Stops an output at a number of bytes, after its last complete line.

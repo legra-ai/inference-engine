@@ -2,6 +2,7 @@
 use super::{Relation, relation::CONCLUDED_TRIPLE_RELATION};
 use datalog_structural_model::{Literal, Program, RuleHead};
 use rdf_reasoning::TRIPLE_RELATION;
+use std::{collections::HashMap, sync::Arc};
 
 /// The start of the name of a relation with a class and all classes below it, which is the
 /// rest. The executor finds its rows, and no rule concludes one.
@@ -19,16 +20,30 @@ pub(crate) const CONSTRUCTED: &str = "urn:inference-engine:constructed:";
 /// The start of the name of a relation with the pairs of nodes that a property path connects.
 pub(crate) const PATHS: &str = "urn:inference-engine:sparql-rl:path:";
 
+/// The start of the name of a relation with the values that several rules put into one group.
+pub(crate) const GATHERED: &str = "urn:inference-engine:sparql-rl:nodes:";
+
 /// The relations that a translation made for itself, each at the place that its rows name.
 ///
 /// They have the solutions of a part of a rule, such as the inside of a `NOT`, with any
 /// number of positions. The rows are no facts of the graph, and no proof has them.
 #[derive(Clone, Debug, Default)]
 pub(in crate::reasoning) struct OwnRelations {
+    // The steps and layers of one rule set share them.
     // bounded: at most one per rule of a finite program.
-    names: Vec<OwnName>,
+    names: Arc<Vec<OwnName>>,
 }
-#[derive(Clone, Debug, Eq, PartialEq)]
+/// Stands for the relations of one rule set. All steps and layers of it have the same one.
+#[cfg(feature = "engine")]
+#[derive(Debug)]
+pub(crate) struct RelationsOrigin(Arc<Vec<OwnName>>);
+#[cfg(feature = "engine")]
+impl PartialEq for RelationsOrigin {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 enum OwnName {
     Absent(String),
     /// The groups of a `GROUP`. The name is one within a single translation only.
@@ -112,29 +127,30 @@ impl OwnRelations {
         let mut names = self.names.iter();
         names.any(|name| matches!(name, OwnName::Constructed(_)))
     }
-    /// The relations with conforming nodes, and the number of each condition.
+    /// The number of the condition, if the relation at this place has conforming nodes.
     #[cfg(feature = "engine")]
-    pub fn conforming(&self) -> impl Iterator<Item = (usize, usize)> {
-        let places = self.names.iter().enumerate();
-        places.filter_map(|(place, name)| match name {
-            OwnName::Conforming(name) => {
-                Some((place, name.strip_prefix(CONFORMING)?.parse().ok()?))
-            }
+    pub fn condition(&self, place: usize) -> Option<usize> {
+        match &self.names[place] {
+            OwnName::Conforming(name) => name.strip_prefix(CONFORMING)?.parse().ok(),
             _ => None,
-        })
+        }
     }
-    /// The relations with the triples of queries: the number of each query, and the place in its
-    /// template.
+    /// The number of the query and the place in its template, if the relation at this place has
+    /// the triples of a query.
     #[cfg(feature = "engine")]
-    pub fn constructed(&self) -> impl Iterator<Item = (usize, [usize; 2])> {
-        let places = self.names.iter().enumerate();
-        places.filter_map(|(place, name)| match name {
+    pub fn template(&self, place: usize) -> Option<[usize; 2]> {
+        match &self.names[place] {
             OwnName::Constructed(name) => {
                 let (query, triple) = name.strip_prefix(CONSTRUCTED)?.split_once(':')?;
-                Some((place, [query.parse().ok()?, triple.parse().ok()?]))
+                Some([query.parse().ok()?, triple.parse().ok()?])
             }
             _ => None,
-        })
+        }
+    }
+    /// What stands for these relations.
+    #[cfg(feature = "engine")]
+    pub fn origin(&self) -> RelationsOrigin {
+        RelationsOrigin(self.names.clone())
     }
     pub fn have_paths(&self) -> bool {
         let mut names = self.names.iter();
@@ -169,20 +185,43 @@ impl OwnRelations {
         known.unwrap_or_else(|| self.add(name))
     }
     fn add(&mut self, name: OwnName) -> usize {
-        self.names.push(name);
+        Arc::make_mut(&mut self.names).push(name);
         self.names.len() - 1
     }
+}
+
+/// The relations of several programs, which are found without a search.
+pub(super) struct SharedRelations {
+    all: OwnRelations,
+    // bounded: as `all`.
+    places: HashMap<OwnName, usize>,
+}
+impl SharedRelations {
+    /// Those of a program, which keep their places.
+    pub fn of(all: OwnRelations) -> Self {
+        let mut places = HashMap::new();
+        for (place, name) in all.names.iter().enumerate() {
+            places.entry(name.clone()).or_insert(place);
+        }
+        Self { all, places }
+    }
     /// Take in the relations of another program. The result has the new place of each.
-    pub fn include(&mut self, other: &Self) -> Vec<usize> {
+    pub fn include(&mut self, other: &OwnRelations) -> Vec<usize> {
         let places = other.names.iter().map(|name| match name {
             OwnName::Absent(_)
             | OwnName::Subclasses(_)
             | OwnName::Conforming(_)
             | OwnName::Constructed(_)
-            | OwnName::Path(_) => self.place(name.clone()),
-            OwnName::Group(_) => self.add(name.clone()),
+            | OwnName::Path(_) => {
+                let place = self.places.entry(name.clone());
+                *place.or_insert_with(|| self.all.add(name.clone()))
+            }
+            OwnName::Group(_) => self.all.add(name.clone()),
         });
         // bounded: the relations of the other program.
         places.collect()
+    }
+    pub fn into_relations(self) -> OwnRelations {
+        self.all
     }
 }

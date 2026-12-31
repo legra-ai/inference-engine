@@ -9,7 +9,7 @@ use crate::{
         TripleSource,
     },
 };
-use rdf_reasoning::RdfMappedDatatypeSet;
+use rdf_reasoning::{RdfMappedDatatype, RdfMappedDatatypeSet};
 
 pub(super) const RDFS: &str = "http://www.w3.org/2000/01/rdf-schema#";
 
@@ -20,6 +20,20 @@ pub(super) const RDFS: &str = "http://www.w3.org/2000/01/rdf-schema#";
 pub(super) struct MappedLiterals<'a, A> {
     pub access: &'a A,
     pub map: RdfMappedDatatypeSet,
+}
+impl<A: LiteralTermAccess> MappedLiterals<'_, A> {
+    /// Whether the value of a literal is in a datatype, so that a typing of it is no error.
+    ///
+    /// The value decides and not how it is written: 1.0 is an integer. `false` also stands for
+    /// a value that nobody knows.
+    pub async fn is_in(
+        &self,
+        literal: &A::Term,
+        datatype: RdfMappedDatatype,
+    ) -> Result<bool, A::Error> {
+        let known = self.access.datatypes_of_value(literal).await?;
+        Ok(known.is_some_and(|known| known.contains(datatype)))
+    }
 }
 impl<A: EntailmentTerms> EntailmentTerms for MappedLiterals<'_, A> {
     type Term = A::Term;
@@ -50,10 +64,10 @@ pub(super) struct Survey<'a, S: TripleSource, A> {
     pub catalogue: &'a ValueCatalogue<S::Term>,
     pub terms: &'a A,
 }
-impl<S, A> Survey<'_, S, A>
+impl<S, A> Survey<'_, S, MappedLiterals<'_, A>>
 where
     S: TripleSource,
-    A: ValueTerms<Term = S::Term, Error = S::Error>,
+    A: LiteralTermAccess<Term = S::Term, Error = S::Error>,
 {
     /// The first derived literal typing that contradicts the literal's value.
     pub async fn false_literal_typing(
@@ -72,7 +86,8 @@ where
                     return Err(Rdfs12ClosureError::GeneralizedSource { triple: row });
                 }
             }
-            // The value-based typings are complete: any later one is false.
+            // Those that follow from the values are there before the rules run. A later one is
+            // false, unless the literal got it from another one with its value.
             let added = self.closure.scan_added(self.typed, pattern.clone()).await;
             let (mut rows, exact) = match added.map_err(ReasoningError::Storage)? {
                 Some(rows) => (rows, true),
@@ -83,6 +98,10 @@ where
                     && (exact || !self.any(self.typed, row.clone().map(Some)).await?)
                 {
                     let [literal, _, _] = row;
+                    let is_true = self.terms.is_in(&literal, *datatype).await;
+                    if is_true.map_err(ReasoningError::Storage)? {
+                        continue;
+                    }
                     return Ok(Some(Rdf12SourceDiagnostic::LiteralOutsideDatatype {
                         literal,
                         datatype: *datatype,
@@ -92,6 +111,12 @@ where
         }
         Ok(None)
     }
+}
+impl<S, A> Survey<'_, S, A>
+where
+    S: TripleSource,
+    A: ValueTerms<Term = S::Term, Error = S::Error>,
+{
     async fn is_literal(
         &self,
         term: &S::Term,

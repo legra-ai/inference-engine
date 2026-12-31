@@ -39,6 +39,10 @@ impl Triangle {
         let [schema, first, second] = join.steps.as_slice() else {
             return None;
         };
+        if join.steps.iter().any(|step| !step.ahead.is_empty()) {
+            // It is no join of three premises that share their variables.
+            return None;
+        }
         let triangle = Self {
             schema: schema.premise,
             facts: [first.premise, second.premise],

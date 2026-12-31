@@ -1,6 +1,8 @@
+use super::{
+    EvaluationFailure, UnsupportedCase, ill_formed::IllFormed, pattern::PatternError, role::Role,
+};
 #[cfg(feature = "engine")]
-use super::{KnownCheck, Shape, Undescribed};
-use super::{evaluation_failure::EvaluationFailure, ill_formed::IllFormed, pattern::PatternError};
+use super::{KnownCheck, PartName, Shape, Undescribed};
 use crate::sparql_rl::{CheckError, ConstructError};
 #[cfg(feature = "engine")]
 use crate::sparql_syntax::query::QueryError;
@@ -9,35 +11,6 @@ use rdf_structural_model::Term;
 #[cfg(feature = "engine")]
 use shacl_structural_model::ShaclPath;
 use std::{error::Error, fmt};
-
-/// What a node of the shapes graph is read as.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Role {
-    Shape,
-    Rule,
-    Template,
-    RuleSet,
-    /// Something that declares prefixes.
-    Prefixes,
-    /// A value of `sh:sparql`.
-    Constraint,
-    Component,
-    Validator,
-}
-impl Role {
-    const fn word(self) -> &'static str {
-        match self {
-            Self::Shape => "shape",
-            Self::Rule => "rule",
-            Self::Template => "rule template",
-            Self::RuleSet => "rule set",
-            Self::Prefixes => "prefixes of",
-            Self::Constraint => "SPARQL constraint",
-            Self::Component => "constraint component",
-            Self::Validator => "validator",
-        }
-    }
-}
 
 /// What tells people which node without an IRI is meant.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -93,6 +66,7 @@ impl fmt::Display for ShapeName {
             }
             (_, Some(Hint::Property(path))) => match self.role {
                 Role::Shape => write!(f, "a shape for the property <{path}>"),
+                #[cfg(feature = "engine")]
                 _ => write!(f, "a {word} of a shape for the property <{path}>"),
             },
             (Term::BlankNode(node), None) => write!(f, "{word} _:{}", node.label()),
@@ -109,6 +83,8 @@ pub enum ShapeProblem {
     IllFormed(IllFormed),
     /// This version does not have the construct yet.
     Unsupported,
+    /// This version has the construct, but not for this case.
+    UnsupportedCase(UnsupportedCase),
     /// An expression reads this property, for which a shape calculates values. This version does
     /// not calculate one from the other yet.
     ReadsCalculated(Iri<String>),
@@ -116,6 +92,15 @@ pub enum ShapeProblem {
     Pattern(PatternError),
     /// The shape refers to itself, directly or through others.
     Recursive,
+    /// The function calls itself, directly or through others. These are the functions on the way.
+    RecursiveFunction(Vec<Iri<String>>),
+    /// Two functions have the same key parameter, so nobody knows which one an expression calls.
+    SharedKey {
+        /// The path of the parameter.
+        parameter: Iri<String>,
+        /// The other function.
+        other: Iri<String>,
+    },
     /// The query of a rule cannot be used.
     Query(Box<ConstructError>),
     /// The query of a constraint cannot be used.
@@ -168,6 +153,8 @@ pub enum ShapeProblem {
     /// A node expression is a blank node without a statement that this version knows, or a
     /// condition is a node without any.
     NothingKnown,
+    /// It names a shape that this program left out by mistake. Every node would conform to it.
+    NotRead,
     /// It is nested too deep, or too large, or contains itself.
     TooLarge,
     /// The processor of a rule set refuses its rules.
@@ -213,7 +200,7 @@ impl ShapeError {
     /// A node expression that is known by this property has failed.
     #[cfg(feature = "engine")]
     pub(crate) fn of_check(check: &KnownCheck) -> Self {
-        let property = Iri::<String>::known(check.property);
+        let property = check.part.iri();
         let problem = ShapeProblem::Failure(check.failure);
         Self::new(check.shape.clone(), property, problem)
     }
@@ -222,12 +209,12 @@ impl ShapeError {
     pub(crate) fn of_expression(
         shape: &Shape,
         property: &'static str,
-        part: &'static str,
+        part: &PartName,
         failure: EvaluationFailure,
         node: String,
     ) -> Self {
         let problem = ShapeProblem::ExpressionFails {
-            part: (part != property).then(|| Iri::<String>::known(part)),
+            part: (!part.is(property)).then(|| part.iri()),
             failure,
             node,
         };
@@ -288,7 +275,16 @@ impl fmt::Display for ShapeError {
                 f,
                 " cannot read <{property}> yet, as a shape calculates values for it"
             ),
+            ShapeProblem::RecursiveFunction(names) => {
+                let names: Vec<_> = names.iter().map(|name| format!("<{name}>")).collect();
+                write!(f, " leads back to the function: {}", names.join(" calls "))
+            }
+            ShapeProblem::SharedKey { parameter, other } => write!(
+                f,
+                " is true for <{parameter}>, which belongs to the function <{other}> as well"
+            ),
             ShapeProblem::Unsupported => f.write_str(" is not supported yet"),
+            ShapeProblem::UnsupportedCase(case) => write!(f, " is not supported yet {case}"),
             ShapeProblem::Pattern(error) => write!(f, ": {error}"),
             ShapeProblem::Query(error) => write!(f, ": {error}"),
             #[cfg(feature = "engine")]
@@ -338,9 +334,14 @@ impl fmt::Display for ShapeError {
                 f.write_str(" is only for rules in SPARQL, and the rule set has a sh:TripleRule")
             }
             ShapeProblem::Failure(failure) => write!(f, " fails: {failure}"),
-            ShapeProblem::NothingKnown => {
-                f.write_str(" has a node about which nothing is known, such as []")
-            }
+            ShapeProblem::NothingKnown => f.write_str(
+                " has a node about which nothing is known, such as [], or a call of a function \
+                 without a definition",
+            ),
+            ShapeProblem::NotRead => f.write_str(
+                " depends on a shape that was not read. This is a mistake in this program, so please \
+                 report it",
+            ),
             ShapeProblem::TooLarge => f.write_str(
                 " is nested deeper or larger than this version allows, or contains itself",
             ),

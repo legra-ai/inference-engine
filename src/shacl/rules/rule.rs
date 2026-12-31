@@ -6,9 +6,10 @@ use super::{
 use crate::shacl::{
     IllFormed, OrderedValue, ShapeError, ShapeProblem, ShapesGraph,
     discovery::Kinds,
-    error::Role,
-    expression::{ExpressionReader, Scope},
+    expression::ExpressionReader,
+    functions::{Known, Scope},
     prefixes::Declarations,
+    role::Role,
     values::Values,
     vocabulary as v,
 };
@@ -26,9 +27,7 @@ pub(super) struct RuleReader<'g> {
     pub kinds: Kinds<'g>,
     pub prefixes: Declarations<'g>,
     pub limits: &'g RuleLimits,
-    /// Properties that shapes calculate.
-    // bounded: by the statements of the shapes graph.
-    pub derived: HashSet<&'g str>,
+    pub known: Known<'g>,
 }
 /// Gives a class and all below it.
 type Subclasses<'a> = dyn Fn(&Iri<String>) -> Vec<Iri<String>> + 'a;
@@ -119,7 +118,7 @@ impl<'g> RuleReader<'g> {
         if is_ordered || self.kinds.triple_rules.has(id) {
             return rule.map(Some);
         }
-        let checked = rule.and_then(|rule| rule.check(self.limits).map(|()| rule));
+        let checked = rule.and_then(|rule| rule.check(&self.known, self.limits).map(|()| rule));
         let has_focus_node = !places.contains(&Place::Global);
         match checked {
             Err(error) if matches!(error.problem(), ShapeProblem::Query(_)) => {
@@ -157,7 +156,7 @@ impl<'g> RuleReader<'g> {
             }
             let reader = ExpressionReader {
                 owner: rule,
-                derived: &self.derived,
+                known: &self.known,
                 scope: Scope::FocusNode,
             };
             return TripleRule::read(reader).map(|rule| Body::Triple(Box::new(rule)));
@@ -222,10 +221,7 @@ impl<'g> RuleReader<'g> {
         let mut places = Vec::new();
         let mut owners = Vec::new();
         let mut has_shape = false;
-        for shape in self.graph.subjects() {
-            if !self.graph.objects(shape, v::RULE).any(|id| id == rule.id) {
-                continue;
-            }
+        for shape in self.graph.owners(&[v::RULE], rule.id) {
             has_shape = true;
             let shape = Values {
                 graph: self.graph,
@@ -261,8 +257,8 @@ impl<'g> RuleReader<'g> {
 }
 impl ShapeRule<'_> {
     /// Whether its query becomes rules that can run.
-    fn check(&self, limits: &RuleLimits) -> Result<(), ShapeError> {
-        for (rule, focus) in self.rules(None, limits, &mut Checks::default())? {
+    fn check(&self, known: &Known<'_>, limits: &RuleLimits) -> Result<(), ShapeError> {
+        for (rule, focus) in self.rules(None, known, limits, &mut Checks::default())? {
             let program = rule.compile(0, &Origin { owner: 0, focus }, limits);
             program.map_err(|error| RuleReader::refused(self.values, error))?;
         }
@@ -305,10 +301,11 @@ impl ShapeRule<'_> {
     pub fn rules(
         &self,
         below: Option<&Subclasses<'_>>,
+        known: &Known<'_>,
         limits: &RuleLimits,
         checks: &mut Checks,
     ) -> Result<Vec<(Rule, RuleFocus)>, ShapeError> {
-        let mut rules = self.rules_for_all(below, limits, checks)?;
+        let mut rules = self.rules_for_all(below, known, limits, checks)?;
         if let Some(condition) = self.condition {
             for (rule, focus) in &mut rules {
                 let node = match focus {
@@ -327,6 +324,7 @@ impl ShapeRule<'_> {
     fn rules_for_all(
         &self,
         below: Option<&Subclasses<'_>>,
+        known: &Known<'_>,
         limits: &RuleLimits,
         checks: &mut Checks,
     ) -> Result<Vec<(Rule, RuleFocus)>, ShapeError> {
@@ -336,7 +334,7 @@ impl ShapeRule<'_> {
             Body::Triple(triple) => {
                 let mut rules = Vec::new();
                 for place in &self.places {
-                    let mut translation = Translation::new(self.values, place, limits);
+                    let mut translation = Translation::new(self.values, place, known, limits);
                     rules.extend(triple.rules(&mut translation, self.name().as_ref())?);
                     rules.extend(translation.checks(checks)?);
                 }

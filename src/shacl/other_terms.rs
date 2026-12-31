@@ -8,7 +8,7 @@ use super::{
     sparql::{Ignored, IgnoredReason},
 };
 use iri_rfc3987::Iri;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 /// What only the engine can do.
 const NOT_HERE: &[&str] = if cfg!(feature = "engine") {
@@ -121,9 +121,9 @@ impl OtherTerms {
     ///
     /// # Errors
     /// One that takes part has such a term.
-    pub fn finish(&mut self, shapes: &[Shape]) -> Result<HashMap<usize, ShapeError>, ShapeError> {
+    pub fn finish(&mut self, shapes: &[Shape]) -> Result<BTreeMap<usize, ShapeError>, ShapeError> {
         if self.unsupported.is_empty() {
-            return Ok(HashMap::new());
+            return Ok(BTreeMap::new());
         }
         // bounded: by the statements of the shapes graph, as all below.
         let mut takes_part = vec![false; shapes.len()];
@@ -139,7 +139,7 @@ impl OtherTerms {
                 open.extend(shapes[place].references().map(|shape| shape.0));
             }
         }
-        let mut found = HashMap::new();
+        let mut found = BTreeMap::new();
         for (place, error) in std::mem::take(&mut self.unsupported) {
             if takes_part[place.0] {
                 return Err(error);

@@ -3,7 +3,7 @@ use iri_rfc3987::Iri;
 use rdf_structural_model::Literal;
 
 /// Something that has a value for each solution, or an error.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Expression {
     /// The value of a variable.
     Variable(Variable),
@@ -54,7 +54,7 @@ pub enum Expression {
 }
 
 /// The use of a function with a keyword.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct BuiltInCall {
     /// The function.
     pub function: BuiltInFunction,
@@ -65,7 +65,7 @@ pub struct BuiltInCall {
 }
 
 /// An operator with one operand.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum UnaryOperator {
     /// `!`
     Not,
@@ -76,7 +76,7 @@ pub enum UnaryOperator {
 }
 
 /// An operator with two operands.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum BinaryOperator {
     /// `=`
     Equal,

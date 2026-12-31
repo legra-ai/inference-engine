@@ -14,7 +14,7 @@ use crate::{
     shacl::Conditions,
 };
 use sort_governor::{ColumnCursor, ColumnSession};
-use std::{io, sync::Arc};
+use std::{collections::HashSet, io, sync::Arc};
 use tokio::sync::Mutex;
 
 /// The use of a shape and a node, or the number of a condition and a node.
@@ -71,12 +71,16 @@ impl KnownConditions {
         };
         let classes = graph.classes().filter(|all| all.renames().is_some());
         let roots = self.conditions.roots.iter();
+        // bounded: the conditions of one finite rule set.
+        let wanted: HashSet<_> = wanted.iter().collect();
         let roots = roots.filter(|(_, condition)| wanted.contains(condition));
+        let roots: Vec<_> = roots.map(|(shape, _)| shape.place()).collect();
         let results: Arc<Mutex<ResultSession>> = Arc::new(Mutex::new(env.sort_few()));
         let opening = Opening {
             storage,
             plan,
             graph: GraphId::DEFAULT,
+            shapes: Some(&roots),
             statements: view,
             hierarchy,
             classes,
@@ -85,8 +89,7 @@ impl KnownConditions {
             spellings: None,
         };
         let pass = Box::pin(Pass::open(opening)).await?;
-        let roots = roots.map(|(shape, _)| shape.place());
-        let decided = pass.decide_targets(roots).await;
+        let decided = pass.decide_targets(&roots).await;
         let decided = decided.map_err(|error| match error.downcast::<QueryFailure>() {
             Ok(failure) => io::Error::other(failure.error(&self.conditions.shapes)),
             Err(error) => error,

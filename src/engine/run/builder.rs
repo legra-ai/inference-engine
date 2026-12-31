@@ -10,8 +10,8 @@ use super::{
 };
 use crate::{
     engine::{
-        Limits, Program, RuleNames, Rules, RulesWanted, Settings, ShaclRules, ShapesApart,
-        ShapesFailure, ShapesOn, ShapesRefusal, ShapesView, ShownTo,
+        Limits, PreparedRules, Program, RuleNames, Rules, RulesWanted, Settings, ShaclRules,
+        ShapesApart, ShapesFailure, ShapesOn, ShapesRefusal, ShapesView, ShownTo,
         choice::{Emit, SameAs},
         datatypes::Mentions,
         profile::{self, IgnoredDatatype, LiteralMeaning, RuleSet},
@@ -35,8 +35,11 @@ use std::{
 /// Derives what follows from statements, and finds what is wrong with them.
 ///
 /// It has the rules and the limits of its runs, and can run any number of times, also at the
-/// same time. Without other choices it does what the command does: all rules of OWL 2 RL, and
-/// a check against the SHACL shapes among the statements.
+/// same time. The first run prepares the built-in rules and later ones use them again, so keep
+/// one engine for many small graphs. A clone shares them, unless it gets other rule sets.
+///
+/// Without other choices it does what the command does: all rules of OWL 2 RL, and a check
+/// against the SHACL shapes among the statements.
 ///
 /// ```
 /// use inference_engine::engine::{Collected, Engine, Statements};
@@ -86,6 +89,7 @@ pub struct Engine {
     scratch: ScratchFiles,
     limits: Limits,
     own_scope: Iri<String>,
+    prepared: PreparedRules,
 }
 impl Default for Engine {
     fn default() -> Self {
@@ -116,6 +120,7 @@ impl Default for Engine {
                 depth: DEPTH,
             },
             own_scope: own_scope.into(),
+            prepared: PreparedRules::default(),
         }
     }
 }
@@ -131,6 +136,8 @@ impl Engine {
     /// [`Self::rules`].
     pub fn rule_sets(mut self, sets: impl IntoIterator<Item = RuleSet>) -> Self {
         self.sets = sets.into_iter().collect();
+        // The engine that this one was cloned from keeps its own.
+        self.prepared = PreparedRules::default();
         self
     }
     /// Use rules of your own too. For the rules of several texts, see
@@ -206,13 +213,14 @@ impl Engine {
     /// found.
     ///
     /// Results of shapes, and problems that the rules find, are results of the report. Findings
-    /// of the kind [`FindingKind::WithoutEffect`] are notes about the check: no results, so that
-    /// they do not count for `sh:conforms`. A result is there as often as SHACL counts it,
+    /// of the kinds [`FindingKind::WithoutEffect`] and [`FindingKind::EndlessRules`] are notes
+    /// about the check: no results, so that they do not count for `sh:conforms`. A result is there as often as SHACL counts it,
     /// up to 1,000 times; then a note says how often that is: [`ShapeDetails::times`]. For
     /// the results of shapes and nothing else, use no rule set that checks something: see
     /// [`Self::rule_sets`].
     ///
     /// [`FindingKind::WithoutEffect`]: super::FindingKind::WithoutEffect
+    /// [`FindingKind::EndlessRules`]: super::FindingKind::EndlessRules
     /// [`ShapeDetails::times`]: super::ShapeDetails::times
     ///
     /// The rules and shapes of this run do not see the report. A second run with the results
@@ -259,7 +267,9 @@ impl Engine {
         self.limits.inferred = facts;
         self
     }
-    /// The most work steps, for all graphs together.
+    /// The most work steps, for all graphs together. That is about one for each row that is
+    /// looked at. The number of a run can differ a little with the number of workers, so leave
+    /// some room above what a run needs.
     pub const fn max_steps(mut self, steps: NonZeroU64) -> Self {
         self.limits.steps = steps;
         self
@@ -323,7 +333,7 @@ impl Engine {
     fn terms(&self) -> TermLimits {
         TermLimits::new(self.limits.term_bytes)
     }
-    fn job(&self) -> Result<Job, NoJob> {
+    pub(super) fn job(&self) -> Result<Job, NoJob> {
         let rules = self.selection();
         let datatypes = rules.datatypes(&self.ignored);
         let hides_axioms = rules.closure() && !self.include_axioms;
@@ -348,6 +358,7 @@ impl Engine {
                 scratch: self.scratch.clone(),
                 max_scratch_bytes: self.limits.scratch_bytes.get(),
                 max_inferred: self.limits.inferred.get(),
+                max_steps: self.limits.steps.get(),
                 terms: self.terms(),
                 emit: self.emit,
                 same_as: rules.equality().then_some(self.same_as),
@@ -368,6 +379,7 @@ impl Engine {
                 include_axioms: self.include_axioms,
                 strict: None,
                 limits: self.limits,
+                prepared: self.prepared.clone(),
             },
             labels: self.program.clone(),
             nodes,
@@ -440,7 +452,7 @@ impl Engine {
     }
 }
 /// Why the rules cannot run.
-enum NoJob {
+pub(super) enum NoJob {
     Rule(Box<RefusedRule>),
     Shapes(ShapesRefusal),
     Statement(RefusedStatement),

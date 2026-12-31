@@ -1,10 +1,10 @@
 //! Finds the literals that write one value in several ways.
 use super::{
     super::{
-        Env, Handle, derive::Bounds, graph::Graph, key::Key, lexicon::MemberRow, named::Named,
-        relation::View, run::Keys, tasks::Tasks,
+        Env, Handle, derive::Bounds, key::Key, lexicon::MemberRow, named::Named, relation::View,
+        run::Keys, tasks::Tasks,
     },
-    Pairs,
+    Asked, Pairs,
     values::Values,
 };
 use crate::engine::id::{CLASS_BITS, Id, TermClass};
@@ -24,7 +24,8 @@ pub(in crate::engine::store) struct Spelled {
     /// Each literal that is not the only one with its value, and the first of these, which
     /// is there with itself.
     pub(super) literals: Pairs,
-    /// How many values that are.
+    /// How many values the first search found. It comes before the rules, so what these
+    /// calculate does not count.
     pub values: u64,
     /// The hash of each value that was compared, with its literals.
     pub(super) hashed: Hashed,
@@ -94,6 +95,7 @@ impl Spellings {
             ),
         };
         let (literals, values) = self.compare(self.shared(&hashed).await?).await?;
+        let values = known.map_or(values, |known| known.values);
         Ok(Spelled {
             literals,
             values,
@@ -275,52 +277,18 @@ impl Spellings {
     }
 }
 
-impl Handle {
-    /// Compare the literals that were added since the last time.
-    pub(super) async fn refresh_values(&self) -> io::Result<Option<Arc<Spelled>>> {
-        let Some(known) = self.spelled() else {
-            return Ok(None);
-        };
-        let makes_terms = self.0.named.get().is_some_and(|named| named.made.terms);
-        if !makes_terms || known.end == self.0.lexicon.next().await {
-            return Ok(Some(known));
-        }
-        let found = Arc::new(Spellings::new(self).find_after(Some(&known)).await?);
-        self.keep_values(found.clone());
-        Ok(Some(found))
-    }
-}
-impl Graph {
-    /// Pairs of literals with one value, unless the last call had them.
-    pub(super) async fn equal_values(&mut self, view: &View) -> io::Result<Pairs> {
-        let spelled = self.handle.refresh_values().await?;
-        let end = spelled.as_ref().map_or(0, |spelled| spelled.end);
-        let classes = self.classes_mut();
-        let begins = classes.is_some_and(|classes| classes.begin_values(end));
-        let shared = &self.handle.0;
-        let Some(spelled) = spelled.filter(|_| begins) else {
-            return Ok(shared.env.sort_few().finish().await?);
-        };
-        let named = shared.named.get().map(Named::literals);
-        let named = named.unwrap_or_default();
-        let pairs = spelled.within(&shared.env, view, &named).await?;
-        match self.classes() {
-            Some(classes) => classes.represented(&shared.env, pairs).await,
-            None => Ok(pairs),
-        }
-    }
-}
 impl Spelled {
     pub fn is_empty(&self) -> bool {
         self.literals.is_empty()
     }
     /// Pairs of literals with one value among those of a graph, those in its triple terms
     /// that rules look into, and those that rules name: each with the first.
+    /// It is told which of the last ones the graph has.
     pub(super) async fn within(
         &self,
         env: &Arc<Env>,
         view: &View,
-        named: &[Id],
+        named: Option<(&Named, Arc<Asked>)>,
     ) -> io::Result<Pairs> {
         let mut found = env.sort();
         if self.is_empty() {
@@ -331,14 +299,20 @@ impl Spelled {
         if let Some(structures) = view.structures() {
             known.push_run(self.of_graph(env, structures).await?);
         }
-        // bounded: the constants of one finite program.
-        let named: Vec<_> = named
-            .iter()
-            .map(|term| Key::pack([0, term.number(), 0]))
-            .collect();
-        let named_literals = Self::of_rows(&self.literals, &named).await?;
-        known.extend(&named_literals).await?;
-        let known: Pairs = known.finish().await?;
+        let mut known: Pairs = known.finish().await?;
+        if let Some((named, asked)) = named {
+            let named = named.literals().iter();
+            // bounded: the constants of one finite program.
+            let named: Vec<_> = named.map(|term| Key::pack([0, term.number(), 0])).collect();
+            let named = Self::of_rows(&self.literals, &named).await?;
+            if !named.is_empty() {
+                asked.look(&known, &named).await?;
+                let mut all = env.sort();
+                all.push_run(known);
+                all.extend(&named).await?;
+                known = all.finish().await?;
+            }
+        }
         let mut first: Option<[u64; 2]> = None;
         let mut rows = known.cursor();
         while let Some(rows) = rows.next().await? {

@@ -40,9 +40,8 @@ async fn intersections_have_the_members_of_a_plain_evaluation() {
             memory,
             ..Settings::default()
         });
-        let work = Arc::new(Work::new(u64::MAX));
         let graph = fixture.storage.empty_graph();
-        let mut store = Store::new(fixture.storage.clone(), graph, work);
+        let mut store = Store::new(fixture.storage.clone(), graph);
         let rdf_type = store.resolve_iri(TYPE).await.unwrap();
         let mut things = Vec::new();
         for thing in 0..THINGS {

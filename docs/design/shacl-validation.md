@@ -69,6 +69,10 @@ rows that are good, and the others are results. Results with the same node, path
   Basic Graph Pattern, Property Path Expression, Graph(Var, pattern)" by a join with the values. By that text, a `FILTER` outside of a
   `SELECT` that does not return the variable has no value for it. pySHACL refuses such a query. The engine has one behavior for every
   [profile](../adr/0029-one-profile-switch.md) until there is an answer.
+- **A `FILTER` is tested as soon as each of its variables has a value**, so the patterns after it are read only for the solutions
+  that are left. SPARQL tests it at the end of its group, and the solutions are the same: a value stays as it is in all later steps.
+  A filter waits if `OPTIONAL`, `UNION` or a failing `BIND` can leave one of its variables without a value, and it never leaves its
+  group. One with `EXISTS` is tested at the end, as it is more work.
 - **`DISTINCT`, `LIMIT`, `OFFSET`, `ORDER BY` and aggregates count for each focus node**, also in a `SELECT` inside of the query. An
   aggregate without `GROUP BY` has a solution for a focus node without matches too: `COUNT` is 0 there.
 - **All terms have one order.** SPARQL leaves open how some terms are ordered. The engine always takes no value, blank nodes, IRIs,
@@ -147,7 +151,11 @@ that the expression gives and the value does not conform to. The graph is in `dc
 These are notes: statements that no rule uses, links that are not followed, constraint components and terms of SHACL without an effect,
 variables of a rule that have no value, results that are there more than 1,000 times, and personal data in the metadata of the run
 ([ADR 0013](../adr/0013-run-metadata.md)). The last one also has a line on stderr, even with `--quiet`. In the library a note is a finding of the
-kind `WithoutEffect`. [Command line](../cli.md#notes-in-the-report) has a query that lists all notes.
+kind `WithoutEffect`.
+
+[Rules that may not end](shacl-rules.md#rules-that-may-not-end) are a note too. Its `sh:sourceConstraintComponent` is
+`ekg-data-quality:RulesMayNotEnd`, its focus node is the first of these rules, and its message names them all. In the library its kind is
+`EndlessRules`. [Command line](../cli.md#notes-in-the-report) has a query that lists all notes.
 
 ## Terms that are not used
 
@@ -196,9 +204,9 @@ not there. DASH does so: `dash:IncludedScript` has a property shape of the vocab
 
 ## How it is verified
 
-- The W3C suites for SHACL 1.0 and 1.2 run unmodified. Every case passes, or is on a list: of cases that need something the engine
-  does not have, or of cases for 1.0 that SHACL 1.2 decides in another way. A case that needs something and passes fails the test.
-  [Conformance and testing](../conformance.md) has the numbers.
+- The W3C suites for SHACL 1.0 and 1.2 run unmodified, from the crate `shacl-conformance`. Every case passes, or the test names
+  its other result: for functions that the engine does not have, and for cases for 1.0 that SHACL 1.2 decides in another way. Any other
+  result fails, also an unexpected pass. [Conformance and testing](../conformance.md) has the numbers and explains each case.
 - Random graphs and shapes are compared with a plain evaluation that follows the text of the standard node by node, and random queries over
   random graphs with another SPARQL engine, which runs once for each node.
 - pyshacl-turbo is a reference outside of the tests here: the shapes of its benchmarks, DCAT-AP included, have to give the same

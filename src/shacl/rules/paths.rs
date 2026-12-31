@@ -1,5 +1,6 @@
 //! Where the paths of node expressions lead, and the instances of classes.
 use super::{
+    checks::PartName,
     choice::Choice,
     evaluation::{Evaluated, Evaluation},
 };
@@ -21,7 +22,7 @@ pub(super) struct Step<'p> {
 #[derive(Clone)]
 enum StepKind<'p> {
     Property(&'p Iri<String>),
-    Repeated(Path),
+    Repeated(Path, PathStart),
 }
 impl Step<'_> {
     fn element(&self, here: TermPattern, next: TermPattern) -> Element {
@@ -37,7 +38,7 @@ impl Step<'_> {
                     object,
                 })
             }
-            StepKind::Repeated(path) => {
+            StepKind::Repeated(path, start) => {
                 let path = path.clone();
                 let pattern = PathPattern {
                     subject: here,
@@ -47,10 +48,16 @@ impl Step<'_> {
                     },
                     object: next,
                 };
-                Element::Path(RepeatedPath::new(pattern, PathStart::Value))
+                Element::Path(RepeatedPath::new(pattern, *start))
             }
         }
     }
+}
+/// Where a path leads from one node.
+pub(super) struct PathEnds {
+    /// `None` if no graph has such a path.
+    pub nodes: Option<Choice>,
+    pub can_be_empty: bool,
 }
 impl From<&ShaclPath> for Path {
     fn from(path: &ShaclPath) -> Self {
@@ -76,20 +83,7 @@ impl Evaluation<'_> {
         path: &ShaclPath,
         start: Option<&Expression>,
     ) -> Evaluated<Vec<Choice>> {
-        let starts = match start {
-            None => vec![Choice::of(self.focus()?)],
-            Some(start) => match Self::length(start) {
-                Some(0) => return Ok(Vec::new()),
-                // Each choice is for other cases.
-                Some(1) => self.nodes(start)?,
-                Some(_) => {
-                    let failure = EvaluationFailure::SeveralFocusNodes;
-                    return Err(self.failure(v::FOCUS_NODE, failure));
-                }
-                // Whether it fails depends on the data.
-                None => return self.unsupported(v::FOCUS_NODE),
-            },
-        };
+        let starts = self.starts(start)?;
         let ways = self.ways(path, false)?;
         self.refuse_too_many(starts.len().saturating_mul(ways.len()))?;
         let mut all = Vec::new();
@@ -99,6 +93,49 @@ impl Evaluation<'_> {
             }
         }
         Ok(all)
+    }
+    /// The node from which a path starts, in as many choices as there are ways to it.
+    pub(super) fn starts(&mut self, start: Option<&Expression>) -> Evaluated<Vec<Choice>> {
+        match start {
+            None => self.start(),
+            Some(start) => {
+                let failure = EvaluationFailure::SeveralFocusNodes;
+                if self.length(start).is_some_and(|length| length > 1) {
+                    return self.failing(PartName::Known(v::FOCUS_NODE), failure);
+                }
+                // Each choice is for other cases, or else the check finds two nodes.
+                let starts = self.one_node(&PartName::Known(v::FOCUS_NODE), start, failure)?;
+                // No statement has to have what is calculated. A path without a step ends there.
+                let given = [Target::node(), Self::value_node()];
+                let calculated = starts.iter().filter_map(Choice::calculated);
+                self.bound
+                    .extend(calculated.filter(|start| !given.contains(start)));
+                Ok(starts)
+            }
+        }
+    }
+    /// The nodes to which a path leads from another one, each once, so that they can be counted.
+    /// Not among them is a start without any statement, if the path can be empty.
+    pub(super) fn ends(&mut self, path: &ShaclPath, start: TermPattern) -> Evaluated<PathEnds> {
+        let mut ways = self.ways(path, false)?;
+        let whole = Path::from(path);
+        let can_be_empty = whole.can_be_empty();
+        if can_be_empty || ways.len() > 1 {
+            // A relation has each pair of nodes once, however many ways there are.
+            let start = match can_be_empty {
+                true => PathStart::Node,
+                false => PathStart::Value,
+            };
+            ways = vec![vec![Step {
+                kind: StepKind::Repeated(whole, start),
+                is_inverse: false,
+            }]];
+        }
+        let way = ways.first().expect("a path stands for a sequence");
+        Ok(PathEnds {
+            nodes: self.walk(Choice::of(start), way)?,
+            can_be_empty,
+        })
     }
     /// The sequences of properties that a path stands for.
     pub(super) fn ways<'p>(
@@ -142,7 +179,7 @@ impl Evaluation<'_> {
                 all
             }
             ShaclPath::ZeroOrMore(_) | ShaclPath::OneOrMore(_) => vec![vec![Step {
-                kind: StepKind::Repeated(path.into()),
+                kind: StepKind::Repeated(path.into(), PathStart::Value),
                 is_inverse,
             }]],
         })
@@ -158,24 +195,28 @@ impl Evaluation<'_> {
                 (StepKind::Property(_), _) if step.is_inverse => {}
                 // Nothing else is a subject.
                 (StepKind::Property(_), _) => return Ok(None),
-                (StepKind::Repeated(_), TermPattern::Triple(_)) => {
+                (StepKind::Repeated(..), TermPattern::Triple(_)) => {
                     return self.unsupported(v::PATH_VALUES);
                 }
                 // Without a step, it leads from a literal to itself.
-                (StepKind::Repeated(_), _) => {}
+                (StepKind::Repeated(..), _) => {}
             }
             choice.elements.push(step.element(here, next).here());
         }
         Ok(Some(choice))
     }
     pub(super) fn instances(&mut self, classes: &Expression) -> Evaluated<Vec<Choice>> {
-        let Some(classes) = Self::constants(classes) else {
+        let Some(classes) = self.constants(classes) else {
             return self.unsupported(v::INSTANCES_OF);
         };
-        let choices = classes.into_iter().map(|class| {
-            let Term::Iri(class) = class else {
-                return Err(self.failure(v::INSTANCES_OF, EvaluationFailure::NoClass));
-            };
+        if classes.iter().any(|class| !matches!(class, Term::Iri(_))) {
+            return self.failing(PartName::Known(v::INSTANCES_OF), EvaluationFailure::NoClass);
+        }
+        let classes = classes.into_iter().filter_map(|class| match class {
+            Term::Iri(class) => Some(class),
+            _ => None,
+        });
+        let choices = classes.map(|class| {
             let node = self.fresh();
             let target = Target::instances(node.clone(), self.fresh(), class.clone());
             Ok(Choice {

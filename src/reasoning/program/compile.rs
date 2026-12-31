@@ -6,9 +6,17 @@ use super::{
     unfolded::Unfolded,
 };
 use crate::reasoning::{ExecutionProfile, RuleSelection};
-use datalog_structural_model::{self as datalog, Program, RuleIndex};
+use datalog_structural_model::{
+    self as datalog, Literal, PredicateSymbol, Program, RuleHead, RuleIndex,
+};
 use rdf_reasoning::{OwlCardinalityRuleId, OwlContradictionRuleId, OwlListRuleId, RuleId};
-use std::num::NonZeroUsize;
+use std::{collections::HashMap, num::NonZeroUsize};
+
+#[cfg(all(test, feature = "engine"))]
+thread_local! {
+    /// How many times this thread has compiled the rules of a selection.
+    pub(crate) static COMPILED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 /// A checked rule program that this engine can execute.
 ///
@@ -84,42 +92,36 @@ impl RuleProgram {
         rules: Vec<datalog::Rule>,
         signature: &Signature<'_>,
     ) -> Result<Self, ProgramError> {
-        Self::compile(&Program { rules }, RuleReference::Program, signature)
+        Self::catalogue(rules, RuleReference::Program, signature)
     }
     /// One inconsistency rule of the shared catalogue.
     pub(in crate::reasoning) fn contradiction(rule: OwlContradictionRuleId) -> Self {
-        let program = Program {
-            rules: vec![rule.definition()],
-        };
         let signature = Signature {
             premises: &[Relation::Triple, Relation::ZeroCardinality],
             head: Head::Violation(rule.witness_relation()),
             is_translation: false,
         };
-        Self::compile(&program, |_| RuleReference::Contradiction(rule), &signature)
+        let name = |_| RuleReference::Contradiction(rule);
+        Self::catalogue([rule.definition()], name, &signature)
             .expect("every inconsistency rule has only supported premises")
     }
     /// One rule of the shared catalogue for a maximum cardinality of 1.
     pub(in crate::reasoning) fn single(rule: OwlCardinalityRuleId) -> Self {
-        let program = Program {
-            rules: vec![rule.definition()],
-        };
         let signature = Signature {
             premises: &[Relation::Triple, Relation::OneCardinality],
             head: Head::Triple,
             is_translation: false,
         };
-        Self::compile(&program, |_| RuleReference::Cardinality(rule), &signature)
+        let name = |_| RuleReference::Cardinality(rule);
+        Self::catalogue([rule.definition()], name, &signature)
             .expect("every rule about one value has only supported premises")
     }
     /// The first rule of a list clause for lists of one length.
     pub(in crate::reasoning) fn list(clause: OwlListRuleId, length: NonZeroUsize) -> Self {
         let rules = clause.rules(length);
         let mut rules = rules.expect("a caller asks for short lists only");
-        let program = Program {
-            rules: rules.next().into_iter().collect(),
-        };
-        Self::compile(&program, |_| RuleReference::List(clause), &Signature::GRAPH)
+        let name = |_| RuleReference::List(clause);
+        Self::catalogue(rules.next(), name, &Signature::GRAPH)
             .expect("every list clause has only supported premises")
     }
     /// How many rules there are, facts included. A rule counts once for each triple that
@@ -164,6 +166,40 @@ impl RuleProgram {
         focus: Option<&Focus>,
     ) -> Result<Self, ProgramError> {
         program.validate().map_err(ProgramError::Invalid)?;
+        Self::compile_valid(program, name, signature, focus)
+    }
+    /// Compile rules of the shared catalogue. Each is valid, since `datalog::Rule::try_new` has
+    /// made it. Together they are too: only a negation or a group can make an order impossible,
+    /// and they have none.
+    fn catalogue(
+        rules: impl IntoIterator<Item = datalog::Rule>,
+        name: impl Fn(RuleIndex) -> RuleReference,
+        signature: &Signature<'_>,
+    ) -> Result<Self, ProgramError> {
+        let rules = rules.into_iter().collect();
+        let program = Program { rules };
+        debug_assert_eq!(program.validate(), Ok(()));
+        Self::compile_valid(&program, name, signature, None)
+    }
+    /// The stratum of each rule, and how many strata there are.
+    ///
+    /// Only a negation or a group makes a rule wait for others. To find out for which ones takes
+    /// time with the square of the number of rules, so nobody asks without need.
+    pub(super) fn order(program: &Program) -> Result<(Vec<usize>, usize), ProgramError> {
+        let mut literals = program.rules.iter().flat_map(|rule| &rule.body);
+        if literals.any(|one| matches!(one, Literal::Negative(_) | Literal::Aggregate(_))) {
+            let order = program.stratify().map_err(ProgramError::Invalid)?;
+            return Ok((order.rule_stratum, order.strata.len()));
+        }
+        let count = program.rules.len();
+        Ok((vec![0; count], count.min(1)))
+    }
+    fn compile_valid(
+        program: &Program,
+        name: impl Fn(RuleIndex) -> RuleReference,
+        signature: &Signature<'_>,
+        focus: Option<&Focus>,
+    ) -> Result<Self, ProgramError> {
         let mut constants = Constants::default();
         let (unfolded, relations) = match signature.is_translation {
             true => {
@@ -174,9 +210,18 @@ impl RuleProgram {
             false => (Unfolded::unchanged(program), OwnRelations::default()),
         };
         let program = unfolded.program();
-        let order = program.stratify().map_err(ProgramError::Invalid)?;
+        let (order, count) = Self::order(&program)?;
         let mut facts = Vec::new();
-        let mut strata = vec![Vec::new(); order.strata.len()];
+        let mut strata = vec![Vec::new(); count];
+        // The rules that put their matches into the same groups run together, when all of them can.
+        // bounded: the groups of one finite program.
+        let mut complete: HashMap<&PredicateSymbol, usize> = HashMap::new();
+        for (rule, stratum) in program.rules.iter().zip(&order) {
+            if let ([Literal::Aggregate(_)], RuleHead::Atom(head)) = (&rule.body[..], &rule.head) {
+                let last = complete.entry(&head.predicate).or_default();
+                *last = (*last).max(*stratum);
+            }
+        }
         for (index, rule) in program.rules.iter().enumerate() {
             let id = unfolded.origin(index);
             let compiler = Compiler::new(id, signature, &mut constants, &unfolded, &relations);
@@ -186,7 +231,13 @@ impl RuleProgram {
             if rule.body.is_empty() && rules.iter().all(is_fact) {
                 facts.extend(rules);
             } else {
-                strata[order.rule_stratum[index]].extend(rules);
+                let last = match (&rule.body[..], &rule.head) {
+                    ([Literal::Aggregate(_)], RuleHead::Atom(head)) => {
+                        complete.get(&head.predicate)
+                    }
+                    _ => None,
+                };
+                strata[*last.unwrap_or(&order[index])].extend(rules);
             }
         }
         // What a `GROUP` reads is in lower strata. The rules that read its groups can be in the
@@ -214,28 +265,18 @@ impl From<&RuleSelection> for RuleProgram {
 impl RuleProgram {
     /// A program of rules of the flat catalogue.
     pub(in crate::reasoning) fn of(rules: impl Iterator<Item = RuleId>) -> Self {
+        #[cfg(all(test, feature = "engine"))]
+        COMPILED.set(COMPILED.get() + 1);
         // bounded: at most the rules of the flat catalogue.
         let rules: Vec<_> = rules.collect();
-        let definitions = rules.iter().map(|rule| rule.definition()).collect();
-        let program = Program { rules: definitions };
-        Self::compile(
-            &program,
-            |index| rules[index.get()].into(),
-            &Signature::GRAPH,
-        )
-        .expect("every rule block has only supported rules")
+        let definitions = rules.iter().map(|rule| rule.definition());
+        let name = |index: RuleIndex| rules[index.get()].into();
+        Self::catalogue(definitions, name, &Signature::GRAPH)
+            .expect("every rule block has only supported rules")
     }
 }
 impl From<ExecutionProfile> for RuleProgram {
     fn from(profile: ExecutionProfile) -> Self {
-        let rules = profile.rules();
-        let definitions = rules.iter().map(|rule| rule.definition()).collect();
-        let program = Program { rules: definitions };
-        Self::compile(
-            &program,
-            |index| rules[index.get()].into(),
-            &Signature::GRAPH,
-        )
-        .expect("every executable profile has only supported rules")
+        Self::of(profile.rules().iter().copied())
     }
 }

@@ -1,2 +1,0 @@
-PREFIX :    <http://example/>
-:x :r :o1 , :o4 ; :n 2 .

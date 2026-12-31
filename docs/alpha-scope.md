@@ -9,6 +9,7 @@ grapharch:
 
 The engine works out what follows from your data with the rules of RDFS and OWL 2 RL, and with rules
 of your own. It also checks data. This page says what you can use today, and what comes next.
+[Supported profiles](profiles.md) has the same by standard and version.
 
 It describes the newest code. A release follows soon after, so the
 [latest release](https://github.com/legra-ai/inference-engine/releases) can be a little behind.
@@ -107,7 +108,7 @@ normal run, and so does the [library](library.md). They have all of SHACL Core 1
 part, the run says which one, and uses none of the shapes.
 
 [Rules in SHACL](cli.md#rules-in-shacl) run too, as SPARQL queries and as [triple rules](cli.md#triple-rules), in the order that SHACL gives
-them. This is experimental, and all 49 W3C tests pass. The library also has a separate
+them. This is experimental, and all 48 W3C tests pass. The library also has a separate
 [controller for SHACL rules](shacl12.md), for developers who run them on their own database.
 
 ## Rules of your own
@@ -120,7 +121,7 @@ triple terms. `IMPORTS` and [a few functions](sparql-rl.md#version-of-the-langua
 ## What comes next
 
 The rules of RDFS and OWL 2 RL and those of your own run. The next steps are **the rest of the
-rules in SHACL 1.2**, such as node expressions with `shnex:sum`, which are
+rules in SHACL 1.2**, such as node expressions with `shnex:orderBy`, which are
 [refused](cli.md#what-is-refused) so far, and functions that a shapes graph declares. For the Rust
 library, the next step is to answer more questions about RDFS graphs.
 

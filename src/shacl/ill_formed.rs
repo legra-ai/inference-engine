@@ -62,6 +62,8 @@ pub enum IllFormed {
     NoFocusNode,
     /// Nothing uses the shape as a SPARQL constraint.
     NoConstraint,
+    /// SHACL has the property itself.
+    OfTheStandard,
 }
 impl fmt::Display for IllFormed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -96,6 +98,7 @@ impl fmt::Display for IllFormed {
             Self::QueryForm => "needs a query that starts with SELECT, or with ASK for sh:ask",
             Self::OneVariable => "needs a query that starts with SELECT and names one variable",
             Self::NoFocusNode => "needs a query that selects $this",
+            Self::OfTheStandard => "is a property of SHACL itself, which keeps its meaning",
             Self::NoConstraint => "has no effect here, as no sh:sparql leads to it",
         })
     }

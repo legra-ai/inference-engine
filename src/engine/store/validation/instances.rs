@@ -5,7 +5,7 @@ use crate::engine::{
     store::{Env, key::Order, run::Run, tiers::Tiers},
 };
 use sort_governor::{ColumnCursor, ColumnRun, ColumnSession};
-use std::{io, sync::Arc};
+use std::{collections::BTreeSet, io, sync::Arc};
 
 /// The number of a set of classes, and a class or what belongs to it.
 type Row = [u64; 2];
@@ -14,21 +14,31 @@ type Session = ColumnSession<Row, 2, Env>;
 
 /// What belongs to each set of classes: every instance of these and of all classes below them, or
 /// these classes themselves.
-pub(super) struct Instances(pub Rows);
+pub(super) struct Instances {
+    rows: Rows,
+    /// The numbers of the sets that somebody looked up.
+    // bounded: by the statements of the shapes graph.
+    sets: BTreeSet<u32>,
+}
 impl Instances {
-    /// `names` are `rdf:type` and `rdfs:subClassOf`.
+    /// Look up what counts when these shapes decide, or all if there are none. `names` are `rdf:type` and `rdfs:subClassOf`.
     pub async fn find(
         env: &Arc<Env>,
         runs: &[Arc<Run>],
         hierarchy: &Hierarchy,
         plan: &Plan,
         names: [Id; 2],
+        shapes: Option<&[usize]>,
     ) -> io::Result<Self> {
+        let wanted = plan.sets_of(shapes);
         let [rdf_type, below] = names.map(Id::number);
         let mut first: Session = env.sort_few();
-        for (set, (_, classes)) in plan.classes.sets.iter().enumerate() {
-            for class in classes {
-                first.extend(&[[set as u64, class.number()]]).await?;
+        #[cfg(test)]
+        env.class_lookups
+            .fetch_add(wanted.len(), std::sync::atomic::Ordering::Relaxed);
+        for set in &wanted {
+            for class in &plan.classes.sets[*set as usize].1 {
+                first.extend(&[[u64::from(*set), class.number()]]).await?;
             }
         }
         let sets = Sets {
@@ -42,21 +52,44 @@ impl Instances {
         let mut session: Session = env.sort();
         let mut typed = Joined::open(env, runs, Order::Pos, rdf_type).await?;
         if let Some(classes) = classes.single(env).await? {
-            let is_wanted = |set: u64| plan.classes.sets[set as usize].0 == Relation::Subclass;
+            let has_classes = |set: u64| plan.classes.sets[set as usize].0 == Relation::Subclass;
             let mut rows = classes.cursor();
             while let Some(rows) = rows.next().await? {
                 // bounded: one block of rows.
-                let wanted = rows.iter().filter(|[set, _]| is_wanted(*set)).copied();
-                session.extend(&wanted.collect::<Vec<_>>()).await?;
+                let rows = rows.iter().filter(|[set, _]| has_classes(*set)).copied();
+                session.extend(&rows.collect::<Vec<_>>()).await?;
             }
-            let instances = plan.classes.sets.iter().enumerate();
-            for (set, _) in instances.filter(|(_, (relation, _))| *relation == Relation::Instance) {
-                let set = set as u64;
+            for set in wanted.iter().map(|set| u64::from(*set)) {
+                if has_classes(set) {
+                    continue;
+                }
                 let classes = classes.range([set, 0]..[set + 1, 0]);
                 Sets::join(classes, &mut typed, &[], &mut session).await?;
             }
         }
-        Ok(Self(session.finish().await?))
+        Ok(Self {
+            rows: session.finish().await?,
+            sets: wanted,
+        })
+    }
+    /// What belongs to a set.
+    pub fn of(&self, set: u32) -> io::Result<ColumnCursor<Row, 2, Env>> {
+        self.expect(set)?;
+        let set = u64::from(set);
+        Ok(self.rows.range([set, 0]..[set + 1, 0]))
+    }
+    /// What belongs to all sets. Ask [`Self::expect`] about each one that is read.
+    pub fn cursor(&self) -> ColumnCursor<Row, 2, Env> {
+        self.rows.cursor()
+    }
+    /// Without its rows a set looks as if nothing belonged to it, and the result would be wrong.
+    pub fn expect(&self, set: u32) -> io::Result<()> {
+        if self.sets.contains(&set) {
+            return Ok(());
+        }
+        Err(io::Error::other(
+            "nobody looked for the instances of a class",
+        ))
     }
 }
 

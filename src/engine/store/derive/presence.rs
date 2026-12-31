@@ -1,7 +1,7 @@
 //! The runs of a round, and which of them have rows for a premise.
 use super::{
     super::{
-        key::KeyRange,
+        key::{Key, KeyRange, Order},
         relation::View,
         run::{Keys, Run},
     },
@@ -167,6 +167,27 @@ impl Runs {
             }
         };
         Ok((rows > 0).then_some(rows))
+    }
+    /// About how many rows of a range have the same object, by the first rows of each run. The
+    /// range has one predicate.
+    pub async fn alike(
+        &mut self,
+        relation: Relation,
+        (premise, added): (usize, usize),
+        range: KeyRange,
+    ) -> io::Result<u64> {
+        let mut alike = 0;
+        for run in self.of(relation, premise, added).clone().iter() {
+            let mut rows = self.cursors.take(&run.keys);
+            rows.restart(range);
+            if let Some(keys) = rows.fill().await? {
+                let object = |key: &Key| key.triple(Order::Pos)[2];
+                let values = keys.chunk_by(|a, b| object(a) == object(b)).count();
+                alike += keys.len().div_ceil(values) as u64;
+            }
+            self.cursors.give(run.keys.clone(), rows);
+        }
+        Ok(alike)
     }
     /// The estimate counts whole blocks, also for a range between two rows of one.
     async fn rows_of(&mut self, keys: &Keys, range: KeyRange) -> io::Result<u64> {

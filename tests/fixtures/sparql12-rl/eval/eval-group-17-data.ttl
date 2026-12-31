@@ -1,3 +1,0 @@
-PREFIX :    <http://example/>
-:x :label "cat"@en , "kitty"@en .
-:y :label "chat"@fr .

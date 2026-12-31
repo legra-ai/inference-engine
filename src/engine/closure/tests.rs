@@ -1,7 +1,7 @@
 //! What the closure passes on to the scratch store.
 use super::*;
 use crate::{
-    engine::{Settings, delivery::Nowhere, store::Handle, work::Work},
+    engine::{Settings, delivery::Nowhere, store::Handle},
     reasoning::{EqualityVocabulary, Kept, PairNames},
 };
 use rdf_reasoning::OwlListRuleId;
@@ -12,7 +12,7 @@ async fn the_scratch_store_does_everything_in_bulk() {
     let storage = Handle::open(Settings::default(), || Ok(Arc::new(Nowhere))).unwrap();
     let graph = storage.empty_graph();
     let mut store = ClosureStore {
-        store: Store::new(storage.clone(), graph, Arc::new(Work::new(100_000))),
+        store: Store::new(storage.clone(), graph),
         empty: None,
         blanks: BTreeMap::new(),
     };

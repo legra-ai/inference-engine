@@ -25,6 +25,8 @@
 //! names the feature.
 mod atom;
 mod calculation;
+#[cfg(test)]
+mod catalogue_tests;
 mod compile;
 mod compiler;
 mod constant;
@@ -43,9 +45,13 @@ mod stages;
 mod unfolded;
 #[cfg_attr(not(feature = "engine"), allow(dead_code))]
 mod union;
+#[cfg(test)]
+mod union_tests;
 
 pub(crate) use atom::{Atom, Bindings, Slot};
 pub(crate) use calculation::Calculation;
+#[cfg(all(test, feature = "engine"))]
+pub(crate) use compile::COMPILED;
 pub use compile::RuleProgram;
 pub use constant::RuleConstant;
 pub use error::{ProgramError, RulePart};
@@ -53,6 +59,8 @@ pub(crate) use focus::Focus;
 pub(crate) use grouping::Grouping;
 pub(crate) use layered::{Layer, LayeredProgram};
 pub(super) use own::OwnRelations;
+#[cfg(feature = "engine")]
+pub(crate) use own::RelationsOrigin;
 pub(crate) use own::{CONFORMING, CONSTRUCTED, SUBCLASSES};
 pub use relation::BASE_TRIPLE_RELATION;
 #[cfg(feature = "engine")]

@@ -1,6 +1,6 @@
 //! From node expressions to the rules for one place.
-use super::{checks::Checks, evaluation::Evaluation, place::Place};
-use crate::shacl::{ShapeError, ShapeProblem, values::Values, vocabulary as v};
+use super::{checks::Checks, distinct::Distinct, evaluation::Evaluation, place::Place};
+use crate::shacl::{ShapeError, ShapeProblem, functions::Known, values::Values, vocabulary as v};
 use crate::sparql_rl::{
     Element, MatchedGraph, Position, Rule, RuleElement, RuleFocus, RuleLimits, Target, TermPattern,
     TriplePattern,
@@ -17,7 +17,12 @@ pub(super) struct Translation<'g, 'l> {
     limits: &'l RuleLimits,
 }
 impl<'g, 'l> Translation<'g, 'l> {
-    pub fn new(owner: Values<'g>, place: &Place, limits: &'l RuleLimits) -> Self {
+    pub fn new(
+        owner: Values<'g>,
+        place: &Place,
+        known: &'g Known<'g>,
+        limits: &'l RuleLimits,
+    ) -> Self {
         let mut start = Vec::new();
         let (focus, runs_for) = match place {
             Place::Global => (None, RuleFocus::Graph),
@@ -29,14 +34,7 @@ impl<'g, 'l> Translation<'g, 'l> {
             }
         };
         Self {
-            evaluation: Evaluation {
-                rule: owner,
-                focus,
-                most: limits.rules(),
-                names: 0,
-                checks: Vec::new(),
-                is_checked: false,
-            },
+            evaluation: Evaluation::new(owner, known, focus, limits.rules()),
             start,
             runs_for,
             limits,
@@ -49,8 +47,9 @@ impl<'g, 'l> Translation<'g, 'l> {
         head: TriplePattern,
         parts: impl IntoIterator<Item = &'e Vec<RuleElement>>,
     ) -> Result<(Rule, RuleFocus), ShapeError> {
-        let parts = parts.into_iter().flatten().cloned();
+        let parts = self.evaluation.ordered(parts.into_iter().flatten());
         let body: Vec<_> = self.start.iter().cloned().chain(parts).collect();
+        let body = body.distinct();
         if body.len() > self.limits.body_elements() {
             let owner = self.evaluation.rule;
             return Err(owner.error(v::OBJECT, ShapeProblem::TooLarge));
@@ -68,7 +67,7 @@ impl<'g, 'l> Translation<'g, 'l> {
     /// The rules that find out whether an expression so far has failed.
     pub fn checks(mut self, known: &mut Checks) -> Result<Vec<(Rule, RuleFocus)>, ShapeError> {
         // bounded: `RuleLimits::rules`.
-        let checks = std::mem::take(&mut self.evaluation.checks);
+        let checks = std::mem::take(&mut self.evaluation.checks).distinct();
         let mut rules = Vec::with_capacity(checks.len());
         for check in &checks {
             let focus = self.evaluation.focus.clone();

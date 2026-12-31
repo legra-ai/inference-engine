@@ -46,7 +46,11 @@ mod error;
 mod evaluation_failure;
 #[cfg(feature = "engine")]
 mod expression;
+#[cfg(feature = "engine")]
+mod functions;
 mod graph;
+#[cfg(test)]
+mod graph_tests;
 mod ill_formed;
 mod nested;
 #[cfg(feature = "engine")]
@@ -63,6 +67,7 @@ mod prefixes;
 mod reader;
 mod recursion;
 mod relation;
+mod role;
 #[cfg(feature = "engine")]
 mod rules;
 mod shape;
@@ -74,6 +79,7 @@ mod target;
 pub(crate) mod tests;
 #[cfg(feature = "engine")]
 mod undescribed;
+mod unsupported_case;
 mod value_test;
 #[cfg_attr(not(feature = "engine"), allow(dead_code))]
 mod values;
@@ -105,8 +111,8 @@ pub use ill_formed::IllFormed;
 pub(crate) use ordered_value::OrderedValue;
 #[cfg(feature = "engine")]
 pub(crate) use rules::{
-    CalculatedList, CalculatedNodes, FailureQuery, InferenceRules, KnownCheck, Purpose, RuleQuery,
-    Switched, Unmade,
+    CalculatedList, CalculatedNodes, Endless, FailureQuery, InferenceRules, KnownCheck, PartName,
+    Purpose, RuleQuery, Switched, Unmade,
 };
 pub use shape::{Constraint, Nested, Shape, ShapeIndex, ShapeTarget};
 pub use shapes::Shapes;
@@ -114,6 +120,7 @@ pub use shapes::Shapes;
 pub(crate) use sparql::{Ignored, QueryBody, QueryConstraint, QueryKind};
 #[cfg(feature = "engine")]
 pub(crate) use undescribed::Undescribed;
+pub use unsupported_case::UnsupportedCase;
 pub use value_test::ValueTest;
 #[cfg(feature = "engine")]
 pub(crate) use written_path::{PathNode, PathStatements, ReadablePath};

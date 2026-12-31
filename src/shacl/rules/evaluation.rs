@@ -2,15 +2,16 @@
 //!
 //! An expression gives a list of nodes, and a triple rule only needs to know which ones. So
 //! each expression becomes some `Choice`s, and its nodes are those of all choices together.
-use super::{checks::Check, choice::Choice};
+use super::{
+    calls::Calls,
+    checks::{Check, PartName},
+    choice::Choice,
+};
 use crate::shacl::{
-    EvaluationFailure, ShapeError, ShapeProblem, expression::Expression, values::Values,
-    vocabulary as v,
+    EvaluationFailure, ShapeError, ShapeProblem, UnsupportedCase, expression::Expression,
+    functions::Known, values::Values, vocabulary as v,
 };
-use crate::sparql_rl::{
-    AggregateArgument, AggregateAssignment, AggregateCall, AggregateFunction, Element, Group,
-    Position, PredicatePattern, RuleElement, TermPattern, TriplePattern, Variable,
-};
+use crate::sparql_rl::{PredicatePattern, RuleElement, TermPattern, TriplePattern, Variable};
 use iri_rfc3987::Iri;
 use rdf_structural_model::{Literal, Subject, Term, Triple};
 use shacl_structural_model::{Aggregate, ExpressionForm};
@@ -19,15 +20,6 @@ use std::collections::HashSet;
 pub(super) type Evaluated<T> = Result<T, ShapeError>;
 pub(super) type Form = ExpressionForm<Term>;
 
-/// When a condition is true, and when it is not.
-struct Truth {
-    /// One of these patterns has a match.
-    // bounded: `Evaluation::most`.
-    holds: Vec<Vec<RuleElement>>,
-    /// One of these has a match.
-    // bounded: `Evaluation::most`.
-    fails: Vec<Vec<RuleElement>>,
-}
 /// Translates the expressions of one rule, for one focus node.
 pub(super) struct Evaluation<'g> {
     pub rule: Values<'g>,
@@ -42,15 +34,74 @@ pub(super) struct Evaluation<'g> {
     pub checks: Vec<Check>,
     /// Whether the checks of what is translated now are there already.
     pub is_checked: bool,
+    pub known: &'g Known<'g>,
+    /// Those of the function whose body it is now.
+    // bounded: by the size of one expression.
+    pub arguments: Vec<TermPattern>,
+    /// The variables that are an argument of any function, or a calculated start of a path.
+    // bounded: `Evaluation::CALLED`.
+    pub bound: HashSet<Variable>,
+    /// The calls of functions of the shapes graph so far.
+    pub calls: Calls,
+    /// Whether what is translated now is only evaluated for some graphs or focus nodes.
+    pub is_conditional: bool,
+    /// What gives a variable a new term.
+    // bounded: by the size of one expression, as the bodies of functions.
+    pub made: Vec<RuleElement>,
+    /// The place in `made` of the next new term, if what is translated now was translated before.
+    pub again: Option<usize>,
+}
+impl<'g> Evaluation<'g> {
+    pub fn new(
+        rule: Values<'g>,
+        known: &'g Known<'g>,
+        focus: Option<TermPattern>,
+        most: usize,
+    ) -> Self {
+        Self {
+            rule,
+            focus,
+            most,
+            names: 0,
+            checks: Vec::new(),
+            is_checked: false,
+            known,
+            arguments: Vec::new(),
+            bound: HashSet::new(),
+            calls: Calls::default(),
+            is_conditional: false,
+            made: Vec::new(),
+            again: None,
+        }
+    }
 }
 impl Evaluation<'_> {
+    /// The patterns of a case, with the new terms first.
+    ///
+    /// The engine makes a new term for each match of what stands before it. An expression is
+    /// evaluated once for a focus node, however many ways lead to a condition in it. All cases
+    /// have the same terms at the same places, so two of them are never one.
+    pub fn ordered<'e>(
+        &self,
+        parts: impl IntoIterator<Item = &'e RuleElement>,
+    ) -> Vec<RuleElement> {
+        let parts: Vec<_> = parts.into_iter().collect();
+        let last = self.made.iter().rposition(|term| parts.contains(&term));
+        let made = &self.made[..last.map_or(0, |last| last + 1)];
+        let parts = parts.into_iter().filter(|part| !made.contains(part));
+        made.iter().chain(parts).cloned().collect()
+    }
+    /// The place in `made` of the next new term.
+    pub fn place(&self) -> usize {
+        self.again.unwrap_or(self.made.len())
+    }
     pub fn nodes(&mut self, expression: &Expression) -> Evaluated<Vec<Choice>> {
-        if let Some(constants) = Self::constants(expression) {
-            let choices = constants.into_iter().map(|term| self.constant(term));
+        if let Some(constants) = self.constants(expression) {
+            let choices = constants.iter().map(|term| self.constant(term));
             return choices.collect();
         }
         match expression.form() {
-            Form::Var(name) if name.is_focus_node() => Ok(vec![Choice::of(self.focus()?)]),
+            Form::Var(name) if name.is_focus_node() => self.start(),
             // The reader leaves no other one than that of the value node.
             Form::Var(_) => Ok(vec![Choice::of(TermPattern::Variable(Self::value_node()))]),
             Form::PathValues {
@@ -59,11 +110,23 @@ impl Evaluation<'_> {
             Form::InstancesOf(classes) => self.instances(classes),
             Form::Distinct(inner) => self.nodes(inner),
             Form::Concat(_) | Form::If { .. } => Ok(self.parts(expression)?.concat()),
-            Form::Aggregate { input, .. } => self.count(input),
+            Form::Aggregate { aggregate, input } => match aggregate {
+                Aggregate::Count => self.count(input),
+                Aggregate::Sum => self.sum(input),
+                Aggregate::Min | Aggregate::Max => self.extreme((*aggregate).into(), input),
+            },
             Form::Sparql {
                 function,
                 arguments,
             } => self.function(*function, arguments),
+            Form::CustomList {
+                function,
+                arguments,
+            } => self.call(function, arguments),
+            Form::Arg(key) => {
+                let argument = self.argument(key).cloned();
+                Ok(argument.map(Choice::of).into_iter().collect())
+            }
             Form::Exists(_) => {
                 let truth = self.truth(expression)?;
                 let holds = truth.holds.into_iter().map(|elements| (elements, true));
@@ -80,8 +143,8 @@ impl Evaluation<'_> {
     /// The nodes in parts that each have a node only once. Together they are the whole list,
     /// in which a node can be more often.
     pub fn parts(&mut self, expression: &Expression) -> Evaluated<Vec<Vec<Choice>>> {
-        if let Some(constants) = Self::constants(expression) {
-            let parts = constants.into_iter();
+        if let Some(constants) = self.constants(expression) {
+            let parts = constants.iter();
             let parts = parts.map(|term| Ok(vec![self.constant(term)?]));
             return parts.collect();
         }
@@ -107,13 +170,7 @@ impl Evaluation<'_> {
                 ];
                 for (conditions, branch) in cases {
                     let Some(branch) = branch else { continue };
-                    // A branch that cannot be reached is not evaluated, and so cannot fail.
-                    if conditions.is_empty() {
-                        continue;
-                    }
-                    let before = self.checks.len();
-                    let parts = self.parts(branch)?;
-                    self.only_under(&conditions, before)?;
+                    let parts = self.under(&conditions, |evaluation| evaluation.parts(branch))?;
                     let nodes: usize = parts.iter().map(Vec::len).sum();
                     count = count.saturating_add(conditions.len().saturating_mul(nodes));
                     self.refuse_too_many(count)?;
@@ -133,42 +190,67 @@ impl Evaluation<'_> {
         }
     }
     /// The nodes, if they are the same for every graph and focus node.
-    pub(super) fn constants(expression: &Expression) -> Option<Vec<&Term>> {
+    pub(super) fn constants(&self, expression: &Expression) -> Option<Vec<Term>> {
         match expression.form() {
-            Form::Constant(term) => Some(vec![term]),
+            Form::Constant(term) => Some(vec![term.clone()]),
             Form::Empty => Some(Vec::new()),
-            Form::List(members) => Some(members.iter().collect()),
+            Form::List(members) => Some(members.iter().cloned().collect()),
+            Form::Arg(key) => match self.argument(key) {
+                Some(_) => Some(vec![self.constant_argument(key)?]),
+                None => Some(Vec::new()),
+            },
             Form::Distinct(inner) => {
-                let mut nodes = Self::constants(inner)?;
+                let mut nodes = self.constants(inner)?;
                 let mut seen = HashSet::new();
-                nodes.retain(|node| seen.insert(*node));
+                nodes.retain(|node| seen.insert(node.clone()));
                 Some(nodes)
             }
             Form::Concat(members) => {
-                let members = members.iter().map(|member| Self::constants(member));
+                let members = members.iter().map(|member| self.constants(member));
                 Some(members.collect::<Option<Vec<_>>>()?.concat())
             }
             _ => None,
         }
     }
     /// How many nodes there are, if that is the same for every graph and focus node.
-    pub(super) fn length(expression: &Expression) -> Option<usize> {
-        if let Some(constants) = Self::constants(expression) {
+    pub(super) fn length(&self, expression: &Expression) -> Option<usize> {
+        if let Some(constants) = self.constants(expression) {
             return Some(constants.len());
         }
         match expression.form() {
-            Form::Var(_) | Form::Exists(_) => Some(1),
+            Form::Var(_) | Form::Exists(_) | Form::Arg(_) => Some(1),
+            // These always have a result, or fail. The others need a node of each argument.
+            Form::Sparql {
+                function,
+                arguments,
+            } => {
+                let mut lengths = arguments.iter().map(|argument| self.length(argument));
+                let is_one =
+                    Self::handles_errors(*function) || lengths.all(|length| length == Some(1));
+                is_one.then_some(1)
+            }
             Form::Aggregate {
-                aggregate: Aggregate::Count,
+                aggregate: Aggregate::Count | Aggregate::Sum,
                 ..
             } => Some(1),
-            Form::Distinct(inner) => Self::length(inner).filter(|length| *length < 2),
-            Form::Concat(members) => members.iter().map(|member| Self::length(member)).sum(),
+            // There is a smallest and a largest one if there is any.
+            Form::Aggregate { input, .. } => self.length(input).map(|length| length.min(1)),
+            Form::Distinct(inner) => self.length(inner).filter(|length| *length < 2),
+            Form::Concat(members) => members.iter().map(|member| self.length(member)).sum(),
             _ => None,
         }
     }
     pub(super) fn unsupported<T>(&self, property: &str) -> Evaluated<T> {
         Err(self.rule.error(property, ShapeProblem::Unsupported))
+    }
+    pub(super) fn unsupported_case<T>(
+        &self,
+        property: &str,
+        case: UnsupportedCase,
+    ) -> Evaluated<T> {
+        Err(self
+            .rule
+            .error(property, ShapeProblem::UnsupportedCase(case)))
     }
     pub(super) fn failure(&self, property: &str, failure: EvaluationFailure) -> ShapeError {
         self.rule.error(property, ShapeProblem::Failure(failure))
@@ -184,6 +266,13 @@ impl Evaluation<'_> {
         let failure = || self.failure(v::VAR, EvaluationFailure::NoFocusNode);
         self.focus.clone().ok_or_else(failure)
     }
+    /// The focus node, as the only node.
+    pub(super) fn start(&mut self) -> Evaluated<Vec<Choice>> {
+        match &self.focus {
+            Some(focus) => Ok(vec![Choice::of(focus.clone())]),
+            None => self.failing(PartName::Known(v::VAR), EvaluationFailure::NoFocusNode),
+        }
+    }
     /// The variable that has the value node, where there is one.
     pub(super) fn value_node() -> Variable {
         Variable::new(v::VALUE_NAME.to_owned())
@@ -195,11 +284,11 @@ impl Evaluation<'_> {
     pub(super) fn boolean(value: bool) -> Literal {
         Self::literal(value.to_string(), v::XSD_BOOLEAN)
     }
-    fn literal(text: String, datatype: &'static str) -> Literal {
+    pub(super) fn literal(text: String, datatype: &'static str) -> Literal {
         let literal = Literal::typed(text, Iri::<String>::known(datatype));
         literal.expect("the datatype needs no language")
     }
-    fn constant(&self, term: &Term) -> Evaluated<Choice> {
+    pub(super) fn constant(&self, term: &Term) -> Evaluated<Choice> {
         let node = Self::pattern(term).ok_or_else(|| {
             // It is a triple term, in which a blank node is no constant.
             self.rule.error(v::OBJECT, ShapeProblem::Unsupported)
@@ -224,152 +313,5 @@ impl Evaluation<'_> {
             predicate: PredicatePattern::Iri(triple.predicate().clone()),
             object: Self::pattern(triple.object())?,
         })
-    }
-
-    /// The number of nodes that an expression gives.
-    fn count(&mut self, input: &Expression) -> Evaluated<Vec<Choice>> {
-        let number = |count: usize| {
-            let count = Self::literal(count.to_string(), v::XSD_INTEGER);
-            Choice::of(TermPattern::Literal(count))
-        };
-        if let Some(length) = Self::length(input) {
-            // It fails if a part does.
-            self.nodes(input)?;
-            return Ok(vec![number(length)]);
-        }
-        let mut set = input;
-        while let Form::Distinct(inner) = set.form() {
-            set = inner;
-        }
-        // Only these give each node once. Other lists can have a node more often.
-        if !matches!(set.form(), Form::PathValues { .. } | Form::InstancesOf(_)) {
-            return self.unsupported(v::COUNT);
-        }
-        let mut choices = self.nodes(set)?;
-        let choice = match (choices.pop(), choices.is_empty()) {
-            (None, _) => return Ok(vec![number(0)]),
-            (Some(choice), true) => choice,
-            // A node of two choices would count twice.
-            _ => return self.unsupported(v::COUNT),
-        };
-        let TermPattern::Variable(counted) = choice.node else {
-            return Ok(vec![number(1)]);
-        };
-        if choice.elements.is_empty() {
-            return Ok(vec![number(1)]);
-        }
-        if !choice.elements.iter().all(RuleElement::is_plain) {
-            return self.unsupported(v::COUNT);
-        }
-        let focus = match &self.focus {
-            Some(TermPattern::Variable(focus)) => Some(focus.clone()),
-            _ => None,
-        };
-        let keys = focus.into_iter().chain([Self::value_node()]);
-        let keys = keys.filter(|key| choice.elements.iter().any(|element| element.has(key)));
-        let keys: Vec<_> = keys.collect();
-        // A group with a key is only there if something matches.
-        let nothing = (!keys.is_empty()).then(|| Choice {
-            elements: vec![Element::absence(choice.elements.clone()).here()],
-            node: number(0).node,
-        });
-        let variable = self.fresh();
-        let group = Group {
-            keys,
-            pattern: choice.elements,
-            aggregates: vec![AggregateAssignment {
-                position: Position::START,
-                variable: variable.clone(),
-                call: AggregateCall {
-                    function: AggregateFunction::Count,
-                    // A path with several steps can lead to a node in several ways.
-                    distinct: true,
-                    argument: AggregateArgument::Variable(counted),
-                },
-            }],
-        };
-        let some = Choice {
-            elements: vec![Element::Group(group).here()],
-            node: TermPattern::Variable(variable),
-        };
-        Ok(std::iter::once(some).chain(nothing).collect())
-    }
-
-    /// When a condition is true, and when it is not.
-    pub(super) fn cases(
-        &mut self,
-        condition: &Expression,
-    ) -> Evaluated<[Vec<Vec<RuleElement>>; 2]> {
-        let truth = self.truth(condition)?;
-        Ok([truth.holds, truth.fails])
-    }
-    /// When the nodes are exactly `true`.
-    fn truth(&mut self, condition: &Expression) -> Evaluated<Truth> {
-        if let Some(constants) = Self::constants(condition) {
-            let is_true = Term::Literal(Self::boolean(true));
-            return Ok(Truth::known(constants == [&is_true]));
-        }
-        let input = match condition.form() {
-            Form::Distinct(inner) => return self.truth(inner),
-            Form::Exists(input) => input,
-            Form::Sparql { .. } => {
-                let choices = self.nodes(condition)?;
-                let mut truth = Truth {
-                    holds: Vec::new(),
-                    // Without a node it is not true either.
-                    fails: vec![self.none_of(v::IF, &choices)?],
-                };
-                for choice in choices {
-                    let is_true = Self::same(choice.node, Self::boolean(true).into());
-                    let is_not = is_true.clone().negated();
-                    let cases = [(&mut truth.holds, is_true), (&mut truth.fails, is_not)];
-                    for (all, case) in cases {
-                        let case = Element::Filter(case).here();
-                        all.push([&choice.elements[..], &[case]].concat());
-                    }
-                }
-                return Ok(truth);
-            }
-            _ => return self.unsupported(v::IF),
-        };
-        if let Some(length) = Self::length(input) {
-            // It fails if a part does.
-            self.nodes(input)?;
-            return Ok(Truth::known(length > 0));
-        }
-        let choices = self.nodes(input)?;
-        let fails = self.none_of(v::EXISTS, &choices)?;
-        let holds: Vec<_> = choices.iter().map(Choice::presence).collect();
-        if holds.iter().any(Vec::is_empty) {
-            return Ok(Truth::known(true));
-        }
-        Ok(Truth {
-            fails: vec![fails],
-            holds,
-        })
-    }
-    /// What matches if none of these choices gives a node. That cannot be if one always does.
-    pub(super) fn none_of(
-        &self,
-        property: &str,
-        choices: &[Choice],
-    ) -> Evaluated<Vec<RuleElement>> {
-        let mut absent = Vec::with_capacity(choices.len());
-        for choice in choices {
-            let presence = choice.presence();
-            if !presence.iter().all(RuleElement::is_plain) {
-                return self.unsupported(property);
-            }
-            absent.push(Element::absence(presence).here());
-        }
-        Ok(absent)
-    }
-}
-impl Truth {
-    fn known(holds: bool) -> Self {
-        Self {
-            holds: holds.then(Vec::new).into_iter().collect(),
-            fails: (!holds).then(Vec::new).into_iter().collect(),
-        }
     }
 }

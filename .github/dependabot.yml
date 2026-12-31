@@ -13,13 +13,17 @@ updates:
       exclude:
         - datalog-structural-model
         - iri-rfc3987
+        - owl2-conformance
         - rdf-line-codec
         - rdf-reasoning
         - rdf-structural-model
         - rdf-turtle-codec
+        - rdfs-conformance
         - rhusky
+        - shacl-conformance
         - shacl-structural-model
         - sort-governor
+        - sparql-conformance
         - xsd-datatypes
     commit-message:
       prefix: build(deps)
@@ -29,13 +33,17 @@ updates:
         patterns:
           - datalog-structural-model
           - iri-rfc3987
+          - owl2-conformance
           - rdf-line-codec
           - rdf-reasoning
           - rdf-structural-model
           - rdf-turtle-codec
+          - rdfs-conformance
           - rhusky
+          - shacl-conformance
           - shacl-structural-model
           - sort-governor
+          - sparql-conformance
           - xsd-datatypes
       rust-updates:
         patterns: ["*"]

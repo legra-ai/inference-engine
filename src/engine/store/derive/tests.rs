@@ -8,11 +8,15 @@ use super::{
         run::Keys,
     },
     Derivation, Event, Reading, Reservations,
+    filters::Calculations,
+    groups::GroupingRule,
+    rule::Size,
 };
 use crate::engine::ScratchFiles;
 use crate::{
     engine::id::{Id, TermClass},
-    reasoning::program::{self, Atom, Rule, RuleReference, Slot},
+    expressions::{Expression, Function},
+    reasoning::program::{self, Atom, Calculation, Grouping, Rule, RuleReference, Slot},
 };
 use datalog_structural_model::RuleIndex;
 use std::{collections::BTreeSet, num::NonZeroUsize, sync::Arc, time::Instant};
@@ -54,7 +58,7 @@ fn rules() -> [Rule<Id>; 2] {
 pub(in crate::engine::store) fn env(workers: usize, memory: Option<u64>) -> Arc<Env> {
     let budget = Budget::new(memory, NonZeroUsize::new(workers));
     let disk = Disk::new(ScratchFiles::System, u64::MAX, &budget).unwrap();
-    Arc::new(Env::new(budget, disk))
+    Arc::new(Env::new(budget, disk, u64::MAX))
 }
 /// Rows with a large join for one round, and the rule for it.
 pub(in crate::engine::store) fn chain(count: u64) -> (Vec<Key>, [Rule<Id>; 2]) {
@@ -73,6 +77,7 @@ async fn round(
         hidden: Arc::new([]),
         review: None,
         reports: false,
+        counts: true,
     };
     let reading = Reading::of(rules, view, earlier);
     let round = Derivation::start(env, reading, nothing).await;
@@ -186,6 +191,28 @@ async fn keys_without_rows_do_not_hide_those_that_have_some() {
         assert_eq!(rows(&mut found).await, expected);
     }
 }
+/// A filter that needs nothing calculated comes first, so that a match which goes calculates
+/// nothing.
+#[test]
+fn a_filter_comes_before_a_value_that_it_does_not_need() {
+    let size = Size::of(1);
+    let mut rule = rule(atom(0, 9, 2), vec![atom(0, 1, 1), atom(2, 2, 3)]);
+    let is_literal = |variable| {
+        let variable = Expression::Operand(Slot::Variable(variable));
+        Calculation::Keep(Expression::Call(Function::IsLiteral, vec![variable]))
+    };
+    let value = Expression::Operand(Slot::Variable(1));
+    rule.calculations = vec![
+        Calculation::Meet(Slot::Variable(3), value.clone()),
+        is_literal(3),
+        is_literal(1),
+    ];
+    let steps = rule.steps(0, &[size; 2]);
+    let calculations = Calculations::new(rule.calculations.clone(), &steps, rule.variables);
+    let ordered = [is_literal(1), Calculation::Set(3, value), is_literal(3)];
+    assert_eq!(calculations.after(1), ordered);
+    assert!(calculations.last.is_empty());
+}
 
 /// `x 1 c, c 9 d → x 1 d`: property 1 gives the class, and 9 is an equivalence.
 fn equivalence() -> Rule<Id> {
@@ -251,4 +278,27 @@ async fn closure_speed() {
             );
         }
     }
+}
+/// Rules of one relation put their matches into the same groups, which are made once.
+#[test]
+fn rules_of_one_relation_have_one_grouping() {
+    let of = |relation: usize, property: u64| {
+        let mut head = atom(0, 1, 1);
+        head.relation = program::Relation::Group(relation);
+        let grouping = Grouping {
+            keys: vec![0],
+            solution: vec![1],
+            aggregates: Vec::new(),
+            is_always_there: false,
+            watched: None,
+        };
+        Rule {
+            grouping: Some(grouping),
+            ..rule(head, vec![atom(0, property, 1)])
+        }
+    };
+    let [first, _] = rules();
+    let each = GroupingRule::each(&[of(7, 1), first, of(8, 2), of(7, 3)]);
+    let relations: Vec<_> = each.iter().map(|one| one.relation).collect();
+    assert_eq!(relations, [7, 8]);
 }

@@ -23,7 +23,7 @@ fn tight() -> Env {
     };
     let budget = Budget::within(limits, Some(1 << 20), NonZeroUsize::new(2));
     let disk = Disk::new(ScratchFiles::System, u64::MAX, &budget).unwrap();
-    Env::new(budget, disk)
+    Env::new(budget, disk, u64::MAX)
 }
 /// Distinct rows that compress badly, in no order.
 fn rows(count: u64) -> Vec<Key> {
@@ -103,6 +103,7 @@ async fn an_abandoned_round_ends_its_tasks_and_returns_its_space() {
             hidden: Arc::new([]),
             review: None,
             reports: false,
+            counts: true,
         };
         let mut round = Derivation::start(&env, Reading::of(&rules, &view, None), nothing)
             .await

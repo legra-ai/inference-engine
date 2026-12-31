@@ -1,8 +1,6 @@
 //! The shapes that rules name as conditions, with all that they can need.
 use super::Reader;
-#[cfg(feature = "engine")]
-use crate::shacl::vocabulary as v;
-use crate::shacl::{ShapeError, Shapes, ShapesGraph, discovery::Kinds};
+use crate::shacl::{ShapeError, Shapes, ShapesGraph, discovery::Kinds, vocabulary as v};
 use rdf_structural_model::Term;
 use std::collections::HashSet;
 
@@ -30,9 +28,15 @@ impl<'g> Asked<'g> {
         let mut place = 0;
         while let Some(shape) = found.get(place).copied() {
             place += 1;
-            let nested = graph.referred_by(shape).into_iter();
+            let mut nested = graph.referred_by(shape);
+            // Those can be in a shape that nobody asked for.
+            if graph.objects(shape, v::QUALIFIED_DISJOINT).next().is_some() {
+                nested.extend(graph.siblings(shape));
+            }
             // Any of them can be a condition.
-            let nested = nested.flat_map(|shape| kinds.of_condition(graph, shape));
+            let nested = nested
+                .into_iter()
+                .flat_map(|shape| kinds.of_condition(graph, shape));
             found.extend(nested.filter(|shape| self.shapes.insert(*shape)));
             #[cfg(feature = "engine")]
             if graph.objects(shape, v::NODE_BY_EXPRESSION).next().is_some() {

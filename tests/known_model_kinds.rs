@@ -82,57 +82,55 @@ fn every_feature_of_the_model_is_known() {
     assert!(gone.is_empty(), "no longer in the model: {gone:?}");
 }
 
-// The model has no lists of these. A new one does not compile here.
-const _: fn(&Literal) = |literal| match literal {
-    Literal::Positive(_)
-    | Literal::Negative(_)
-    | Literal::Filter(_)
-    | Literal::Bind { .. }
-    | Literal::Aggregate(_) => {}
-};
-const _: fn(&Term) = |term| match term {
-    Term::Variable(_) | Term::Constant(_) | Term::TripleTerm(_) | Term::Skolem { .. } => {}
-};
-const _: fn(&GroundTerm) = |term| match term {
-    GroundTerm::Constant(_) | GroundTerm::TripleTerm(_) => {}
-};
-const _: fn(&RuleHead) = |head| match head {
-    RuleHead::Atom(_)
-    | RuleHead::Conjunction(_)
-    | RuleHead::Existential { .. }
-    | RuleHead::Disjunction(_)
-    | RuleHead::Falsum => {}
-};
-const _: fn(&AggregateGrouping) = |grouping| match grouping {
-    AggregateGrouping::Global {
-        empty: EmptyGroupPolicy::Omit | EmptyGroupPolicy::Emit,
+/// The kinds of each enum of the model, and the names that we know.
+const KINDS: [(&str, &[&str], &str); 8] = [
+    (
+        "Literal",
+        Literal::KIND_NAMES,
+        "Positive Negative Filter Bind Aggregate",
+    ),
+    (
+        "Term",
+        Term::KIND_NAMES,
+        "Variable Constant TripleTerm Skolem",
+    ),
+    ("GroundTerm", GroundTerm::KIND_NAMES, "Constant TripleTerm"),
+    (
+        "RuleHead",
+        RuleHead::KIND_NAMES,
+        "Atom Conjunction Existential Disjunction Falsum",
+    ),
+    (
+        "AggregateGrouping",
+        AggregateGrouping::KIND_NAMES,
+        "Global Keys",
+    ),
+    (
+        "EmptyGroupPolicy",
+        EmptyGroupPolicy::KIND_NAMES,
+        "Omit Emit",
+    ),
+    (
+        "AggregateComputation",
+        AggregateComputation::KIND_NAMES,
+        "Fold Keyed Percentile CountRows CountTuple GroupConcat",
+    ),
+    (
+        "ProgramValidationError",
+        ProgramValidationError::KIND_NAMES,
+        "UnsafeRule UnusedExistentialVariable ExistentialVariableBoundInBody UnsafeNegation \
+         UnsafeFilter UnsafeBind UnsafeAggregate NestedAggregateInInnerBody \
+         NegationUnderEqualityMode AggregationUnderEqualityMode SkolemInBodyAtom \
+         TripleTermNestingExceeded InvalidSkolemArguments BodyLengthExceeded \
+         UnstratifiableCycle RuleCountExceeded SkolemDepthExceeded",
+    ),
+];
+
+#[test]
+fn every_kind_of_the_model_is_known() {
+    for (name, kinds, known) in KINDS {
+        let known: BTreeSet<_> = known.split_whitespace().collect();
+        let kinds: BTreeSet<_> = kinds.iter().copied().collect();
+        assert_eq!(kinds, known, "{name}");
     }
-    | AggregateGrouping::Keys(_) => {}
-};
-const _: fn(&AggregateComputation) = |computation| match computation {
-    AggregateComputation::Fold { .. }
-    | AggregateComputation::Keyed { .. }
-    | AggregateComputation::Percentile { .. }
-    | AggregateComputation::CountRows { .. }
-    | AggregateComputation::CountTuple { .. }
-    | AggregateComputation::GroupConcat { .. } => {}
-};
-const _: fn(&ProgramValidationError) = |error| match error {
-    ProgramValidationError::UnsafeRule { .. }
-    | ProgramValidationError::UnusedExistentialVariable { .. }
-    | ProgramValidationError::ExistentialVariableBoundInBody { .. }
-    | ProgramValidationError::UnsafeNegation { .. }
-    | ProgramValidationError::UnsafeFilter { .. }
-    | ProgramValidationError::UnsafeBind { .. }
-    | ProgramValidationError::UnsafeAggregate { .. }
-    | ProgramValidationError::NestedAggregateInInnerBody { .. }
-    | ProgramValidationError::NegationUnderEqualityMode { .. }
-    | ProgramValidationError::AggregationUnderEqualityMode { .. }
-    | ProgramValidationError::SkolemInBodyAtom { .. }
-    | ProgramValidationError::TripleTermNestingExceeded { .. }
-    | ProgramValidationError::InvalidSkolemArguments { .. }
-    | ProgramValidationError::BodyLengthExceeded { .. }
-    | ProgramValidationError::UnstratifiableCycle(_)
-    | ProgramValidationError::RuleCountExceeded { .. }
-    | ProgramValidationError::SkolemDepthExceeded { .. } => {}
-};
+}

@@ -1,0 +1,26 @@
+# What follows in RDFS and is not in the finite closure. docs/adr/0009-rdfs-closure.md says why.
+
+[[failure]]
+check = "axioms-container-property-only-asked/entails"
+result = "nothing-found"
+reason = "The graph has no `rdf:_937`. No finite closure has the facts about every such name."
+
+[[failure]]
+check = "beyond-proposition-about-a-proposition/entails"
+result = "nothing-found"
+reason = "The graph does not have the triple that the proposition is about."
+
+[[failure]]
+check = "beyond-proposition-only-asked/entails"
+result = "nothing-found"
+reason = "The graph does not have the triple that the proposition is about."
+
+[[failure]]
+check = "few-negative-or-not/entails"
+result = "nothing-found"
+reason = "The value is in one of two classes. The closure does not try each of them."
+
+[[failure]]
+check = "rdfs4-not-in-the-graph/entails"
+result = "nothing-found"
+reason = "The graph does not have the name. No finite closure has the facts about every name."

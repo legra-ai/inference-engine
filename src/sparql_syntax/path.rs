@@ -3,7 +3,7 @@ use super::{BlankNode, PredicatePattern, TermPattern, TriplePattern, TriplesItem
 use iri_rfc3987::Iri;
 
 /// A property path.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Path {
     /// One predicate.
     Predicate(Iri<String>),
@@ -20,7 +20,7 @@ pub enum Path {
 }
 
 /// How often a path is repeated.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Repetition {
     /// `*`
     ZeroOrMore,
@@ -43,7 +43,7 @@ impl Repetition {
 }
 
 /// The predicates that a step must not have.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct NegatedSet {
     /// Those of a step from subject to object. `None` if there is no such step.
     // bounded: written out in one text, as the other one.
@@ -59,7 +59,7 @@ impl NegatedSet {
 }
 
 /// Two terms with a path between them.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct PathPattern {
     /// Where the path starts.
     pub subject: TermPattern,

@@ -8,6 +8,8 @@ pub(super) enum Operation {
     Unary(UnaryOperator),
     Binary(BinaryOperator),
     SameValue,
+    And,
+    Or,
 }
 impl Operation {
     /// `None` if the engine does not have it.
@@ -28,8 +30,10 @@ impl Operation {
             F::UnaryPlus => Self::Unary(UnaryOperator::Plus),
             F::SameValue => Self::SameValue,
             F::LogicalNot => Self::Unary(UnaryOperator::Not),
-            // The first can have arguments without a value, and rules lack the others.
-            F::Bound | F::Coalesce | F::If | F::LogicalAnd | F::LogicalOr | F::Rand => return None,
+            F::LogicalAnd => Self::And,
+            F::LogicalOr => Self::Or,
+            // The first tells an argument without a value from an error, and rules lack the other.
+            F::Bound | F::Rand => return None,
             _ => Self::Call(Self::named(function.local_name())?),
         })
     }
@@ -43,10 +47,15 @@ impl Operation {
             known.eq(name.map(|byte| byte.to_ascii_lowercase()))
         })
     }
+    /// Whether each use gives a term that nothing else has.
+    pub const fn makes_terms(self) -> bool {
+        type F = BuiltInFunction;
+        matches!(self, Self::Call(F::BNode | F::Uuid | F::StrUuid))
+    }
     pub fn takes(self, arguments: usize) -> bool {
         match self {
             Self::Unary(_) => arguments == 1,
-            Self::Binary(_) | Self::SameValue => arguments == 2,
+            Self::Binary(_) | Self::SameValue | Self::And | Self::Or => arguments == 2,
             Self::Call(function) => {
                 let most = function.most_arguments();
                 arguments >= function.least_arguments() && most.is_none_or(|most| arguments <= most)
@@ -58,6 +67,8 @@ impl Operation {
         let function = match self {
             Self::Call(function) => function,
             Self::SameValue => return Self::same_value(Self::exactly(arguments)),
+            Self::And => return Expression::And(arguments),
+            Self::Or => return Expression::Or(arguments),
             Self::Unary(operator) => {
                 let [operand] = Self::exactly(arguments);
                 return Expression::Unary { operator, operand };
@@ -77,8 +88,15 @@ impl Operation {
             base: None,
         })
     }
+    /// How often the calculation has an argument, at most.
+    pub const fn uses(self) -> usize {
+        match self {
+            Self::SameValue => 4,
+            _ => 1,
+        }
+    }
     /// SPARQL 1.2, 17.4.2.2: what `=` says, but that `NaN` has the same value as `NaN`. No other
-    /// number differs from itself. The arguments are terms or variables, so they stay short.
+    /// number differs from itself. `Operation::uses` says how often an argument is there.
     fn same_value(pair: [Box<Expression>; 2]) -> Expression {
         let compare = |operator, [left, right]: [Box<Expression>; 2]| Expression::Binary {
             operator,

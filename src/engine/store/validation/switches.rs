@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     engine::store::{paths::PairSession, tasks::Tasks},
-    shacl::{EvaluationFailure, Switched, vocabulary as v},
+    shacl::{EvaluationFailure, PartName, Switched, vocabulary as v},
 };
 use std::{io, sync::Arc};
 
@@ -40,13 +40,15 @@ impl Switched {
 }
 impl Pass {
     /// Find out what is not used for the focus nodes of a layer.
-    pub async fn exempt(self: &Arc<Self>, layer: usize, nodes: &Rows<3>) -> io::Result<Exempt> {
-        let unmet = self.unmet(layer, nodes).await?;
-        let shapes = self.plan.layers[layer].iter().copied().filter(|shape| {
-            let number = shape.number();
+    pub async fn exempt(
+        self: &Arc<Self>,
+        shapes: &[ShapeUse],
+        nodes: &Rows<3>,
+    ) -> io::Result<Exempt> {
+        let unmet = self.unmet(shapes, nodes).await?;
+        let shapes = shapes.iter().copied().filter(|shape| {
             let planned = self.plan.calculated.get(&shape.place());
             planned.is_some_and(|planned| !planned.switches.is_empty())
-                && nodes.estimate([number, 0, 0]..[number + 1, 0, 0]) > 0
         });
         // bounded: by the shapes.
         let shapes: Vec<_> = shapes.collect();
@@ -138,7 +140,7 @@ impl Pass {
                 let Some(is_off) = is_off else {
                     let cause = Cause::Expression {
                         property: v::DEACTIVATED,
-                        part: v::DEACTIVATED,
+                        part: PartName::Known(v::DEACTIVATED),
                         failure: EvaluationFailure::NoTruthValue,
                     };
                     return Err(self.failure(shape.place(), cause, *node).await);

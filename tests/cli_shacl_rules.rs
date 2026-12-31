@@ -805,7 +805,7 @@ fn a_triple_rule_infers_like_a_query() {
         :Parent rdfs:subClassOf :Person . :x :child :y .";
     let later = format!(
         "{prefix} :S sh:targetClass :Person ; sh:rule [ a sh:TripleRule ;
-        sh:predicate :p ; sh:object [ shnex:sum (1 2) ] ] ."
+        sh:predicate :p ; sh:object [ shnex:limit 1 ; shnex:nodes (1 2) ] ] ."
     );
     let folder = folder(&[
         ("data.ttl", data),
@@ -848,7 +848,7 @@ fn a_triple_rule_infers_like_a_query() {
     }
     let output = run(folder.path(), "data.ttl --shapes later.ttl");
     assert_eq!(status(&output), 2);
-    let message = "<http://www.w3.org/ns/shacl-node-expr#sum> is not supported yet";
+    let message = "<http://www.w3.org/ns/shacl-node-expr#limit> is not supported yet";
     assert!(errors(&output).contains(message), "{}", errors(&output));
 }
 
@@ -907,6 +907,25 @@ fn a_rule_runs_for_nodes_that_conform() {
         .collect();
     // A fact about `:b` is one about `:h`, and written once.
     assert_eq!(found, set(&["b ok yes", "c ok yes", "f ok yes"]));
+}
+
+/// A value of a qualified shape is in none of its siblings, also if the condition doesn't refer to
+/// the shape that has them.
+#[test]
+fn a_condition_knows_the_siblings_of_a_qualified_shape() {
+    let shapes = format!(
+        "{NAMES} :S sh:targetSubjectsOf :p ; sh:rule [ a sh:SPARQLRule ;
+             sh:construct \"CONSTRUCT {{ $this :ok :yes }} {{ }}\" ; sh:condition :Condition ] .
+         :Condition a sh:NodeShape ; sh:property :P .
+         :P sh:path :p ; sh:qualifiedValueShape [ sh:class :C ] ; sh:qualifiedMinCount 1 ;
+             sh:qualifiedValueShapesDisjoint true .
+         :Other a sh:NodeShape ; sh:property :P ,
+             [ sh:path :p ; sh:qualifiedValueShape [ sh:class :D ] ; sh:qualifiedMinCount 0 ] . "
+    );
+    let data = ":a :p :c . :c a :C . :b :p :both . :both a :C , :D . :e :p :d . :d a :D .";
+    let folder = folder(&[("data.ttl", data), ("shapes.ttl", &shapes)]);
+    let found = inferred(folder.path(), "data.ttl --shapes shapes.ttl --rules none");
+    assert_eq!(found, set(&["a ok yes"]));
 }
 
 #[test]

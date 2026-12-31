@@ -14,7 +14,7 @@ use crate::{
     engine::id::Id,
     reasoning::{
         NegationCheck, OverturnedNegation, OverturnedPart, Premises,
-        program::{Rule, Slot},
+        program::{self, Rule, Slot},
     },
 };
 use sort_governor::{ColumnRun, ColumnSession};
@@ -97,19 +97,20 @@ impl Graph {
         // bounded: the rules of one finite program.
         let mut rules: Vec<_> = check.rules.rules().cloned().collect();
         rules.retain(|rule| rule.grouping.as_ref().is_some_and(|g| g.watched.is_some()));
-        for rule in rules {
-            let Some(grouping) = GroupingRule::of(&rule) else {
-                continue;
+        for grouping in GroupingRule::each(&rules) {
+            let of_relation = |rule: &&Rule<Id>| {
+                rule.head.relation == program::Relation::Group(grouping.relation)
             };
+            let rules: Vec<_> = rules.iter().filter(of_relation).cloned().collect();
             let before = self.groups_before(&grouping).await?;
-            let now = self.groups_now(&rule, &grouping, check).await?;
+            let now = self.groups_now(&rules, &grouping, check).await?;
             let Some(values) = Self::difference(&before, &now, grouping.grouping.width()).await?
             else {
                 continue;
             };
-            let facts = self.facts_of_group(&rule, &values, check).await?;
+            let facts = self.facts_of_group(&rules, &values, check).await?;
             return Ok(Some(OverturnedNegation {
-                rule: rule.id,
+                rule: rules[0].id,
                 part: OverturnedPart::Group,
                 facts,
             }));
@@ -141,25 +142,25 @@ impl Graph {
         }
         Ok(renamed.finish().await?)
     }
-    /// The groups that the rule has with all facts.
+    /// The groups that the rules of one relation have with all facts.
     async fn groups_now<P: AsView>(
         &mut self,
-        rule: &Rule<Id>,
+        rules: &[Rule<Id>],
         grouping: &GroupingRule,
         check: &NegationCheck<'_, P>,
     ) -> io::Result<Used> {
         let env = self.env().clone();
         let number = grouping.grouping.watched.unwrap_or_default();
-        let rules = [rule.clone()];
         let reading = Reading {
             own: self.own.runs().map(|(_, keys)| keys).collect(),
-            calculating: self.calculating(&rules, check.view.as_view()).await?,
-            ..Reading::of(&rules, check.view.as_view(), None)
+            calculating: self.calculating(rules, check.view.as_view()).await?,
+            ..Reading::of(rules, check.view.as_view(), None)
         };
         let reservations = Reservations {
             hidden: check.hidden.clone(),
             review: None,
             reports: false,
+            counts: false,
         };
         let mut derivation = Derivation::start(&env, reading, reservations).await?;
         let found = loop {
@@ -213,13 +214,17 @@ impl Graph {
     /// The facts of one solution in a group.
     async fn facts_of_group<P: AsView>(
         &mut self,
-        rule: &Rule<Id>,
+        rules: &[Rule<Id>],
         values: &[Id],
         check: &NegationCheck<'_, P>,
     ) -> io::Result<Premises<Id>> {
         // bounded: the columns of one relation.
         let row: Vec<_> = values.iter().copied().map(Slot::Constant).collect();
-        let facts = self.facts_for(rule, &row, check).await?;
-        Ok(facts.unwrap_or_else(|| Premises::new(Vec::new())))
+        for rule in rules {
+            if let Some(facts) = self.facts_for(rule, &row, check).await? {
+                return Ok(facts);
+            }
+        }
+        Ok(Premises::new(Vec::new()))
     }
 }

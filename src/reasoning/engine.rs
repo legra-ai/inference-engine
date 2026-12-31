@@ -74,6 +74,11 @@ impl Reasoner {
             ..Self::for_program(Arc::new(selection.into()), limits)
         }
     }
+    /// The same rules for a run with other limits.
+    #[cfg(feature = "engine")]
+    pub(crate) fn with_limits(self, limits: RunLimits) -> Self {
+        Self { limits, ..self }
+    }
     /// Select a program of the caller, with explicit resource limits.
     #[must_use]
     pub const fn for_program(program: Arc<RuleProgram>, limits: RunLimits) -> Self {
@@ -111,7 +116,7 @@ impl Reasoner {
         .into_iter()
         .flatten()
         {
-            *named = Arc::new(named.extended_by(program));
+            *named = Arc::new(named.extended_by([program]));
         }
         self.profile = None;
         self

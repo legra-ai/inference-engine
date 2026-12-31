@@ -135,7 +135,7 @@ impl<'a> Compiler<'a> {
                 && index == group.repeated(body)
             {
                 // What comes first is a copy of the rule outside, with the same new terms.
-                places.skip(group.first_new_term());
+                places.skip(group.first_new_term(body));
             }
             match literal {
                 Literal::Positive(atom) => {
@@ -169,7 +169,6 @@ impl<'a> Compiler<'a> {
                 Literal::Aggregate(_) => {
                     return Err(self.unsupported(DatalogFeature::AggregateGroups));
                 }
-                #[expect(unreachable_patterns, reason = "a newer model can have more kinds")]
                 _ => return Err(self.unknown(RulePart::Literal)),
             }
         }
@@ -389,7 +388,6 @@ impl<'a> Compiler<'a> {
             Term::Skolem { .. } => {
                 return Err(self.unsupported(DatalogFeature::SkolemGeneration));
             }
-            #[expect(unreachable_patterns, reason = "a newer model can have more kinds")]
             _ => return Err(self.unknown(RulePart::Term)),
         };
         match constant.map_err(|constant| self.invalid(constant))? {

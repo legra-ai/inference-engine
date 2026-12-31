@@ -41,6 +41,17 @@ impl GroupingRule {
         let grouping = rule.grouping.clone()?;
         Some(Self { relation, grouping })
     }
+    /// One for each relation. Several rules can put their matches into the same groups.
+    pub fn each(rules: &[Rule<Id>]) -> Vec<Self> {
+        // bounded: the rules of one finite program.
+        let mut each: Vec<Self> = Vec::new();
+        for rule in rules.iter().filter_map(Self::of) {
+            if !each.iter().any(|known| known.relation == rule.relation) {
+                each.push(rule);
+            }
+        }
+        each
+    }
     /// The rows for some matches.
     pub(super) fn rows(&self, names: &TupleNames, matches: &Table, rows: &mut Vec<GroupedRow>) {
         let Self { relation, grouping } = self;
@@ -231,7 +242,7 @@ impl Calculator {
             Aggregated::New(term) => Some(term),
             Aggregated::Known(_) => None,
         });
-        let mut new = self.enter(new).await?.into_iter();
+        let mut new = self.enter_calculated(new).await?.into_iter();
         let groups = groups.into_iter().map(|group| {
             let values = group.values.into_iter().map(|value| match value {
                 Aggregated::New(_) => new.next().expect("each new term has an identifier"),

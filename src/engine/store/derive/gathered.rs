@@ -11,8 +11,9 @@ use super::{
     groups::{GroupedRow, GroupedRows, GroupingRule},
     presence::Runs,
     round::Round,
+    seen::Seen,
     table::Table,
-    worker::{Derived, Seen, Worker},
+    worker::{Derived, Worker},
 };
 use crate::{
     engine::id::Id,
@@ -287,13 +288,7 @@ impl Worker {
         let Some(gathered) = &join.gathered else {
             unreachable!("other rules conclude from their last premise");
         };
-        if !join.rule.calculations.is_empty() {
-            let calculator = self.calculator.as_mut();
-            let calculator = calculator.ok_or_else(|| {
-                io::Error::other("a round with calculations has nothing to calculate with")
-            })?;
-            *group = calculator.apply(&join.rule, group).await?;
-        }
+        self.calculate(&join.calculations.last, group, None).await?;
         for absence in &gathered.absences {
             *group = self.without_excluded(round, absence, group).await?;
         }
@@ -333,7 +328,7 @@ impl Worker {
         // bounded: one for each match of a group.
         let mut sought: Vec<_> = sought.zip(0..).collect();
         sought.sort_unstable();
-        self.matches += sought.len() as u64;
+        self.pace.rows(sought.len() as u64).await?;
         // bounded: as `sought`.
         let mut excluded = vec![false; group.len()];
         for keys in &absence.runs {

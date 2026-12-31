@@ -537,26 +537,125 @@ fact for each combination. What RDF does not allow, such as a literal as subject
 | --- | --- |
 | An IRI, a literal, or a list such as `( :a :b )` | These nodes |
 | `[ shnex:var "focusNode" ]`, or `sh:this` as in SHACL 1.0 | The target node |
-| `[ shnex:pathValues :child ]` | The values of a property of the target node, or of another node with `shnex:focusNode`. All [paths](#paths-in-rules) of SHACL are possible. |
+| `[ shnex:pathValues :child ]` | The values of a property of the target node, or of another node with `shnex:focusNode`, such as `[ shnex:pathValues :name ; shnex:focusNode [ shnex:pathValues :boss ] ]`. Without a start there are no values, and several starts end the run with an error. All [paths](#paths-in-rules) of SHACL are possible. |
 | `[ shnex:instancesOf :Person ]` | The instances of a class and its subclasses |
-| `[ shnex:count … ]` | How many nodes a path or a class gives, or `0` |
+| `[ shnex:count … ]` | How many nodes an expression gives, or `0`. In a list, as of `shnex:concat`, a node counts as often as it is there. With `shnex:distinct` around the list it counts once, but such a set can only have constants, or paths from the same start. |
+| `[ shnex:sum … ]` | The sum of all numbers in the list, or `0`. A path gives each number once, also if several nodes have it. A value that is no number [ends the run](#triple-rules). A rule that reads its own sums also keeps those of the rounds before, as a query does. |
+| `[ shnex:min … ]`, `[ shnex:max … ]` | The smallest or largest node, in the order of `ORDER BY` in SPARQL, or nothing if there is no node. This gives `0` then: `[ sparql:coalesce ( [ shnex:min [ shnex:pathValues :price ] ] 0 ) ]`. |
 | `[ shnex:exists … ]` | `true` or `false` |
 | `[ shnex:if … ; shnex:then … ; shnex:else … ]` | One of two expressions. The condition is a `shnex:exists` or a function of SPARQL. |
 | `shnex:concat`, `shnex:distinct` | The nodes of several expressions, and each node once |
 | `[ sparql:multiply ( … … ) ]` | The result of an operator or function of SPARQL, in the namespace `http://www.w3.org/ns/sparql#`. If an argument gives no node, there is no result. |
+| `[ :area ( … … ) ]`, `[ :total … ]` | The result of [a function of your own](#functions-of-your-own) |
 
 The functions are those of [SPARQL 1.2 RL](sparql-rl.md), such as `sparql:plus`, `sparql:concat` and
-`sparql:less-than`, also `sparql:sameValue` and hashes such as `sparql:sha256`. The other ones are refused: `bound`,
-`coalesce`, `if`, `logical-and`, `logical-or` and `rand`.
+`sparql:less-than`, also `sparql:sameValue` and hashes such as `sparql:sha256`. Only `bound` and `rand` are refused.
 `sparql:sameValue` is like `=`, but `NaN` has the same value as itself. In a query, where SPARQL does not have
 `sameValue`, use `=`.
 
 **A function that fails ends the run**, as the standard says. It fails if an argument gives several nodes, or if there
 is no result, as when a text is multiplied. The error names the function and the node, and the exit status is not 0. By then a part
 of the output [can be there](#direct-or-buffered-output).
+The branch of a `shnex:if` that is not used is not evaluated, so it cannot fail, and neither can a `sh:defaultValue` for a
+node that has a value. If some nodes should get nothing, leave out `shnex:then` or `shnex:else`.
 
-Other expressions are [refused](#what-is-refused), such as `shnex:sum` and `shnex:filterShape`.
+**A path can start from the node of another expression**, but from one only. This rule gives people the name of their boss:
+
+```turtle
+:PersonShape sh:targetClass :Person ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:predicate :bossName ;
+        sh:object [ shnex:pathValues :name ; shnex:focusNode [ shnex:pathValues :boss ] ] ;
+    ] .
+```
+
+Somebody without a `:boss` gets no `:bossName`. If `:ada` has two, the run ends with status 1 and this message:
+
+```text
+a rule of shape <http://example.org/PersonShape>: <http://www.w3.org/ns/shacl-node-expr#focusNode> fails: a path has to start from one node, and here are several, for <http://example.org/ada> in the default graph
+```
+
+A path such as `( :boss :name )` gives the names of all of them. In a constraint, such as `sh:values` or `sh:expression`, the
+same failure is no violation: `check` writes no report, and ends with status 2 and a message with the node. A normal run goes
+on without the shapes, and says so in a warning.
+
+`sparql:coalesce`, `sparql:if`, `sparql:logical-and` and `sparql:logical-or` can have a result although an argument has
+none. This gives a person the full name, or else one that is made of two parts, or else `"unknown"`:
+
+```turtle
+sh:values [ sparql:coalesce (
+    [ shnex:pathValues :fullName ]
+    [ sparql:concat ( [ shnex:pathValues :first ] " " [ shnex:pathValues :last ] ) ]
+    "unknown"
+) ]
+```
+
+| Function | What it does with an argument that fails, that gives no node, or that gives several |
+| --- | --- |
+| `sparql:coalesce` | Goes on to the next one |
+| `sparql:if` | Ignores it, if it is the branch that is not used |
+| `sparql:logical-and` | Is `false` if the other one is |
+| `sparql:logical-or` | Is `true` if the other one is |
+
+In all other cases the function itself fails. A person with two full names gets the made one here, so check with
+`sh:maxCount` if there can be only one.
+
+Each `sparql:uuid`, `sparql:struuid` and `sparql:bnode` without an argument makes one new term for each focus node, and in
+`sh:expression` for each value. All subjects of a triple rule get the same one. A check has only `sparql:bnode` of these three.
+
+Other expressions are [refused](#what-is-refused), such as `shnex:orderBy` and `shnex:filterShape`.
 So is one that the standard says must always fail, such as a path that starts from two nodes.
+
+#### Functions of your own
+
+A function gives an expression a name, so that shapes and rules can share it. Its body is the value of
+`sh:bodyExpression`, and `shnex:arg` stands for an argument. There are two kinds. This one takes a list:
+
+```turtle
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+
+:area a sh:ListParameterExpressionFunction ;
+    sh:bodyExpression [ sparql:multiply ( [ shnex:arg 0 ] [ shnex:arg 1 ] ) ] .
+
+:RoomShape sh:targetClass :Room ;
+    sh:property [
+        sh:path :area ;
+        sh:values [ :area ( [ shnex:pathValues :width ] [ shnex:pathValues :depth ] ) ] ;
+    ] .
+```
+
+The other kind has named parameters. The key parameter says which function an expression calls:
+
+```turtle
+:Total a sh:NamedParameterExpressionFunction ;
+    sh:parameter [ sh:path :total ; sh:keyParameter true ] ;
+    sh:bodyExpression [ shnex:count [ shnex:arg :total ] ] .
+
+:TeamShape sh:targetClass :Team ;
+    sh:property [ sh:path :size ; sh:values [ :total [ shnex:pathValues :member ] ] ] .
+```
+
+| | With a list | With named parameters |
+| --- | --- | --- |
+| An argument is | One node, which is calculated once. Several nodes [end the run](#triple-rules). | An expression, which can give any number of nodes |
+| If an argument gives nothing | There is no result | `shnex:arg` gives nothing, and the body goes on |
+| The result is | One node at most. Several nodes end the run. | All nodes of the body |
+| An argument can use `[ shnex:var "value" ]` | Yes | No, it gives nothing there |
+
+The focus node of the body is that of the caller. A list function can also be called with one node instead of a list, and
+`()` means no arguments. An argument that the body does not use still counts: without a node there is no result.
+
+**Functions can call each other, but none can lead back to itself.** Such a circle is an error that names all functions
+on the way. A chain of calls can be up to 64 deep, and `shnex:arg` in an argument for a named
+parameter gives nothing, as the standard says, also inside of another function.
+
+A function that an expression calls has to be well-formed. One that nothing calls gives a
+[note](#notes-in-the-report). So does a function of SHACL or SPARQL that somebody defines again, which keeps its meaning. A
+function without a body is only documentation. Two functions cannot have the same key parameter.
+The constraints and default values of parameters are documentation, too.
+
+A body with a query, `sh:select` or `sh:sparqlExpr`, is refused for now, and queries cannot call these functions yet.
 
 #### Paths in rules
 
@@ -681,6 +780,10 @@ A rule with several conditions needs all of them. They can have the constraints 
 also a class stands for the shapes of its superclasses, too. A result counts if its
 [severity](#severities) does. A rule without a shape has no target nodes, so a condition changes nothing there.
 
+**A condition has to be described.** If it names a shape about which the shapes graph says nothing, no rule runs. By the standard every
+node conforms to such a shape, so a wrong name would let the rule run for all of its nodes. This is on purpose, and differs
+from the standard.
+
 #### Facts that are not in the result
 
 Some facts are only there to help the rules. The output, the counts and the findings do not have them.
@@ -756,8 +859,35 @@ SHACL rule wrong. That is a violation in the report, and the graph gets no concl
 **A new blank node is made once** for a rule, a target node and a solution of its query, however often the
 rule runs. The draft makes another one each time, so that such a rule never ends without `sh:runOnce`.
 If an `OPTIONAL` finds a value only in a later round, that is another solution: it gets a second node, and the first one stays.
-A rule that makes new target nodes for itself, or that counts its own results, still never ends;
-`--max-rounds` stops it.
+
+**Some rules never end.** A rule that makes new target nodes for itself never does, and neither does one that counts its own results:
+
+```turtle
+:CountRule a sh:SPARQLRule ;
+    sh:construct "CONSTRUCT { ?x :size ?n } WHERE { SELECT ?x (COUNT(*) AS ?n) { ?x ?p ?y } GROUP BY ?x }" .
+```
+
+Each new `:size` is one more statement about `?x`, so there is a new number again. The command warns about such rules before they run:
+
+```text
+rule <https://example.org/CountRule> can give itself new values again and again, so the run may not end; --max-rounds limits it
+```
+
+If several rules do this together, one warning names them all. To repair it, name the properties to count, add
+`FILTER (?p != :size)`, or give the rule `sh:runOnce true`.
+
+A rule that counts with integers up to a limit, such as `BIND (?n + 1 AS ?m)` with `FILTER (?n < 10)`, has an
+end and gives no warning. The same holds for `?n - 1` with `?n > 0`, and for a limit of `?m`.
+
+It is a warning and no error, as other rules can have an end too: a sum along a tree stops at its root, and
+`?n * 2` stops with `FILTER (?n < 10)`. With `--max-rounds` it is only in the report, as a [note](#notes-in-the-report).
+
+No warning does not mean that there is an end. These are not checked:
+
+- [queries that take more time](#queries-that-take-more-time)
+- circles that lead through RDFS, OWL 2 RL or N3 rules, or through values that shapes calculate
+- terms inside a triple term, which a rule can put into another one again and again
+- a layer with so many rules that the check itself would take long
 
 **`NOW()` is one time for the whole run**, so every rule and every solution has the same value. That is also so in
 queries of shapes. `BNODE("x")` gives one new blank node for each text and solution.
@@ -768,10 +898,10 @@ pattern. A pattern in between makes other solutions, also if it gives no variabl
 #### What is refused
 
 **All rules run or none.** If one of them needs something else, no SHACL rule runs. That is so for
-other node expressions, such as `shnex:sum`, and in queries for `GRAPH`, unless it is `GRAPH <urn:graph:base>`,
+other node expressions, such as `shnex:orderBy`, and in queries for `GRAPH`, unless it is `GRAPH <urn:graph:base>`,
 for `SERVICE` and `RAND`, for `UUID` and `STRUUID` in a [query that takes more
-time](#queries-that-take-more-time), for functions that are not part of SPARQL, and
-for more than about 30 variables together. A run with `--shapes`, or a `check`
+time](#queries-that-take-more-time), for functions that are not part of SPARQL, also [your own](#functions-of-your-own), and
+for more than about 30 variables together. If only some uses of a property are refused, the message says which. A run with `--shapes`, or a `check`
 that asks for the rules, ends with status 2. A normal run with such rules among its inputs writes its other
 facts, and its report has one warning that names the rule. SHACL rules and an `.srl` file
 do not run together, as nothing says which come first.
@@ -928,7 +1058,8 @@ it has no value, so nothing follows from its value. Everything else works as usu
 Each error is one result in the [validation report](#metadata-about-the-run) at
 the end of the output, and stderr shows the number of errors of each kind. The
 exit status is 0, so pipes keep working. Use [`check`](#check-data-without-writing-facts)
-to fail with a report of every error, or `--strict` to stop with status 1 at the first. Add `--buffer-output` if you do not want an incomplete output in that case.
+to fail with a report of every error, or `--strict` to stop with status 1 at the first. Add `--buffer-output` if you do not
+want an incomplete output on stdout in that case.
 
 ### What the output cannot have
 
@@ -1111,21 +1242,63 @@ cat facts.nt | inference-engine | another-rdf-tool
 cat facts.nt | inference-engine --output-format nt > expanded.nt
 ```
 
-If something goes wrong, the exit status is not 0. By then the output can already have a part of the
-result, and an existing output file is already overwritten. In a pipe, most shells only report the status
-of the last command. Turn on `pipefail` to see an error of an earlier one.
+If something goes wrong, the exit status is not 0. A file that you name with `-o` or `--metadata-output` then
+still has its old content, or is not there if it is new. On stdout, a part of the result can already have come out.
+In a pipe, most shells only report the status of the last command. Turn on `pipefail` to see an error of an
+earlier one.
 
-Use `--buffer-output` to get output only if everything succeeded:
+| Option | A file of `-o` or `--metadata-output` | Stdout, a pipe or a device |
+| --- | --- | --- |
+| None | Changes when the result is complete | Gets the result while the command works |
+| `--buffer-output` | The same | Gets the result when it is complete |
+| `--direct-output` | Is emptied at the start and filled while the command works | Gets the result while the command works |
 
 ```sh
-cat facts.nt | inference-engine --buffer-output > expanded.nq
-inference-engine --buffer-output schema.ttl facts.ttl -o expanded.nq
+inference-engine schema.ttl facts.ttl -o expanded.nq
+cat facts.nt | inference-engine --buffer-output | another-rdf-tool
 ```
 
-The result is first written to a temporary file. With `-o` that file is in the folder of the output, and
-replaces the old file in one step when all went well. To keep an old result when something fails, use
-`-o` and not `>`, because the shell empties the file before the command starts. On stdout, an error while
-the finished result is copied can still leave a part of it. The output cannot be one of the input files.
+Use `-o` and not `>` to keep an old result when something fails, because the shell empties the file before the
+command starts. The output cannot be one of the input files. With `--buffer-output`, an error while the finished
+result is copied to stdout can still leave a part of it.
+
+Use `--direct-output` to read the file while the command works, or if the disk has no room for the old and the new
+result together.
+
+### How a file is replaced
+
+The new result is kept in the folder of the output and takes space there, though `ls` does not show it. If the
+command is stopped, also with `kill -9`, the system removes it. When all outputs are complete, each replaces its old file in
+one step, except in the cases below.
+
+Some systems cannot keep a file without a name: Windows, the own file layer of a container, and disks such as
+exFAT. There the result has a name such as `.expanded.nq.a1B2c3.partial` from the start. Such a file can stay after an
+interruption, and you can delete it. On macOS, an interruption right at the start can leave a copy of the old file that
+ends in `.old`.
+
+**In some cases the result is copied into the old file instead**, so that nobody gets more
+rights to it than before. That happens at the end too, but a full disk or an interruption during that copy leaves an
+incomplete file. The complete result is then beside it, in a file such as
+`.expanded.nq.a1B2c3.partial`, and in the scratch folder if the folder of the output takes no new files. An error message
+names that file. The result is copied if:
+
+- the file has other names (hard links), so that all of them get the new content,
+- its owner or group cannot be kept,
+- it is on Windows, where every existing file is copied into and keeps its access control list,
+- it has an access control list or other extra attributes that a new file would not get (on Linux), or it is on a
+  disk of macOS that cannot clone files, such as HFS+ or exFAT,
+- on macOS, you may write the file but not read it, or its access control list does not let you delete it,
+- the system does not allow the replacement. Examples are a folder that takes no new files, and a single file that is
+  mounted into a container.
+
+What else happens to the file:
+
+- **Mode**: an existing file keeps its mode, and a new file gets the usual one. Until the result is complete,
+  only you can read it.
+- **Access control list** and other extra attributes: an existing file keeps them.
+- **Symbolic link**: the link stays, and the file that it points to is replaced, or made if it is absent.
+
+The command stops before it reads any data if you cannot write the file.
 
 You get the same facts either way.
 
@@ -1184,7 +1357,7 @@ The others are off until you set them:
 | `--max-document-bytes` | Bytes read from each input. |
 | `--max-inferred` | Facts inferred in all graphs together. |
 | `--max-rounds` | Rounds of each run of the rules. The `rdfs` profile can run its rules more than once for a graph. |
-| `--max-steps` | Work steps of all graphs together. |
+| `--max-steps` | Work steps of all graphs together, about one for each row that is looked at. The number of a run can differ a little with `--workers`, so leave some room. |
 | `--max-scratch-bytes` | Size of all scratch files together. A run that fits in memory uses none. |
 | `--max-output-bytes` | Bytes written to the output. |
 

@@ -182,6 +182,12 @@ remembers the lists that its members are in, and no two classes with the same li
 one. That is a row for each member and none for a pair. Without `owl-consistency` such a
 list has no meaning, as the rules of `owl-equality` do not have it.
 
+A term equals itself, and `1` has the value of `01`. So a list with one of them twice is a
+contradiction, also in a graph where [nothing else can be equal](equality.md#when-nothing-can-be-equal). The
+engine reasons without equality there, and such a list does not change that. It compares the members of the list with
+each other, by name and by value, and does not read the rest of the graph for it. The work for equal terms would
+take 13% more instructions for a million statements and one small list.
+
 ### What contradictions take
 
 Processor seconds of a whole run, median of seven runs on a busy machine with 16 cores.
@@ -256,7 +262,7 @@ of the input. So, like every datatype that nothing depends on, it has members on
 
 ## How it is verified
 
-The approved W3C test cases with profile RL and the RDF-based semantics are stored with the tests: the exact text of the W3C
-archive, with its hash and license. Three cases are published only in the Functional-Style Syntax, so their axioms are in Turtle in
-a folder of their own. The checks that no rule can pass are in the test by name, with the reason. The test fails if another case
-fails, and also if one of these starts to pass. [OWL 2 RL](../owl2-rl.md#w3c-test-cases) has the results.
+The tests run the approved W3C test cases with profile RL and the RDF-based semantics. The development dependency `owl2-conformance`
+has the exact text of the W3C, with its license, and judges the answers. The library answers all checks, and the command some. The
+checks that no rule can pass are in `tests/owl2_conformance_support/known-failures.toml`, with the reason. The test fails if another
+check fails, if one that cannot pass starts to, or if there are more or fewer checks. [OWL 2 RL](../owl2-rl.md#w3c-test-cases) has the results.

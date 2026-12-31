@@ -6,7 +6,7 @@ use crate::{
         findings::Findings,
         store::{Concluded, Graph},
     },
-    reasoning::{LayeredReasoner, Reasoner, RuleSelection},
+    reasoning::{LayeredReasoner, RuleSelection},
 };
 
 /// The parts of such a program. Each runs on a draft of its own.
@@ -30,7 +30,7 @@ impl Drafts {
             return None;
         }
         let with = |selection: &RuleSelection| {
-            let reasoner = Reasoner::for_rules(selection, rules.limits.of_rules());
+            let reasoner = rules.reasoner(selection);
             let parts = parts.iter();
             let parts = parts.map(|part| LayeredReasoner::new(&reasoner, part));
             parts.collect::<Vec<_>>()
@@ -62,7 +62,7 @@ impl Evaluation {
             let mut draft = self.store(graph.draft(&concluded, true).await?);
             draft.graph.open_triple_terms().await?;
             // What is found in a draft is about the draft, but for wrong conclusions.
-            self.storage.start_attempt().await;
+            self.storage.start_attempt().await?;
             let derived = match &mut self.plan {
                 Plan::Closure(closures) => {
                     Box::pin(closures.derive(draft, Share::Part(part))).await?

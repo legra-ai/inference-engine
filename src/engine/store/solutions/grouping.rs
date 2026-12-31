@@ -223,7 +223,7 @@ impl Evaluation {
             }
             groups.push(row);
         }
-        let new = self.calculator.enter(new.iter()).await?;
+        let new = self.calculator.enter_calculated(new.iter()).await?;
         for row in groups {
             let values = row.into_iter();
             session.push(values.map(|value| value.unwrap_or_else(|place| new[place].number())));

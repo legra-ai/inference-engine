@@ -1,2 +1,0 @@
-PREFIX :    <http://example/>
-RULE { ?s :q 1 } WHERE { ?s :p 1 . NOT { _:b :r ?s } }

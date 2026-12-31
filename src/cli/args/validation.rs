@@ -1,9 +1,35 @@
 //! Which arguments do not go together.
 use super::Args;
-use crate::cli::{format::Format, rule_files::RuleChoice};
-use std::path::{Path, PathBuf};
+use crate::cli::{format::Format, link_target::LinkTarget, rule_files::RuleChoice};
+use anyhow::Context;
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+};
 
 impl Args {
+    /// Opening an output empties it, so an input that cannot be read has to be known before.
+    fn validate_inputs(&self) -> anyhow::Result<()> {
+        for path in self.inputs.iter().filter(|p| p.as_os_str() != "-") {
+            self.validate_input(path)
+                .with_context(|| format!("reading {}", path.display()))?;
+        }
+        Ok(())
+    }
+    fn validate_input(&self, path: &Path) -> anyhow::Result<()> {
+        if self.input_format.is_none() {
+            Format::from_path(path)?;
+        }
+        let found = path.metadata()?;
+        if found.is_dir() {
+            anyhow::bail!("it is a directory");
+        }
+        // A pipe can be opened only once.
+        if found.is_file() {
+            File::open(path)?;
+        }
+        Ok(())
+    }
     /// A file that can be written without replacing an input.
     fn validate_destination(&self, path: &Path) -> anyhow::Result<()> {
         let parent = path
@@ -16,10 +42,12 @@ impl Args {
         if path.is_dir() {
             anyhow::bail!("output is a directory: {}", path.display());
         }
-        if path.exists() {
-            let target = path.canonicalize()?;
+        // A pipe has no canonical path on Linux.
+        if let Ok(target) = path.canonicalize() {
             for input in &self.inputs {
-                if input.as_os_str() != "-" && input.canonicalize()? == target {
+                if input.as_os_str() != "-"
+                    && input.canonicalize().is_ok_and(|input| input == target)
+                {
                     anyhow::bail!("output must not replace an input file");
                 }
             }
@@ -38,8 +66,14 @@ impl Args {
     }
     fn same_file(a: &Path, b: &Path) -> anyhow::Result<bool> {
         let place = |path: &Path| -> anyhow::Result<PathBuf> {
-            if path.exists() {
-                return Ok(path.canonicalize()?);
+            let target = LinkTarget::of(path)?;
+            let path = match target {
+                LinkTarget::Path(path) => path,
+                LinkTarget::Descriptor(path) => return Ok(path),
+                LinkTarget::Stdout => return Ok(PathBuf::from("/dev/stdout")),
+            };
+            if let Ok(path) = path.canonicalize() {
+                return Ok(path);
             }
             let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
             let parent = parent.unwrap_or(Path::new(".")).canonicalize()?;
@@ -112,6 +146,9 @@ impl Args {
             anyhow::bail!("--shapes needs a file, not stdin");
         }
         self.validate_distributions()?;
+        if destination.is_some() || self.metadata_output.is_some() {
+            self.validate_inputs()?;
+        }
         if let Some(path) = destination {
             self.validate_destination(path)?;
         }

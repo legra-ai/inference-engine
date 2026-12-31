@@ -1,7 +1,10 @@
 use super::{InferenceRules, Purpose};
 use crate::{
     reasoning::Layer,
-    shacl::{EvaluationFailure, IllFormed, ShapeError, ShapeProblem, Shapes, tests::graph},
+    shacl::{
+        EvaluationFailure, IllFormed, ShapeError, ShapeProblem, Shapes, UnsupportedCase,
+        tests::graph,
+    },
     sparql_rl::RuleLimits,
 };
 use std::collections::BTreeSet;
@@ -74,8 +77,29 @@ fn layers_are_in_the_order_of_their_numbers() {
         let Layer::Together(program) = layer else {
             panic!("the order of these rules makes no difference");
         };
-        assert_eq!(program.constants(), rules.program.whole().constants());
+        // The property that its rules read, and the one that they conclude.
+        assert_eq!(program.constants().len(), 2);
     }
+}
+#[test]
+fn a_step_has_only_its_own_constants() {
+    let steps = |rules: usize| {
+        let rule = |number| {
+            format!(
+                ":S{number} sh:targetClass :C{number} ; sh:rule [ a sh:SPARQLRule ;
+                    sh:order {number} ; sh:condition [ sh:minCount 0 ; sh:path :p ] ;
+                    sh:construct \"CONSTRUCT {{ $this :q{number} ?y }} {{ $this :p{number} ?y }}\" ] .\n"
+            )
+        };
+        let rules = read(&(0..rules).map(rule).collect::<String>());
+        let layers = rules.program.layers().iter();
+        // bounded: the rules of this test.
+        let steps = layers
+            .flat_map(Layer::programs)
+            .map(|step| step.constants().len());
+        steps.collect::<Vec<_>>()
+    };
+    assert_eq!(steps(20), steps(40)[..20]);
 }
 #[test]
 fn deactivated_rules_do_not_have_to_be_correct() {
@@ -360,7 +384,7 @@ fn a_triple_rule_becomes_one_for_each_way_to_a_triple() {
 }
 #[test]
 fn expressions_that_cannot_be_used_are_refused() {
-    use ShapeProblem::{Failure, IllFormed as Ill, TooLarge, Unsupported};
+    use ShapeProblem::{Failure, IllFormed as Ill, TooLarge, Unsupported, UnsupportedCase as Case};
     let deep = format!("{} 1 {}", "[ shnex:distinct ".repeat(70), "]".repeat(70));
     let wide = "[ sh:alternativePath ( :p :r ) ] ".repeat(20);
     let endless = "_:a . _:a shnex:distinct _:a . :X sh:deactivated true";
@@ -373,20 +397,45 @@ fn expressions_that_cannot_be_used_are_refused() {
             Unsupported,
         ),
         ("[ sparql:rand () ]", "rand", Unsupported),
-        ("[ shnex:sum (1 2) ]", "sum", Unsupported),
         (
-            "[ shnex:count [ shnex:concat ( [ shnex:pathValues :p ] 1 ) ] ]",
+            "[ shnex:count [ shnex:distinct [ shnex:concat ( [ shnex:pathValues :p ] 1 ) ] ] ]",
             "count",
-            Unsupported,
+            Case(UnsupportedCase::MixedSet),
+        ),
+        (
+            "[ shnex:count [ shnex:instancesOf (:A :B) ] ]",
+            "count",
+            Case(UnsupportedCase::SeveralClasses),
+        ),
+        (
+            "[ shnex:if [ shnex:pathValues :p ] ; shnex:then 1 ]",
+            "if",
+            Case(UnsupportedCase::Condition),
+        ),
+        (
+            "[ shnex:exists [ shnex:if [ shnex:exists [ shnex:pathValues :p ] ] ;
+                shnex:else [ shnex:pathValues :r ] ] ]",
+            "exists",
+            Case(UnsupportedCase::Calculated),
+        ),
+        (
+            "[ sparql:coalesce ( [ shnex:concat ( [ shnex:pathValues :p ] 1 ) ] 1 ) ]",
+            "concat",
+            Case(UnsupportedCase::ListWithErrors),
+        ),
+        (
+            "[ sparql:coalesce ( [ shnex:distinct [ shnex:concat ( [ shnex:pathValues :p ] 1 ) ] ] 1 ) ]",
+            "distinct",
+            Case(UnsupportedCase::ListWithErrors),
+        ),
+        (
+            "[ sparql:coalesce ( [ shnex:count [ sparql:str ( [ shnex:pathValues :p ] ) ] ] 1 ) ]",
+            "count",
+            Case(UnsupportedCase::PartWithErrors),
         ),
         (
             "[ shnex:pathValues [ sh:zeroOrMorePath :p ] ; shnex:focusNode <<( :a :p :b )>> ]",
             "pathValues",
-            Unsupported,
-        ),
-        (
-            "[ shnex:pathValues :p ; shnex:focusNode [ shnex:pathValues :p ] ]",
-            "focusNode",
             Unsupported,
         ),
         (
@@ -531,4 +580,78 @@ fn queries_that_cannot_run_are_refused() {
             assert!(reason.contains("GRAPH"), "{reason}");
         }
     }
+}
+#[test]
+fn equal_checks_of_two_functions_are_both_there() {
+    let object =
+        "[ shnex:if [ shnex:exists [ shnex:pathValues :p ] ] ; shnex:then [ sparql:concat (
+        [ :one ( ( 1 2 ) ) ] [ :two ( ( 1 2 ) ) ] [ :one ( ( 1 2 ) ) ] ) ] ]";
+    let functions = ":one a sh:ListParameterExpressionFunction ; sh:bodyExpression \"x\" .
+        :two a sh:ListParameterExpressionFunction ; sh:bodyExpression \"x\" .";
+    let rules = read(&format!("{}{functions}", with_object(object)));
+    let names = rules.checks.iter().map(|check| check.part.as_str());
+    let names: Vec<_> = names.collect();
+    let once = [
+        "http://example.org/one",
+        "http://example.org/two",
+        "http://www.w3.org/ns/sparql#concat",
+    ];
+    // Instances of a class and those of its subclasses are two places with rules of their own.
+    assert_eq!(names, [once, once].concat());
+}
+/// `:name` fails for a node with several values of `:q`, and `:never` has no result at all.
+const FAILING: &str = ":name a sh:ListParameterExpressionFunction ;
+        sh:bodyExpression [ sparql:str ( [ shnex:pathValues :q ] ) ] .
+    :never a sh:ListParameterExpressionFunction ; sh:bodyExpression [ sparql:str ( ( 1 2 ) ) ] .";
+
+#[test]
+fn a_second_use_of_a_function_makes_no_second_check() {
+    // `concat` can fail itself, so only those in the function count.
+    let checks = |object: &str| {
+        let rules = read(&format!("{}{FAILING}", with_object(object)));
+        let parts = rules.checks.iter().map(|check| check.part.as_str());
+        parts.filter(|part| part.ends_with("#str")).count()
+    };
+    let once = checks("[ :name () ]");
+    assert!(once > 0);
+    assert_eq!(
+        checks("[ sparql:concat ( [ :name () ] [ :name () ] ) ]"),
+        once
+    );
+}
+#[test]
+fn a_second_use_of_a_sum_makes_no_second_group() {
+    let total = ":total a sh:ListParameterExpressionFunction ; sh:bodyExpression
+        [ shnex:sum [ shnex:concat ( [ shnex:pathValues :p ] [ shnex:pathValues :q ] ) ] ] .";
+    let of = |more: &str| {
+        let sum = format!("[ sparql:plus ( [ :total () ] {more} ) ]");
+        sizes(&read(&format!("{}{total}", with_object(&sum))))
+    };
+    assert_eq!(of("[ :total () ]"), of("1"));
+}
+/// The largest of some nodes and 5 is always there, so nothing asks whether it is absent.
+#[test]
+fn a_largest_node_that_is_always_there_needs_no_default() {
+    let of = |nodes: &str, default: &str| {
+        sizes(&read(&format!(
+            "@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+            :S sh:targetClass :C ; sh:rule :R ; sh:property [ sh:path :p ; {default} sh:values
+                [ shnex:max [ shnex:concat ( [ shnex:pathValues :a ] {nodes} ) ] ] ] .
+            :R {COPY} ; sh:expectedPredicate :p ."
+        )))
+    };
+    let default = "sh:defaultValue 0 ;";
+    assert_eq!(of("5", default), of("5", ""));
+    let nodes = "[ shnex:pathValues :b ]";
+    assert_ne!(of(nodes, default), of(nodes, ""));
+}
+/// Without data nothing fails, so only the shapes can say it.
+#[test]
+fn a_function_that_always_fails_is_refused_after_a_use_under_a_condition() {
+    let under = "[ shnex:if [ shnex:exists [ shnex:pathValues :p ] ] ; shnex:then [ :never () ] ]";
+    read(&format!("{}{FAILING}", with_object(under)));
+    let both = format!("[ shnex:concat ( {under} [ :never () ] ) ]");
+    let error = error(&format!("{}{FAILING}", with_object(&both)));
+    let several = ShapeProblem::Failure(EvaluationFailure::SeveralValues);
+    assert_eq!(error.problem(), &several, "{error}");
 }

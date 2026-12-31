@@ -92,7 +92,7 @@ pub use program::{
     BASE_TRIPLE_RELATION, ProgramError, RuleConstant, RulePart, RuleProgram, RuleReference,
 };
 #[cfg(feature = "engine")]
-pub(crate) use program::{CONCLUDED_TRIPLE_RELATION, Focus, Layer};
+pub(crate) use program::{CONCLUDED_TRIPLE_RELATION, Focus, Layer, RelationsOrigin};
 pub(crate) use program::{CONFORMING, CONSTRUCTED, LayeredProgram, SUBCLASSES};
 pub use proposition::{PropositionLimits, PropositionReport, Rdf12PropositionConstructor};
 pub use scan::{TripleCursor, TripleSource};

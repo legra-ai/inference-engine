@@ -12,7 +12,6 @@ use crate::{
         id::Id,
         source::Store,
         store::{EncodedTerm, Handle, derive::environment},
-        work::Work,
     },
     reasoning::{EqualityConflictReason, EqualityVocabulary},
 };
@@ -187,8 +186,7 @@ impl Data {
             lists.insert(number(format!("urn:k{key}-0")).await, key);
         }
         let graph = storage.next_graph(None).await.unwrap().unwrap();
-        let work = Arc::new(Work::new(u64::MAX));
-        let mut store = Store::new(storage.clone(), graph, work);
+        let mut store = Store::new(storage.clone(), graph);
         let vocabulary = EqualityVocabulary::resolve(&mut store, true).await.unwrap();
         let env = environment(way.workers, way.memory);
         let all = store.graph.current().runs();

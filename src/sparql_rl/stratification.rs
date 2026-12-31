@@ -1,4 +1,4 @@
-use super::{DependencyGraph, DependencyKind, Rule, UnstratifiableRules};
+use super::{DependencyGraph, DependencyKind, Rule, UnstratifiableRules, components::Components};
 use datalog_structural_model::RuleIndex;
 use serde::Serialize;
 use std::collections::VecDeque;
@@ -20,7 +20,10 @@ pub struct Layer {
 impl DependencyGraph {
     /// Put each rule in the lowest layer in which it can be.
     pub(super) fn layers(&self, rules: &[Rule]) -> Result<Vec<Layer>, UnstratifiableRules> {
-        let components = Components::new(self);
+        let components = Components::new(self.len(), |rule, place| {
+            let dependency = self.of(RuleIndex::new(rule)).get(place)?;
+            Some(dependency.on.get())
+        });
         let mut numbers = vec![0; self.len()];
         // A component comes after those that it depends on.
         for (component, members) in components.members.iter().enumerate() {
@@ -90,66 +93,5 @@ impl DependencyGraph {
             rule = following;
         }
         circle
-    }
-}
-
-/// The largest sets of rules that all depend on each other, each after those that it
-/// depends on (Tarjan's algorithm, without recursion).
-struct Components {
-    of: Vec<usize>,
-    members: Vec<Vec<usize>>,
-}
-impl Components {
-    fn new(graph: &DependencyGraph) -> Self {
-        const NONE: usize = usize::MAX;
-        let count = graph.len();
-        let mut found = Self {
-            of: vec![NONE; count],
-            members: Vec::new(),
-        };
-        let mut order = vec![NONE; count];
-        let mut lowest = vec![NONE; count];
-        let mut next = 0;
-        // bounded: each rule is at most once on either stack.
-        let mut open = Vec::new();
-        let mut path: Vec<(usize, usize)> = Vec::new();
-        for start in 0..count {
-            if order[start] != NONE {
-                continue;
-            }
-            path.push((start, 0));
-            while let Some((rule, edge)) = path.last_mut() {
-                let rule = *rule;
-                if *edge == 0 && order[rule] == NONE {
-                    order[rule] = next;
-                    lowest[rule] = next;
-                    next += 1;
-                    open.push(rule);
-                }
-                if let Some(dependency) = graph.of(RuleIndex::new(rule)).get(*edge) {
-                    *edge += 1;
-                    let on = dependency.on.get();
-                    if order[on] == NONE {
-                        path.push((on, 0));
-                    } else if found.of[on] == NONE {
-                        lowest[rule] = lowest[rule].min(order[on]);
-                    }
-                    continue;
-                }
-                path.pop();
-                if let Some((reader, _)) = path.last() {
-                    lowest[*reader] = lowest[*reader].min(lowest[rule]);
-                }
-                if lowest[rule] == order[rule] {
-                    let first = open.iter().rposition(|member| *member == rule);
-                    let members = open.split_off(first.unwrap_or(0));
-                    for &member in &members {
-                        found.of[member] = found.members.len();
-                    }
-                    found.members.push(members);
-                }
-            }
-        }
-        found
     }
 }

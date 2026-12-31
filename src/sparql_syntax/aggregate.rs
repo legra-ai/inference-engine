@@ -39,7 +39,7 @@ impl fmt::Display for AggregateFunction {
 }
 
 /// What an aggregate function reads from each solution.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum AggregateArgument {
     /// `*`: the whole solution. Only `COUNT` has this.
     Solutions,
@@ -59,7 +59,7 @@ impl AggregateArgument {
 }
 
 /// The use of an aggregate function.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct AggregateCall {
     /// The function.
     pub function: AggregateFunction,

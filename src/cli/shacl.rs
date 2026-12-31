@@ -1,9 +1,10 @@
 //! What a run takes from a shapes graph: that of `--shapes`, or of the inputs.
 use super::{args::Args, check::Purpose, metadata::Input, shape_files::ShapeFiles, store::Handle};
 use crate::engine::{
-    Program, RulesOutcome, ShaclOutcome, ShapesFailure, ShapesOfInput, ShapesOutcome, Validation,
+    AppliedRules, Program, RulesOutcome, ShaclOutcome, ShapesFailure, ShapesOfInput, ShapesOutcome,
+    Validation,
 };
-use std::io;
+use std::{io, num::NonZeroU32};
 
 pub(super) struct Shacl {
     pub validation: Option<Validation>,
@@ -82,7 +83,13 @@ impl Shacl {
             eprintln!("the shapes see inferred facts too, as sh:entailment asks for it");
         }
         if let Some(rules) = rules {
-            found.outcome.rules = RulesOutcome::Applied(rules.count(), rules.unmade().to_vec());
+            found.outcome.rules = RulesOutcome::Applied(AppliedRules::from(&rules));
+            // Who gave a limit knows about it, and the report has it.
+            if !args.quiet && args.max_rounds == NonZeroU32::MAX {
+                for one in rules.endless() {
+                    eprintln!("{}; --max-rounds limits it", one.message());
+                }
+            }
             found.program = Some(rules.start(storage).await?);
         }
         Ok(found)

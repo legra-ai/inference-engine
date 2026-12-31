@@ -1,2 +1,0 @@
-PREFIX :    <http://example/>
-RULE { ?s :q ?o } WHERE { _:a :p ?s FILTER(?s != :z) _:b :p2 ?o }

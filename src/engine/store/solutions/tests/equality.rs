@@ -7,7 +7,6 @@ use crate::{
         id::Id,
         source::Store,
         store::Handle,
-        work::Work,
     },
     reasoning::{
         EqualityRound, EqualityVocabulary, LiteralTyping, ReasoningStore, RoundStep, RuleSelection,
@@ -15,7 +14,6 @@ use crate::{
     sparql_syntax::query::Prebound,
 };
 use rdf_reasoning::{RdfMappedDatatype, RdfSelectedDatatype, XsdDatatype};
-use std::sync::Arc;
 
 const TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const SAME: &str = "<http://www.w3.org/2002/07/owl#sameAs>";
@@ -34,8 +32,7 @@ async fn open(turtle: &str) -> (Handle, Store) {
         .await
         .unwrap();
     let graph = storage.next_graph(None).await.unwrap().unwrap();
-    let work = Arc::new(Work::new(100_000));
-    let store = Store::new(storage.clone(), graph, work);
+    let store = Store::new(storage.clone(), graph);
     (storage, store)
 }
 /// Give everything that is equal one name.

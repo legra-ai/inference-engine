@@ -5,6 +5,7 @@ use super::{
         service::Handle, term::EncodedTerm, texts::TextReader,
     },
     table::Table,
+    worker::Worker,
 };
 use crate::{
     engine::{id::Id, rdf::BlankLabels},
@@ -71,6 +72,27 @@ pub(in crate::engine::store) struct Calculator {
 // bounded: as many terms as the budget has room for, and those that are calculated from them.
 pub(super) type Terms = HashMap<Id, Term>;
 
+/// What an expression gives for one match.
+#[derive(Clone, Copy)]
+enum Outcome<T> {
+    Value(T),
+    /// The match goes, because of an error in the expression.
+    Nothing,
+    /// The store has no room for the value, such as for a very long text. This ends the run if
+    /// the match is complete. Before that, a pattern or a filter can still drop the match.
+    Refused,
+}
+impl<T> Outcome<T> {
+    /// A failure of the store that is about this value only.
+    fn of(stored: io::Result<T>, can_wait: bool) -> io::Result<Self> {
+        match stored {
+            Ok(value) => Ok(Self::Value(value)),
+            Err(_) if can_wait => Ok(Self::Refused),
+            Err(error) => Err(error),
+        }
+    }
+}
+
 impl Expression<Slot<Id>> {
     /// Each variable once.
     fn variables(&self) -> Vec<usize> {
@@ -98,11 +120,17 @@ impl Calculator {
     pub fn fork(&self) -> Self {
         Self::new(&self.shared)
     }
-    /// The matches that are left, with their calculated values.
-    pub(super) async fn apply(&mut self, rule: &Rule<Id>, matches: &Table) -> io::Result<Table> {
+    /// The matches that are left, with their calculated values. Those with a value that is
+    /// refused go to `later`, if that is given.
+    async fn apply(
+        &mut self,
+        steps: &[Calculation<Id>],
+        matches: &Table,
+        mut later: Option<&mut Table>,
+    ) -> io::Result<Table> {
         // bounded: the operands of one finite rule.
         let mut operands = Vec::new();
-        for calculation in &rule.calculations {
+        for calculation in steps {
             calculation
                 .expression()
                 .visit(&mut |slot| operands.push(*slot));
@@ -114,7 +142,9 @@ impl Calculator {
         for (row, place) in matches.rows().zip(1..) {
             group.push(row);
             if group.len() == size || place == matches.len() {
-                for row in self.group(rule, &operands, &group).await?.rows() {
+                let later = later.as_deref_mut();
+                let calculated = self.group(steps, &operands, &group, later).await?;
+                for row in calculated.rows() {
                     left.push(row);
                 }
                 group.clear();
@@ -124,9 +154,10 @@ impl Calculator {
     }
     async fn group(
         &mut self,
-        rule: &Rule<Id>,
+        steps: &[Calculation<Id>],
         operands: &[Slot<Id>],
         matches: &Table,
+        mut later: Option<&mut Table>,
     ) -> io::Result<Table> {
         // Variables that are not set yet have the smallest identifier, which is no term.
         let mut wanted: Vec<_> = operands
@@ -139,24 +170,29 @@ impl Calculator {
         let mut terms = Terms::with_capacity(wanted.len());
         self.read(wanted, &mut terms).await?;
         let mut matches = matches.clone();
-        for calculation in &rule.calculations {
+        for calculation in steps {
             matches = match calculation {
                 Calculation::Keep(condition) => self.kept(condition, &matches, &terms),
                 Calculation::Set(variable, value) => {
-                    let values = self.values(value, &matches, &mut terms).await?;
+                    let can_wait = later.is_some();
+                    let values = self.values(value, &matches, &mut terms, can_wait).await?;
                     let mut left = Table::new(matches.width());
                     for (row, value) in matches.rows().zip(values) {
-                        if let Some(value) = value {
-                            left.push(row)[*variable] = value;
+                        match (value, later.as_deref_mut()) {
+                            (Outcome::Value(value), _) => left.push(row)[*variable] = value,
+                            (Outcome::Refused, Some(later)) => {
+                                later.push(row);
+                            }
+                            _ => {}
                         }
                     }
                     left
                 }
                 Calculation::Meet(known, value) => {
-                    let values = self.values(value, &matches, &mut terms).await?;
+                    let values = self.values(value, &matches, &mut terms, false).await?;
                     let mut left = Table::new(matches.width());
                     for (row, value) in matches.rows().zip(values) {
-                        if value == Some(known.value(row)) {
+                        if matches!(value, Outcome::Value(value) if value == known.value(row)) {
                             left.push(row);
                         }
                     }
@@ -187,8 +223,22 @@ impl Calculator {
         self.read(wanted, &mut terms).await?;
         Ok(terms)
     }
-    /// The identifiers of calculated terms: those that the graph has for them.
+    /// The identifiers of terms: those that the graph has for them.
     pub async fn enter(&self, terms: impl Iterator<Item = &Term>) -> io::Result<Vec<Id>> {
+        self.entered(terms, false).await
+    }
+    /// The same for calculated terms, which the graph gets.
+    pub async fn enter_calculated(
+        &self,
+        terms: impl Iterator<Item = &Term>,
+    ) -> io::Result<Vec<Id>> {
+        self.entered(terms, true).await
+    }
+    async fn entered(
+        &self,
+        terms: impl Iterator<Item = &Term>,
+        are_calculated: bool,
+    ) -> io::Result<Vec<Id>> {
         let lexicon = &self.shared.handle.0.lexicon;
         let mut batch: Batch = lexicon.batch();
         // bounded: the given terms.
@@ -198,7 +248,11 @@ impl Calculator {
             places.push(batch.encoded(&term)?);
         }
         let mut found = lexicon.resolve(&[batch.seal()]).await?.remove(0);
-        self.shared.standing.replace(&mut found).await?;
+        let standing = &self.shared.standing;
+        match are_calculated {
+            true => standing.replace_calculated(&mut found).await?,
+            false => standing.replace(&mut found).await?,
+        }
         let places = places.into_iter();
         Ok(places.map(|place| found[place as usize]).collect())
     }
@@ -231,16 +285,18 @@ impl Calculator {
         }
         left
     }
-    /// The value of an expression for each match, if it has one.
+    /// The value of an expression for each match, if it has one. Without `can_wait`, a value
+    /// that is refused ends the run.
     async fn values(
         &mut self,
         expression: &Expression<Slot<Id>>,
         matches: &Table,
         terms: &mut Terms,
-    ) -> io::Result<Vec<Option<Id>>> {
+        can_wait: bool,
+    ) -> io::Result<Vec<Outcome<Id>>> {
         let variables = expression.variables();
         // bounded: one for each of the given matches.
-        let mut known: HashMap<Vec<Id>, Option<u32>> = HashMap::new();
+        let mut known: HashMap<Vec<Id>, Outcome<u32>> = HashMap::new();
         let mut places = Vec::with_capacity(matches.len());
         let lexicon = &self.shared.handle.0.lexicon;
         let mut batch: Batch = lexicon.batch();
@@ -256,24 +312,61 @@ impl Calculator {
             let place = match value {
                 Some(value) => {
                     let limits = lexicon.limits();
-                    let term = EncodedTerm::new(&value.borrowed(), BlankLabels::Kept, limits)?;
-                    Some(batch.encoded(&term)?)
+                    let term = EncodedTerm::new(&value.borrowed(), BlankLabels::Kept, limits);
+                    Outcome::of(term.and_then(|term| batch.encoded(&term)), can_wait)?
                 }
-                None => None,
+                None => Outcome::Nothing,
             };
             known.insert(values, place);
             places.push(place);
         }
         let mut found = lexicon.resolve(&[batch.seal()]).await?.remove(0);
-        self.shared.standing.replace(&mut found).await?;
+        self.shared.standing.replace_calculated(&mut found).await?;
         let mut new = found.clone();
         new.sort_unstable();
         new.dedup();
         new.retain(|term| !terms.contains_key(term));
-        self.read(new, terms).await?;
-        let places = places.into_iter();
-        Ok(places
-            .map(|place| place.map(|place| found[place as usize]))
-            .collect())
+        self.reader.fetch(new.iter().copied()).await?;
+        for id in new {
+            let text = self.reader.get(id).await?;
+            let term = self.shared.handle.syntax().owned(text);
+            if let Outcome::Value(term) = Outcome::of(term, can_wait)? {
+                terms.insert(id, term);
+            }
+        }
+        let outcomes = places.into_iter().map(|place| match place {
+            // Without its term, nothing can read it.
+            Outcome::Value(place) => match found[place as usize] {
+                id if terms.contains_key(&id) => Outcome::Value(id),
+                _ => Outcome::Refused,
+            },
+            Outcome::Nothing => Outcome::Nothing,
+            Outcome::Refused => Outcome::Refused,
+        });
+        Ok(outcomes.collect())
+    }
+}
+impl Worker {
+    /// Take some steps for each of the matches. Those without a value go. Those with a value
+    /// that the store refuses go to `later`, or end the run if there is none.
+    pub(super) async fn calculate(
+        &mut self,
+        steps: &[Calculation<Id>],
+        matches: &mut Table,
+        later: Option<&mut Table>,
+    ) -> io::Result<()> {
+        if steps.is_empty() || matches.len() == 0 {
+            return Ok(());
+        }
+        let calculator = self.calculator.as_mut();
+        let calculator = calculator.ok_or_else(|| {
+            io::Error::other("a round with calculations has nothing to calculate with")
+        })?;
+        // Each of them takes far longer than a row that is only read.
+        const COST: usize = 16;
+        let cost = COST * steps.len() * matches.len();
+        self.pace.passed(cost as u64).await?;
+        *matches = calculator.apply(steps, matches, later).await?;
+        Ok(())
     }
 }

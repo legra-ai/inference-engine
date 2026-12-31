@@ -112,15 +112,14 @@ impl Pass {
     /// are no conditions.
     pub async fn unmet(
         self: &Arc<Self>,
-        layer: usize,
+        shapes: &[ShapeUse],
         nodes: &Rows<3>,
     ) -> io::Result<Option<Rows<2>>> {
         let of = |shape: ShapeUse| [shape.number(), 0, 0]..[shape.number() + 1, 0, 0];
-        let shapes = self.plan.layers[layer].iter().copied();
+        let shapes = shapes.iter().copied();
         // bounded: by the shapes.
         let shapes: Vec<_> = shapes
             .filter(|shape| !self.plan.shape(*shape).conditions.is_empty())
-            .filter(|shape| nodes.estimate(of(*shape)) > 0)
             .collect();
         if shapes.is_empty() {
             return Ok(None);
@@ -172,8 +171,7 @@ impl Pass {
             let mut waiting = Vec::new();
             match candidates {
                 Candidates::Class(set) => {
-                    let set = u64::from(set);
-                    let mut rows = self.instances.0.range([set, 0]..[set + 1, 0]);
+                    let mut rows = self.instances.of(set)?;
                     while let Some(rows) = rows.next().await? {
                         waiting.extend(rows.iter().map(|[_, node]| [number, *node, 0]));
                         asked.extend(&waiting).await?;

@@ -4,7 +4,7 @@ mod explanation;
 
 use self::drafts::Drafts;
 use super::{
-    Seen, ShownTo,
+    PreparedRules, Seen, ShownTo,
     closure::{ClosureNotes, Closures},
     contradictions::{Announce, Contradictions},
     datatypes::Mentions,
@@ -14,7 +14,6 @@ use super::{
     source::Store,
     store::{Graph, Handle},
     validation::Validation,
-    work::Work,
 };
 use crate::reasoning::{
     EqualityConflicts, LayeredProgram, LayeredReasoner, OverturnedNegation, OwlViolations,
@@ -47,6 +46,14 @@ pub(crate) struct Rules {
     /// A contradiction ends a run with this, which gets a description of it.
     pub strict: Option<&'static dyn Announce>,
     pub limits: Limits,
+    /// Where the named rules are ready to run.
+    pub prepared: PreparedRules,
+}
+impl Rules {
+    /// What applies these named rules, within the limits of the run.
+    pub(super) fn reasoner(&self, selection: &RuleSelection) -> Reasoner {
+        self.prepared.reasoner(selection, self.limits.of_rules())
+    }
 }
 /// The rules of the rule files together.
 #[derive(Clone)]
@@ -105,7 +112,6 @@ enum Plan {
 /// Reasons over the graphs of a loaded store, one by one.
 pub(crate) struct Evaluation {
     storage: Handle,
-    work: Arc<Work>,
     plan: Plan,
     /// Whether later facts can make a conclusion of the program wrong.
     is_revocable: bool,
@@ -125,11 +131,7 @@ pub(crate) struct Evaluation {
 }
 impl Evaluation {
     /// Prepare to reason over what the store has. Everything is loaded.
-    pub async fn new(
-        storage: Handle,
-        rules: Rules,
-        work: Arc<Work>,
-    ) -> Result<Self, EvaluationError> {
+    pub async fn new(storage: Handle, rules: Rules) -> Result<Self, EvaluationError> {
         storage
             .settle_equality(&rules.selection, rules.shown_to)
             .await?;
@@ -151,7 +153,6 @@ impl Evaluation {
             graphs: 0,
             after: None,
             storage,
-            work,
         };
         let hides_axioms = rules.closure && !rules.include_axioms;
         let program = rules.program;
@@ -166,7 +167,7 @@ impl Evaluation {
         Ok(evaluation)
     }
     fn store(&self, graph: Graph) -> Store {
-        Store::new(self.storage.clone(), graph, self.work.clone())
+        Store::new(self.storage.clone(), graph)
     }
     /// The next graph of the input, which nothing is derived from yet.
     pub async fn next_graph(&mut self) -> io::Result<Option<Store>> {
@@ -208,7 +209,7 @@ impl Evaluation {
             return Ok(None);
         }
         let again = Box::new(self.store(store.graph.again().await?));
-        self.storage.start_attempt().await;
+        self.storage.start_attempt().await?;
         let result = Box::pin(self.run(store, Share::All, validation.as_deref_mut())).await;
         let overturned = self.storage.take_overturned();
         self.storage.end_attempt(overturned.is_none()).await?;
@@ -370,7 +371,7 @@ impl Plan {
             return None;
         }
         let selection = Self::selection(rules, storage);
-        Some(Reasoner::for_rules(&selection, rules.limits.of_rules()).into())
+        Some(rules.reasoner(&selection).into())
     }
     /// The named rules that can do something with the input.
     fn selection(rules: &Rules, storage: &Handle) -> RuleSelection {
@@ -380,7 +381,7 @@ impl Plan {
     }
     fn validated(rules: &Rules) -> Option<LayeredReasoner> {
         let program = rules.program.as_ref().filter(|_| rules.validates_program)?;
-        let none = Reasoner::for_rules(&RuleSelection::default(), rules.limits.of_rules());
+        let none = rules.reasoner(&RuleSelection::default());
         Some(LayeredReasoner::new(&none, &program.rules))
     }
     fn new(rules: &Rules, storage: &Handle) -> Self {
@@ -388,7 +389,7 @@ impl Plan {
         if rules.closure {
             return Self::Closure(Box::new(Closures::new(rules, &selection)));
         }
-        let reasoner = Reasoner::for_rules(&selection, rules.limits.of_rules());
+        let reasoner = rules.reasoner(&selection);
         Self::Rules(match &rules.program {
             Some(program) => LayeredReasoner::new(&reasoner, &program.rules),
             None => reasoner.into(),

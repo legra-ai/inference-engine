@@ -145,6 +145,11 @@ input, so they do not depend on workers, memory or spilling, but they do depend 
 the order of the input. The linked and compact outputs, which do show a choice, make
 their own.
 
+A literal gets its datatypes by its value, before the rules run. A literal that only the condition of a rule
+names is not in the graph and gets none, but it can come to stand for one that is. Its typings then arrive during the
+run. So whether a typing is an error depends on the value, whatever spelling stands for it: `1.0` is an integer,
+and `1.5` is not. A strict run and one that reports findings decide this in the same way.
+
 ## Output
 
 [Equal terms](../equal-terms.md#three-forms-of-output) has the three forms and how to choose.
@@ -199,6 +204,7 @@ premises. The rules with one of these names in the conclusion are `eq-ref`, whic
 makes a term equal to itself, and `eq-sym`, `eq-trans`, `prp-fp`, `prp-ifp`, `cls-maxc2`,
 `cls-maxqc3`, `cls-maxqc4` and `prp-key`, whose premises have one of the names too. So no first row between two different terms can
 exist. Rule files can tell any two terms apart, and the names in them count as names of the input.
+The lists of [different terms](owl-rules.md#different-terms-and-equality) that have one term twice are found without this work.
 
 Only the linked form does this: the others also say of terms that they equal
 themselves, or have to be chosen.
@@ -332,11 +338,28 @@ and a file with prices as `1.5` and `1.50` would come back with both for each of
 
 | Output | What it has |
 | --- | --- |
-| `linked`, `compact` | A fact of the input keeps its spelling. An inferred fact has one spelling: of those in the input, the first by its text |
+| `linked`, `compact` | A fact of the input keeps its spelling. An inferred fact has one spelling: of those in the graph, the first by its text |
 | `expanded` | Every spelling that occurs in the graph, which is what OWL 2 RL entails |
 
 The same holds for literals that another fact makes equal. So `linked` and `compact`
 do not have such a fact once for each spelling.
+
+**A spelling that a rule or shape only asks for is not one of the graph.** With `:a :q 1`, a
+condition with `01` finds the fact, and stays the only place with `01`. A rule that writes `01`
+in a conclusion does add it, once the rule was applied, and so does a calculation whose value
+the graph did not have. The rules take all of these as one term, so the graph remembers which
+of the literals that rules name it has (`Asked`). That takes no pass over the facts: the
+literals are looked up when they are made equal.
+
+A conclusion that is gone in the end adds no spelling: a temporary or expected fact, or one
+that a later fact made wrong. So a draft of a graph keeps its conclusions with the literals
+that their rules name (`Drafted`), and the graph gets those of the conclusions that stay.
+
+**Findings have the spelling that facts have**, also about facts of the input: with `1` and
+`1.0` in the input, a finding about the fact with `1.0` says `1`. Only a finding about terms
+that would be equal keeps both, as it can be about two spellings. The message of a strict run
+comes before the graph is complete, so it has the first spelling, by its text, that the graph
+had before the rules.
 
 If a name equals a value, `linked` has a link from the name to one spelling. `compact` writes
 the name in place of the value, so it has a link to each spelling. The others would otherwise be
@@ -346,8 +369,8 @@ that differ in nothing but a spelling.
 Two facts of the input that differ only in the spelling stay two facts, in all forms. The
 run does not decide which one the author meant.
 
-A line on stderr counts the values that are written in several ways, after the line about
-combined names, and `--quiet` leaves it out. It is no finding: the data is not wrong.
+A line on stderr counts the values of the input that are written in several ways, after the line about
+combined names, and `--quiet` leaves it out. What rules calculate does not count. The line is no finding: the data is not wrong.
 
 ## Proofs
 
