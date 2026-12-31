@@ -66,6 +66,7 @@ impl fmt::Display for ShapeName {
             }
             (_, Some(Hint::Property(path))) => match self.role {
                 Role::Shape => write!(f, "a shape for the property <{path}>"),
+                #[cfg(feature = "engine")]
                 _ => write!(f, "a {word} of a shape for the property <{path}>"),
             },
             (Term::BlankNode(node), None) => write!(f, "{word} _:{}", node.label()),
