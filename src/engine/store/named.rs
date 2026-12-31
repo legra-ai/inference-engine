@@ -1,15 +1,19 @@
 //! The terms that rule files name.
-use super::{rule_queries::KnownQueries, service::Handle};
+use super::{equality::Asked, rule_queries::KnownQueries, service::Handle};
 use crate::{
     engine::{
         datatypes::Mentions,
         id::{Id, TermClass},
         named_term::NamedTerm,
     },
-    reasoning::{RuleConstant, RuleProgram},
+    reasoning::{RuleConstant, RuleProgram, RuleReference},
 };
 use rdf_reasoning::RdfMappedDatatypeSet;
-use std::{collections::HashMap, io};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    io,
+    sync::{Arc, Mutex, PoisonError},
+};
 
 /// Where the constants of the program are in the dictionary.
 pub(super) struct Named {
@@ -22,6 +26,14 @@ pub(super) struct Named {
     /// Whether a rule asks what is in the input.
     pub input: bool,
     pub made: Made,
+    /// The literals.
+    // bounded: as `terms`.
+    literals: BTreeSet<Id>,
+    /// Those that a rule states in its conclusion.
+    // bounded: as `terms`.
+    concluded: BTreeMap<RuleReference, Vec<Id>>,
+    /// Which of the literals the graph has that is closed now.
+    asked: Mutex<Option<Arc<Asked>>>,
 }
 /// What the rules can calculate.
 pub(super) struct Made {
@@ -65,8 +77,20 @@ impl Named {
             _ => None,
         })
     }
-    pub fn literals(&self) -> Vec<Id> {
-        self.of(TermClass::is_literal)
+    pub const fn literals(&self) -> &BTreeSet<Id> {
+        &self.literals
+    }
+    /// The literals that this rule states in its conclusion.
+    pub fn concluded(&self, rule: RuleReference) -> &[Id] {
+        self.concluded.get(&rule).map_or(&[], Vec::as_slice)
+    }
+    pub fn asked(&self) -> Option<Arc<Asked>> {
+        let asked = self.asked.lock();
+        asked.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+    pub fn keep_asked(&self, asked: Arc<Asked>) {
+        let mut kept = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        *kept = Some(asked);
     }
 }
 impl Handle {
@@ -88,9 +112,21 @@ impl Handle {
             let term = NamedTerm::new(constant)?.encoded(lexicon.limits())?;
             terms.insert(constant.clone(), lexicon.resolve_one(&term).await?);
         }
+        // bounded: the constants of one finite program.
+        let mut concluded: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for (rule, constant) in program.concluded() {
+            let literal = terms.get(constant).filter(|term| term.class().is_literal());
+            if let Some(literal) = literal {
+                concluded.entry(rule).or_default().push(*literal);
+            }
+        }
+        let literals = terms.values().filter(|term| term.class().is_literal());
         let queries = self.0.queries.get();
         let queried = queries.map(|known| known.mentions);
         let named = self.0.named.set(Named {
+            literals: literals.copied().collect(),
+            concluded,
+            asked: Mutex::default(),
             terms,
             opens,
             groups: program.reads_groups(),

@@ -9,7 +9,7 @@ use super::{
     super::{
         Env, derive::Bounds, graph::Graph, relation::View, run::Keys, service::Handle, tasks::Tasks,
     },
-    Classes, Pairs, Spelled,
+    Asked, Classes, Pairs, Spelled,
     renames::Lookup,
     values::Values,
 };
@@ -109,6 +109,7 @@ pub(in crate::engine::store) struct Standing {
     /// equality.
     literals: Option<(Arc<Spelled>, GraphLiterals)>,
     renames: Option<Pairs>,
+    asked: Arc<Asked>,
 }
 impl Graph {
     /// What finds the terms for calculated ones in a view of this graph.
@@ -117,6 +118,11 @@ impl Graph {
         let mut standing = Standing {
             literals: None,
             renames: self.classes().and_then(Classes::renames).cloned(),
+            asked: self
+                .classes()
+                .map(Classes::asked)
+                .cloned()
+                .unwrap_or_default(),
             handle,
         };
         if self.classes().is_some()
@@ -136,9 +142,16 @@ impl Graph {
     }
 }
 impl Standing {
-    /// Replace calculated terms by what the graph has for them: a literal by one with the same
-    /// value, and every term by its representative.
+    /// Replace terms by what the graph has for them: a literal by one with the same value, and
+    /// every term by its representative.
     pub async fn replace(&self, terms: &mut [Id]) -> io::Result<()> {
+        self.replaced(terms, false).await
+    }
+    /// The same for terms that a rule has calculated. The graph gets their values.
+    pub async fn replace_calculated(&self, terms: &mut [Id]) -> io::Result<()> {
+        self.replaced(terms, true).await
+    }
+    async fn replaced(&self, terms: &mut [Id], are_calculated: bool) -> io::Result<()> {
         if let Some((spelled, literals)) = &self.literals {
             // bounded: the given terms.
             let mut calculated: Vec<_> = terms.iter().map(|term| term.number()).collect();
@@ -151,6 +164,12 @@ impl Standing {
             calculated.sort_unstable();
             calculated.dedup();
             let known = self.known((spelled, literals), &calculated).await?;
+            if are_calculated && let Some(named) = self.handle.0.named.get() {
+                let new = calculated
+                    .into_iter()
+                    .filter(|one| !known.contains_key(one));
+                self.asked.write_calculated(new, named);
+            }
             for term in &mut *terms {
                 if let Some(literal) = known.get(&term.number()) {
                     *term = Id::from_number(*literal);

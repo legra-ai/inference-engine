@@ -2,7 +2,7 @@
 use super::{
     super::{
         Env,
-        equality::Pairs,
+        equality::{Drafted, DraftedRun, Pairs, WrittenTo},
         graph::{Graph, Purpose},
         key::{Key, Order},
         relation::Relation,
@@ -24,6 +24,8 @@ pub(in super::super) struct Draft {
     expected: Relation,
     /// Conclusions that no graph with a model has.
     refused: Relation,
+    /// The literals that rules name in lasting conclusions.
+    written: Arc<Drafted>,
     /// What the rules conclude that run now. `None` for the named rules.
     now: Option<Conclusions>,
 }
@@ -35,6 +37,9 @@ pub(crate) struct Concluded {
     refused: Option<Keys>,
     /// The terms that had representatives. The facts can have these names.
     names: Vec<Pairs>,
+    /// The literals that rules wrote on each draft.
+    // bounded: one for each layer of a finite program.
+    written: Vec<DraftedRun>,
 }
 
 impl Draft {
@@ -118,6 +123,7 @@ impl Graph {
             lasting: Relation::default(),
             expected: Relation::default(),
             refused: Relation::default(),
+            written: Drafted::new(&env),
             now: None,
         };
         if let Some(facts) = &earlier.facts {
@@ -126,6 +132,9 @@ impl Graph {
         }
         if let Some(refused) = &earlier.refused {
             draft.refused.push(&env, refused.clone()).await?;
+        }
+        if let (Some(classes), Some(own)) = (&mut graph.classes, &self.classes) {
+            classes.share_asked(own.asked().clone());
         }
         graph.draft = Some(draft);
         Ok(graph)
@@ -142,6 +151,16 @@ impl Graph {
     /// Whether a conclusion counts that the graph has already.
     pub fn keeps_all(&self) -> bool {
         self.draft.as_ref().is_some_and(Draft::keeps_all)
+    }
+    /// What gets to know the literals that the rules write that run now. An expected fact does
+    /// not stay, so nobody asks for its literals.
+    pub(in super::super) fn written_to(&self) -> Option<WrittenTo> {
+        let classes = self.classes()?;
+        match &self.draft {
+            None => Some(WrittenTo::Graph(classes.asked().clone())),
+            Some(draft) if draft.keeps_all() => Some(WrittenTo::Draft(draft.written.clone())),
+            Some(_) => None,
+        }
     }
     /// Remember a conclusion that no graph with a model has, in place of storing it.
     pub async fn refuse(&mut self, triple: [Id; 3]) -> io::Result<()> {
@@ -181,8 +200,14 @@ impl Graph {
             taking.forget_temporary().await?;
             self.handle.settle_findings(&taking.refused).await?;
         }
-        earlier.facts = Some(taking.facts);
-        earlier.refused = Some(taking.refused);
+        earlier.written.push(draft.written.finish(&env).await?);
+        let TakingBack { facts, refused, .. } = taking;
+        if is_last {
+            let written = &earlier.written;
+            Box::pin(self.settle_literals(written, &facts, &draft.stated)).await?;
+        }
+        earlier.facts = Some(facts);
+        earlier.refused = Some(refused);
         earlier
             .names
             .extend(self.classes().and_then(|c| c.renames()).cloned());

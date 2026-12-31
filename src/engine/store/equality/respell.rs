@@ -4,6 +4,7 @@ use super::{
     super::{
         Env,
         derive::Bounds,
+        findings::FindingRun,
         key::Key,
         run::{KeySession, Keys},
         service::Handle,
@@ -13,6 +14,7 @@ use super::{
     names::Shown,
     renames::Lookup,
 };
+use crate::engine::id::GraphId;
 use std::{io, sync::Arc};
 
 /// Literals that stand for all with their value in a graph, with the spelling that is written.
@@ -37,6 +39,49 @@ impl Spellings {
         for term in terms {
             *term = spelled.of(*term);
         }
+        Ok(())
+    }
+}
+
+impl Handle {
+    /// Give the findings about a graph the spellings that its facts have.
+    ///
+    /// A finding about equal terms can be about two literals with one value. These keep their
+    /// spellings, unless the graph does not have one.
+    pub(in crate::engine::store) async fn respell_findings(
+        &self,
+        graph: GraphId,
+        classes: &Classes,
+    ) -> io::Result<()> {
+        let env = &self.0.env;
+        let mut findings = self.0.findings.lock().await;
+        let found = std::mem::replace(&mut findings.of_graph, env.sort_few());
+        let found: FindingRun = found.finish().await?;
+        let spellings = match found.is_empty() {
+            true => return Ok(()),
+            false => Spellings::of(self, classes).await?,
+        };
+        let Some(spellings) = spellings else {
+            findings.add(found);
+            return Ok(());
+        };
+        let absent = classes.asked().absent();
+        let mut respelled = env.sort_few();
+        let mut rows = found.cursor();
+        while let Some(rows) = rows.next().await? {
+            // bounded: one block of rows.
+            let mut rows = rows.to_vec();
+            let about = rows.iter_mut().filter(|row| row.is_about(graph));
+            let terms = about.flat_map(|row| {
+                let keeps = row.is_about_equal_terms();
+                row.terms()
+                    .filter(|term| !keeps || absent.contains(term))
+                    .collect::<Vec<_>>()
+            });
+            spellings.replace(terms).await?;
+            respelled.extend(&rows).await?;
+        }
+        findings.add(respelled.finish().await?);
         Ok(())
     }
 }

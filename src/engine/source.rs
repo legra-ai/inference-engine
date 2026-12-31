@@ -188,6 +188,7 @@ impl ReasoningStore for Store {
             return Ok(false);
         }
         self.work.step()?;
+        self.graph.tell_data(&inference.evidence);
         let (new, others) = self.graph.insert(inference.triple).await?;
         self.novel += others;
         self.stored.add(inference.triple);
@@ -197,6 +198,7 @@ impl ReasoningStore for Store {
         // A draft also keeps conclusions that the graph has already.
         if self.graph.keeps_all() || !self.stored.contains(&inference.triple) {
             self.work.step()?;
+            self.graph.tell_data(&inference.evidence);
             self.novel += self.graph.offer(inference.triple).await?;
             self.stored.add(inference.triple);
         }

@@ -110,6 +110,7 @@ impl Contradictions {
         })
     }
     async fn text(&self, term: Id) -> io::Result<String> {
+        let term = self.words.0.spelling_in_graph(term).await?;
         self.words.term(term).await
     }
     async fn equality(&self, conflict: EqualityConflict<Id>) -> io::Result<String> {

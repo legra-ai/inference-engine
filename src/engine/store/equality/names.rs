@@ -29,7 +29,9 @@ impl Shown {
     pub async fn all(handle: &Handle, classes: &Classes) -> io::Result<Self> {
         let env = &handle.0.env;
         Ok(Self {
-            members: classes.members(env).await?,
+            members: classes
+                .members_without(env, &classes.asked().absent())
+                .await?,
             links: env.sort_few().finish().await?,
             spellings: env.sort_few().finish().await?,
             renamed: env.sort_few().finish().await?,
@@ -42,11 +44,13 @@ impl Shown {
     /// it is, one of the literals is enough. A compact output has the others only there.
     pub async fn names(handle: &Handle, classes: &Classes, compact: bool) -> io::Result<Self> {
         let env = &handle.0.env;
+        let absent = classes.asked().absent();
         let all = classes.members(env).await?;
-        let best = Choice::best(handle, &all).await?;
+        let of_graph = classes.members_without(env, &absent).await?;
+        let best = Choice::best(handle, &of_graph).await?;
         let linked = match compact {
             true => env.sort_few().finish().await?,
-            false => Self::linked(handle, &all, &best).await?,
+            false => Self::linked(handle, &of_graph, &best).await?,
         };
         let (mut members, mut links) = (env.sort(), env.sort());
         let (mut spellings, mut renamed) = (env.sort(), env.sort());
@@ -56,6 +60,7 @@ impl Shown {
             // bounded: two for each row of one block.
             let (mut kept, mut others, mut spelled) = (Vec::new(), Vec::new(), Vec::new());
             for [class, term] in rows {
+                let is_absent = absent.contains(term);
                 let Some(name) = Self::of(&mut best, *class).await? else {
                     kept.push([*class, *term]);
                     continue;
@@ -69,6 +74,8 @@ impl Shown {
                 let written = written.unwrap_or(*term);
                 if written != *term {
                     spelled.extend([[*term, written], [written; 2]]);
+                } else if is_absent {
+                    // Neither it nor a link to it is written.
                 } else if name == *term || !is_named {
                     kept.push([*class, *term]);
                 } else {

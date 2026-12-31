@@ -47,7 +47,7 @@ impl Handle {
 }
 impl Spelled {
     /// The first of the literals with the value of this one, if it is not the only one.
-    async fn first(&self, literal: u64) -> io::Result<Option<u64>> {
+    pub(super) async fn first(&self, literal: u64) -> io::Result<Option<u64>> {
         let mut row = self.literals.range([literal, 0]..=[literal, u64::MAX]);
         Ok(row.fill().await?.map(|rows| rows[0][1]))
     }

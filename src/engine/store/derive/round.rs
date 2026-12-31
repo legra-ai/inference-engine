@@ -2,7 +2,9 @@
 use super::{
     super::{
         Env,
+        equality::{DraftedRow, WrittenTo},
         key::Order,
+        named::Named,
         relation::View,
         run::{KeySession, Keys},
     },
@@ -18,6 +20,7 @@ use crate::{
 };
 use std::{
     collections::VecDeque,
+    io,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicU64, Ordering},
@@ -65,6 +68,8 @@ pub(in crate::engine::store) struct Reading<'a> {
     pub beside: Vec<Keys>,
     /// For rules that calculate something.
     pub calculating: Option<Calculating>,
+    /// Gets to know which literals of the rules they write.
+    pub asked: Option<(&'a Named, WrittenTo)>,
 }
 impl<'a> Reading<'a> {
     /// All of a graph that has not changed since the view, by rules without `NOT`.
@@ -78,6 +83,7 @@ impl<'a> Reading<'a> {
             own: Vec::new(),
             beside: Vec::new(),
             calculating: None,
+            asked: None,
         }
     }
 }
@@ -192,6 +198,15 @@ impl Round {
         }
         self.changed.notify_waiters();
         true
+    }
+    /// Hand on what rules said about the literals that they wrote.
+    pub async fn keep_told(&self, told: &mut Vec<DraftedRow>) -> io::Result<()> {
+        // All of them write to the same draft.
+        let mut written = self.joins.iter().filter_map(|join| join.written.as_ref());
+        match written.next() {
+            Some(written) if !told.is_empty() => written.keep(told).await,
+            _ => Ok(()),
+        }
     }
     pub fn count(&self, matches: u64) {
         self.matches.fetch_add(matches, Ordering::Relaxed);

@@ -11,8 +11,9 @@ use super::{
     groups::{GroupedRow, GroupedRows, GroupingRule},
     presence::Runs,
     round::Round,
+    seen::Seen,
     table::Table,
-    worker::{Derived, Seen, Worker},
+    worker::{Derived, Worker},
 };
 use crate::{
     engine::id::Id,

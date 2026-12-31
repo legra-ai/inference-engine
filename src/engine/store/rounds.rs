@@ -31,6 +31,8 @@ impl Graph {
             .iter_mut()
             .for_each(|rule| rule.restates = self.keeps_all());
         let calculating = self.calculating(&rules, round.view.as_view()).await?;
+        let named = self.handle.0.named.get();
+        let asked = named.zip(self.written_to());
         let draft = self.draft.as_ref();
         let reading = Reading {
             rules: &rules,
@@ -40,6 +42,7 @@ impl Graph {
             own: runs(&self.own),
             beside: self.structures.as_ref().map_or_else(Vec::new, runs),
             calculating,
+            asked,
         };
         Derivation::start(self.env(), reading, reservations).await
     }

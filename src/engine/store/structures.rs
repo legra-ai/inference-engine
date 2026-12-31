@@ -14,7 +14,7 @@ use crate::{
     reasoning::program::{self, Atom, Rule, Slot},
 };
 use sort_governor::ColumnRun;
-use std::{borrow::Cow, io, sync::Arc};
+use std::{borrow::Cow, collections::BTreeSet, io, sync::Arc};
 
 /// Triple terms, sorted.
 type Terms = ColumnRun<[u64; 1], 1, Env>;
@@ -260,6 +260,35 @@ impl Graph {
             let mut new = structures.others(env.sort());
             new.push_run(rows);
             structures.push(&env, new.finish().await?).await?;
+        }
+        Ok(())
+    }
+    /// Leave the literals that no triple term in these facts has, if a rule looks into them.
+    /// Nothing else can read the triple terms of this graph after that.
+    pub(super) async fn keep_unopened(
+        &mut self,
+        facts: impl Iterator<Item = &Keys>,
+        literals: &mut BTreeSet<u64>,
+    ) -> io::Result<()> {
+        let named = self.handle.0.named.get();
+        if literals.is_empty() || !named.is_some_and(|named| named.opens) {
+            return Ok(());
+        }
+        // Those that rules made can be in a fact that is gone, so all are opened again.
+        self.structures = None;
+        let mut found: TermSession = self.env().sort();
+        for keys in facts {
+            let mut rows = keys.cursor();
+            while let Some(keys) = rows.next().await? {
+                let terms = keys.iter().flat_map(|key| key.triple(Order::Pos));
+                found.extend(&Self::triple_terms(terms)).await?;
+            }
+        }
+        let mut rows = self.open_all(found).await?.cursor();
+        while let Some(rows) = rows.next().await? {
+            for key in rows {
+                literals.remove(&key.fields()[1]);
+            }
         }
         Ok(())
     }

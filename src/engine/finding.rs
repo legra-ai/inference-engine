@@ -55,6 +55,16 @@ pub enum FindingKind {
     UnusedLongList,
 }
 impl FindingKind {
+    /// Whether it is about terms that would be equal.
+    pub(crate) const fn is_about_equal_terms(self) -> bool {
+        matches!(
+            self,
+            Self::EqualButStatedDifferent
+                | Self::EqualLiteralsWithDifferentValues
+                | Self::EqualTermsWithFixedMeanings
+                | Self::TooManyContradictingTerms
+        )
+    }
     /// Every kind.
     pub const ALL: [Self; 22] = [
         Self::IllTypedLiteral,

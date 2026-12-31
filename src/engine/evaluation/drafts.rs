@@ -62,7 +62,7 @@ impl Evaluation {
             let mut draft = self.store(graph.draft(&concluded, true).await?);
             draft.graph.open_triple_terms().await?;
             // What is found in a draft is about the draft, but for wrong conclusions.
-            self.storage.start_attempt().await;
+            self.storage.start_attempt().await?;
             let derived = match &mut self.plan {
                 Plan::Closure(closures) => {
                     Box::pin(closures.derive(draft, Share::Part(part))).await?

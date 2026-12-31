@@ -242,7 +242,7 @@ impl Calculator {
             Aggregated::New(term) => Some(term),
             Aggregated::Known(_) => None,
         });
-        let mut new = self.enter(new).await?.into_iter();
+        let mut new = self.enter_calculated(new).await?.into_iter();
         let groups = groups.into_iter().map(|group| {
             let values = group.values.into_iter().map(|value| match value {
                 Aggregated::New(_) => new.next().expect("each new term has an identifier"),

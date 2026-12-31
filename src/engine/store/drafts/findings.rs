@@ -33,7 +33,7 @@ impl Handle {
                     last: key,
                 };
                 if refused.range(only).next().await?.is_some() {
-                    findings.all.extend(&[*row]).await?;
+                    findings.of_graph.extend(&[*row]).await?;
                 }
             }
         }
