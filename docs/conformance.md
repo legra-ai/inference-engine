@@ -44,6 +44,8 @@ crates that ask the W3C tests. Their answers come from the text of the standards
 | Tests | Result | What they are about |
 | --- | --- | --- |
 | Each rule of OWL 2 RL (`tests/owl2_rules_conformance.rs`) | 277 of 279 checks pass | A case for what each rule finds or forbids, and cases for what it must not find. The engine does not use a [damaged list or a chain of more than 32 properties](#ekgf-cases-without-the-expected-result). |
+| Each rule of RDF and RDFS, whether a graph follows (`tests/rdfs_rules_conformance.rs`) | 232 of 279 checks pass | For the other 47 the library says that it has no answer. No answer is wrong. |
+| Each rule of RDFS, all facts (`tests/rdfs_closure_conformance.rs`) | 197 of 206 checks pass | [Nine facts](#ekgf-cases-without-the-expected-result) are not in the output, because there is no end to them or because they need a value to be guessed. |
 
 ### Our own tests
 
@@ -94,6 +96,9 @@ cases expect.
 | --- | --- |
 | `cls-uni-two-in-one-place` (OWL 2 RL) | A part of a list has two first members. The engine reports the list as malformed, and does not use it. |
 | `prp-spo2-long` (OWL 2 RL) | The chain has more than 32 properties. The engine does not use it, and warns. |
+| `axioms-container-property-only-asked`, `rdfs4-not-in-the-graph` (RDFS) | The fact is about a name that is not in the graph. There is no end to such names. |
+| `beyond-proposition-only-asked`, `beyond-proposition-about-a-proposition` (RDFS) | The fact is about a triple that is not in the graph. There is no end to those either. |
+| `few-negative-or-not` (RDFS), `few-both-truth-values`, `few-three-truth-values`, `few-only-zero`, `few-zero-duration` (RDF) | A value is one of a few, and the graph does not say which. The [output](adr/0009-rdfs-closure.md) has no facts that need each value to be tried. When you ask whether a graph follows under RDF, the library does try them. Under RDFS it says that it has no answer to `few-negative-or-not`. |
 
 ## What an answer means
 
@@ -140,7 +145,7 @@ Our tests use small graphs. They do not show that every database works, or how f
 cargo test --locked --test owl2_conformance --test owl2_rules_conformance --test owl2_command
 cargo test --locked --test shacl_conformance --test shacl_command
 cargo test --locked --test sparql12_rl_conformance --test sparql12_rl_command
-cargo test --locked --test rdfs_conformance --test rdfs_closure_conformance
+cargo test --locked --test rdfs_conformance --test rdfs_rules_conformance --test rdfs_closure_conformance
 cargo test --locked --test rdf12_authored -- --nocapture
 cargo test --locked --features oxigraph-disk-tests --test schema_free_ground_disk --test ordinary_schema_disk --test rdfs_closure_disk
 ```

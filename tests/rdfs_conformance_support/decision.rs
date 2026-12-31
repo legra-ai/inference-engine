@@ -13,7 +13,14 @@ use rdfs_conformance::{
     },
 };
 
-pub struct Decisions;
+/// If two procedures are made for a question, both are asked, and they must agree.
+#[derive(Clone, Copy)]
+pub enum Decisions {
+    /// Both must have an answer.
+    BothAnswer,
+    /// One of them may have no answer. The answer of the other one counts then.
+    OneAnswers,
+}
 impl Product for Decisions {
     fn identity(&self) -> Option<ProductIdentity> {
         Some(identity())
@@ -22,14 +29,14 @@ impl Product for Decisions {
         Document::is_readable(media_type)
     }
     async fn answer(&self, question: &Question, _: &mut FactSink) -> Reply {
-        let answer = async { Self::decide(&Asking::read(question).await?).await };
+        let answer = async { self.decide(&Asking::read(question).await?).await };
         answer.await.unwrap_or_else(|answer| answer).into()
     }
 }
 impl Decisions {
-    async fn decide(asking: &Asking) -> Result<Answer, Answer> {
+    async fn decide(self, asking: &Asking) -> Result<Answer, Answer> {
         let has_goal = asking.goal.is_some();
-        let decision = Self::ask(asking).await.map_err(Asking::error)?;
+        let decision = self.ask(asking).await.map_err(Asking::error)?;
         Ok(match decision {
             Decision::Proved(true) if has_goal => Answer::Proved,
             Decision::Proved(false) if has_goal => Answer::Refuted,
@@ -42,8 +49,7 @@ impl Decisions {
             Decision::Unsupported => Answer::Unsupported("there is no decision".to_owned()),
         })
     }
-    /// If two procedures can answer, both are asked.
-    async fn ask(asking: &Asking) -> Result<Decision, String> {
+    async fn ask(self, asking: &Asking) -> Result<Decision, String> {
         let (premise, selected) = (asking.premise.clone(), asking.selected);
         match (asking.regime, &asking.goal) {
             (Regime::Simple, Some(goal)) if selected.is_empty() => {
@@ -64,7 +70,7 @@ impl Decisions {
                 if goal.is_some() && !selected.is_empty() {
                     let target = asking.target();
                     let other = procedures::numeric_decide(premise, target, selected, false);
-                    Self::agree(&one, &other.await?)?;
+                    return self.agree(one, other.await?);
                 }
                 Ok(one)
             }
@@ -73,7 +79,7 @@ impl Decisions {
                 if let (Some(goal), Decision::Proved(true)) = (goal, &decision) {
                     let proof = procedures::check(premise, goal.clone()).await?;
                     let proof = proof.map_or(Decision::Unsupported, Decision::Proved);
-                    Self::agree(&decision, &proof)?;
+                    return self.agree(decision, proof);
                 }
                 Ok(decision)
             }
@@ -82,9 +88,14 @@ impl Decisions {
             }
         }
     }
-    fn agree(one: &Decision, other: &Decision) -> Result<(), String> {
-        let same = one == other;
-        same.then_some(())
-            .ok_or_else(|| format!("one procedure says {one:?}, and another one {other:?}"))
+    fn agree(self, one: Decision, other: Decision) -> Result<Decision, String> {
+        match (self, one, other) {
+            (_, one, other) if one == other => Ok(one),
+            (Self::OneAnswers, Decision::Unsupported, known)
+            | (Self::OneAnswers, known, Decision::Unsupported) => Ok(known),
+            (_, one, other) => Err(format!(
+                "one procedure says {one:?}, and another one {other:?}"
+            )),
+        }
     }
 }

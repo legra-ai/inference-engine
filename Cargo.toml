@@ -96,6 +96,10 @@ name = "rdfs_closure_conformance"
 harness = false
 
 [[test]]
+name = "rdfs_rules_conformance"
+harness = false
+
+[[test]]
 name = "shacl_conformance"
 harness = false
 required-features = ["engine"]
