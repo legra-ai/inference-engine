@@ -15,8 +15,8 @@ RDF 1.2, so these results show that it handles these cases, not that it supports
 
 The tests are the
 [original files](https://github.com/w3c/rdf-tests/blob/7b5afb91857a9c282c03d2e45d3f76485797c901/rdf/rdf11/rdf-mt/manifest.ttl)
-at one fixed revision. A checksum for each of the 74 files shows if one changes. Tests that the W3C has withdrawn do not
-run, and the newer `az-tests` are not included.
+at one fixed revision. The development dependency [`rdfs-conformance`](https://crates.io/crates/rdfs-conformance) has them,
+with a checksum for each file. Tests that the W3C has withdrawn do not run, and the newer `az-tests` are not included.
 
 A test says which rules to use (simple, RDF or RDFS) and which datatypes count. Only that decides what the engine does.
 The name of the test and the expected answer are only used afterwards, to check the result.
@@ -28,7 +28,11 @@ The name of the test and the expected answer are only used afterwards, to check 
   [context for the question](rdfs-context.md).
 - If a test asks for more datatypes, their [values](numeric-datatypes.md) are compared.
 
-If the engine cannot answer, that counts as "not supported" and not as a pass.
+If two procedures can answer, both do, and a difference is an error. A second run adds [everything that follows in
+RDFS](adr/0009-rdfs-closure.md) to the data and looks for the answer there. It has the RDFS tests, and those where a graph
+follows with fewer rules, because it then follows in RDFS too. These 35 tests give the same answers.
+
+If the engine cannot answer, that counts as "not supported" and makes the run fail.
 
 Some results need an explanation:
 
@@ -99,8 +103,8 @@ Some results need an explanation:
 ## Run them yourself
 
 ```sh
-cargo test --locked --test w3c_simple inherited_semantic_suite_is_packaged_for_execution -- --nocapture
+cargo test --locked --test rdfs_conformance --test rdfs_closure_conformance
 ```
 
-The published crate has the tests with their licenses. If a result changes, the test fails until somebody has checked
-the new result and updated the stored one.
+Each test has a line of its own, and a table counts the results. If a result changes, or the number of tests, the run
+fails. `tests/rdfs_inherited_page.rs` compares the table above with the tests in the crate.
