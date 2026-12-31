@@ -12,7 +12,7 @@ use super::{
     rule_files::RuleChoice,
 };
 use crate::engine::{
-    self, Limits, Program, ScratchFiles, Settings, ShapesOn, ShapesView, ShownTo,
+    self, Limits, PreparedRules, Program, ScratchFiles, Settings, ShapesOn, ShapesView, ShownTo,
     unvalued::Unvalued,
 };
 use crate::shacl::{self, DisallowedSeverities};
@@ -285,6 +285,7 @@ impl Args {
                 term_bytes: self.max_term_bytes,
                 depth: self.max_depth,
             },
+            prepared: PreparedRules::default(),
         }
     }
     /// The rules of a shapes graph that the run takes.

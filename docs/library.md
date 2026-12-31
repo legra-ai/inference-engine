@@ -40,6 +40,8 @@ if !end.is_clean() {
 
 - **Large graphs.** Implement `StatementSource` and `ResultSink` to give statements and take results
   in parts. The engine waits for both, so neither side has to keep everything in memory.
+- **Many small graphs.** Make one `Engine` and run it for each graph, also at the same time. The first
+  run prepares the built-in rules, and later runs and clones use them again.
 - **Findings alone.** `Engine::findings_only` does what `inference-engine check` does.
 - **Shapes.** The engine checks your data against the [SHACL shapes](cli.md#check-data-against-shapes)
   it finds in the data, or against others that you give with `Engine::shapes`. With

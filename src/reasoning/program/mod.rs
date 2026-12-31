@@ -25,6 +25,8 @@
 //! names the feature.
 mod atom;
 mod calculation;
+#[cfg(test)]
+mod catalogue_tests;
 mod compile;
 mod compiler;
 mod constant;
@@ -48,6 +50,8 @@ mod union_tests;
 
 pub(crate) use atom::{Atom, Bindings, Slot};
 pub(crate) use calculation::Calculation;
+#[cfg(all(test, feature = "engine"))]
+pub(crate) use compile::COMPILED;
 pub use compile::RuleProgram;
 pub use constant::RuleConstant;
 pub use error::{ProgramError, RulePart};

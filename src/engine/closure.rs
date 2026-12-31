@@ -79,7 +79,7 @@ impl Closures {
             literals: LiteralTypingLimits::new(steps, inferred, bytes),
             iri_bytes: NonZeroU32::try_from(limits.term_bytes).unwrap_or(NonZeroU32::MAX),
         };
-        let closure = Rdfs12Closure::new(config).with_rules(selection);
+        let closure = Rdfs12Closure::prepared(config, selection, |all| rules.reasoner(all));
         let program = rules.program.as_ref();
         let longest = limits.term_bytes.get();
         Self {
