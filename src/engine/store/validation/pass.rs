@@ -59,6 +59,8 @@ pub(super) struct Opening<'a> {
     pub storage: &'a Handle,
     pub plan: Arc<Plan>,
     pub graph: GraphId,
+    /// The shapes that decide about their target nodes. `None` if any shape can be used.
+    pub shapes: Option<&'a [usize]>,
     pub statements: &'a View,
     pub hierarchy: &'a Hierarchy,
     /// If some terms have others as representatives in the statements.
@@ -94,6 +96,7 @@ impl Pass {
             storage,
             plan,
             graph,
+            shapes,
             statements,
             hierarchy,
             classes,
@@ -109,7 +112,7 @@ impl Pass {
             }
         }
         let runs = statements.runs();
-        let instances = Instances::find(env, &runs, hierarchy, &plan, names).await?;
+        let instances = Instances::find(env, &runs, hierarchy, &plan, names, shapes).await?;
         let reifiers = Reifiers::find(env, lexicon, &runs, &plan, classes).await?;
         let known = plan.keeps_decisions.then(Arc::default);
         Ok(Arc::new(Self {
@@ -147,13 +150,10 @@ impl Pass {
         Ok(())
     }
     /// Decide about the target nodes of some shapes.
-    pub async fn decide_targets(
-        self: &Arc<Self>,
-        shapes: impl Iterator<Item = usize>,
-    ) -> io::Result<Decided> {
+    pub async fn decide_targets(self: &Arc<Self>, shapes: &[usize]) -> io::Result<Decided> {
         let mut aims = Aims::default();
         for place in shapes {
-            aims.add(place, Aim::Check(ShapeUse::deciding(place)));
+            aims.add(*place, Aim::Check(ShapeUse::deciding(*place)));
         }
         self.aim(&aims).await?;
         self.decided().await

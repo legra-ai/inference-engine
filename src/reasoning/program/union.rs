@@ -1,4 +1,6 @@
 //! Programs from parts that were compiled on their own.
+#[cfg(feature = "engine")]
+use super::RelationsOrigin;
 use super::{
     ProgramError, Relation, Rule, RuleConstant, RuleProgram, RuleReference, Slot,
     compiler::Constants, own::SharedRelations,
@@ -28,6 +30,11 @@ impl RuleProgram {
     #[cfg(feature = "engine")]
     pub(crate) fn subclasses(&self) -> impl Iterator<Item = (usize, &str)> {
         self.relations.subclasses()
+    }
+    /// The same for all programs of one rule set.
+    #[cfg(feature = "engine")]
+    pub(crate) fn relations_origin(&self) -> RelationsOrigin {
+        self.relations.origin()
     }
     /// The relations with the nodes that conform to a condition, and the number of each.
     #[cfg(feature = "engine")]
