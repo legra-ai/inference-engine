@@ -343,9 +343,9 @@ checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
 
 [[package]]
 name = "conformance-core"
-version = "0.0.3"
+version = "0.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ca1a12e54bfc07c318f59503a596fe5b4b451a0fbc6f97b3d303f169e2f81ea9"
+checksum = "ed9cb3edaa878f772027e7dfa16e231e731fc71e889aee30d439e1d8e591dba4"
 dependencies = [
  "conformance-profiles",
  "libtest-mimic",

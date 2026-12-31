@@ -7,27 +7,27 @@ use owl2_conformance::{
     W3c,
     conformance_core::{
         index::CheckKind,
-        judge::{ErratumAnswer, Failure, Grade},
+        judge::{ErratumAnswer, Grade},
         known::KnownFailures,
+        runner::Runner,
     },
 };
-use owl2_conformance_support::{Owl2Rl, conformance_support::Expected};
+use owl2_conformance_support::Owl2Rl;
 use std::process::ExitCode;
 
-/// Nine entailments are not found, as `known-failures.toml` says. Seven more do not follow,
-/// although the W3C says so, and the engine must not find them.
-const EXPECTED: Expected = Expected(&[
+/// Any other result fails. Nine more entailments are not found: `known-failures.toml` names them.
+/// Seven do not follow, although the W3C says so, and the engine must not find them.
+const EXPECTED: &[(CheckKind, Grade, usize)] = &[
     (CheckKind::Consistent, Grade::PassedNothingFound, 54),
     (CheckKind::Inconsistent, Grade::Passed, 14),
     (CheckKind::Entails, Grade::Passed, 10),
-    (CheckKind::Entails, Grade::Failed(Failure::NothingFound), 9),
     (
         CheckKind::Entails,
         Grade::Erratum(ErratumAnswer::AsCorrected),
         7,
     ),
     (CheckKind::NotEntails, Grade::PassedNothingFound, 4),
-]);
+];
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -35,5 +35,6 @@ async fn main() -> ExitCode {
     let known = include_str!("owl2_conformance_support/known-failures.toml");
     let known = KnownFailures::from_toml(known).expect("the known failures can be read");
     let checks = suite.rl_with_rdf_based_semantics().known_failures(known);
-    Expected::run(Owl2Rl, [(checks, &EXPECTED)]).await
+    let checks = checks.expected_results(EXPECTED.iter().copied());
+    Runner::new(Owl2Rl).select(checks).main().await
 }
