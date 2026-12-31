@@ -338,11 +338,28 @@ and a file with prices as `1.5` and `1.50` would come back with both for each of
 
 | Output | What it has |
 | --- | --- |
-| `linked`, `compact` | A fact of the input keeps its spelling. An inferred fact has one spelling: of those in the input, the first by its text |
+| `linked`, `compact` | A fact of the input keeps its spelling. An inferred fact has one spelling: of those in the graph, the first by its text |
 | `expanded` | Every spelling that occurs in the graph, which is what OWL 2 RL entails |
 
 The same holds for literals that another fact makes equal. So `linked` and `compact`
 do not have such a fact once for each spelling.
+
+**A spelling that a rule or shape only asks for is not one of the graph.** With `:a :q 1`, a
+condition with `01` finds the fact, and stays the only place with `01`. A rule that writes `01`
+in a conclusion does add it, once the rule was applied, and so does a calculation whose value
+the graph did not have. The rules take all of these as one term, so the graph remembers which
+of the literals that rules name it has (`Asked`). That takes no pass over the facts: the
+literals are looked up when they are made equal.
+
+A conclusion that is gone in the end adds no spelling: a temporary or expected fact, or one
+that a later fact made wrong. So a draft of a graph keeps its conclusions with the literals
+that their rules name (`Drafted`), and the graph gets those of the conclusions that stay.
+
+**Findings have the spelling that facts have**, also about facts of the input: with `1` and
+`1.0` in the input, a finding about the fact with `1.0` says `1`. Only a finding about terms
+that would be equal keeps both, as it can be about two spellings. The message of a strict run
+comes before the graph is complete, so it has the first spelling, by its text, that the graph
+had before the rules.
 
 If a name equals a value, `linked` has a link from the name to one spelling. `compact` writes
 the name in place of the value, so it has a link to each spelling. The others would otherwise be

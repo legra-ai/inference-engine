@@ -351,7 +351,7 @@ impl Handle {
         let found = &mut *found;
         let session = match self.0.finds_in_draft.load(Ordering::Relaxed) {
             true => (found.of_drafts).get_or_insert_with(|| self.0.env.sort_few()),
-            false => found.of_attempt.as_mut().unwrap_or(&mut found.all),
+            false => &mut found.of_graph,
         };
         Ok(session.extend(&[FindingRow::from(finding)]).await?)
     }
@@ -377,6 +377,7 @@ impl Handle {
     }
     async fn take_findings(&self) -> io::Result<FindingRun> {
         let mut findings = self.0.findings.lock().await;
+        findings.close_graph(&self.0.env).await?;
         let findings = std::mem::replace(&mut findings.all, self.0.env.sort_few());
         FindingRow::shown(findings.finish().await?, &self.0.env).await
     }

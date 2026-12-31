@@ -1,13 +1,13 @@
 //! The representatives of a graph.
 use super::{
     super::{Env, run::Keys},
-    Pairs,
+    Asked, Pairs,
     renames::{Lookup, Table},
     standing::GraphLiterals,
 };
 use crate::{engine::id::Id, reasoning::EqualityVocabulary};
 use sort_governor::ColumnSession;
-use std::{io, sync::Arc};
+use std::{collections::BTreeSet, io, sync::Arc};
 
 /// What a graph remembers about equal terms.
 #[derive(Default)]
@@ -28,6 +28,8 @@ pub(in crate::engine::store) struct Classes {
     pub(super) literals: Option<GraphLiterals>,
     /// The names that the rules read, once some names were made equal.
     pub(super) vocabulary: Option<EqualityVocabulary<Id>>,
+    /// Which of the literals that rules name the graph has.
+    pub(super) asked: Arc<Asked>,
 }
 impl Classes {
     pub fn new(asserted: Vec<Keys>) -> Self {
@@ -39,6 +41,7 @@ impl Classes {
             valued: 0,
             literals: None,
             vocabulary: None,
+            asked: Arc::default(),
         }
     }
     pub async fn representative(&self, term: Id) -> io::Result<Id> {
@@ -86,6 +89,14 @@ impl Classes {
             represented.extend(&pairs.collect::<Vec<_>>()).await?;
         }
         Ok(represented.finish().await?)
+    }
+    /// Whose literals these are: a draft shows which ones its graph gets.
+    pub fn share_asked(&mut self, asked: Arc<Asked>) {
+        asked.begin_draft();
+        self.asked = asked;
+    }
+    pub const fn asked(&self) -> &Arc<Asked> {
+        &self.asked
     }
     /// Add names that properties made equal in one step.
     pub(super) fn add_caused(&mut self, env: &Arc<Env>, names: Pairs) {
@@ -135,6 +146,26 @@ impl Classes {
             renamed.extend(&rows.collect::<Vec<_>>()).await?;
         }
         Ok(renamed.finish().await?)
+    }
+    /// The members of each class without these literals, which the graph does not have. One of
+    /// them can still be the representative.
+    pub(super) async fn members_without(
+        &self,
+        env: &Arc<Env>,
+        absent: &BTreeSet<u64>,
+    ) -> io::Result<Pairs> {
+        let all = self.members(env).await?;
+        if absent.is_empty() {
+            return Ok(all);
+        }
+        let mut members = env.sort();
+        let mut rows = all.cursor();
+        while let Some(rows) = rows.next().await? {
+            let rows = rows.iter().filter(|[_, term]| !absent.contains(term));
+            // bounded: one block of rows.
+            members.extend(&rows.copied().collect::<Vec<_>>()).await?;
+        }
+        Ok(members.finish().await?)
     }
     /// The members of each class with more than one, after their representative, which
     /// is one of them.

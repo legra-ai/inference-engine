@@ -228,7 +228,7 @@ impl Evaluation {
                 Some(values.len() - 1)
             }));
         }
-        let ids = self.calculator.enter(values.iter()).await?;
+        let ids = self.calculator.enter_calculated(values.iter()).await?;
         let places = places.into_iter();
         Ok(places
             .map(|place| place.map_or(0, |place| ids[place].number()))

@@ -18,6 +18,7 @@ mod presence;
 mod restated;
 mod round;
 mod rule;
+mod seen;
 mod table;
 #[cfg(test)]
 mod tests;
@@ -25,6 +26,7 @@ mod triangle;
 mod worker;
 use super::{
     Env,
+    equality::Written,
     key::Key,
     run::{KeySession, Keys},
 };
@@ -133,7 +135,12 @@ impl Derivation {
         // bounded: the rules of one finite program.
         let rules: Vec<_> = reading.rules.iter().map(Rule::over_rows).collect();
         let runs = Runs::new(reading.view, reading.earlier, reading.own.clone());
-        let joins = Join::all(env, &rules, runs, reservations.reports).await?;
+        let mut joins = Join::all(env, &rules, runs, reservations.reports).await?;
+        if let Some((named, asked)) = &reading.asked {
+            for join in &mut joins {
+                join.written = Written::of(join.rule.id, asked, named);
+            }
+        }
         let gathered = || joins.iter().filter_map(|join| join.gathered.as_ref());
         let has_groups = gathered().any(Gathered::is_grouping);
         let writes = gathered().any(Gathered::writes);

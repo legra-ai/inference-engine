@@ -223,8 +223,22 @@ impl Calculator {
         self.read(wanted, &mut terms).await?;
         Ok(terms)
     }
-    /// The identifiers of calculated terms: those that the graph has for them.
+    /// The identifiers of terms: those that the graph has for them.
     pub async fn enter(&self, terms: impl Iterator<Item = &Term>) -> io::Result<Vec<Id>> {
+        self.entered(terms, false).await
+    }
+    /// The same for calculated terms, which the graph gets.
+    pub async fn enter_calculated(
+        &self,
+        terms: impl Iterator<Item = &Term>,
+    ) -> io::Result<Vec<Id>> {
+        self.entered(terms, true).await
+    }
+    async fn entered(
+        &self,
+        terms: impl Iterator<Item = &Term>,
+        are_calculated: bool,
+    ) -> io::Result<Vec<Id>> {
         let lexicon = &self.shared.handle.0.lexicon;
         let mut batch: Batch = lexicon.batch();
         // bounded: the given terms.
@@ -234,7 +248,11 @@ impl Calculator {
             places.push(batch.encoded(&term)?);
         }
         let mut found = lexicon.resolve(&[batch.seal()]).await?.remove(0);
-        self.shared.standing.replace(&mut found).await?;
+        let standing = &self.shared.standing;
+        match are_calculated {
+            true => standing.replace_calculated(&mut found).await?,
+            false => standing.replace(&mut found).await?,
+        }
         let places = places.into_iter();
         Ok(places.map(|place| found[place as usize]).collect())
     }
@@ -303,7 +321,7 @@ impl Calculator {
             places.push(place);
         }
         let mut found = lexicon.resolve(&[batch.seal()]).await?.remove(0);
-        self.shared.standing.replace(&mut found).await?;
+        self.shared.standing.replace_calculated(&mut found).await?;
         let mut new = found.clone();
         new.sort_unstable();
         new.dedup();

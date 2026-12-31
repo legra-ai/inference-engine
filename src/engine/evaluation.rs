@@ -201,7 +201,7 @@ impl Evaluation {
             return Ok(None);
         }
         let again = Box::new(self.store(store.graph.again().await?));
-        self.storage.start_attempt().await;
+        self.storage.start_attempt().await?;
         let result = Box::pin(self.run(store, Share::All, validation.as_deref_mut())).await;
         let overturned = self.storage.take_overturned();
         self.storage.end_attempt(overturned.is_none()).await?;

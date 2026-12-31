@@ -2,6 +2,7 @@
 use super::{
     super::{
         Env,
+        equality::{DraftedRow, Written},
         key::{KeyRange, Order},
         run::Keys,
     },
@@ -34,6 +35,8 @@ pub(super) struct Join {
     pub role: Role,
     /// What happens once every value is known, if the last premise is not enough.
     pub gathered: Option<Gathered>,
+    /// The literals that its conclusion names, if somebody asks whether they are written.
+    pub written: Option<Written>,
 }
 /// Whether a join has work of its own.
 pub(super) enum Role {
@@ -153,6 +156,7 @@ impl Join {
             steps,
             role: Role::Alone,
             gathered,
+            written: None,
             rule,
         }
     }
@@ -167,6 +171,13 @@ impl Join {
         let conclusion = self.conclusion.as_ref();
         let conclusion = conclusion.expect("other rules conclude no fact");
         conclusion.row(row, earlier)
+    }
+    /// The conclusion of a match counts.
+    #[inline]
+    pub fn tell(&self, triple: [Id; 3], told: &mut Vec<DraftedRow>) {
+        if let Some(written) = &self.written {
+            written.tell(triple, told);
+        }
     }
     /// Whether the rule can conclude this.
     #[inline]

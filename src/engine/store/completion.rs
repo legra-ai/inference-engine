@@ -15,6 +15,9 @@ impl Graph {
         let Some(mut classes) = self.classes.take() else {
             return self.release().await;
         };
+        if self.purpose == Purpose::Output {
+            self.handle.respell_findings(self.name, &classes).await?;
+        }
         if self.purpose != Purpose::Output || !self.handle.0.writes_facts() {
             return Ok(());
         }

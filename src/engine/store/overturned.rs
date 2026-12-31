@@ -16,20 +16,23 @@ pub(super) type OverturnedRun = ColumnRun<Row, 7, Env>;
 
 impl Shared {
     /// Keep the findings of the graph that comes next apart, as it can be derived again.
-    async fn set_findings_apart(&self) {
+    async fn set_findings_apart(&self) -> io::Result<()> {
         let mut findings = self.findings.lock().await;
+        findings.close_graph(&self.env).await?;
         findings.of_attempt = Some(self.env.sort_few());
+        Ok(())
     }
 }
 impl Handle {
     /// The next graph can turn out to have a wrong conclusion. Until [`Self::end_attempt`],
     /// what is found is about this attempt only.
-    pub async fn start_attempt(&self) {
-        self.0.set_findings_apart().await;
+    pub async fn start_attempt(&self) -> io::Result<()> {
+        self.0.set_findings_apart().await
     }
     /// Take over what the attempt found, or forget it.
     pub async fn end_attempt(&self, is_right: bool) -> io::Result<()> {
         let mut findings = self.0.findings.lock().await;
+        findings.close_graph(&self.0.env).await?;
         if let Some(found) = findings.of_attempt.take()
             && is_right
         {
