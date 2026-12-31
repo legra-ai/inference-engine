@@ -11,9 +11,9 @@ use super::{
     annotation::Annotations,
     by_types::ByTypes,
     discovery::Kinds,
-    error::Role,
     other_terms::OtherTerms,
     recursion::Recursion,
+    role::Role,
     values::{Switch, Values},
     vocabulary as v,
 };
@@ -23,6 +23,8 @@ use rdf_structural_model::Term;
 use shacl_structural_model::ShaclPath;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+#[cfg(test)]
+mod tests;
 mod wanted;
 use wanted::Asked;
 
@@ -157,20 +159,29 @@ impl<'g> Reader<'g> {
     pub fn parents(&self, property_shape: &Term) -> &[&'g Term] {
         self.parents.get(property_shape).map_or(&[], Vec::as_slice)
     }
-    /// The place of a shape. `None` if it is deactivated.
-    pub fn place(&self, id: &Term) -> Option<ShapeIndex> {
-        let place = self.places.get(id);
-        debug_assert!(place.is_some(), "{id:?} was not found as a shape");
-        place.copied().flatten()
+    /// The place of a shape that another node refers to. `None` if it is deactivated.
+    pub fn place(
+        &self,
+        from: Values<'_>,
+        property: &str,
+        shape: &Term,
+    ) -> Result<Option<ShapeIndex>, ShapeError> {
+        let place = self.places.get(shape).copied();
+        place.ok_or_else(|| from.error(property, ShapeProblem::NotRead))
     }
-    /// The places of the shapes that some conditions stand for, without the deactivated ones.
-    pub fn conditions(&self, shapes: impl Iterator<Item = &'g Term>) -> Vec<ShapeIndex> {
+    /// The places of the shapes that the conditions of a node stand for, without the deactivated
+    /// ones.
+    pub fn conditions(&self, values: Values<'g>) -> Result<Vec<ShapeIndex>, ShapeError> {
+        let shapes = values.all(v::CONDITION);
         let shapes = shapes.flat_map(|shape| self.kinds.of_condition(self.graph, shape));
         // bounded: by the statements of the shapes graph.
-        let mut places: Vec<_> = shapes.filter_map(|shape| self.place(shape)).collect();
+        let mut places = Vec::new();
+        for shape in shapes {
+            places.extend(self.place(values, v::CONDITION, shape)?);
+        }
         places.sort_unstable();
         places.dedup();
-        places
+        Ok(places)
     }
     /// The places of the shapes that somebody asked for. `None` if targets decide.
     fn asked_places(&self) -> Option<Vec<usize>> {
@@ -271,18 +282,20 @@ impl<'g> Reader<'g> {
         } else {
             self.kinds.targets(values)?
         };
-        let matching = values.all(v::TARGET_WHERE);
-        targets.extend(matching.map(|shape| ShapeTarget::Where(self.place(shape))));
+        for shape in values.all(v::TARGET_WHERE) {
+            let place = self.place(values, v::TARGET_WHERE, shape)?;
+            targets.push(ShapeTarget::Where(place));
+        }
         let severity = values.one(v::SEVERITY)?;
         let severity = severity.map(|severity| values.severity(severity));
         let nested = constraints.iter();
         let nested = nested.map(|constraint| self.nested(values, constraint));
         Ok(Shape {
-            nested: nested.collect(),
+            nested: nested.collect::<Result<_, _>>()?,
             id: id.clone(),
             path: self.path(values)?,
             targets,
-            conditions: self.conditions(values.all(v::CONDITION)),
+            conditions: self.conditions(values)?,
             constraints,
             properties: self
                 .properties(values)?
@@ -355,7 +368,8 @@ impl<'g> Reader<'g> {
             // A shape without a place is deactivated.
             let switch = self.annotations.switch(values, v::PROPERTY, value)?;
             if !matches!(switch, Switch::Off) {
-                properties.extend(self.place(value).map(|place| (place, switch)));
+                let place = self.place(values, v::PROPERTY, value)?;
+                properties.extend(place.map(|place| (place, switch)));
             }
         }
         Ok(properties)

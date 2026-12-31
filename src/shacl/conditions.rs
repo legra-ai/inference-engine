@@ -67,8 +67,7 @@ impl<'g> ConditionsReader<'g> {
         rule: Values<'g>,
         owners: &[Values<'g>],
     ) -> Result<Option<usize>, ShapeError> {
-        let shapes = rule.all(v::CONDITION);
-        let shapes = self.reader.conditions(shapes);
+        let shapes = self.reader.conditions(rule)?;
         if shapes.is_empty() || owners.is_empty() {
             return Ok(None);
         }
@@ -81,7 +80,7 @@ impl<'g> ConditionsReader<'g> {
         rule: Values<'g>,
         owners: &[Values<'g>],
     ) -> Result<usize, ShapeError> {
-        let shapes = self.reader.conditions(rule.all(v::CONDITION));
+        let shapes = self.reader.conditions(rule)?;
         let named = (shapes, owners.iter().map(|owner| owner.id).collect());
         match self.numbers.get(&named) {
             Some(number) => Ok(*number),

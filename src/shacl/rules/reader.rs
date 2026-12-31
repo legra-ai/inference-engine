@@ -14,8 +14,8 @@ use crate::{
     reasoning::{Layer, LayeredProgram, RuleProgram},
     shacl::{
         IllFormed, OrderedValue, ShapeError, ShapeName, ShapeProblem, ShapesGraph,
-        conditions::ConditionsReader, discovery::Kinds, error::Role, functions::Known,
-        prefixes::Declarations, values::Values, vocabulary as v,
+        conditions::ConditionsReader, discovery::Kinds, functions::Known, prefixes::Declarations,
+        role::Role, values::Values, vocabulary as v,
     },
     sparql_rl::{ConstructError, Growth, Origin, Rule, RuleFocus, RuleLimits, RuleSet},
 };

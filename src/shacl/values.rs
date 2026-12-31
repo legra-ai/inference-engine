@@ -1,8 +1,7 @@
 //! The values of the properties of one shape, with the kinds that SHACL requires.
 use super::{
-    Count, IllFormed, OrderedValue, ShapeError, ShapeName, ShapeProblem, ShapesGraph,
-    error::{Hint, Role},
-    vocabulary as v,
+    Count, IllFormed, OrderedValue, ShapeError, ShapeName, ShapeProblem, ShapesGraph, error::Hint,
+    role::Role, vocabulary as v,
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::{Literal, Term};

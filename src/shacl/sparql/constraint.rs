@@ -1,7 +1,8 @@
 use super::MessageTemplate;
 use crate::shacl::{
     Shape, ShapeError, ShapeName, ShapeProblem, Shapes, Undescribed,
-    error::{Hint, Role},
+    error::Hint,
+    role::Role,
     rules::{CalculatedList, CalculatedNodes},
     vocabulary as v,
 };

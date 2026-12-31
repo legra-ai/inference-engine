@@ -1,7 +1,7 @@
 //! The prefixes that the queries of a shapes graph can use.
 use super::{
-    IllFormed, ShapeError, ShapeProblem, ShapesGraph, discovery::Kinds, error::Role,
-    values::Values, vocabulary as v,
+    IllFormed, ShapeError, ShapeProblem, ShapesGraph, discovery::Kinds, role::Role, values::Values,
+    vocabulary as v,
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;

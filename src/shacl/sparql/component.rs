@@ -1,7 +1,7 @@
 //! Constraint components that a shapes graph declares.
 use super::QueryKind;
 use crate::shacl::{
-    ShapeError, ShapesGraph, declared_parameter::DeclaredParameter, discovery::Kinds, error::Role,
+    ShapeError, ShapesGraph, declared_parameter::DeclaredParameter, discovery::Kinds, role::Role,
     values::Values, vocabulary as v,
 };
 use iri_rfc3987::Iri;

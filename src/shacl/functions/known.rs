@@ -1,7 +1,7 @@
 //! All functions of a shapes graph.
 use super::declared::Function;
 use crate::shacl::{
-    IllFormed, ShapesGraph, discovery::Kinds, error::Role, expression::Expression, values::Values,
+    IllFormed, ShapesGraph, discovery::Kinds, expression::Expression, role::Role, values::Values,
     vocabulary as v,
 };
 use iri_rfc3987::Iri;
