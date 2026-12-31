@@ -36,6 +36,15 @@ prove that every possible graph is handled correctly.
 | Errors in node expressions (`tests/cli_sparql_errors.rs`) | All agree | `coalesce`, `if`, `&&` and `\|\|` with 29 arguments in pairs, also inside one another, give what the tables of SPARQL say. Among the arguments are failures, paths without a node or with several, and calls. |
 | Random facts that are no result (`tests/shacl_taken_back.rs`) | All agree | For 600 random rule sets with [calculated values and temporary facts](cli.md#facts-that-are-not-in-the-result), a quarter of them with RDFS, the library infers what the steps of the draft give when they are followed with plain sets of facts. It ends with an error where a function fails. |
 
+### Cases of the EKGF
+
+The W3C has no case for many of the rules. The [EKGF](https://github.com/EKGF) has more cases, in the same open-source
+crates that ask the W3C tests. Their answers come from the text of the standards.
+
+| Tests | Result | What they are about |
+| --- | --- | --- |
+| Each rule of OWL 2 RL (`tests/owl2_rules_conformance.rs`) | 277 of 279 checks pass | A case for what each rule finds or forbids, and cases for what it must not find. The engine does not use a [damaged list or a chain of more than 32 properties](#ekgf-cases-without-the-expected-result). |
+
 ### Our own tests
 
 The W3C has no tests for much of what the engine does, so we wrote more. Many of them make random graphs
@@ -79,6 +88,13 @@ In two more cases for SHACL Core 1.0, `path-strange-001` and `path-strange-002`,
 once. The standard does not say what that means, and the suite for 1.2 no longer has them. The engine takes the list, as these
 cases expect.
 
+### EKGF cases without the expected result
+
+| Case | What the engine does |
+| --- | --- |
+| `cls-uni-two-in-one-place` (OWL 2 RL) | A part of a list has two first members. The engine reports the list as malformed, and does not use it. |
+| `prp-spo2-long` (OWL 2 RL) | The chain has more than 32 properties. The engine does not use it, and warns. |
+
 ## What an answer means
 
 The library can tell whether one graph follows from another. There are four possible outcomes:
@@ -121,7 +137,7 @@ Our tests use small graphs. They do not show that every database works, or how f
 ## Run the tests yourself
 
 ```sh
-cargo test --locked --test owl2_conformance --test owl2_command
+cargo test --locked --test owl2_conformance --test owl2_rules_conformance --test owl2_command
 cargo test --locked --test shacl_conformance --test shacl_command
 cargo test --locked --test sparql12_rl_conformance --test sparql12_rl_command
 cargo test --locked --test rdfs_conformance --test rdfs_closure_conformance
