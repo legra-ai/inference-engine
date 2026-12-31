@@ -14,16 +14,26 @@ use std::{collections::HashMap, process::ExitCode};
 /// How many checks of a kind have which result. No other result is expected.
 pub struct Expected(pub &'static [(CheckKind, Grade, usize)]);
 impl Expected {
-    /// Runs the checks with the arguments of the process.
-    pub async fn run(&self, product: impl Product, checks: Selection) -> ExitCode {
+    /// Runs all checks with the arguments of the process.
+    pub async fn run<const N: usize>(
+        product: impl Product,
+        selections: [(Selection, &Self); N],
+    ) -> ExitCode {
         let arguments = Arguments::from_args();
-        let run = Runner::new(product).select(checks).run(&arguments);
-        let outcome = run.await.expect("the checks can run");
+        let mut runner = Runner::new(product);
+        // bounded: the selections.
+        let mut all = Vec::with_capacity(N);
+        for (checks, expected) in selections {
+            runner = runner.select(checks);
+            all.push(expected);
+        }
+        let outcome = runner.run(&arguments).await.expect("the checks can run");
         eprint!("{}", outcome.summary());
-        let results = outcome.results().iter();
-        let differences: Vec<_> = results
-            .flat_map(|result| self.differences(result))
-            .collect();
+        // There is a result for each selection, in the same order.
+        assert_eq!(outcome.results().len(), N);
+        let results = all.into_iter().zip(outcome.results());
+        let differences = results.flat_map(|(expected, result)| expected.differences(result));
+        let differences: Vec<_> = differences.collect();
         for difference in &differences {
             eprintln!("error: {difference}");
         }

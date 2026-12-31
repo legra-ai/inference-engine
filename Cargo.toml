@@ -68,6 +68,7 @@ oxrdf = { version = "0.3.5", features = ["rdf-12"] }
 oxrdfio = { version = "0.2.7", features = ["rdf-12", "async-tokio"] }
 owl2-conformance = "0.0.14"
 shacl-conformance = "0.0.3"
+sparql-conformance = "0.0.3"
 oxigraph = { version = "0.5.14", default-features = false, features = ["rdf-12"] }
 
 [[bin]]
@@ -82,6 +83,11 @@ required-features = ["engine"]
 
 [[test]]
 name = "shacl_conformance"
+harness = false
+required-features = ["engine"]
+
+[[test]]
+name = "sparql12_rl_conformance"
 harness = false
 required-features = ["engine"]
 

@@ -1,2 +1,0 @@
-PREFIX :    <http://example/>
-RULE { :x :n ?d } WHERE { GROUP { ?s :p ?o } [ ?c := COUNT(*) , ?d := SUM(?c) ] }

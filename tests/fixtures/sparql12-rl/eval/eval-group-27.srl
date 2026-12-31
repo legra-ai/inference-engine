@@ -1,4 +1,0 @@
-PREFIX : <http://example/>
-
-RULE { :all :count ?n ; :countVar ?c ; :sum ?t }
-WHERE { GROUP { ?s :p ?o } [ ?n := COUNT(*) , ?c := COUNT(?o) , ?t := SUM(?o) ] }

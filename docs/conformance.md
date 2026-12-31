@@ -24,8 +24,8 @@ prove that every possible graph is handled correctly.
 | RDF 1.2, with extra datatypes | 8 pass | Seven about values of `rdf:JSON`, and one about a wrong `xsd:integer` in a triple term. |
 | RDF 1.1, all 48 active tests | 48 pass | The older tests, run with the rules of RDF 1.2. [Each result](rdfs-inherited.md) is listed. |
 | OWL 2 RL (`tests/owl2_conformance.rs`, `tests/owl2_command.rs`) | 82 of 98 checks pass | The rules cannot find what nine others expect, and seven checks are wrong themselves. [Each one](owl2-rl.md#w3c-test-cases) is explained. |
-| SPARQL 1.2 RL, reading rules (`tests/sparql12_rl_w3c.rs`) | 319 of 319 pass | 212 about syntax, 86 about well-formed rules and 21 about rules with `NOT`. |
-| SPARQL 1.2 RL, running rules (`tests/sparql12_rl_evaluation.rs`) | 75 of 75 pass | The command finds exactly the expected facts. |
+| SPARQL 1.2 RL, reading rules (`tests/sparql12_rl_conformance.rs`) | 319 of 319 pass | 212 about syntax, 86 about well-formed rules and 21 about rules with `NOT`. |
+| SPARQL 1.2 RL, running rules (the same file, and `tests/sparql12_rl_command.rs`) | 75 of 75 pass | The library finds exactly the expected facts. For four cases the command is asked too. |
 | W3C suites for SHACL Core 1.0 and 1.2 (`src/engine/store/validation/tests/w3c.rs`) | 260 of 260 pass, 98 of them for 1.0 | [Checking shapes](cli.md#check-data-against-shapes) gives the expected results in these cases. |
 | W3C suites for SHACL SPARQL 1.0 and 1.2 (the same file) | 118 of 123 pass | [SPARQL in shapes](cli.md#sparql-in-shapes) gives the expected results, or refuses the query where the case wants that. In four cases for 1.0 the draft of 1.2 wants something else, which the command does. The other 5 need functions that a shapes graph declares. |
 | Random shapes (`src/engine/store/validation/tests/random.rs`) | All agree | For 150 random graphs with random shapes the results are the same as those of a plain evaluation, which follows the text of the standard node by node. |
@@ -97,6 +97,7 @@ Our tests use small graphs. They do not show that every database works, or how f
 ```sh
 cargo test --locked --test owl2_conformance --test owl2_command
 cargo test --locked --test shacl_conformance --test shacl_command
+cargo test --locked --test sparql12_rl_conformance --test sparql12_rl_command
 cargo test --locked --test w3c_simple
 cargo test --locked --test rdf12_authored -- --nocapture
 cargo test --locked --features oxigraph-disk-tests --test schema_free_ground_disk --test ordinary_schema_disk --test rdfs_closure_disk

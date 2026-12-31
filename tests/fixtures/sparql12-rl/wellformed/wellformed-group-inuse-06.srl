@@ -1,2 +1,0 @@
-PREFIX :    <http://example/>
-RULE { ?s :t ?t } WHERE { GROUP BY ?s { ?s :p ?o } [ ?t := SUM(?o) ] }
