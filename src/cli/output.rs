@@ -26,6 +26,9 @@ pub(super) enum Destination {
     Stdout(io::Stdout),
     File(File),
     Buffered(Buffered),
+    /// Called for each step.
+    #[cfg(test)]
+    Test(Box<dyn Fn() -> io::Result<()> + Send>),
 }
 impl Destination {
     pub fn create(args: &Args, path: Option<&Path>, scratch: &Path) -> io::Result<Self> {
@@ -50,6 +53,8 @@ impl Destination {
             }
             Self::File(w) => w.write_all(bytes),
             Self::Buffered(w) => w.write(bytes),
+            #[cfg(test)]
+            Self::Test(step) => step(),
         }
     }
     /// Make a buffered output ready, so that [`Self::publish`] can hardly fail.
@@ -57,12 +62,16 @@ impl Destination {
         match self {
             Self::Buffered(output) => output.complete(),
             Self::Stdout(_) | Self::File(_) => Ok(()),
+            #[cfg(test)]
+            Self::Test(step) => step(),
         }
     }
     pub fn publish(self) -> io::Result<()> {
         match self {
             Self::Buffered(output) => output.publish(),
             Self::Stdout(_) | Self::File(_) => Ok(()),
+            #[cfg(test)]
+            Self::Test(step) => step(),
         }
     }
 }
