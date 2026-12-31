@@ -1,0 +1,4 @@
+[[failure]]
+check = "query-many-equal-solutions/violates"
+result = "conformance-only"
+reason = "The report has at most 1,000 equal results. A note says how many there are."

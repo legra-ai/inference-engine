@@ -4,7 +4,7 @@ default-members = ["."]
 resolver = "3"
 
 [workspace.package]
-version = "0.1.128"
+version = "0.1.129"
 edition = "2024"
 rust-version = "1.99.1"
 license = "MIT OR Apache-2.0"
@@ -101,6 +101,16 @@ harness = false
 
 [[test]]
 name = "shacl_conformance"
+harness = false
+required-features = ["engine"]
+
+[[test]]
+name = "shacl_cases_conformance"
+harness = false
+required-features = ["engine"]
+
+[[test]]
+name = "shacl_expressions_conformance"
 harness = false
 required-features = ["engine"]
 

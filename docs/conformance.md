@@ -46,6 +46,14 @@ crates that ask the W3C tests. Their answers come from the text of the standards
 | Each rule of OWL 2 RL (`tests/owl2_rules_conformance.rs`) | 277 of 279 checks pass | A case for what each rule finds or forbids, and cases for what it must not find. The engine does not use a [damaged list or a chain of more than 32 properties](#ekgf-cases-without-the-expected-result). |
 | Each rule of RDF and RDFS, whether a graph follows (`tests/rdfs_rules_conformance.rs`) | 232 of 279 checks pass | For the other 47 the library says that it has no answer. No answer is wrong. |
 | Each rule of RDFS, all facts (`tests/rdfs_closure_conformance.rs`) | 197 of 206 checks pass | [Nine facts](#ekgf-cases-without-the-expected-result) are not in the output, because there is no end to them or because they need a value to be guessed. |
+| Shapes and SHACL rules (`tests/shacl_cases_conformance.rs`) | 230 of 240 checks pass | What the W3C suites for SHACL leave out. [Each of the other ten](#ekgf-cases-without-the-expected-result) is explained. |
+
+### Other tests for SHACL
+
+| Tests | Result | What they are about |
+| --- | --- | --- |
+| W3C tests for node expressions (`tests/shacl_expressions_conformance.rs`) | 188 of 284 checks pass | The engine has [some of the expressions](cli.md#triple-rules), for rules and constraints. [What it refuses](#node-expressions-that-are-refused) is listed. No answer is wrong. |
+| Tests of the [DASH](https://datashapes.org/) library (`tests/shacl_cases_conformance.rs`) | 12 of 17 checks pass | Core, and rules in the form of the [note about SHACL 1.0](https://www.w3.org/TR/shacl-af/). The engine refuses four rules with functions, and a target that is a query. |
 
 ### Our own tests
 
@@ -99,6 +107,22 @@ cases expect.
 | `axioms-container-property-only-asked`, `rdfs4-not-in-the-graph` (RDFS) | The fact is about a name that is not in the graph. There is no end to such names. |
 | `beyond-proposition-only-asked`, `beyond-proposition-about-a-proposition` (RDFS) | The fact is about a triple that is not in the graph. There is no end to those either. |
 | `few-negative-or-not` (RDFS), `few-both-truth-values`, `few-three-truth-values`, `few-only-zero`, `few-zero-duration` (RDF) | A value is one of a few, and the graph does not say which. The [output](adr/0009-rdfs-closure.md) has no facts that need each value to be tried. When you ask whether a graph follows under RDF, the library does try them. Under RDFS it says that it has no answer to `few-negative-or-not`. |
+| `pattern-back-reference`, `pattern-back-reference-and-a-digit`, `pattern-flag-i-and-a-back-reference`, `pattern-group-without-a-number` (SHACL Core) | The engine refuses a pattern with a back-reference such as `\1`, because its [running time has no limit](adr/0025-shacl-validation.md). |
+| `rule-condition-only-named` (SHACL rules) | A condition names a node, and nothing is said about it. The engine refuses the rule, since that is mostly a mistake in writing. |
+| `query-many-equal-solutions` (SHACL SPARQL) | The report has at most 1,000 equal results. A note says how many there are. |
+
+The first three cases about patterns count twice, since they are for SHACL 1.0 and 1.2. So does the last case.
+
+### Node expressions that are refused
+
+| Why | Checks |
+| --- | --- |
+| The engine does not have the expression yet: `shnex:orderBy` with `shnex:desc` (9), `flatMap` (8), `conformsToShape` (7), `intersection` (7), `filterShape` (6), `limit` (5), `offset` (5), `findFirst` (5), `matchAll` (5), `nodesMatching` (4), `remove` (4) | 65 |
+| The engine has the expression, but not in this form: an expression as the class of `shnex:instancesOf`, or a condition of `shnex:if` that is neither `shnex:exists` nor a function | 2 |
+| `sparql:bound` and `sparql:rand` | 2 |
+| The test asks for the order of the nodes, or how often each is there. The engine can only be asked with a rule, and its facts are a set | 12 |
+| The empty expression `[]`, which is not supported yet | 11 |
+| The test gives a value to a variable from outside, which the library does not take | 4 |
 
 ## What an answer means
 
@@ -143,7 +167,7 @@ Our tests use small graphs. They do not show that every database works, or how f
 
 ```sh
 cargo test --locked --test owl2_conformance --test owl2_rules_conformance --test owl2_command
-cargo test --locked --test shacl_conformance --test shacl_command
+cargo test --locked --test shacl_conformance --test shacl_cases_conformance --test shacl_expressions_conformance --test shacl_command
 cargo test --locked --test sparql12_rl_conformance --test sparql12_rl_command
 cargo test --locked --test rdfs_conformance --test rdfs_rules_conformance --test rdfs_closure_conformance
 cargo test --locked --test rdf12_authored -- --nocapture

@@ -52,6 +52,8 @@ pub struct Rdfs12Closure {
     pub(super) config: Rdfs12ClosureConfig,
     /// The blocks that the `reasoner` applies in each layer.
     pub(super) rules: RuleSelection,
+    /// These blocks alone.
+    named: Reasoner,
     pub(super) reasoner: LayeredReasoner,
     /// Further rules and facts, of the caller.
     pub(super) program: Option<LayeredProgram>,
@@ -62,10 +64,15 @@ impl Rdfs12Closure {
     /// `rdf:dirLangString`.
     #[must_use]
     pub fn new(config: Rdfs12ClosureConfig) -> Self {
+        let named = Reasoner::new(ExecutionProfile::RdfsCore, config.structural);
+        Self::of(config, ExecutionProfile::RdfsCore.selection(), named)
+    }
+    fn of(config: Rdfs12ClosureConfig, rules: RuleSelection, named: Reasoner) -> Self {
         Self {
             config,
-            rules: ExecutionProfile::RdfsCore.selection(),
-            reasoner: Reasoner::new(ExecutionProfile::RdfsCore, config.structural).into(),
+            rules,
+            reasoner: named.clone().into(),
+            named,
             program: None,
             selected: None,
         }
@@ -77,12 +84,27 @@ impl Rdfs12Closure {
     /// states to the axioms.
     #[must_use]
     pub fn with_rules(mut self, rules: &RuleSelection) -> Self {
-        let all = rules.blocks().fold(
+        self.rules = Self::all(rules);
+        self.named = Reasoner::for_rules(&self.rules, self.config.structural);
+        self.layered()
+    }
+    /// The same as [`Self::new`] and [`Self::with_rules`], with rules that `prepare` has ready.
+    #[cfg(feature = "engine")]
+    pub(crate) fn prepared(
+        config: Rdfs12ClosureConfig,
+        rules: &RuleSelection,
+        prepare: impl FnOnce(&RuleSelection) -> Reasoner,
+    ) -> Self {
+        let rules = Self::all(rules);
+        let named = prepare(&rules);
+        Self::of(config, rules, named)
+    }
+    /// These rules together with those of RDFS.
+    fn all(rules: &RuleSelection) -> RuleSelection {
+        rules.blocks().fold(
             RuleSelection::default().with(RuleBlock::RdfsCore),
             RuleSelection::with,
-        );
-        self.rules = all;
-        self.select()
+        )
     }
     /// Apply the rules of a program too, to a common fixpoint with the rest of the closure.
     /// Its facts, such as those of the `DATA` blocks of a rule file, count as facts of
@@ -99,14 +121,13 @@ impl Rdfs12Closure {
     /// The same for a program in layers. The other rules go on in each of them.
     pub(crate) fn with_layers(mut self, program: LayeredProgram) -> Self {
         self.program = Some(program);
-        self.select()
+        self.layered()
     }
-    /// Compile the rules that were chosen.
-    fn select(mut self) -> Self {
-        let reasoner = Reasoner::for_rules(&self.rules, self.config.structural);
+    /// Put the named rules and those of the program together.
+    fn layered(mut self) -> Self {
         self.reasoner = match &self.program {
-            Some(program) => LayeredReasoner::new(&reasoner, program),
-            None => reasoner.into(),
+            Some(program) => LayeredReasoner::new(&self.named, program),
+            None => self.named.clone().into(),
         };
         self
     }
@@ -368,18 +389,5 @@ where
             .sink
             .record(Rdf12SourceDiagnostic::OwlViolation(violation));
         recorded.await.map_err(ReasoningError::Storage)
-    }
-}
-impl Rdfs12ClosureReport {
-    pub(super) fn add<T, E>(
-        &mut self,
-        counter: impl FnOnce(&mut Self) -> &mut u64,
-        count: u64,
-    ) -> Result<(), Rdfs12ClosureError<T, E>> {
-        let counter = counter(self);
-        *counter = counter
-            .checked_add(count)
-            .ok_or(Rdfs12ClosureError::CounterOverflow)?;
-        Ok(())
     }
 }
