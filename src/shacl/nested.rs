@@ -25,6 +25,19 @@ impl ShapesGraph {
         }
         found
     }
+    /// The qualified shapes next to the one of a property shape: those of all shapes that have it.
+    pub(super) fn siblings<'g>(&'g self, property_shape: &Term) -> Vec<&'g Term> {
+        // bounded: by the statements of the shapes graph.
+        let mut found = Vec::new();
+        for parent in self.owners(&[v::PROPERTY], property_shape) {
+            for property in self.objects(parent, v::PROPERTY) {
+                found.extend(self.objects(property, v::QUALIFIED));
+            }
+        }
+        let mut seen = HashSet::new();
+        found.retain(|shape| seen.insert(*shape));
+        found
+    }
     /// The members of a list, as far as it goes. A list that is not complete is an error once the
     /// shape is read.
     pub(super) fn members<'g>(&'g self, head: &'g Term) -> Vec<&'g Term> {
@@ -155,18 +168,8 @@ impl Reader<'_> {
     }
     /// The other qualified shapes of the shapes that have this property shape.
     fn siblings(&self, property_shape: &Term, own: &Term) -> Vec<Option<super::ShapeIndex>> {
-        let graph = self.graph();
-        // bounded: by the statements of the shapes graph.
-        let mut found: Vec<&Term> = Vec::new();
-        for parent in self.parents(property_shape) {
-            for property in graph.objects(parent, v::PROPERTY) {
-                for shape in graph.objects(property, v::QUALIFIED) {
-                    if shape != own && !found.contains(&shape) {
-                        found.push(shape);
-                    }
-                }
-            }
-        }
-        found.into_iter().map(|shape| self.place(shape)).collect()
+        let found = self.graph().siblings(property_shape).into_iter();
+        let others = found.filter(|shape| *shape != own);
+        others.map(|shape| self.place(shape)).collect()
     }
 }

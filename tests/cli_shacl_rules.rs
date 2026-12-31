@@ -909,6 +909,25 @@ fn a_rule_runs_for_nodes_that_conform() {
     assert_eq!(found, set(&["b ok yes", "c ok yes", "f ok yes"]));
 }
 
+/// A value of a qualified shape is in none of its siblings, also if the condition doesn't refer to
+/// the shape that has them.
+#[test]
+fn a_condition_knows_the_siblings_of_a_qualified_shape() {
+    let shapes = format!(
+        "{NAMES} :S sh:targetSubjectsOf :p ; sh:rule [ a sh:SPARQLRule ;
+             sh:construct \"CONSTRUCT {{ $this :ok :yes }} {{ }}\" ; sh:condition :Condition ] .
+         :Condition a sh:NodeShape ; sh:property :P .
+         :P sh:path :p ; sh:qualifiedValueShape [ sh:class :C ] ; sh:qualifiedMinCount 1 ;
+             sh:qualifiedValueShapesDisjoint true .
+         :Other a sh:NodeShape ; sh:property :P ,
+             [ sh:path :p ; sh:qualifiedValueShape [ sh:class :D ] ; sh:qualifiedMinCount 0 ] . "
+    );
+    let data = ":a :p :c . :c a :C . :b :p :both . :both a :C , :D . :e :p :d . :d a :D .";
+    let folder = folder(&[("data.ttl", data), ("shapes.ttl", &shapes)]);
+    let found = inferred(folder.path(), "data.ttl --shapes shapes.ttl --rules none");
+    assert_eq!(found, set(&["a ok yes"]));
+}
+
 #[test]
 fn a_condition_sees_what_was_inferred_so_far() {
     let rules = [
