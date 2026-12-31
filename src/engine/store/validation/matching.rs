@@ -171,8 +171,7 @@ impl Pass {
             let mut waiting = Vec::new();
             match candidates {
                 Candidates::Class(set) => {
-                    let set = u64::from(set);
-                    let mut rows = self.instances.0.range([set, 0]..[set + 1, 0]);
+                    let mut rows = self.instances.of(set)?;
                     while let Some(rows) = rows.next().await? {
                         waiting.extend(rows.iter().map(|[_, node]| [number, *node, 0]));
                         asked.extend(&waiting).await?;

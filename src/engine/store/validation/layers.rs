@@ -37,7 +37,7 @@ impl Plan {
 }
 impl Planned {
     /// The shapes that get focus nodes from this one.
-    fn below(&self, own: ShapeUse) -> impl Iterator<Item = ShapeUse> {
+    pub fn below(&self, own: ShapeUse) -> impl Iterator<Item = ShapeUse> {
         let properties = self.properties.iter();
         let members = self.checks.iter().filter_map(|check| match check {
             Check::Members(members) => Some(members.shapes.as_slice()),

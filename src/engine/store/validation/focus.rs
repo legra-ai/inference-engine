@@ -98,8 +98,7 @@ impl Pass {
         match target {
             Target::Node(node) => found.aimed(aims, node.number()),
             Target::Class(set) => {
-                let set = u64::from(set);
-                let mut members = self.instances.0.range([set, 0]..[set + 1, 0]);
+                let mut members = self.instances.of(set)?;
                 while let Some(members) = members.next().await? {
                     for [_, node] in members {
                         found.aimed(aims, *node);

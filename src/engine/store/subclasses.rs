@@ -10,9 +10,14 @@ use super::{
     tiers::Tiers,
     validation::{Hierarchy, Sets},
 };
-use crate::{engine::id::Id, reasoning::RuleProgram};
+use crate::{
+    engine::id::Id,
+    reasoning::{RelationsOrigin, RuleProgram},
+};
 use sort_governor::{ColumnRun, ColumnSession};
 use std::io;
+#[cfg(test)]
+use std::sync::atomic::Ordering;
 
 /// The place of a relation, and a class in it.
 type ClassRow = [u64; 2];
@@ -34,6 +39,8 @@ pub(super) struct Subclasses {
     known: Tiers<ClassRow, 2>,
     /// The rows when somebody looked last.
     seen: Option<View>,
+    /// Whose relations have all classes that `seen` gives them.
+    complete: Option<RelationsOrigin>,
 }
 
 impl Handle {
@@ -48,10 +55,23 @@ impl Graph {
     /// Returns whether there are some.
     pub async fn find_subclasses(&mut self, program: &RuleProgram) -> io::Result<bool> {
         const SUBCLASS: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
+        // The rules of a profile run between the steps of a rule set, and have no such relation.
+        if program.subclasses().next().is_none() {
+            return Ok(false);
+        }
         let env = self.env().clone();
         self.settle().await?;
         let below = self.handle.resolve_iri(SUBCLASS).await?;
         let below = self.representative(below).await?;
+        let view = self.current();
+        let origin = program.relations_origin();
+        if self.is_complete(&origin, &view, below).await? {
+            self.subclasses.seen = Some(view);
+            return Ok(false);
+        }
+        #[cfg(test)]
+        env.class_lookups
+            .fetch_add(program.subclasses().count(), Ordering::Relaxed);
         let mut first: ClassSession = env.sort_few();
         for (place, class) in program.subclasses() {
             let class = self.handle.resolve_iri(class).await?;
@@ -59,9 +79,9 @@ impl Graph {
             first.extend(&[[place as u64, class.number()]]).await?;
         }
         let first = first.finish().await?;
-        let view = self.current();
         if self.has_all(&first, &view, below).await? {
             self.subclasses.seen = Some(view);
+            self.subclasses.complete = Some(origin);
             return Ok(false);
         }
         let shared = self.handle.0.clone();
@@ -91,6 +111,7 @@ impl Graph {
         }
         let new = new.finish().await?;
         self.subclasses.seen = Some(view);
+        self.subclasses.complete = Some(origin);
         if new.is_empty() {
             return Ok(false);
         }
@@ -113,6 +134,37 @@ impl Graph {
         structures.push(&env, keys).await?;
         Ok(true)
     }
+    /// Whether the relations of these rules have everything, without a look at each class. Once
+    /// terms are equal, a class can also be the one above a class of the shapes graph, of which
+    /// the graph has no statement.
+    async fn is_complete(
+        &self,
+        origin: &RelationsOrigin,
+        view: &View,
+        below: Id,
+    ) -> io::Result<bool> {
+        let is_known = self.subclasses.complete.as_ref() == Some(origin);
+        let has_renames = self.classes().is_some_and(|all| all.renames().is_some());
+        let Some(seen) = self
+            .subclasses
+            .seen
+            .as_ref()
+            .filter(|_| is_known && !has_renames)
+        else {
+            return Ok(false);
+        };
+        Self::has_none_since(seen, view, below).await
+    }
+    /// Whether no statement about a subclass was added.
+    async fn has_none_since(seen: &View, view: &View, below: Id) -> io::Result<bool> {
+        let range = KeyRange::prefix(&[below.number()]);
+        for run in view.added(seen) {
+            if run.keys.range(range).fill().await?.is_some() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
     /// Whether the relations have these classes, and no subclass was added since.
     async fn has_all(&self, first: &Classes, view: &View, below: Id) -> io::Result<bool> {
         let Some(seen) = &self.subclasses.seen else {
@@ -126,12 +178,6 @@ impl Graph {
         if !missing.finish().await?.is_empty() {
             return Ok(false);
         }
-        let range = KeyRange::prefix(&[below.number()]);
-        for run in view.added(seen) {
-            if run.keys.range(range).fill().await?.is_some() {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        Self::has_none_since(seen, view, below).await
     }
 }

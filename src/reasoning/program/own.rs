@@ -33,6 +33,16 @@ pub(in crate::reasoning) struct OwnRelations {
     // bounded: at most one per rule of a finite program.
     names: Arc<Vec<OwnName>>,
 }
+/// Stands for the relations of one rule set. All steps and layers of it have the same one.
+#[cfg(feature = "engine")]
+#[derive(Debug)]
+pub(crate) struct RelationsOrigin(Arc<Vec<OwnName>>);
+#[cfg(feature = "engine")]
+impl PartialEq for RelationsOrigin {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 enum OwnName {
     Absent(String),
@@ -136,6 +146,11 @@ impl OwnRelations {
             }
             _ => None,
         }
+    }
+    /// What stands for these relations.
+    #[cfg(feature = "engine")]
+    pub fn origin(&self) -> RelationsOrigin {
+        RelationsOrigin(self.names.clone())
     }
     pub fn have_paths(&self) -> bool {
         let mut names = self.names.iter();
