@@ -2,11 +2,13 @@
 #[path = "../conformance_support/mod.rs"]
 pub mod conformance_support;
 mod documents;
+mod evaluation;
 mod found;
 mod refusal;
 mod severities;
 use conformance_support::{Document, Sender};
 use documents::Documents;
+use evaluation::Evaluation;
 use found::{Found, Task};
 use shacl_conformance::conformance_core::{
     index::MediaType,
@@ -38,6 +40,25 @@ impl Product for Shacl {
                     contradiction: false,
                 };
                 (Task::Derivation, reply, data, rules)
+            }
+            Asked::Evaluation {
+                data,
+                expression,
+                focus,
+                scope,
+            } => {
+                let answered = async {
+                    let data = Document::statements(data, 0).await?;
+                    let evaluation = Evaluation::new(data, expression, focus.as_ref(), scope)?;
+                    let sent = Sender::new(facts).send(&evaluation.answer().await?).await;
+                    sent.map_err(|error| {
+                        Answer::error(ProductErrorKind::Limit, error.to_string())
+                    })?;
+                    Ok(Reply::Nodes)
+                };
+                return answered
+                    .await
+                    .unwrap_or_else(|answer: Answer| answer.into());
             }
             _ => return Answer::Unsupported("shapes answer no such question".to_owned()).into(),
         };
