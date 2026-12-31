@@ -4,7 +4,7 @@ mod explanation;
 
 use self::drafts::Drafts;
 use super::{
-    Seen, ShownTo,
+    PreparedRules, Seen, ShownTo,
     closure::{ClosureNotes, Closures},
     contradictions::{Announce, Contradictions},
     datatypes::Mentions,
@@ -46,6 +46,14 @@ pub(crate) struct Rules {
     /// A contradiction ends a run with this, which gets a description of it.
     pub strict: Option<&'static dyn Announce>,
     pub limits: Limits,
+    /// Where the named rules are ready to run.
+    pub prepared: PreparedRules,
+}
+impl Rules {
+    /// What applies these named rules, within the limits of the run.
+    pub(super) fn reasoner(&self, selection: &RuleSelection) -> Reasoner {
+        self.prepared.reasoner(selection, self.limits.of_rules())
+    }
 }
 /// The rules of the rule files together.
 #[derive(Clone)]
@@ -363,7 +371,7 @@ impl Plan {
             return None;
         }
         let selection = Self::selection(rules, storage);
-        Some(Reasoner::for_rules(&selection, rules.limits.of_rules()).into())
+        Some(rules.reasoner(&selection).into())
     }
     /// The named rules that can do something with the input.
     fn selection(rules: &Rules, storage: &Handle) -> RuleSelection {
@@ -373,7 +381,7 @@ impl Plan {
     }
     fn validated(rules: &Rules) -> Option<LayeredReasoner> {
         let program = rules.program.as_ref().filter(|_| rules.validates_program)?;
-        let none = Reasoner::for_rules(&RuleSelection::default(), rules.limits.of_rules());
+        let none = rules.reasoner(&RuleSelection::default());
         Some(LayeredReasoner::new(&none, &program.rules))
     }
     fn new(rules: &Rules, storage: &Handle) -> Self {
@@ -381,7 +389,7 @@ impl Plan {
         if rules.closure {
             return Self::Closure(Box::new(Closures::new(rules, &selection)));
         }
-        let reasoner = Reasoner::for_rules(&selection, rules.limits.of_rules());
+        let reasoner = rules.reasoner(&selection);
         Self::Rules(match &rules.program {
             Some(program) => LayeredReasoner::new(&reasoner, &program.rules),
             None => reasoner.into(),

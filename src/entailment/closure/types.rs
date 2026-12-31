@@ -1,3 +1,4 @@
+use super::Rdfs12ClosureError;
 use crate::reasoning::{
     LiteralTypingLimits, OccurrenceLimits, RunLimits, RunReport, SourceLiteralLimits,
 };
@@ -73,4 +74,17 @@ pub enum Rdfs12ClosureOutcome {
     /// No interpretation satisfies the source; the caller's sink holds the
     /// witness. The store holds a partial closure: discard it.
     Inconsistent(Rdfs12ClosureReport),
+}
+impl Rdfs12ClosureReport {
+    pub(super) fn add<T, E>(
+        &mut self,
+        counter: impl FnOnce(&mut Self) -> &mut u64,
+        count: u64,
+    ) -> Result<(), Rdfs12ClosureError<T, E>> {
+        let counter = counter(self);
+        *counter = counter
+            .checked_add(count)
+            .ok_or(Rdfs12ClosureError::CounterOverflow)?;
+        Ok(())
+    }
 }
