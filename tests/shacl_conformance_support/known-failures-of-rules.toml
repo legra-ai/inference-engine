@@ -1,0 +1,4 @@
+[[failure]]
+check = "rule-condition-only-named/derive"
+result = "wrong-answer"
+reason = "The engine refuses a condition that names a node without any statement about it, since that is mostly a mistake in writing."

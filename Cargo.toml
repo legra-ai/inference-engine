@@ -105,6 +105,16 @@ harness = false
 required-features = ["engine"]
 
 [[test]]
+name = "shacl_cases_conformance"
+harness = false
+required-features = ["engine"]
+
+[[test]]
+name = "shacl_expressions_conformance"
+harness = false
+required-features = ["engine"]
+
+[[test]]
 name = "sparql12_rl_conformance"
 harness = false
 required-features = ["engine"]

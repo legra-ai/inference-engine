@@ -19,7 +19,7 @@ pub enum Task {
 }
 impl Task {
     /// Only shapes and SHACL rules, without those of OWL.
-    fn engine(self) -> Engine {
+    pub fn engine(self) -> Engine {
         let engine = Engine::new()
             .rule_sets([])
             // The runner asks several questions at the same time.

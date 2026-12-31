@@ -17,7 +17,7 @@ pub fn disallowed(
     severities: Option<&[IriText]>,
 ) -> Result<DisallowedSeverities, Answer> {
     let Some(severities) = severities else {
-        let mut older = [Part::Core10, Part::Sparql10].into_iter();
+        let mut older = [Part::Core10, Part::Sparql10, Part::AdvancedFeatures10].into_iter();
         let is_older = older.any(|part| question.profile == part.profile().into());
         return Ok(match is_older {
             true => DisallowedSeverities::every(),
