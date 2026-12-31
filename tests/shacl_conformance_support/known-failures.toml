@@ -1,0 +1,17 @@
+# Queries that SHACL 1.0 forbids and SHACL 1.2 allows. The engine follows 1.2, whose list of changes has
+# both: https://www.w3.org/TR/shacl12-sparql/ (issue 159). docs/conformance.md explains them.
+
+[[failure]]
+check = "sparql-pre-binding-pre-binding-006/validate-fails"
+result = "wrong-answer"
+reason = "A sub-SELECT that does not select `$this`. SHACL 1.2 has no rule about sub-SELECTs."
+
+[[failure]]
+check = "sparql-pre-binding-unsupported-sparql-002/validate-fails"
+result = "wrong-answer"
+reason = "`VALUES` for a variable that is not pre-bound. SHACL 1.2 only forbids it for one that is."
+
+[[failure]]
+check = "sparql-pre-binding-unsupported-sparql-004/validate-fails"
+result = "wrong-answer"
+reason = "A sub-SELECT that does not select `$this`. SHACL 1.2 has no rule about sub-SELECTs."

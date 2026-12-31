@@ -204,9 +204,9 @@ not there. DASH does so: `dash:IncludedScript` has a property shape of the vocab
 
 ## How it is verified
 
-- The W3C suites for SHACL 1.0 and 1.2 run unmodified. Every case passes, or is on a list: of cases that need something the engine
-  does not have, or of cases for 1.0 that SHACL 1.2 decides in another way. A case that needs something and passes fails the test.
-  [Conformance and testing](../conformance.md) has the numbers.
+- The W3C suites for SHACL 1.0 and 1.2 run unmodified, from the crate `shacl-conformance`. Every case passes, or the test names
+  its other result: for functions that the engine does not have, and for cases for 1.0 that SHACL 1.2 decides in another way. Any other
+  result fails, also an unexpected pass. [Conformance and testing](../conformance.md) has the numbers and explains each case.
 - Random graphs and shapes are compared with a plain evaluation that follows the text of the standard node by node, and random queries over
   random graphs with another SPARQL engine, which runs once for each node.
 - pyshacl-turbo is a reference outside of the tests here: the shapes of its benchmarks, DCAT-AP included, have to give the same

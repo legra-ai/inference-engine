@@ -14,6 +14,8 @@ pub enum EvaluationFailure {
     SeveralValues,
     /// The function has no result for its arguments.
     NoResult,
+    /// A sum has something that is no number.
+    NoNumber,
     /// What says whether a shape or constraint is out of use gives something else than one
     /// `true` or `false`.
     NoTruthValue,
@@ -30,6 +32,7 @@ impl fmt::Display for EvaluationFailure {
                 "an argument of a function has to be one node, and here are several"
             }
             Self::NoResult => "the function has no result for its arguments",
+            Self::NoNumber => "a sum can only have numbers, and here is something else",
             Self::NestedTooDeeply => {
                 "the shapes that expressions give are nested too deeply, or refer to themselves"
             }

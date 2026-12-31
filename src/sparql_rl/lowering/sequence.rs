@@ -42,6 +42,7 @@ impl RuleLowering {
                     self.negation(&negation.body, graph, body)?;
                 }
                 Element::Group(group) => self.group(group, graph, body)?,
+                Element::Combined(combined) => self.combined(combined, graph, body)?,
                 Element::Target(target) => self.target(target, body).map_err(here)?,
                 Element::Conforming(Conforming { node, condition }) => {
                     let conforming = Atom {

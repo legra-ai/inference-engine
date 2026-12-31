@@ -6,6 +6,7 @@ use super::{
 use crate::shacl::{UnsupportedCase, expression::Expression, vocabulary as v};
 use crate::sparql_rl::{Element, RuleElement, TermPattern, Variable};
 use rdf_structural_model::Term;
+use shacl_structural_model::Aggregate;
 use std::collections::HashMap;
 
 /// When a condition is true, and when it is not.
@@ -32,9 +33,9 @@ impl Evaluation<'_> {
             let is_true = Term::Literal(Self::boolean(true));
             return Ok(Truth::known(constants == [is_true]));
         }
-        let input = match condition.form() {
-            Form::Distinct(inner) => return self.truth(inner),
-            Form::Exists(input) => input,
+        match condition.form() {
+            Form::Distinct(inner) => self.truth(inner),
+            Form::Exists(input) => self.exists(input),
             Form::Sparql { .. } | Form::CustomList { .. } | Form::Arg(_) => {
                 let choices = self.nodes(condition)?;
                 let mut truth = Truth {
@@ -56,10 +57,21 @@ impl Evaluation<'_> {
                         all.push([&choice.elements[..], &[case]].concat());
                     }
                 }
-                return Ok(truth);
+                Ok(truth)
             }
-            _ => return self.unsupported_case(v::IF, UnsupportedCase::Condition),
-        };
+            _ => self.unsupported_case(v::IF, UnsupportedCase::Condition),
+        }
+    }
+    /// When an expression gives a node, and when it does not.
+    fn exists(&mut self, input: &Expression) -> Evaluated<Truth> {
+        if let Form::Aggregate {
+            aggregate: Aggregate::Min | Aggregate::Max,
+            input,
+        } = input.form()
+        {
+            // There is a smallest node if there is any.
+            return self.exists(input);
+        }
         if let Some(length) = self.length(input) {
             // It fails if a part does.
             self.nodes(input)?;
@@ -84,12 +96,13 @@ impl Evaluation<'_> {
     ) -> Evaluated<Vec<RuleElement>> {
         let mut absent = Vec::with_capacity(choices.len());
         for choice in choices {
-            let mut presence = choice.presence();
-            if !presence.iter().all(RuleElement::is_plain) {
-                return self.unsupported_case(property, UnsupportedCase::Calculated);
+            for mut presence in choice.presences() {
+                if !presence.iter().all(RuleElement::is_plain) {
+                    return self.unsupported_case(property, UnsupportedCase::Calculated);
+                }
+                self.name_anew(&mut presence);
+                absent.push(Element::absence(presence).here());
             }
-            self.name_anew(&mut presence);
-            absent.push(Element::absence(presence).here());
         }
         Ok(absent)
     }

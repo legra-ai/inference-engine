@@ -8,7 +8,7 @@ use super::{
     distinct::Distinct,
     evaluation::{Evaluated, Evaluation},
 };
-use crate::shacl::EvaluationFailure;
+use crate::shacl::{EvaluationFailure, UnsupportedCase};
 use crate::sparql_rl::RuleElement;
 
 impl Evaluation<'_> {
@@ -30,6 +30,28 @@ impl Evaluation<'_> {
         let found = found?;
         self.only_under(conditions, since)?;
         Ok(found)
+    }
+    /// What a part of an argument gives. `None` if it always fails.
+    pub(super) fn without_failures<T>(
+        &mut self,
+        property: &'static str,
+        evaluate: impl FnOnce(&mut Self) -> Evaluated<T>,
+    ) -> Evaluated<Option<T>> {
+        let since = self.checks.len();
+        let outside = (self.is_conditional, self.is_checked);
+        (self.is_conditional, self.is_checked) = (true, false);
+        let found = evaluate(self);
+        (self.is_conditional, self.is_checked) = outside;
+        let checks = self.checks.split_off(since);
+        let found = found?;
+        if checks.iter().any(|check| check.elements.is_empty()) {
+            return Ok(None);
+        }
+        // The data decides whether it fails, and a pattern cannot be a value of its own.
+        if !checks.is_empty() {
+            return self.unsupported_case(property, UnsupportedCase::PartWithErrors);
+        }
+        Ok(Some(found))
     }
     /// The checks since then are about something that is evaluated under one of the conditions.
     fn only_under(&mut self, conditions: &[Vec<RuleElement>], since: usize) -> Evaluated<()> {

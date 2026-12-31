@@ -146,7 +146,7 @@ impl Evaluation<'_> {
     pub(super) fn is_one_at_most(&self, expression: &Expression) -> bool {
         match expression.form() {
             // A call with several fails itself.
-            Form::Sparql { .. } | Form::CustomList { .. } => true,
+            Form::Sparql { .. } | Form::CustomList { .. } | Form::Aggregate { .. } => true,
             Form::Distinct(inner) => self.is_one_at_most(inner),
             Form::Concat(members) => {
                 let known = members.iter().map(|member| self.length(member));

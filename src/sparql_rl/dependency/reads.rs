@@ -53,6 +53,11 @@ impl<'a> Reads<'a> {
                     }
                 }
                 Element::Group(group) => self.closed(&group.pattern, graph),
+                Element::Combined(combined) => {
+                    for source in &combined.sources {
+                        self.closed(&source.elements, graph);
+                    }
+                }
             }
         }
     }

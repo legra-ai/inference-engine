@@ -110,7 +110,11 @@ impl Evaluation<'_> {
             Form::InstancesOf(classes) => self.instances(classes),
             Form::Distinct(inner) => self.nodes(inner),
             Form::Concat(_) | Form::If { .. } => Ok(self.parts(expression)?.concat()),
-            Form::Aggregate { input, .. } => self.count(input),
+            Form::Aggregate { aggregate, input } => match aggregate {
+                Aggregate::Count => self.count(input),
+                Aggregate::Sum => self.sum(input),
+                Aggregate::Min | Aggregate::Max => self.extreme((*aggregate).into(), input),
+            },
             Form::Sparql {
                 function,
                 arguments,
@@ -226,9 +230,11 @@ impl Evaluation<'_> {
                 is_one.then_some(1)
             }
             Form::Aggregate {
-                aggregate: Aggregate::Count,
+                aggregate: Aggregate::Count | Aggregate::Sum,
                 ..
             } => Some(1),
+            // There is a smallest and a largest one if there is any.
+            Form::Aggregate { input, .. } => self.length(input).map(|length| length.min(1)),
             Form::Distinct(inner) => self.length(inner).filter(|length| *length < 2),
             Form::Concat(members) => members.iter().map(|member| self.length(member)).sum(),
             _ => None,
