@@ -158,7 +158,7 @@ impl Derivation {
             round,
             reviewed,
             workers,
-            groupings: reading.rules.iter().filter_map(GroupingRule::of).collect(),
+            groupings: GroupingRule::each(reading.rules),
             derived: derived.with_workers(count),
             aside: aside.map(|aside| aside.with_workers(count)),
         })

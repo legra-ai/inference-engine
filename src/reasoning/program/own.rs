@@ -20,6 +20,9 @@ pub(crate) const CONSTRUCTED: &str = "urn:inference-engine:constructed:";
 /// The start of the name of a relation with the pairs of nodes that a property path connects.
 pub(crate) const PATHS: &str = "urn:inference-engine:sparql-rl:path:";
 
+/// The start of the name of a relation with the values that several rules put into one group.
+pub(crate) const GATHERED: &str = "urn:inference-engine:sparql-rl:nodes:";
+
 /// The relations that a translation made for itself, each at the place that its rows name.
 ///
 /// They have the solutions of a part of a rule, such as the inside of a `NOT`, with any

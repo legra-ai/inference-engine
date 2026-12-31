@@ -135,7 +135,7 @@ impl<'a> Growth<'a> {
         self.stated.push(false);
         Point(self.edges.len() - 1)
     }
-    fn name(&mut self, scope: &mut Scope<'a>, name: Name<'a>) -> Point {
+    pub(super) fn name(&mut self, scope: &mut Scope<'a>, name: Name<'a>) -> Point {
         *scope.names.entry(name).or_insert_with(|| self.point())
     }
     pub(super) fn edge(&mut self, from: Point, to: Point, is_new: bool) -> Grown<()> {
@@ -144,7 +144,11 @@ impl<'a> Growth<'a> {
         Ok(())
     }
     /// The values that the elements give to their variables.
-    fn elements(&mut self, elements: &'a [RuleElement], graph: MatchedGraph) -> Grown<Scope<'a>> {
+    pub(super) fn elements(
+        &mut self,
+        elements: &'a [RuleElement],
+        graph: MatchedGraph,
+    ) -> Grown<Scope<'a>> {
         let filters = elements.iter().filter_map(|part| match &part.element {
             Element::Filter(condition) => Some(condition),
             _ => None,
@@ -194,6 +198,7 @@ impl<'a> Growth<'a> {
                         self.aggregate(&inner, &group.keys, &one.call, to)?;
                     }
                 }
+                Element::Combined(combined) => self.combined(&mut scope, combined, graph)?,
                 // Nobody looked at what the query reads.
                 Element::Constructed(_)
                 | Element::Filter(_)

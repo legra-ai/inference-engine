@@ -16,7 +16,7 @@ use crate::sparql_rl::{
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::Term;
-use shacl_structural_model::{ExpressionForm, ShaclPath};
+use shacl_structural_model::{Aggregate, ExpressionForm, ShaclPath};
 use std::collections::HashSet;
 
 /// A shape whose nodes are focus nodes of another one.
@@ -185,7 +185,11 @@ impl<'g> DerivedReader<'_, 'g> {
                 arguments,
             } => any(arguments) || self.makes_terms(self.rules.known.body(function)),
             Form::Concat(members) => any(members),
-            Form::Distinct(inner) => self.makes_terms(inner),
+            Form::Distinct(inner)
+            | Form::Aggregate {
+                aggregate: Aggregate::Sum | Aggregate::Min | Aggregate::Max,
+                input: inner,
+            } => self.makes_terms(inner),
             Form::If { branches, .. } => {
                 let mut branches = branches.then().into_iter().chain(branches.otherwise());
                 branches.any(|branch| self.makes_terms(branch))

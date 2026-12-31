@@ -7,7 +7,6 @@ mod plain;
 mod queries;
 mod random;
 mod reifiers;
-mod w3c;
 use super::{Basis, Hierarchy, ShapeResults, Validator, results::Violation};
 use crate::{
     engine::{

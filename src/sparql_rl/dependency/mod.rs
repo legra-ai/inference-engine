@@ -1,6 +1,8 @@
 //! Which rules can read what other rules conclude.
 
 mod acyclic;
+#[cfg(all(test, feature = "engine"))]
+mod combined_tests;
 mod graph;
 #[cfg(feature = "engine")]
 mod growth;

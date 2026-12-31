@@ -17,6 +17,8 @@ pub enum UnsupportedCase {
     ListWithErrors,
     /// An argument of these functions with a part that fails for some focus nodes only.
     PartWithErrors,
+    /// One value for several nodes, of which one is a new term.
+    NewTerm,
 }
 impl fmt::Display for UnsupportedCase {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -36,6 +38,7 @@ impl fmt::Display for UnsupportedCase {
             Self::PartWithErrors => {
                 "in an argument of coalesce, if, && or ||, if a part of it fails for some nodes only"
             }
+            Self::NewTerm => "for several nodes with a new term of uuid, struuid or bnode",
         })
     }
 }

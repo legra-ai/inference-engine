@@ -12,7 +12,7 @@ pub const BASE_TRIPLE_RELATION: &str = "urn:inference-engine:sparql-rl:base-trip
 pub(crate) const CONCLUDED_TRIPLE_RELATION: &str = "urn:inference-engine:concluded-triple";
 
 /// A relation that this crate can supply or store.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum Relation {
     /// Subject, predicate and object of the facts of a graph.
     Triple,

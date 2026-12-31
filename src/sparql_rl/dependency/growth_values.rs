@@ -1,9 +1,10 @@
 //! What the value of an expression is made of.
 use super::growth::{Growth, Point, Scope};
-use super::overlap::TooManyComparisons;
+use super::overlap::{Name, TooManyComparisons};
+use crate::sparql_rl::{Combined, MatchedGraph};
 use crate::sparql_syntax::{
     AggregateArgument, AggregateCall, AggregateFunction, BinaryOperator, BuiltInFunction,
-    Expression, UnaryOperator, Variable,
+    Expression, TermPattern, UnaryOperator, Variable,
 };
 use iri_rfc3987::Iri;
 
@@ -99,6 +100,25 @@ impl<'a> Growth<'a> {
             }
         };
         argument.map_or(Ok(()), |from| self.edge(from, to, is_new))
+    }
+    /// The smallest and the largest node are one of the nodes, and a sum can be a new number.
+    pub(super) fn combined(
+        &mut self,
+        scope: &mut Scope<'a>,
+        combined: &'a Combined,
+        graph: MatchedGraph,
+    ) -> Result<(), TooManyComparisons> {
+        let is_new = combined.function == AggregateFunction::Sum;
+        let to = self.name(scope, Name::Variable(&combined.variable));
+        for source in &combined.sources {
+            let inner = self.elements(&source.elements, graph)?;
+            if let TermPattern::Variable(node) = &source.node
+                && let Some(from) = inner.variable(node).or_else(|| scope.variable(node))
+            {
+                self.edge(from, to, is_new)?;
+            }
+        }
+        Ok(())
     }
 }
 impl BinaryOperator {

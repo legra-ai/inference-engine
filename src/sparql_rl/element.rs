@@ -1,6 +1,6 @@
 use crate::sparql_syntax::{
-    AggregateCall, Expression, PathPattern, Position, PredicatePattern, TermPattern, TriplePattern,
-    Variable,
+    AggregateCall, AggregateFunction, Expression, PathPattern, Position, PredicatePattern,
+    TermPattern, TriplePattern, Variable,
 };
 use iri_rfc3987::Iri;
 
@@ -38,6 +38,8 @@ pub enum Element {
     Set(Assignment),
     /// `GROUP`: aggregates the matches of its own pattern.
     Group(Group),
+    /// One value for all nodes that some patterns give. No text has it.
+    Combined(Combined),
     /// The nodes that a rule of a SHACL shape is for. No text has it.
     Target(Target),
     /// The node of such a rule conforms to some shapes. No text has it either.
@@ -178,6 +180,35 @@ pub struct Group {
     /// What is calculated for each group.
     // bounded: written out in one rule.
     pub aggregates: Vec<AggregateAssignment>,
+}
+
+/// The sum of the nodes that several patterns give, or the smallest or largest one. Each node is
+/// there once. Without any, nothing matches.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct Combined {
+    /// Where it stands in the text.
+    pub position: Position,
+    /// The variables with a value from outside that the sources read. Each of their values has a
+    /// result of its own.
+    // bounded: variables that one rule names.
+    pub keys: Vec<Variable>,
+    /// What gives the nodes.
+    // bounded: by the size of one expression.
+    pub sources: Vec<Source>,
+    /// What is calculated.
+    pub function: AggregateFunction,
+    /// The variable that gets the result.
+    pub variable: Variable,
+}
+
+/// A pattern that gives nodes. It can have everything that a rule body can have.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct Source {
+    /// What has to match.
+    // bounded: `RuleLimits::body_elements` for the whole rule.
+    pub elements: Vec<RuleElement>,
+    /// A constant, or a variable of the pattern or from outside.
+    pub node: TermPattern,
 }
 
 /// `?variable := COUNT(*)` in a group.

@@ -6,6 +6,7 @@
 
 mod aggregates;
 mod casts;
+mod combined;
 mod conditions;
 mod conjunction;
 mod error;

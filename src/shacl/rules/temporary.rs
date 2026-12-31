@@ -1,7 +1,8 @@
 //! Whether rules can mark facts as temporary.
 use crate::shacl::vocabulary as v;
 use crate::sparql_rl::{
-    BuiltInFunction, Element, Expression, PredicatePattern, Rule, TermPattern, TriplePattern,
+    BuiltInFunction, Element, Expression, PredicatePattern, Rule, RuleElement, TermPattern,
+    TriplePattern,
 };
 
 /// Whether a rule can conclude something with `sh:tempTriple`.
@@ -30,21 +31,23 @@ impl Rule {
     }
     /// Whether it can find or make an IRI that is no term of the data by itself.
     pub(super) fn makes_names(&self) -> bool {
-        self.body.iter().any(|part| match &part.element {
+        self.body.iter().any(RuleElement::makes_names)
+    }
+}
+impl RuleElement {
+    fn makes_names(&self) -> bool {
+        match &self.element {
             Element::Triple(pattern) => pattern.opens_triple_terms(),
             Element::Path(_) | Element::Target(_) => false,
             Element::Set(set) => set.expression.makes_names(),
-            Element::Group(group) => {
-                let mut parts = group.pattern.iter();
-                parts.any(|part| match &part.element {
-                    Element::Triple(pattern) => pattern.opens_triple_terms(),
-                    Element::Set(set) => set.expression.makes_names(),
-                    _ => false,
-                })
+            Element::Group(group) => group.pattern.iter().any(Self::makes_names),
+            Element::Combined(combined) => {
+                let mut sources = combined.sources.iter();
+                sources.any(|source| source.elements.iter().any(Self::makes_names))
             }
             Element::Constructed(_) => true,
             Element::Filter(_) | Element::Not(_) | Element::Conforming(_) => false,
-        })
+        }
     }
 }
 impl TriplePattern {
