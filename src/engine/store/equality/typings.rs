@@ -7,14 +7,50 @@ use super::{
         literals::Typing,
         relation::View,
         run::{KeySession, Keys},
+        service::Handle,
     },
     Pairs, Spelled,
+    values::Values,
 };
-use crate::engine::id::Id;
-use rdf_reasoning::NumericIdentityPolicy;
+use crate::engine::{datatypes::Mentions, id::Id};
+use rdf_reasoning::{NumericIdentityPolicy, RdfMappedDatatypeSet};
 use std::{io, sync::Arc};
 
+impl Handle {
+    /// The datatypes that contain the value of a literal: those of [`Spelled::typings`] too.
+    pub async fn datatypes_of_value(&self, literal: Id) -> io::Result<RdfMappedDatatypeSet> {
+        let lexicon = &self.0.lexicon;
+        let Some(members) = lexicon.members().await? else {
+            return Ok(RdfMappedDatatypeSet::EMPTY);
+        };
+        let of = async |literal: u64| -> io::Result<u64> {
+            let mut row = members.range([literal, 0]..=[literal, u64::MAX]);
+            Ok(row.fill().await?.map_or(0, |rows| rows[0][1]))
+        };
+        let mut bits = of(literal.number()).await?;
+        if lexicon.identity().policy == NumericIdentityPolicy::ExactNumber
+            && let Some(spelled) = self.spelled()
+            && let Some(first) = spelled.first(literal.number()).await?
+            && let Some(hash) = Values::new(lexicon).hash(first).await?
+        {
+            let mut rows = spelled.hashed.range([hash, 0]..=[hash, u64::MAX]);
+            while let Some(rows) = rows.next().await? {
+                for [_, other] in rows {
+                    if spelled.first(*other).await? == Some(first) {
+                        bits |= of(*other).await?;
+                    }
+                }
+            }
+        }
+        Ok(Mentions::from_bits(bits).0)
+    }
+}
 impl Spelled {
+    /// The first of the literals with the value of this one, if it is not the only one.
+    async fn first(&self, literal: u64) -> io::Result<Option<u64>> {
+        let mut row = self.literals.range([literal, 0]..=[literal, u64::MAX]);
+        Ok(row.fill().await?.map(|rows| rows[0][1]))
+    }
     /// Each literal of a graph in the datatypes of all literals there with its value.
     ///
     /// By the policy `exact-number` the integer 1 and the double 1 are one value, which is

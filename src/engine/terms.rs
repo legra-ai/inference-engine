@@ -86,6 +86,10 @@ impl LiteralTermAccess for Terms {
         let datatype = term.class().datatype();
         Ok(datatype.is_some_and(|datatype| datatypes.contains(datatype)))
     }
+    async fn datatypes_of_value(&self, term: &Id) -> io::Result<Option<RdfMappedDatatypeSet>> {
+        self.work.step()?;
+        self.storage.datatypes_of_value(*term).await.map(Some)
+    }
 }
 impl Rdf12ContainerAccess for Terms {
     type ContainerIri<'a> = String;

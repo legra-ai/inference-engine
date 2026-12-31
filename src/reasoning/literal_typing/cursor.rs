@@ -47,6 +47,19 @@ pub trait LiteralTermAccess: EntailmentTerms {
             }))
         }
     }
+    /// The datatypes that contain the value of a literal, whatever its own datatype is.
+    ///
+    /// `None`, as by default, if the dictionary does not know them. A closure then takes every
+    /// typing of a literal that comes from a rule as false, unless it has the typing already.
+    /// So a store in which equal literals become one term has to know them: the one that is
+    /// left gets the typings of the others.
+    fn datatypes_of_value(
+        &self,
+        term: &Self::Term,
+    ) -> impl Future<Output = Result<Option<RdfMappedDatatypeSet>, Self::Error>> + Send {
+        let _ = term;
+        async { Ok(None) }
+    }
 }
 
 /// Failure to enumerate or open a selected literal; never successful EOF.

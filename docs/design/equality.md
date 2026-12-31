@@ -145,6 +145,11 @@ input, so they do not depend on workers, memory or spilling, but they do depend 
 the order of the input. The linked and compact outputs, which do show a choice, make
 their own.
 
+A literal gets its datatypes by its value, before the rules run. A literal that only the condition of a rule
+names is not in the graph and gets none, but it can come to stand for one that is. Its typings then arrive during the
+run. So whether a typing is an error depends on the value, whatever spelling stands for it: `1.0` is an integer,
+and `1.5` is not. A strict run and one that reports findings decide this in the same way.
+
 ## Output
 
 [Equal terms](../equal-terms.md#three-forms-of-output) has the three forms and how to choose.
