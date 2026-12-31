@@ -193,7 +193,7 @@ All 78 rules: inverse and transitive properties, chains, keys, equal names and c
 
 ### SHACL shapes
 
-Say what your data must look like, also in SPARQL. All 260 W3C tests for Core pass.
+Say what your data must look like, also in SPARQL. All 174 W3C tests for Core 1.2 pass.
 
 [`shacl10-core`](https://ekgf.org/conformance-profiles/shacl10-core/) [`shacl12-core`](https://ekgf.org/conformance-profiles/shacl12-core/) [`shacl10-sparql`](https://ekgf.org/conformance-profiles/shacl10-sparql/) [`shacl12-sparql-validation`](https://ekgf.org/conformance-profiles/shacl12-sparql-validation/)
 

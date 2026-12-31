@@ -76,8 +76,8 @@ Rust programs can also ask whether a graph follows under RDFS. That works for [m
 
 | Profile | What the engine does | Support | Details |
 | --- | --- | --- | --- |
-| [`shacl10-core`](https://ekgf.org/conformance-profiles/shacl10-core/) | Checks data | Yes | All 98 W3C tests pass. |
-| [`shacl12-core`](https://ekgf.org/conformance-profiles/shacl12-core/) | Checks data | Yes | All 162 W3C tests pass. Conformance is told as 1.2 defines it. For 1.0, add `--conformance-disallows any`. |
+| [`shacl10-core`](https://ekgf.org/conformance-profiles/shacl10-core/) | Checks data | Yes | 96 of 98 W3C tests pass. For [the other two](conformance.md#shacl-cases-without-the-expected-result) no answer is known to be right. |
+| [`shacl12-core`](https://ekgf.org/conformance-profiles/shacl12-core/) | Checks data | Yes | All 174 W3C tests pass. Conformance is told as 1.2 defines it. For 1.0, add `--conformance-disallows any`. |
 | [`shacl10-sparql`](https://ekgf.org/conformance-profiles/shacl10-sparql/) | Checks data | Partly | Queries cannot have [`GRAPH` and three functions](cli.md#sparql-in-shapes). Where 1.0 and 1.2 differ, the engine does what 1.2 says. |
 | [`shacl12-sparql-validation`](https://ekgf.org/conformance-profiles/shacl12-sparql-validation/) | Checks data | Partly | The same. |
 | [`shacl12-sparql-node-expr`](https://ekgf.org/conformance-profiles/shacl12-sparql-node-expr/) | Calculates | Partly | [Queries as expressions](cli.md#queries-as-expressions) work, but not inside another expression. |
