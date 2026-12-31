@@ -14,6 +14,9 @@ use std::{
 };
 use tokio::sync::{mpsc, oneshot};
 
+#[cfg(test)]
+mod tests;
+
 /// Ends when the output is complete, or when every [`Writer`] of it is dropped.
 pub(super) type WriterThread = JoinHandle<()>;
 
@@ -27,6 +30,7 @@ enum Message {
 
 #[derive(Clone)]
 pub(super) struct Writer {
+    /// Closes when the thread ends, after the reason is known. Nothing else tells that safely.
     messages: mpsc::Sender<Message>,
     failure: Arc<Mutex<Option<io::Error>>>,
 }
@@ -39,8 +43,13 @@ impl Writer {
         path: Option<&Path>,
         scratch: &Path,
     ) -> io::Result<(Self, WriterThread)> {
-        let mut destination = Destination::create(args, path, scratch)?;
-        let mut limit = OutputLimit::new(args);
+        let destination = Destination::create(args, path, scratch)?;
+        Self::run(destination, OutputLimit::new(args))
+    }
+    fn run(
+        mut destination: Destination,
+        mut limit: OutputLimit,
+    ) -> io::Result<(Self, WriterThread)> {
         let (messages, received) = mpsc::channel(Self::QUEUE);
         let failure = Arc::new(Mutex::new(None));
         let failed = failure.clone();
@@ -67,17 +76,20 @@ impl Writer {
                     Ok(())
                 };
                 let result = write();
-                // The queue closes after the reason is known.
+                // The queue closes after this. In a panic it closes without a reason.
                 if let Err(error) = result {
                     *failed.lock().unwrap_or_else(PoisonError::into_inner) = Some(error);
                 }
             })?;
         Ok((Self { messages, failure }, thread))
     }
+    /// Why the thread has ended, for everybody who asks. Only after the queue is closed.
     fn failure(&self) -> io::Error {
-        let mut failure = self.failure.lock().unwrap_or_else(PoisonError::into_inner);
-        let failure = failure.take();
-        failure.unwrap_or_else(|| io::Error::other("the output has stopped"))
+        let failure = self.failure.lock().unwrap_or_else(PoisonError::into_inner);
+        match &*failure {
+            Some(error) => io::Error::new(error.kind(), error.to_string()),
+            None => io::Error::other("the output thread panicked"),
+        }
     }
     pub async fn write(&self, bytes: Vec<u8>) -> io::Result<()> {
         if bytes.is_empty() {
@@ -96,7 +108,11 @@ impl Writer {
         let (done, finished) = oneshot::channel();
         let sent = self.messages.send(message(done)).await;
         sent.map_err(|_| self.failure())?;
-        finished.await.map_err(|_| self.failure())
+        match finished.await {
+            Ok(()) => Ok(()),
+            // The thread is on its way out, and may not have said why yet.
+            Err(_) => Err(self.stopped().await),
+        }
     }
     /// Completes with the reason when the thread stops by itself.
     pub async fn stopped(&self) -> io::Error {
