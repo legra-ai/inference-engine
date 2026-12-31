@@ -5,34 +5,42 @@
 mod sparql12_rl_conformance_support;
 use sparql_conformance::{
     Part, SparqlSuite,
-    conformance_core::{index::CheckKind, judge::Grade},
+    conformance_core::{index::CheckKind, judge::Grade, runner::Runner},
 };
-use sparql12_rl_conformance_support::{SparqlRl, conformance_support::Expected};
+use sparql12_rl_conformance_support::SparqlRl;
 use std::process::ExitCode;
 
-/// All checks pass.
-const RULES: Expected = Expected(&[
+/// All checks pass. Any other result fails, also "not supported".
+const RULES: &[(CheckKind, Grade, usize)] = &[
     (CheckKind::Read, Grade::Passed, 146),
     (CheckKind::Refuse, Grade::Passed, 66),
     (CheckKind::Derive, Grade::Passed, 75),
-]);
-const WELL_FORMED: Expected = Expected(&[
+];
+const WELL_FORMED: &[(CheckKind, Grade, usize)] = &[
     (CheckKind::Member, Grade::Passed, 40),
     (CheckKind::NotMember, Grade::Passed, 46),
-]);
-const STRATIFIED: Expected = Expected(&[
+];
+const STRATIFIED: &[(CheckKind, Grade, usize)] = &[
     (CheckKind::Member, Grade::Passed, 11),
     (CheckKind::NotMember, Grade::Passed, 10),
-]);
+];
 
 #[tokio::main]
 async fn main() -> ExitCode {
     let suite = SparqlSuite::w3c_sparql12_rl().expect("the suite is in the crate");
     let selections = [
-        (Part::Rules12, &RULES),
-        (Part::RulesWellFormed12, &WELL_FORMED),
-        (Part::RulesStratified12, &STRATIFIED),
+        (Part::Rules12, RULES),
+        (Part::RulesWellFormed12, WELL_FORMED),
+        (Part::RulesStratified12, STRATIFIED),
     ];
-    let selections = selections.map(|(part, expected)| (suite.checks(part), expected));
-    Expected::run(SparqlRl, selections).await
+    let selections = selections.map(|(part, expected)| {
+        let checks = suite.checks(part);
+        checks.expected_results(expected.iter().copied())
+    });
+    let runner = Runner::new(SparqlRl);
+    selections
+        .into_iter()
+        .fold(runner, Runner::select)
+        .main()
+        .await
 }

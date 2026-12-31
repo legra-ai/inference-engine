@@ -5,22 +5,23 @@
 mod shacl_conformance_support;
 use shacl_conformance::{
     Part, ShaclSuite,
-    conformance_core::{index::CheckKind, judge::Grade},
+    conformance_core::{index::CheckKind, judge::Grade, runner::Runner},
 };
-use shacl_conformance_support::{Shacl, conformance_support::Expected};
+use shacl_conformance_support::Shacl;
 use std::process::ExitCode;
 
-/// All checks pass.
-const EXPECTED: Expected = Expected(&[
+/// All checks pass. Any other result fails, also "not supported".
+const EXPECTED: &[(CheckKind, Grade, usize)] = &[
     (CheckKind::Derive, Grade::Passed, 36),
     (CheckKind::DeriveFails, Grade::Passed, 6),
     (CheckKind::Conforms, Grade::Passed, 5),
     (CheckKind::ValidateFails, Grade::Passed, 1),
-]);
+];
 
 #[tokio::main]
 async fn main() -> ExitCode {
     let suite = ShaclSuite::w3c_shacl12().expect("the suite is in the crate");
     let checks = suite.checks(Part::InferenceRules12);
-    Expected::run(Shacl, [(checks, &EXPECTED)]).await
+    let checks = checks.expected_results(EXPECTED.iter().copied());
+    Runner::new(Shacl).select(checks).main().await
 }
