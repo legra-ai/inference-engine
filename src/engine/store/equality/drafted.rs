@@ -3,8 +3,8 @@
 //! Such a conclusion can be a temporary fact, and is gone in the end. So a draft keeps each one
 //! with the literals that its rule names. The graph gets the literals of those that stay.
 use super::{
-    super::{Env, key::Key, run::Keys, stated::Stated},
-    Asked,
+    super::{Env, graph::Graph, key::Key, run::Keys, stated::Stated},
+    Asked, Classes,
 };
 use sort_governor::{ColumnRun, ColumnSession};
 use std::{
@@ -40,14 +40,35 @@ impl Drafted {
         Ok(rows.finish().await?)
     }
 }
-impl Asked {
-    /// The drafts of the graph are finished, and these facts are left of what rules concluded.
-    pub async fn settle(
-        &self,
+impl Graph {
+    /// This is the last draft, and these facts are left of what rules concluded on all of them.
+    /// So it is certain now which literals the graph gets.
+    pub(in crate::engine::store) async fn settle_literals(
+        &mut self,
         written: &[DraftedRun],
         facts: &Keys,
         stated: &Stated,
     ) -> io::Result<()> {
+        let Some(asked) = self.classes().map(Classes::asked).cloned() else {
+            return Ok(());
+        };
+        let mut gone = asked.settle(written, facts, stated).await?;
+        stated.keep_absent(&mut gone).await?;
+        let rows = std::iter::once(facts).chain(stated.runs.iter());
+        self.keep_unopened(rows, &mut gone).await?;
+        asked.lose(&gone);
+        Ok(())
+    }
+}
+impl Asked {
+    /// Take the literals of the conclusions that stay. Returns those that a draft had, but maybe
+    /// only from a conclusion that is gone.
+    async fn settle(
+        &self,
+        written: &[DraftedRun],
+        facts: &Keys,
+        stated: &Stated,
+    ) -> io::Result<BTreeSet<u64>> {
         // Whether a conclusion with the literal stays.
         // bounded: the constants of one finite program.
         let mut stay: BTreeMap<u64, bool> = BTreeMap::new();
@@ -75,9 +96,7 @@ impl Asked {
                 gone.insert(literal);
             }
         }
-        stated.keep_absent(&mut gone).await?;
-        self.lose(&gone);
-        Ok(())
+        Ok(gone)
     }
 }
 impl Stated {

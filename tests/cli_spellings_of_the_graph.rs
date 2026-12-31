@@ -12,6 +12,7 @@ const OTHERS: [&str; 3] = ["01", "1.0", "1.00"];
 const FORMS: [&str; 3] = ["linked", "compact", "expanded"];
 const NAMES: &str = "PREFIX : <http://e/>
 PREFIX owl: <http://www.w3.org/2002/07/owl#>
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>\n";
 const SHACL: &str = "PREFIX sh: <http://www.w3.org/ns/shacl#>
@@ -66,6 +67,7 @@ fn run(data: &str, (name, text): (&str, &str), more: &str) -> Outcome {
     let facts = String::from_utf8(output.stdout).unwrap();
     let errors = String::from_utf8(output.stderr).unwrap();
     assert_ne!(output.status.code(), Some(2), "{text}: {errors}");
+    assert!(!errors.contains("inference-engine: reading"), "{errors}");
     Outcome {
         status: output.status.code(),
         facts: facts.lines().map(short).collect(),
@@ -214,6 +216,19 @@ fn a_conclusion_that_is_gone_adds_no_spelling() {
             assert!(values(&found, "t").is_empty(), "{rules}");
             assert_eq!(values(&found, "r"), expected, "{rules}: {}", found.errors);
         }
+    }
+    // The input has it only in a triple term, into which a rule looks. It is also there if no
+    // conclusion with it is gone.
+    let data = ":a :q 1 . :x rdf:reifies <<( :a :z 01 )>> .";
+    let looks = shacl_rule(
+        "Looks",
+        "?s :r ?o",
+        "?x <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> <<( ?s :z ?o )>>",
+        false,
+    );
+    for rules in [looks.clone(), hidden() + &looks] {
+        let found = run(data, ("s.ttl", &rules), "--same-as expanded");
+        assert_eq!(values(&found, "r"), both, "{rules}");
     }
     // A later fact makes it wrong, so the graph is derived again without the rules.
     let rule = "RULE { ?x :r 01 } WHERE { ?x :q ?v . NOT { ?x :p ?w } }";

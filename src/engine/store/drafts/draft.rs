@@ -201,14 +201,13 @@ impl Graph {
             self.handle.settle_findings(&taking.refused).await?;
         }
         earlier.written.push(draft.written.finish(&env).await?);
-        if is_last && let Some(classes) = self.classes() {
-            let asked = classes.asked();
-            asked
-                .settle(&earlier.written, &taking.facts, &draft.stated)
-                .await?;
+        let TakingBack { facts, refused, .. } = taking;
+        if is_last {
+            let written = &earlier.written;
+            Box::pin(self.settle_literals(written, &facts, &draft.stated)).await?;
         }
-        earlier.facts = Some(taking.facts);
-        earlier.refused = Some(taking.refused);
+        earlier.facts = Some(facts);
+        earlier.refused = Some(refused);
         earlier
             .names
             .extend(self.classes().and_then(|c| c.renames()).cloned());
