@@ -83,6 +83,11 @@ harness = false
 required-features = ["engine"]
 
 [[test]]
+name = "owl2_rules_conformance"
+harness = false
+required-features = ["engine"]
+
+[[test]]
 name = "rdfs_conformance"
 harness = false
 

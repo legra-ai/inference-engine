@@ -1,0 +1,10 @@
+# What the engine does not find in the cases of owl2-rl-rules. A check that passes again must leave this list.
+[[failure]]
+check = "cls-uni-two-in-one-place/entails"
+result = "nothing-found"
+reason = "The list has a part with two first members. The engine reports it as malformed, and does not use it."
+
+[[failure]]
+check = "prp-spo2-long/entails"
+result = "nothing-found"
+reason = "The chain has more than 32 properties. The engine does not use it, and warns."
