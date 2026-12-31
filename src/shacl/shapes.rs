@@ -11,7 +11,7 @@ use super::{
 #[cfg(feature = "engine")]
 use crate::engine::PreparedQuery;
 use iri_rfc3987::Iri;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 /// All shapes of a shapes graph that are not deactivated.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -26,7 +26,7 @@ pub struct Shapes {
     /// Shapes with a term that is not supported yet, by their places, and those that refer to
     /// them. Only the data and expressions can ask for them.
     // bounded: by the statements of the shapes graph, as is the other one.
-    pub(super) unsupported: HashMap<usize, ShapeError>,
+    pub(super) unsupported: BTreeMap<usize, ShapeError>,
     /// What the shapes graph has without an effect.
     #[cfg(feature = "engine")]
     pub(super) ignored: Vec<Ignored>,

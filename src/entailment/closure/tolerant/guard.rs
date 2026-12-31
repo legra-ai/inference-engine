@@ -2,7 +2,7 @@ use super::{Rdfs12Finding, Rdfs12FindingSink, facts::DatatypeFacts, view::SoundV
 use crate::{
     entailment::{
         NumericValueError, NumericValueLimits, Rdf12SelectedMap, ValueModelLimits,
-        numeric::values::Recognition, rdf::SelectedReads,
+        closure::resources::MappedLiterals, numeric::values::Recognition, rdf::SelectedReads,
     },
     reasoning::{
         Cardinality, Conclusions, EqualityConflict, EqualityConflicts, EqualityRound, Evidence,
@@ -138,9 +138,14 @@ where
             return Ok(true);
         }
         let certain = self.rules.certain[class];
-        if self.literals.access.has_datatype_in(&triple[0], certain).await?
-            // The typings that follow from the literal's value are all stored.
+        let datatype = self.rules.catalogue.classes[class].0;
+        let access = self.literals.access;
+        let literals = MappedLiterals { access, map };
+        if access.has_datatype_in(&triple[0], certain).await?
+            // The typings that follow from the values are there before the rules run. The
+            // literal can get others from one with the same value.
             || self.store.contains(triple).await?
+            || literals.is_in(&triple[0], datatype).await?
         {
             return Ok(true);
         }
@@ -148,7 +153,7 @@ where
         if self.literals.has_value(&triple[0]).await? {
             let finding = Rdfs12Finding::LiteralOutsideDatatype {
                 literal: triple[0].clone(),
-                datatype: self.rules.catalogue.classes[class].0,
+                datatype,
                 statement: self.statement(inference),
             };
             self.record(finding).await?;
