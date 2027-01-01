@@ -1748,7 +1748,7 @@ dependencies = [
 
 [[package]]
 name = "inference-engine"
-version = "0.1.132"
+version = "0.1.133"
 dependencies = [
  "anyhow",
  "blake3",
@@ -1796,7 +1796,7 @@ dependencies = [
 
 [[package]]
 name = "inference-engine-node"
-version = "0.1.132"
+version = "0.1.133"
 dependencies = [
  "inference-engine",
  "napi",
@@ -1807,7 +1807,7 @@ dependencies = [
 
 [[package]]
 name = "inference-engine-python"
-version = "0.1.132"
+version = "0.1.133"
 dependencies = [
  "inference-engine",
  "pyo3",
@@ -2674,9 +2674,9 @@ dependencies = [
 
 [[package]]
 name = "rdf-turtle-codec"
-version = "0.0.69"
+version = "0.0.72"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8cba3c0239f0c2e28b1bfdcd5f15cb170be3a158b8805b2252369918abb97a1"
+checksum = "dddecbfacf30a04262553b6984f8d08490145a06573cc19a5d8b1f99079a11b4"
 dependencies = [
  "borrow-or-share",
  "iri-namespace",
@@ -3015,9 +3015,9 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "sort-governor"
-version = "0.4.38"
+version = "0.4.39"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cbee97bcfeac389b3ac6c0a0f76f55fef9eba15491a9c116c954ece0b31aa679"
+checksum = "9bbd1b7a02dbf3dbc99f6dc4fea92832fb33d02a276edb4d10ccff1e5c1a67d0"
 dependencies = [
  "aes-gcm",
  "async-fs-io",
@@ -3658,9 +3658,9 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xsd-datatypes"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad121908a5d488f11da3d76d2a22ff93cfb238d0fef638d5dc15ca2e8c409acb"
+checksum = "b01b20acfe867d9a1cc0cafe8883427e608606155077283459eace5881622e17"
 dependencies = [
  "num-bigint",
  "rhusky",
