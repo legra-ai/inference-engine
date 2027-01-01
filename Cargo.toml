@@ -66,6 +66,7 @@ tokio = { version = "1.54.1", features = ["macros", "rt", "fs", "sync"] }
 oxttl = { version = "0.2.5", features = ["rdf-12"] }
 oxrdf = { version = "0.3.5", features = ["rdf-12"] }
 oxrdfio = { version = "0.2.7", features = ["rdf-12", "async-tokio"] }
+datalog-conformance = "0.0.3"
 owl2-conformance = "0.0.14"
 rdfs-conformance = "0.0.3"
 shacl-conformance = "0.0.3"
@@ -111,6 +112,11 @@ required-features = ["engine"]
 
 [[test]]
 name = "shacl_expressions_conformance"
+harness = false
+required-features = ["engine"]
+
+[[test]]
+name = "datalog_cases_conformance"
 harness = false
 required-features = ["engine"]
 
