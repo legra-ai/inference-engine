@@ -1,4 +1,5 @@
 //! A set of rules, and what the engine says about it.
+use datalog_conformance::Level;
 use inference_engine::sparql_rl::{
     CheckError, CheckedRuleSet, ExecutableRuleSet, ParseError, ParseOptions, RuleLimits, RuleSet,
 };
@@ -18,6 +19,12 @@ pub struct Rules {
     limits: RuleLimits,
 }
 impl Rules {
+    /// The profiles of rules that have layers.
+    const LAYERS: [fn() -> ProfileToken; 3] = [
+        || Part::RulesStratified12.profile().into(),
+        || Level::Stratified.into(),
+        || Level::StratifiedAggregates.into(),
+    ];
     pub fn are_in(media_type: &MediaType) -> bool {
         media_type.as_str() == "application/sparql-rl"
     }
@@ -63,7 +70,7 @@ impl Rules {
             let rules = Self::read(document).await?;
             let is_member = if *profile == Part::RulesWellFormed12.profile().into() {
                 rules.rules.check_well_formed().is_ok()
-            } else if *profile == Part::RulesStratified12.profile().into() {
+            } else if Self::LAYERS.iter().any(|layers| *profile == layers()) {
                 match rules.checked() {
                     Ok(_) => true,
                     Err(CheckError::Unstratifiable(_)) => false,

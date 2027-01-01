@@ -540,6 +540,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "datalog-conformance"
+version = "0.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "47c2e8240cb285eae81c51a6813c133f35253cb4f4a3eebc4344310740ef7d6d"
+dependencies = [
+ "conformance-core",
+]
+
+[[package]]
 name = "datalog-structural-model"
 version = "3.2.64"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1754,6 +1763,7 @@ dependencies = [
  "blake3",
  "chrono",
  "clap",
+ "datalog-conformance",
  "datalog-structural-model",
  "fancy-regex",
  "fs4",
