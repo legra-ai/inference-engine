@@ -3,7 +3,12 @@
 pub mod conformance_support;
 mod rules;
 use conformance_support::{Document, Sender};
-use inference_engine::engine::{Collected, Engine, FindingKind, RunEnd, Statements};
+use datalog_conformance::Feature;
+use inference_engine::{
+    engine::{Collected, Engine, FindingKind, RuleSet, RunEnd, SameAs, Statements},
+    reasoning::RuleBlock,
+};
+use rdf_structural_model::Quad;
 use rules::Rules;
 use sparql_conformance::conformance_core::{
     index::MediaType,
@@ -17,15 +22,29 @@ pub struct SparqlRl;
 impl SparqlRl {
     /// Sends what the rules infer from the data.
     async fn derive(data: &Input, rules: &Input, facts: &mut FactSink) -> Result<Reply, Answer> {
+        let data = Document::statements(data, 0).await?;
+        Self::run(Engine::new().rule_sets([]), rules, data, facts).await
+    }
+    /// Sends what the rules infer when `owl:sameAs` is equality. They have the facts too.
+    async fn equality(rules: &Input, facts: &mut FactSink) -> Result<Reply, Answer> {
         let engine = Engine::new()
-            .rule_sets([])
+            .rule_sets([RuleSet::Block(RuleBlock::OwlEquality)])
+            .same_as(SameAs::Expanded);
+        Self::run(engine, rules, Vec::new(), facts).await
+    }
+    async fn run(
+        engine: Engine,
+        rules: &Input,
+        data: Vec<Quad>,
+        facts: &mut FactSink,
+    ) -> Result<Reply, Answer> {
+        let engine = engine
             .rules(Rules::read(rules).await?.executable()?)
             // The runner asks several questions at the same time.
             .workers(NonZeroUsize::MIN)
             .memory(64 << 20);
-        let data = Statements::new(Document::statements(data, 0).await?);
         let mut results = Collected::default();
-        match engine.run(data, &mut results).await {
+        match engine.run(Statements::new(data), &mut results).await {
             Ok(RunEnd::Complete(_)) => {}
             Ok(RunEnd::Limit(limit, _)) => {
                 return Err(Answer::error(ProductErrorKind::Limit, limit.to_string()));
@@ -58,6 +77,9 @@ impl Product for SparqlRl {
                 membership.map(Reply::from)
             }
             Asked::Derivation { data, rules } => Self::derive(data, rules, facts).await,
+            Asked::Entailment { premise, .. } if question.profile == Feature::Equality.into() => {
+                Self::equality(premise, facts).await
+            }
             _ => Err(Answer::Unsupported(
                 "rules answer no such question".to_owned(),
             )),

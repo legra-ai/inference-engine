@@ -32,7 +32,12 @@ impl Document {
         Self::format(media_type).is_some()
     }
     fn format(media_type: &MediaType) -> Option<RdfFormat> {
-        let known = [RdfFormat::RdfXml, RdfFormat::Turtle, RdfFormat::NTriples];
+        let known = [
+            RdfFormat::RdfXml,
+            RdfFormat::Turtle,
+            RdfFormat::NTriples,
+            RdfFormat::NQuads,
+        ];
         RdfFormat::from_media_type(media_type.as_str()).filter(|format| known.contains(format))
     }
     pub async fn open(document: &Input) -> Result<Self, Answer> {
@@ -49,12 +54,18 @@ impl Document {
         let source = source.map_err(|error| internal(error.to_string()))?;
         Ok(Self(parser.for_tokio_async_reader(source)))
     }
-    /// The next fact, or none at the end.
+    /// The next fact, or none at the end. All of them are in the default graph.
     pub async fn next(&mut self) -> Result<Option<Triple>, Answer> {
         let quad = self.0.next().await.transpose();
-        Ok(quad
-            .map_err(|error| Self::syntax(&error))?
-            .map(Triple::from))
+        let quad = quad.map_err(|error| Self::syntax(&error))?;
+        if let Some(quad) = quad
+            .as_ref()
+            .filter(|quad| !quad.graph_name.is_default_graph())
+        {
+            let why = format!("facts in the graph {}", quad.graph_name);
+            return Err(Answer::Unsupported(why));
+        }
+        Ok(quad.map(Triple::from))
     }
     /// The answer when the text is not in the syntax.
     pub fn syntax(error: &impl ToString) -> Answer {

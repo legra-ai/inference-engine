@@ -454,6 +454,8 @@ patterns states one for each pair of matches. `--max-inferred` and `--max-steps`
   dependency `sparql-conformance` has. All 212 syntax tests, 86 well-formedness tests, 21
   stratification tests and 75 evaluation tests pass. `tests/sparql12_rl_command.rs` runs some of them
   through the command.
+- `tests/datalog_cases_conformance.rs` runs the EKGF cases for Datalog that are written in SPARQL RL. They
+  ask about more ways to combine rules, `NOT`, `GROUP` and `owl:sameAs`.
 - `tests/sparql12_rl_texts.rs` translates the rules of each evaluation test. It also reads every text
   of the suite after a cut, and without one of its characters.
 - `tests/sparql_rl_random.rs` compares generated rules, with and without `NOT`, with an evaluation
