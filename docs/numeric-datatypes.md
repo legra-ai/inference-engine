@@ -35,7 +35,7 @@ Values are exact, as XSD 1.1 defines them.
 
 - A time zone is part of the value. `12:00:00Z` and `13:00:00+01:00` are the same moment, but two values. A time with
   a zone is never the same as one without.
-- `24:00:00` is midnight of the next day.
+- As part of an `xsd:dateTime`, `24:00:00` is midnight of the next day. As an `xsd:time` it is `00:00:00`.
 - `P1Y` is `P12M`, but `P1M` is not `P30D`. An `xsd:yearMonthDuration` and an `xsd:dayTimeDuration` are only the same if
   both are zero.
 
