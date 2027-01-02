@@ -59,7 +59,7 @@ A statement is about its predicate, or for `rdf:type` about its class. That term
 | --- | --- |
 | No rule set reads the term | `owl:hasSelf`, `owl:minCardinality`, `owl:ReflexiveProperty`, `owl:disjointUnionOf` |
 | Another rule set reads it | `owl:TransitiveProperty` in a run with `rdfs` alone |
-| Rules do not read this value | `owl:maxCardinality` and `owl:maxQualifiedCardinality` with a value other than 0 or 1 |
+| Rules do not read this value | `owl:maxCardinality` and `owl:maxQualifiedCardinality` with a value other than 0 or 1, decided as the rules do |
 | Imported documents are not loaded | `owl:imports` |
 
 What reads a term is a selected rule, the equality of representatives (`owl:sameAs`, functional and inverse functional

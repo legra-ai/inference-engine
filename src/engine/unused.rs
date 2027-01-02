@@ -68,22 +68,6 @@ impl OwlReading {
             || local != Self::IMPORTS && self.read.contains(term);
         (!used).then_some(Doubt::None)
     }
-    /// Whether a term in N-Triples syntax is a number that is 0 or 1. Rules compare a
-    /// maximum with no other values.
-    pub fn is_zero_or_one(term: &str) -> bool {
-        let Some((lexical, datatype)) = term
-            .strip_prefix('"')
-            .and_then(|literal| literal.split_once("\"^^"))
-        else {
-            return false;
-        };
-        let lexical = lexical.strip_prefix('+').unwrap_or(lexical);
-        let (whole, fraction) = lexical.split_once('.').unwrap_or((lexical, ""));
-        !datatype.ends_with("#string>")
-            && !whole.is_empty()
-            && matches!(whole.trim_start_matches('0'), "" | "1")
-            && fraction.bytes().all(|digit| digit == b'0')
-    }
 }
 /// What decides whether a statement is used.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

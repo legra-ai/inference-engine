@@ -151,6 +151,71 @@ fn a_maximum_is_reported_only_with_a_value_that_no_rule_reads() {
     );
 }
 
+/// The report and the rules decide by the same value, however it is written.
+#[test]
+fn a_maximum_is_reported_exactly_if_no_rule_uses_it() {
+    const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
+    let typed = |lexical: &str, datatype: &str| format!("\"{lexical}\"^^<{XSD}{datatype}>");
+    let exact = Some("exact-number");
+    for (maximum, policies, is_used) in [
+        (
+            typed("0", "integer"),
+            &[None, Some("xsd-strict"), exact][..],
+            true,
+        ),
+        (typed("-0", "integer"), &[None, exact], true),
+        (typed("-0", "nonNegativeInteger"), &[None], true),
+        (
+            typed("+01", "int"),
+            &[None, Some("xsd-strict"), exact],
+            true,
+        ),
+        (typed("1", "positiveInteger"), &[None], true),
+        (typed("1.0", "decimal"), &[None, exact], true),
+        // A double is another number than an integer, unless the policy says that it is not.
+        (typed("1", "double"), &[None, Some("xsd-strict")], false),
+        (typed("0", "float"), &[None], false),
+        (typed("1", "double"), &[exact], true),
+        (typed("10E-1", "double"), &[exact], true),
+        (typed("-0", "float"), &[exact], true),
+        (typed("1.5", "double"), &[None, exact], false),
+        (typed("NaN", "double"), &[None, exact], false),
+        // No value of these datatypes, and no number.
+        (typed("0", "positiveInteger"), &[None, exact], false),
+        (typed("1.0", "nonNegativeInteger"), &[None, exact], false),
+        (typed("1", "boolean"), &[None, exact], false),
+        (typed("1", "string"), &[None, exact], false),
+        ("\"1\"^^<urn:number>".to_owned(), &[None, exact], false),
+        ("<urn:1>".to_owned(), &[None, exact], false),
+    ] {
+        let restriction = format!(
+            "<urn:r> <{OWL}maxCardinality> {maximum} .\n\
+             <urn:r> <{OWL}onProperty> <urn:p> .\n\
+             <urn:x> {TYPE} <urn:r> .\n\
+             <urn:x> <urn:p> <urn:y> .\n\
+             <urn:x> <urn:p> <urn:z> .\n"
+        );
+        // Another literal with the same number changes nothing, wherever it is.
+        let one = format!("<urn:k> <urn:n> {} .\n", typed("1", "integer"));
+        for input in [
+            restriction.clone(),
+            format!("{one}{restriction}"),
+            format!("{restriction}{one}"),
+        ] {
+            for policy in policies {
+                let options = policy.map(|policy| ["--numeric-identity", policy]);
+                let output = of(&input, options.as_ref().map_or(&[], |options| &options[..]));
+                let text = std::str::from_utf8(&output.stdout).unwrap();
+                // By the number 1 the two values are equal. By the number 0 `urn:x` is a finding.
+                let was_used = text.contains("owl#sameAs> <urn:")
+                    || text.contains(&format!("<{SHACL}focusNode> <urn:x>"));
+                assert_eq!(was_used, is_used, "{policy:?}\n{input}");
+                assert_eq!(results(&output).is_empty(), is_used, "{policy:?}\n{input}");
+            }
+        }
+    }
+}
+
 #[test]
 fn what_the_rules_use_or_has_no_logic_is_not_reported() {
     let mut input = String::new();

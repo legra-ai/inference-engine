@@ -141,7 +141,8 @@ The tables write `"0"^^xsd:nonNegativeInteger`. Data also has
 rules have a one-place relation for literals with that value, and the engine asks the
 store, `ReasoningStore::cardinality`, about each literal that is the object of a maximum
 cardinality. A store that cannot tell gives an error, not a run without the check.
-`"0"^^xsd:double` is in another value space and is no cardinality.
+`"0"^^xsd:double` is in another value space and is no cardinality, except with
+`--numeric-identity exact-number`, where 0 is one number in every datatype.
 
 ### Joins of facts by the schema
 
