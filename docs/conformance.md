@@ -47,10 +47,10 @@ crates that ask the W3C tests. Their answers come from the text of the standards
 | Each rule of RDF and RDFS, whether a graph follows (`tests/rdfs_rules_conformance.rs`) | 232 of 279 checks pass | For the other 47 the library says that it has no answer. No answer is wrong. |
 | Each rule of RDFS, all facts (`tests/rdfs_closure_conformance.rs`) | 197 of 206 checks pass | [Nine facts](#ekgf-cases-without-the-expected-result) are not in the output, because there is no end to them or because they need a value to be guessed. |
 | Shapes and SHACL rules (`tests/shacl_cases_conformance.rs`) | 230 of 240 checks pass | What the W3C suites for SHACL leave out. [Each of the other ten](#ekgf-cases-without-the-expected-result) is explained. |
-| Datalog rules, written in SPARQL 1.2 RL (`tests/datalog_cases_conformance.rs`) | 63 of 66 checks pass | Recursion, `NOT` in layers, aggregates, calculations, `owl:sameAs` as equality, and rules that cannot be used. For the other three the library has no answer: whether rules are recursive, or use `NOT`. No answer is wrong. For six cases the command is asked too (`tests/sparql12_rl_command.rs`). |
+| Datalog rules, written in SPARQL 1.2 RL (`tests/datalog_cases_conformance.rs`) | 64 of 67 checks pass | Recursion, `NOT` in layers, aggregates, calculations, `owl:sameAs` as equality, and rules that cannot be used. For the other three the library has no answer: whether rules are recursive, or use `NOT`. No answer is wrong. For six cases the command is asked too (`tests/sparql12_rl_command.rs`). |
 
 The Datalog cases are also there in two other notations, the one of RDFox and the classic one. The engine
-does not read these, so the 112 checks in them are not run.
+does not read these, so the 113 checks in them are not run.
 
 ### Other tests for SHACL
 
