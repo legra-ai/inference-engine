@@ -254,7 +254,7 @@ impl Evaluator {
                 Self::facets(first),
                 Some(LiteralFacets::Directional { .. })
             )),
-            Function::IsNumeric => Some(first.number().is_some()),
+            Function::IsNumeric => Some(first.is_numeric()),
             Function::Contains => search().map(|search| search.contains()),
             Function::StrStarts => search().map(|search| search.starts()),
             Function::StrEnds => search().map(|search| search.ends()),
