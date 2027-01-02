@@ -923,7 +923,8 @@ statements with a term of OWL that no selected rule reads:
 The report has one [note](#notes-in-the-report) for each term and graph, with the kind
 `StatementWithoutEffect`. It never changes the exit status or `sh:conforms`, also not with
 `--strict`. A maximum cardinality is counted if its value is not 0 or 1, as no rule reads
-other values. Declarations, ontology headers and annotations are not counted.
+other values. How the number is written makes no difference, but `"1"^^xsd:double` is another
+number than 1 unless `--numeric-identity exact-number` is given. Declarations, ontology headers and annotations are not counted.
 
 A misspelled term, such as `owl:transitiveProperty`, is counted as well. A report without
 such notes does not mean that every statement had an effect: a rule can read a term, but

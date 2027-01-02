@@ -105,25 +105,6 @@ fn the_message_names_the_rule_set_that_reads_the_term() {
     assert!(message("imports", false, 1).contains("imported documents are not loaded"));
 }
 #[test]
-fn a_maximum_of_zero_or_one_has_many_spellings() {
-    let number = "^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger>";
-    for value in ["0", "1", "00", "+1", "1.0", "0.000", "01"] {
-        assert!(
-            OwlReading::is_zero_or_one(&format!("\"{value}\"{number}")),
-            "{value}"
-        );
-    }
-    for value in ["2", "10", "1.5", "-1", "", ".", "x", "100"] {
-        assert!(
-            !OwlReading::is_zero_or_one(&format!("\"{value}\"{number}")),
-            "{value}"
-        );
-    }
-    for other in ["<urn:1>", "\"1\"", "\"1\"@en"] {
-        assert!(!OwlReading::is_zero_or_one(other), "{other}");
-    }
-}
-#[test]
 fn the_summary_lists_the_terms_with_the_most_statements() {
     let mut all = UnusedOwl::default();
     assert_eq!(all.to_string(), "");

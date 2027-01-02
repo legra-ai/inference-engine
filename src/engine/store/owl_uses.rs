@@ -1,9 +1,14 @@
 //! The statements of the input with a term of OWL that the selected rules do not use,
 //! counted outside of memory (ADR 0020).
-use super::{Env, batch::Batch, service::Shared, texts::TextReader};
-use crate::engine::{
-    id::Id,
-    unused::{Doubt, OwlReading, UnusedOwl, UnusedTerm},
+use super::{
+    Env, batch::Batch, lexicon::Lexicon, maximum::Maximum, service::Shared, texts::TextReader,
+};
+use crate::{
+    engine::{
+        id::Id,
+        unused::{Doubt, OwlReading, UnusedOwl, UnusedTerm},
+    },
+    reasoning::Cardinality,
 };
 use sort_governor::{ColumnCursor, ColumnRun, ColumnSession};
 use std::io;
@@ -19,7 +24,12 @@ impl OwlReading {
     ///
     /// Each distinct term is looked at once. The statements are read only if one of the
     /// terms can be unused, so other input costs no more than that.
-    pub(super) fn unused(&self, batch: &Batch, ids: &[Id]) -> Vec<Row> {
+    pub(super) fn unused(
+        &self,
+        batch: &Batch,
+        ids: &[Id],
+        lexicon: &Lexicon,
+    ) -> io::Result<Vec<Row>> {
         const TYPE: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>";
         // bounded: the terms of one batch.
         let mut doubts = Vec::new();
@@ -36,7 +46,7 @@ impl OwlReading {
         // bounded: the statements of one batch.
         let mut rows = Vec::new();
         if doubts.is_empty() {
-            return rows;
+            return Ok(rows);
         }
         for row in &batch.rows {
             let [s, p, o] = row.triple;
@@ -45,7 +55,11 @@ impl OwlReading {
                 continue;
             };
             let value = *doubt == Doubt::Value;
-            if value && OwlReading::is_zero_or_one(batch.text(o)) {
+            // Rules compare a maximum with 0 and 1 only.
+            if value
+                && let Some(maximum) = Maximum::of(ids[o as usize])
+                && maximum.cardinality(batch.text(o).to_owned(), lexicon)? != Cardinality::Other
+            {
                 continue;
             }
             let [term, s, o] = [term, s, o].map(|index| ids[index as usize].number());
@@ -53,7 +67,7 @@ impl OwlReading {
             let graph = row.graph.map_or(0, |graph| ids[graph as usize].number());
             rows.push([term, u64::from(value), graph, s, o]);
         }
-        rows
+        Ok(rows)
     }
 }
 impl Shared {
@@ -67,7 +81,7 @@ impl Shared {
             let named = self.named.get().into_iter();
             OwlReading::new(selection, named.flat_map(|named| named.iris()))
         });
-        let rows = reading.unused(batch, ids);
+        let rows = reading.unused(batch, ids, &self.lexicon)?;
         if !rows.is_empty() {
             self.owl_uses.lock().await.extend(&rows).await?;
         }

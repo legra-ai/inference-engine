@@ -199,7 +199,10 @@ impl Instant {
         let mut seconds = Decimal::parse("0")?;
         if !time.is_empty() {
             let mut parts = time.split(':');
-            minutes += parts.next()?.parse::<i32>().ok()? * 60;
+            let hours = parts.next()?.parse::<i32>().ok()?;
+            // 24:00:00 is the next day, but a time has no day: it is 00:00:00.
+            let is_time = value.datatype() == Kind::Time;
+            minutes += if is_time { hours % 24 } else { hours } * 60;
             minutes += parts.next()?.parse::<i32>().ok()?;
             seconds = Decimal::parse(parts.next()?)?;
         }

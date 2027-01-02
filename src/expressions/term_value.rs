@@ -2,7 +2,7 @@
 use super::number::Number;
 use iri_rfc3987::Iri;
 use rdf_structural_model::{Literal, LiteralFacets, LiteralMetadata, Term};
-use xsd_datatypes::XsdBooleanValue;
+use xsd_datatypes::{XsdBooleanValue, XsdNumericDatatype};
 
 pub(super) const XSD_BOOLEAN: &str = "http://www.w3.org/2001/XMLSchema#boolean";
 pub(super) const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
@@ -10,7 +10,15 @@ pub(super) const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 /// A term as a value.
 pub(super) trait TermValue {
     fn literal_value(&self) -> Option<&Literal>;
-    /// The number, if it is a valid one.
+    /// Whether this is a valid number, of any length.
+    fn is_numeric(&self) -> bool {
+        self.literal_value().is_some_and(|literal| {
+            let datatype = literal.metadata().datatype().as_str();
+            XsdNumericDatatype::try_from_iri(datatype)
+                .is_ok_and(|datatype| datatype.check_lexical(literal.lexical()).is_ok())
+        })
+    }
+    /// The number to calculate with, if it is a valid one that is not too long for that.
     fn number(&self) -> Option<Number> {
         let literal = self.literal_value()?;
         Number::of(literal.metadata().datatype().as_str(), literal.lexical())

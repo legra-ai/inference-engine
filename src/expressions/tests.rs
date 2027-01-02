@@ -248,6 +248,37 @@ fn functions_on_terms() {
         ("OBJECT(TRIPLE(:a, 1, 1))", NONE),
     ]);
 }
+/// Arithmetic has a limit for the digits of a number. Whether a literal is a number has none.
+#[test]
+fn a_number_can_be_too_long_to_calculate_with() {
+    let digits = "9".repeat(5_000);
+    let typed = |lexical: &str, datatype: &str| format!("'{lexical}'^^xsd:{datatype}");
+    for (lexical, datatype, expected) in [
+        (digits.clone(), "integer", TRUE),
+        (format!("-{digits}"), "negativeInteger", TRUE),
+        (format!("1.{digits}"), "decimal", TRUE),
+        (digits.clone(), "double", TRUE),
+        ("NaN".to_owned(), "double", TRUE),
+        ("-INF".to_owned(), "float", TRUE),
+        ("127".to_owned(), "byte", TRUE),
+        ("300".to_owned(), "byte", FALSE),
+        (digits.clone(), "byte", FALSE),
+        (digits.clone(), "negativeInteger", FALSE),
+        (format!("{digits}x"), "integer", FALSE),
+        (format!("1.{digits}"), "integer", FALSE),
+        (format!(" {digits}"), "integer", FALSE),
+        (String::new(), "decimal", FALSE),
+        ("nan".to_owned(), "double", FALSE),
+        (digits.clone(), "string", FALSE),
+        (digits.clone(), "gYear", FALSE),
+    ] {
+        let question = format!("isNumeric({})", typed(&lexical, datatype));
+        let start: String = lexical.chars().take(10).collect();
+        assert_eq!(value(&question), expected, "{start} {datatype}");
+    }
+    let sum = format!("{} + 1", typed(&digits, "integer"));
+    assert_eq!(value(&sum), NONE);
+}
 /// SPARQL 1.2, 17.4.3.11.
 #[test]
 fn languages_match_ranges() {

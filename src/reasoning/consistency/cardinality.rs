@@ -1,5 +1,5 @@
 //! What a literal says as the maximum of a cardinality restriction.
-use rdf_reasoning::{RdfSelectedDatatype, XsdDatatype};
+use rdf_reasoning::{NumericIdentityPolicy, RdfSelectedDatatype, XsdDatatype};
 
 /// The value of a literal as a maximum cardinality, as far as rules have to know it.
 ///
@@ -17,14 +17,35 @@ pub enum Cardinality {
     Unknown,
 }
 impl Cardinality {
-    /// The value of a literal with this lexical form and datatype.
+    /// The value of a literal with this lexical form and datatype, as OWL 2 RL has it: a
+    /// number of `xsd:float` or `xsd:double` is none of `xsd:integer`.
     #[must_use]
     pub fn of(lexical: &str, datatype: RdfSelectedDatatype) -> Self {
-        let Ok(value) = datatype.interpret(lexical) else {
+        Self::by_policy(lexical, datatype, NumericIdentityPolicy::XsdValueSpaces)
+    }
+    /// The same for a run in which `policy` says which numbers are equal. Only
+    /// [`NumericIdentityPolicy::ExactNumber`] makes a difference: 1 is then 1 in every
+    /// datatype.
+    #[must_use]
+    pub fn by_policy(
+        lexical: &str,
+        datatype: RdfSelectedDatatype,
+        policy: NumericIdentityPolicy,
+    ) -> Self {
+        // `XsdStrict` compares the datatypes too, but a maximum can have any type of integer.
+        let policy = match policy {
+            NumericIdentityPolicy::ExactNumber => policy,
+            _ => NumericIdentityPolicy::XsdValueSpaces,
+        };
+        let identity = |lexical, datatype: RdfSelectedDatatype| {
+            let value = datatype.interpret(lexical).ok()?;
+            Some(value.into_identity(datatype, policy))
+        };
+        let Some(value) = identity(lexical, datatype) else {
             return Self::Other;
         };
         let count = RdfSelectedDatatype::Xsd(XsdDatatype::NonNegativeInteger);
-        let is = |number| count.interpret(number).is_ok_and(|number| number == value);
+        let is = |number| identity(number, count).is_some_and(|number| number == value);
         if is("0") {
             Self::Zero
         } else if is("1") {
@@ -37,7 +58,9 @@ impl Cardinality {
 
 #[cfg(test)]
 mod tests {
-    use super::{Cardinality, RdfSelectedDatatype, XsdDatatype as D};
+    use super::{
+        Cardinality, NumericIdentityPolicy as Policy, RdfSelectedDatatype, XsdDatatype as D,
+    };
 
     #[test]
     fn numbers_are_values_and_not_spellings() {
@@ -74,6 +97,33 @@ mod tests {
         ] {
             let datatype = RdfSelectedDatatype::Xsd(datatype);
             assert_eq!(Cardinality::of(lexical, datatype), Cardinality::Other);
+        }
+    }
+    #[test]
+    fn by_the_exact_number_the_datatype_makes_no_difference() {
+        use Cardinality::{One, Other, Zero};
+        for (lexical, datatype, exact, others) in [
+            ("1", D::Integer, One, One),
+            ("-0", D::Integer, Zero, Zero),
+            ("1", D::Double, One, Other),
+            ("10E-1", D::Float, One, Other),
+            ("-0", D::Double, Zero, Other),
+            ("1.5", D::Double, Other, Other),
+            ("INF", D::Double, Other, Other),
+            ("NaN", D::Float, Other, Other),
+            ("1", D::Boolean, Other, Other),
+            ("0", D::PositiveInteger, Other, Other),
+        ] {
+            let datatype = RdfSelectedDatatype::Xsd(datatype);
+            for policy in Policy::ALL {
+                let expected = if policy == Policy::ExactNumber {
+                    exact
+                } else {
+                    others
+                };
+                let found = Cardinality::by_policy(lexical, datatype, policy);
+                assert_eq!(found, expected, "{lexical} {datatype:?} {policy}");
+            }
         }
     }
 }

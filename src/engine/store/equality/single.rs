@@ -2,28 +2,25 @@
 //!
 //! These are the rules `cls-maxc2`, `cls-maxqc3` and `cls-maxqc4`.
 use super::{
-    super::{Env, Handle, key::Order, tasks::Tasks},
+    super::{Env, Handle, key::Order, maximum::Maximum, tasks::Tasks},
     EdgeRow,
     candidates::{Candidates, EdgeSession},
     facts::{Members, Membership, Values},
 };
 use crate::{
-    engine::id::{Id, TermClass},
+    engine::id::Id,
     reasoning::{Cardinality, SingleName, TripleCursor, TripleSource},
 };
-use rdf_reasoning::RdfMappedDatatype;
 use sort_governor::ColumnSession;
 use std::{io, sync::Arc};
 
 impl Handle {
     /// What number a term is as the maximum of a restriction.
     pub async fn cardinality(&self, term: Id) -> io::Result<Cardinality> {
-        let TermClass::Literal(Some(RdfMappedDatatype::Selected(datatype))) = term.class() else {
-            return Ok(Cardinality::Other);
-        };
-        let mut text = self.text(term).await?.into_bytes();
-        let literal = self.syntax().literal(&mut text)?;
-        Ok(Cardinality::of(literal.lexical(), datatype))
+        match Maximum::of(term) {
+            Some(maximum) => maximum.cardinality(self.text(term).await?, &self.0.lexicon),
+            None => Ok(Cardinality::Other),
+        }
     }
 }
 

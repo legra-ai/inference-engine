@@ -344,7 +344,8 @@ pub trait ReasoningStore: Send {
         async { Ok(None) }
     }
     /// What number a literal is as the maximum of a cardinality restriction.
-    /// [`Cardinality::of`] tells it from the lexical form and the datatype.
+    /// [`Cardinality::of`] tells it from the lexical form and the datatype, and
+    /// [`Cardinality::by_policy`] in a run with another choice of equal numbers.
     ///
     /// The inconsistency rules ask it for each literal that a restriction has as its
     /// maximum. The default is [`Cardinality::Unknown`], which ends such a run with
