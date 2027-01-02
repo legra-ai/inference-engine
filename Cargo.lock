@@ -541,9 +541,9 @@ dependencies = [
 
 [[package]]
 name = "datalog-conformance"
-version = "0.0.3"
+version = "0.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47c2e8240cb285eae81c51a6813c133f35253cb4f4a3eebc4344310740ef7d6d"
+checksum = "5b33c1b576d1c3eff942b5b09feb874e23474b507ac68d85895b84f9ced9daf6"
 dependencies = [
  "conformance-core",
 ]

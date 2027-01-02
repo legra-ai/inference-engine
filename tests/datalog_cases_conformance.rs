@@ -17,7 +17,7 @@ type Expected = &'static [(CheckKind, Grade, usize)];
 const RULES: Expected = &[
     (CheckKind::Read, Grade::Passed, 1),
     (CheckKind::Refuse, Grade::Passed, 1),
-    (CheckKind::Derive, Grade::Passed, 44),
+    (CheckKind::Derive, Grade::Passed, 45),
     (CheckKind::DeriveFails, Grade::Passed, 8),
 ];
 /// The library says whether rules have layers, and not whether they are recursive or use `NOT`.
@@ -50,7 +50,7 @@ const EQUALITY: Expected = &[
 const RDFOX: Expected = &[
     (CheckKind::Read, Grade::Unsupported, 1),
     (CheckKind::Refuse, Grade::Unsupported, 1),
-    (CheckKind::Derive, Grade::Unsupported, 46),
+    (CheckKind::Derive, Grade::Unsupported, 47),
     (CheckKind::DeriveFails, Grade::Unsupported, 8),
 ];
 /// The classic notation, which the engine does not read.
